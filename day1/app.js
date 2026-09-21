@@ -25,7 +25,7 @@ function defaultData() {
       day,
       date: dateForDay(day),
       title: day === 1 ? "101projects 進捗トラッカー" : "",
-      status: day === 1 ? "in_progress" : "not_started",
+      status: day === 1 ? "done" : "not_started",
       notes: "",
     });
   }
