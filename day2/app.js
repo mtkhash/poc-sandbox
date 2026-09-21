@@ -29,8 +29,8 @@ function renderWeather(data) {
 }
 
 async function fetchWeather(city, cityLabel) {
-  if (typeof CONFIG === "undefined" || !CONFIG.OPENWEATHER_API_KEY || CONFIG.OPENWEATHER_API_KEY === "ここに自分のAPIキーを貼る") {
-    setStatus("APIキーが未設定です。config.example.js を config.js にコピーして、APIキーを設定してください。", true);
+  if (typeof CONFIG === "undefined" || !CONFIG.WEATHER_PROXY_URL || CONFIG.WEATHER_PROXY_URL === "ここにCloud FunctionのURLを貼る") {
+    setStatus("プロキシのURLが未設定です。config.example.js を config.js にコピーし、デプロイしたCloud FunctionのURLを設定してください。", true);
     return;
   }
 
@@ -43,7 +43,7 @@ async function fetchWeather(city, cityLabel) {
   setStatus("読み込み中...");
   searchBtn.disabled = true;
 
-  const url = `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&units=metric&lang=ja&appid=${CONFIG.OPENWEATHER_API_KEY}`;
+  const url = `${CONFIG.WEATHER_PROXY_URL}?city=${encodeURIComponent(city)}`;
 
   try {
     const res = await fetch(url);
@@ -52,8 +52,8 @@ async function fetchWeather(city, cityLabel) {
       setStatus(`「${cityLabel}」の天気情報が見つかりませんでした。`, true);
       return;
     }
-    if (res.status === 401) {
-      setStatus("APIキーが無効です。config.js の値を確認してください。", true);
+    if (res.status === 401 || res.status === 500) {
+      setStatus("サーバー側のAPIキー設定に問題があります。Cloud Function側の環境変数を確認してください。", true);
       return;
     }
     if (!res.ok) {

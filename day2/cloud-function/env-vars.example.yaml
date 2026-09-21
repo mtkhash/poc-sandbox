@@ -1,0 +1,3 @@
+# このファイルを env-vars.yaml にコピーして、自分のAPIキーを入れてください。
+# env-vars.yaml は .gitignore 対象なので、キーがリポジトリに残る心配はありません。
+OPENWEATHER_API_KEY: "ここに自分のAPIキーを貼る"
