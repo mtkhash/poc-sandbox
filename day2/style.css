@@ -1,0 +1,117 @@
+:root {
+  --bg: #f7f7f8;
+  --surface: #ffffff;
+  --text: #1a1a1a;
+  --text-muted: #6b6b6b;
+  --border: #e2e2e5;
+  --accent: #4f46e5;
+  --error: #e05252;
+  --radius: 10px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121214;
+    --surface: #1c1c1f;
+    --text: #f0f0f0;
+    --text-muted: #9a9a9f;
+    --border: #303034;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 32px 20px 80px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", sans-serif;
+}
+
+header {
+  max-width: 480px;
+  margin: 0 auto 24px;
+  text-align: center;
+}
+
+h1 { margin: 0 0 6px; font-size: 1.6rem; }
+.subtitle { margin: 0; color: var(--text-muted); font-size: 0.9rem; }
+
+.search {
+  max-width: 480px;
+  margin: 0 auto 20px;
+  display: flex;
+  gap: 8px;
+}
+
+#cityInput {
+  flex: 1;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+button {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  padding: 10px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+button.primary { background: var(--accent); color: white; border-color: var(--accent); }
+button:disabled { opacity: 0.6; cursor: default; }
+
+.result-area {
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.status-message {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  min-height: 1.2em;
+}
+.status-message.error { color: var(--error); }
+
+.weather-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px;
+  text-align: center;
+}
+.weather-card.hidden { display: none; }
+
+.weather-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.weather-icon { width: 64px; height: 64px; }
+.weather-temp { font-size: 2.4rem; font-weight: 700; }
+
+.weather-city { font-size: 1.1rem; font-weight: 600; margin-top: 4px; }
+.weather-desc { color: var(--text-muted); font-size: 0.9rem; margin-top: 2px; }
+
+.weather-details {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.detail-item { display: flex; flex-direction: column; gap: 2px; }
+.detail-label { font-size: 0.75rem; color: var(--text-muted); }
+.detail-value { font-size: 0.95rem; font-weight: 600; }
