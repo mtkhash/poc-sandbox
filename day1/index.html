@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>101projects 進捗トラッカー</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>101projects 進捗トラッカー</h1>
+    <p class="subtitle">2026-09-21 〜 2026-12-30・101日間の記録</p>
+  </header>
+
+  <section class="stats" id="stats"></section>
+
+  <section class="controls">
+    <button id="exportJsonBtn">JSONエクスポート</button>
+    <label class="file-btn">
+      JSONインポート
+      <input type="file" id="importJsonInput" accept="application/json" hidden>
+    </label>
+    <button id="exportMdBtn">README用Markdownをコピー</button>
+    <span id="toast" class="toast hidden"></span>
+  </section>
+
+  <section class="grid" id="grid"></section>
+
+  <div id="editModal" class="modal hidden">
+    <div class="modal-content">
+      <h2 id="modalDayTitle">Day 1</h2>
+      <p id="modalDate" class="modal-date"></p>
+
+      <label for="titleInput">内容</label>
+      <input type="text" id="titleInput" placeholder="例: CLI ToDoアプリ">
+
+      <label for="statusSelect">ステータス</label>
+      <select id="statusSelect">
+        <option value="not_started">未着手</option>
+        <option value="in_progress">進行中</option>
+        <option value="done">完了</option>
+        <option value="paused">中断</option>
+      </select>
+
+      <label for="notesInput">メモ</label>
+      <textarea id="notesInput" rows="4" placeholder="学んだこと、次にやることなど"></textarea>
+
+      <div class="modal-actions">
+        <button id="cancelBtn" class="secondary">キャンセル</button>
+        <button id="saveBtn" class="primary">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
