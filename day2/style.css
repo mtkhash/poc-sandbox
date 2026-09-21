@@ -45,7 +45,7 @@ h1 { margin: 0 0 6px; font-size: 1.6rem; }
   gap: 8px;
 }
 
-#cityInput {
+#citySelect {
   flex: 1;
   padding: 10px 12px;
   border-radius: 8px;
@@ -53,6 +53,7 @@ h1 { margin: 0 0 6px; font-size: 1.6rem; }
   background: var(--surface);
   color: var(--text);
   font-size: 0.95rem;
+  font-family: inherit;
 }
 
 button {

@@ -1,4 +1,4 @@
-const cityInput = document.getElementById("cityInput");
+const citySelect = document.getElementById("citySelect");
 const searchBtn = document.getElementById("searchBtn");
 const statusMessage = document.getElementById("statusMessage");
 const weatherCard = document.getElementById("weatherCard");
@@ -28,7 +28,7 @@ function renderWeather(data) {
   weatherCard.classList.remove("hidden");
 }
 
-async function fetchWeather(city) {
+async function fetchWeather(city, cityLabel) {
   if (typeof CONFIG === "undefined" || !CONFIG.OPENWEATHER_API_KEY || CONFIG.OPENWEATHER_API_KEY === "ここに自分のAPIキーを貼る") {
     setStatus("APIキーが未設定です。config.example.js を config.js にコピーして、APIキーを設定してください。", true);
     return;
@@ -49,7 +49,7 @@ async function fetchWeather(city) {
     const res = await fetch(url);
 
     if (res.status === 404) {
-      setStatus(`「${city}」という都市が見つかりませんでした。`, true);
+      setStatus(`「${cityLabel}」の天気情報が見つかりませんでした。`, true);
       return;
     }
     if (res.status === 401) {
@@ -72,15 +72,8 @@ async function fetchWeather(city) {
 }
 
 function handleSearch() {
-  const city = cityInput.value.trim();
-  if (!city) {
-    setStatus("都市名を入力してください。", true);
-    return;
-  }
-  fetchWeather(city);
+  const option = citySelect.options[citySelect.selectedIndex];
+  fetchWeather(option.value, option.text);
 }
 
 searchBtn.addEventListener("click", handleSearch);
-cityInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") handleSearch();
-});

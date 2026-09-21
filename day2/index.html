@@ -9,11 +9,22 @@
 <body>
   <header>
     <h1>天気アプリ</h1>
-    <p class="subtitle">都市名を入力すると、現在の天気を表示します</p>
+    <p class="subtitle">都市を選ぶと、現在の天気を表示します</p>
   </header>
 
   <section class="search">
-    <input type="text" id="cityInput" placeholder="例: Tokyo" autocomplete="off">
+    <select id="citySelect">
+      <option value="Tokyo,JP">東京</option>
+      <option value="Osaka,JP">大阪</option>
+      <option value="Nagoya,JP">名古屋</option>
+      <option value="Sapporo,JP">札幌</option>
+      <option value="Fukuoka,JP">福岡</option>
+      <option value="Sendai,JP">仙台</option>
+      <option value="Yokohama,JP">横浜</option>
+      <option value="Kyoto,JP">京都</option>
+      <option value="Hiroshima,JP">広島</option>
+      <option value="Naha,JP">那覇</option>
+    </select>
     <button id="searchBtn" class="primary">検索</button>
   </section>
 
