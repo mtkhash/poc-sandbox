@@ -91,6 +91,13 @@ button.secondary { background: transparent; }
 }
 .toast.hidden { display: none; }
 
+.source-badge {
+  max-width: 900px;
+  margin: -12px auto 16px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
 .grid {
   max-width: 900px;
   margin: 0 auto;

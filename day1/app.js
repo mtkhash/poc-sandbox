@@ -1,4 +1,6 @@
 const STORAGE_KEY = "101projects-progress-v1";
+const REAL_DATA_FILE = "101projects-progress.json";
+const EXAMPLE_DATA_FILE = "example.101projects-progress.json";
 const START_DATE = "2026-09-21";
 const TOTAL_DAYS = 101;
 
@@ -9,8 +11,9 @@ const STATUS_LABELS = {
   paused: "中断",
 };
 
-let data = loadData();
+let data = defaultData();
 let editingDay = null;
+let dataSource = "default"; // REAL_DATA_FILE | "localStorage" | EXAMPLE_DATA_FILE | "default"
 
 function dateForDay(day) {
   const start = new Date(START_DATE + "T00:00:00");
@@ -32,16 +35,60 @@ function defaultData() {
   return days;
 }
 
-function loadData() {
+function isValidShape(parsed) {
+  return Array.isArray(parsed) && parsed.length === TOTAL_DAYS;
+}
+
+async function fetchJSON(path) {
+  const res = await fetch(path, { cache: "no-store" });
+  if (!res.ok) return null;
+  const parsed = await res.json();
+  return isValidShape(parsed) ? parsed : null;
+}
+
+// 読み込み優先順位:
+//   1. REAL_DATA_FILE（実データ。.gitignore対象。Claudeに直接編集してもらう想定）
+//   2. localStorage（ブラウザ内でUI編集した分）
+//   3. EXAMPLE_DATA_FILE（サンプルデータ。リポジトリにコミットして公開する用）
+//   4. コード内蔵の初期値
+// fetchは file:// だとCORSでブロックされるため、ローカルサーバー経由
+// （http://localhost/...）で開く必要がある。
+async function loadData() {
+  try {
+    const real = await fetchJSON(REAL_DATA_FILE);
+    if (real) {
+      dataSource = REAL_DATA_FILE;
+      return real;
+    }
+  } catch {
+    // REAL_DATA_FILE が無い/file://で開いている等。次のフォールバックへ。
+  }
+
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaultData();
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length !== TOTAL_DAYS) return defaultData();
-    return parsed;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (isValidShape(parsed)) {
+        dataSource = "localStorage";
+        return parsed;
+      }
+    }
   } catch {
-    return defaultData();
+    // 壊れたJSON等。次のフォールバックへ。
   }
+
+  try {
+    const example = await fetchJSON(EXAMPLE_DATA_FILE);
+    if (example) {
+      dataSource = EXAMPLE_DATA_FILE;
+      return example;
+    }
+  } catch {
+    // EXAMPLE_DATA_FILE も無い。デフォルトにフォールバックする。
+  }
+
+  dataSource = "default";
+  return defaultData();
 }
 
 function saveData() {
@@ -100,9 +147,22 @@ function renderGrid() {
   });
 }
 
+const DATA_SOURCE_LABELS = {
+  [REAL_DATA_FILE]: `${REAL_DATA_FILE} から読み込み`,
+  localStorage: "ブラウザ保存分から読み込み",
+  [EXAMPLE_DATA_FILE]: `${EXAMPLE_DATA_FILE} から読み込み（サンプルデータ）`,
+  default: "初期データを表示中（データファイル・保存データなし）",
+};
+
+function renderSourceBadge() {
+  const el = document.getElementById("sourceBadge");
+  if (el) el.textContent = DATA_SOURCE_LABELS[dataSource] ?? "";
+}
+
 function render() {
   renderStats();
   renderGrid();
+  renderSourceBadge();
 }
 
 function openEditor(day) {
@@ -130,6 +190,9 @@ function saveEditor() {
   saveData();
   render();
   closeEditor();
+  if (dataSource === REAL_DATA_FILE || dataSource === EXAMPLE_DATA_FILE) {
+    showToast(`保存しました（${dataSource}がある間は次回読み込み時に上書きされます）`);
+  }
 }
 
 function showToast(msg) {
@@ -194,4 +257,7 @@ document.getElementById("importJsonInput").addEventListener("change", (e) => {
   e.target.value = "";
 });
 
-render();
+(async () => {
+  data = await loadData();
+  render();
+})();
