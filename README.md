@@ -38,6 +38,14 @@
 - **UI設計判断**: 自由入力は選択肢が見えず失敗しやすいので、選択肢が限定できる場面はプルダウンの方がUXが良いと判明。実装後にフィードバックを受けて直すサイクルも経験
 - **ターミナル/プロセスの基礎**: フォアグラウンド/バックグラウンドジョブとSIGHUPの関係、`kill`（PID指定）と`pkill`（名前パターン指定）の違い、SIGTERM（お願い）とSIGKILL（強制）の違いを整理
 
+### お片付け（2026-09-22）
+
+動作確認が終わり、GCP/AWSのクラウドリソースはもう使わないため削除済み。
+
+- GCP: `gcloud functions delete weatherProxy --region=asia-northeast1 --gen2` で関数削除（関数一覧0件、URLアクセスで404を確認）
+- AWS: Function URL・Lambda関数（`weatherProxy`）・実行用IAMロール（`weather-proxy-lambda-role`）を削除（URLアクセスで403、`get-role`で`NoSuchEntity`を確認）
+- リポジトリのコード（`day2/cloud-function/`、`day2/lambda-function/`）はそのまま残しており、`day2/README.md`のデプロイ手順で再デプロイすれば再現可能（URLは新しく発行し直しになる）
+
 ## 今後のアイデアメモ
 
 day1の進捗トラッカー（localStorage版）を発展させる案。節目の日にやると良さそう。
