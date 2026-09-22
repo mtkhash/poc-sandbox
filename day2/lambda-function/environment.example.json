@@ -1,0 +1,5 @@
+{
+  "Variables": {
+    "OPENWEATHER_API_KEY": "ここに自分のAPIキーを貼る"
+  }
+}

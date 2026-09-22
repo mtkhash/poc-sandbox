@@ -2,7 +2,7 @@
 
 プルダウンで都市を選ぶと、OpenWeatherMap APIから現在の天気を取得して表示するアプリ。
 
-APIキーはブラウザに持たせず、GCP Cloud Functionsで動かすプロキシ経由でOpenWeatherMapを叩く構成。
+APIキーはブラウザに持たせず、サーバーレス関数で動かすプロキシ経由でOpenWeatherMapを叩く構成。プロキシはGCP Cloud FunctionsとAWS Lambdaの両方を用意しており、比較しながら学べるようにしている（フロントエンドはどちらか一方のURLを`config.js`に設定して使う）。
 
 ## 機能
 
@@ -13,11 +13,11 @@ APIキーはブラウザに持たせず、GCP Cloud Functionsで動かすプロ�
 
 ```
 ブラウザ（day2フロントエンド）
-  → Cloud Function（cloud-function/）※ここだけがAPIキーを保持
+  → プロキシ（cloud-function/ または lambda-function/）※ここだけがAPIキーを保持
     → OpenWeatherMap
 ```
 
-フロントエンドはCloud FunctionのURLだけを知っていて、OpenWeatherMapのAPIキーには一切触れない。理由は [day2/app.js](app.js) 実装当時の会話メモ参照：素のフロントエンドだけの構成だとAPIキーがブラウザのJSにそのまま乗ってしまい、DevToolsで誰でも見えてしまうため。
+フロントエンドはプロキシのURLだけを知っていて、OpenWeatherMapのAPIキーには一切触れない。理由は [day2/app.js](app.js) 実装当時の会話メモ参照：素のフロントエンドだけの構成だとAPIキーがブラウザのJSにそのまま乗ってしまい、DevToolsで誰でも見えてしまうため。
 
 ## セットアップ
 
@@ -51,6 +51,71 @@ gcloud functions deploy weatherProxy \
 
 `env-vars.yaml` は `.gitignore` 対象なので、APIキーがリポジトリにコミットされることはない。`env-vars.example.yaml` はキー未設定のテンプレートとしてコミットしてよい。
 
+### 2'. （代わりに）AWS Lambdaをデプロイする場合
+
+前提: AWSアカウント作成・[aws CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)（Homebrew版推奨: `brew install awscli`）のインストールと認証（`aws login` 推奨。長期アクセスキーを作らずに済む）が完了していること。ルートユーザーではなく、管理者権限を持つIAMユーザーで作業すること。
+
+```
+cd day2/lambda-function
+cp environment.example.json environment.json
+# environment.json の OPENWEATHER_API_KEY に取得したキーを貼る
+
+# 1. Lambda実行ロールを作成（初回のみ）
+aws iam create-role \
+  --role-name weather-proxy-lambda-role \
+  --assume-role-policy-document file://trust-policy.json
+
+aws iam attach-role-policy \
+  --role-name weather-proxy-lambda-role \
+  --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+# ロール作成の反映を少し待つ（すぐ使うとNoSuchEntityで失敗することがある）
+sleep 10
+
+# 2. 関数をzip化してデプロイ
+zip function.zip index.js
+
+ROLE_ARN=$(aws iam get-role --role-name weather-proxy-lambda-role --query 'Role.Arn' --output text)
+
+aws lambda create-function \
+  --function-name weatherProxy \
+  --runtime nodejs24.x \
+  --role "$ROLE_ARN" \
+  --handler index.handler \
+  --zip-file fileb://function.zip \
+  --environment file://environment.json \
+  --region ap-northeast-1
+
+# 3. 公開URL（Function URL）を作成し、CORSを許可
+aws lambda create-function-url-config \
+  --function-name weatherProxy \
+  --auth-type NONE \
+  --cors '{"AllowOrigins":["*"],"AllowMethods":["GET"]}' \
+  --region ap-northeast-1
+
+# 4. Function URL経由の匿名呼び出しを許可（NONE認証には別途この許可が必要）
+aws lambda add-permission \
+  --function-name weatherProxy \
+  --statement-id FunctionURLAllowPublicAccess \
+  --action lambda:InvokeFunctionUrl \
+  --principal "*" \
+  --function-url-auth-type NONE \
+  --region ap-northeast-1
+
+# 5. 悪意ある連打で想定外にコストが膨らまないよう同時実行数を制限
+aws lambda put-function-concurrency \
+  --function-name weatherProxy \
+  --reserved-concurrent-executions 5 \
+  --region ap-northeast-1
+
+# 6. Function URLを確認
+aws lambda get-function-url-config --function-name weatherProxy --region ap-northeast-1 --query 'FunctionUrl' --output text
+```
+
+最後に表示されるURL（例: `https://<url-id>.lambda-url.ap-northeast-1.on.aws/`）を、次の手順で`config.js`に設定する。
+
+`environment.json` は `.gitignore` 対象なので、APIキーがリポジトリにコミットされることはない。`environment.example.json` はキー未設定のテンプレートとしてコミットしてよい。
+
 ### 3. フロントエンドにプロキシURLを設定
 
 ```
@@ -69,11 +134,16 @@ python3 -m http.server 8001 --bind 127.0.0.1
 
 ## コストについて
 
-Cloud Functionsの無料枠は月200万リクエスト・期限なしなので、個人の学習用途（せいぜい月数百〜数千リクエスト）では基本的に無料。ただし公開URLである以上、悪意ある第三者に連打される可能性はゼロではないため、`--max-instances` での同時実行数制限に加えて、GCP側で少額の予算アラートを設定しておくと安心。
+- **GCP Cloud Functions**: 無料枠は月200万リクエスト・期限なしなので、個人の学習用途（せいぜい月数百〜数千リクエスト）では基本的に無料
+- **AWS Lambda**: 無料枠は月100万リクエスト+40万GB秒・期限なしなので、同様にほぼ無料
+
+どちらも公開URLである以上、悪意ある第三者に連打される可能性はゼロではないため、GCPは`--max-instances`、AWSは`put-function-concurrency`での同時実行数制限に加えて、それぞれのクラウド側で少額の予算アラートを設定しておくと安心。
 
 ## 技術メモ
 
 - フロントエンド: 依存ライブラリなし（素の HTML/CSS/JS）
-- プロキシ: GCP Cloud Functions（Node.js 24, 2nd gen）、依存ライブラリなし（Node組み込みの `fetch` を使用）
+- プロキシ（GCP版）: Cloud Functions（Node.js 24, 2nd gen）、CORSはコード側で `Access-Control-Allow-Origin` ヘッダーを設定
+- プロキシ（AWS版）: Lambda（Node.js 24.x）+ Function URL、CORSはFunction URLのCORS設定で処理（コード側での明示的なOPTIONSハンドリング不要）
+- どちらも依存ライブラリなし（Node組み込みの `fetch` を使用）、APIキーはクラウド側の環境変数にのみ保持
 - 使用API: [OpenWeatherMap Current Weather Data](https://openweathermap.org/current)（`units=metric&lang=ja` で摂氏・日本語表示）
 - エラーハンドリング: `navigator.onLine` でオフライン判定、HTTPステータス（401/500=サーバー側キー設定不備、404=都市不明、その他=一般エラー）ごとにメッセージを出し分け、`try/catch/finally` で通信失敗時も検索ボタンを再度押せる状態に戻す
