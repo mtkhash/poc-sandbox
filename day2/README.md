@@ -36,7 +36,7 @@ cp env-vars.example.yaml env-vars.yaml
 
 gcloud functions deploy weatherProxy \
   --gen2 \
-  --runtime=nodejs20 \
+  --runtime=nodejs24 \
   --region=asia-northeast1 \
   --source=. \
   --entry-point=weatherProxy \
@@ -74,6 +74,6 @@ Cloud Functionsの無料枠は月200万リクエスト・期限なしなので�
 ## 技術メモ
 
 - フロントエンド: 依存ライブラリなし（素の HTML/CSS/JS）
-- プロキシ: GCP Cloud Functions（Node.js, 2nd gen）、依存ライブラリなし（Node 20の組み込み `fetch` を使用）
+- プロキシ: GCP Cloud Functions（Node.js 24, 2nd gen）、依存ライブラリなし（Node組み込みの `fetch` を使用）
 - 使用API: [OpenWeatherMap Current Weather Data](https://openweathermap.org/current)（`units=metric&lang=ja` で摂氏・日本語表示）
 - エラーハンドリング: `navigator.onLine` でオフライン判定、HTTPステータス（401/500=サーバー側キー設定不備、404=都市不明、その他=一般エラー）ごとにメッセージを出し分け、`try/catch/finally` で通信失敗時も検索ボタンを再度押せる状態に戻す
