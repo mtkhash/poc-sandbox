@@ -93,13 +93,23 @@ aws lambda create-function-url-config \
   --cors '{"AllowOrigins":["*"],"AllowMethods":["GET"]}' \
   --region ap-northeast-1
 
-# 4. Function URL経由の匿名呼び出しを許可（NONE認証には別途この許可が必要）
+# 4. Function URL経由の匿名呼び出しを許可
+# 2025年10月以降、NONE認証の公開アクセスには lambda:InvokeFunctionUrl と
+# lambda:InvokeFunction の両方の権限が必要（片方だけだと403 Forbiddenになる）
 aws lambda add-permission \
   --function-name weatherProxy \
   --statement-id FunctionURLAllowPublicAccess \
   --action lambda:InvokeFunctionUrl \
   --principal "*" \
   --function-url-auth-type NONE \
+  --region ap-northeast-1
+
+aws lambda add-permission \
+  --function-name weatherProxy \
+  --statement-id FunctionURLInvokeAllowPublicAccess \
+  --action lambda:InvokeFunction \
+  --principal "*" \
+  --invoked-via-function-url \
   --region ap-northeast-1
 
 # 5. 悪意ある連打で想定外にコストが膨らまないよう同時実行数を制限
