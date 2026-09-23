@@ -1,0 +1,17 @@
+# 配置先: /etc/systemd/system/file-uploader.service
+# 有効化: sudo systemctl enable --now file-uploader
+
+[Unit]
+Description=day3 mini file uploader
+After=network.target
+
+[Service]
+Type=simple
+User=ec2-user
+WorkingDirectory=/home/ec2-user/file-uploader
+EnvironmentFile=/home/ec2-user/file-uploader/environment
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
