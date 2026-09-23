@@ -157,3 +157,21 @@ python3 -m http.server 8001 --bind 127.0.0.1
 - どちらも依存ライブラリなし（Node組み込みの `fetch` を使用）、APIキーはクラウド側の環境変数にのみ保持
 - 使用API: [OpenWeatherMap Current Weather Data](https://openweathermap.org/current)（`units=metric&lang=ja` で摂氏・日本語表示）
 - エラーハンドリング: `navigator.onLine` でオフライン判定、HTTPステータス（401/500=サーバー側キー設定不備、404=都市不明、その他=一般エラー）ごとにメッセージを出し分け、`try/catch/finally` で通信失敗時も検索ボタンを再度押せる状態に戻す
+
+## 学び
+
+- **外部APIとの非同期処理**: day1は同一オリジンのJSONを読むだけだったが、day2は外部サーバーへの `fetch` + `async/await` + `try/catch/finally` で、レスポンスのHTTPステータスごとに分岐するエラーハンドリングを実践
+- **APIキーはクライアントだけの構成では隠せない**: クエリパラメータかヘッダーかは本質ではなく、フロントエンドのJSはブラウザにそのまま配布されるので、鍵をブラウザ側に置く時点で誰でも見られる。秘密を隠すには「ブラウザに送らないサーバー側コード」（プロキシ/バックエンド）が必須と体感
+- **プロキシ/サーバーレス関数（GCP/AWS比較）**: 「代理でAPIを呼ぶだけの最小バックエンド」を両クラウドで実装。GCP Cloud FunctionsはCORSをコード側で書く一方、AWS LambdaはFunction URLのCORS設定に任せられる違いなど、同じ目的でもクラウドごとに設計が異なることを体験。環境変数はサーバー側コードでのみ効果があり、クライアントに配布されるコードに埋め込んでも意味がないことも理解
+- **クラウドのID管理の違い**: GCPはプロジェクト単位でシンプルにOwner権限がもらえる一方、AWSはroot/IAMユーザー/IAM Identity Centerと複数の認証方式があり、rootを避けてIAMユーザーで作業する必要性や、`aws login`による一時認証情報（長期アクセスキーを作らない）の使い方を学んだ
+- **Lambda Function URLの落とし穴**: 2025年10月以降、`NONE`認証の公開URLには`lambda:InvokeFunctionUrl`に加え`lambda:InvokeFunction`権限も別途必要になっており、片方だけだと403 Forbiddenになる。公式ドキュメントを確認して原因を特定し解決
+- **UI設計判断**: 自由入力は選択肢が見えず失敗しやすいので、選択肢が限定できる場面はプルダウンの方がUXが良いと判明。実装後にフィードバックを受けて直すサイクルも経験
+- **ターミナル/プロセスの基礎**: フォアグラウンド/バックグラウンドジョブとSIGHUPの関係、`kill`（PID指定）と`pkill`（名前パターン指定）の違い、SIGTERM（お願い）とSIGKILL（強制）の違いを整理
+
+## お片付け（2026-09-22）
+
+動作確認が終わり、GCP/AWSのクラウドリソースはもう使わないため削除済み。
+
+- GCP: `gcloud functions delete weatherProxy --region=asia-northeast1 --gen2` で関数削除（関数一覧0件、URLアクセスで404を確認）
+- AWS: Function URL・Lambda関数（`weatherProxy`）・実行用IAMロール（`weather-proxy-lambda-role`）を削除（URLアクセスで403、`get-role`で`NoSuchEntity`を確認）
+- リポジトリのコード（`day2/cloud-function/`、`day2/lambda-function/`）はそのまま残しており、`day2/README.md`のデプロイ手順で再デプロイすれば再現可能（URLは新しく発行し直しになる）

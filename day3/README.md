@@ -417,3 +417,13 @@ gcloud storage rm --recursive gs://day3-file-uploader-gcp
 - GCEインスタンス・ファイアウォールルール2件・サービスアカウント・バケット（中のテストオブジェクト含む）をすべて削除し、`list`系コマンドで0件になったことを確認済み
 - なお、動作確認中に見つけて削除した`default-allow-ssh`（デフォルトネットワークの全世界SSH許可ルール）は今回の後片付けとは別に恒久的に削除済みで、復元していない
 - リポジトリのコード（`day3/gcp/`）はそのまま残しており、本READMEのGCPセットアップ手順で再デプロイすれば再現可能（バケット名・GCEのパブリックIPは作り直しになる）
+
+## 番外: AWSアカウント全体の棚卸し（2026-09-23）
+
+day3の作業中に「せっかくなのでAWSアカウント全体をクリーンにしたい」となり、day3以外の古いリソースも点検・削除した（day3のスコープを超えるが、同じセッションで実施したためここに記録）。
+
+- 全17リージョンでEC2/EBS/Elastic IP/Lambda/RDS/Lightsail/Cloud9/S3を確認し、day3以外に残っていたものはゼロ件と確認
+- 2023年に作られ用途不明だったIAMロール2件（`getModalContent-role`、`AWSCloud9SSMAccessRole`とそのインスタンスプロファイル）を削除
+- 使わなくなったIAM Identity Center（AWS SSO）の管理者/閲覧者アクセス割り当て・許可セット・グループ・ユーザーを削除し、通常のIAMユーザー（`mtkhash-admin`）だけを使う運用に整理
+- AWSマネージド型KMSキー（`aws/cloud9`, `aws/lambda`, `aws/lightsail`）は仕様上削除不可と判明（無料なので実害なし）。サービスリンクロール（Organizations/SSO/Support/Trusted Advisorなど）はAWS標準機能に必須なため現状維持
+- GCP側でも同じセッションでCloud Storageの古いバケット（day2のCloud Functionsデプロイ時の残骸）を点検・削除。ただし現役の予算超過対策関数`stop-billing-func`（前日に個人で構築）とそのソースバケットは触らず維持
