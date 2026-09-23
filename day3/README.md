@@ -2,9 +2,12 @@
 
 ファイルをアップロードするとS3に保存され、公開URLが返ってくる小さなWebアプリ。サーバー（EC2）とミドルウェア（nginx）を自分で管理する感覚を掴むのが目的。
 
+day2のGCP/AWS比較と同じ発想で、GCP版（Compute Engine + nginx + Cloud Storage）も[day3/gcp/](gcp/)に用意している。詳細は本ファイル末尾の「GCP版（比較用）」を参照。
+
 ## ステータス
 
-動作確認済み（ブラウザ→nginx→Node.js→S3→公開URLの一連の流れをEC2上で確認）
+AWS版: 動作確認済み（ブラウザ→nginx→Node.js→S3→公開URLの一連の流れをEC2上で確認）
+GCP版: 動作確認済み（ブラウザ→nginx→Node.js→Cloud Storage→公開URLの一連の流れをGCE上で確認）
 
 ## 構成
 
@@ -234,3 +237,183 @@ sudo systemctl reload nginx
 
 - day2で作成したAWS IAMユーザー（`mtkhash-admin`）と`aws login`による認証をそのまま利用
 - リージョンはday2と揃えて `ap-northeast-1`（東京）を想定
+
+## GCP版（比較用）
+
+day2（GCP Cloud Functions / AWS Lambdaの比較）と同じ発想で、同じアプリをGCPでも構築し、AWSとの違いを体感する。アプリのロジックはほぼ共通で、[app/server.js](app/server.js)のS3呼び出し部分を[gcp/app/server.js](gcp/app/server.js)でCloud Storage呼び出しに差し替えただけ。
+
+**ステータス**: 動作確認済み（ブラウザ→nginx→Node.js→Cloud Storage→公開URLの一連の流れをGCE上で確認）
+
+### 構成
+
+```
+ブラウザ → nginx（リバースプロキシ, GCE上） → Node.jsアプリ（GCE上, 127.0.0.1:3000） → Cloud Storageにアップロード → 公開URLを返す
+```
+
+### ディレクトリ構成
+
+```
+day3/gcp/
+├── app/                          # Node.js（Express）アプリ本体（GCP版）
+│   ├── server.js                 # /upload でファイルを受け取りCloud Storageに保存
+│   ├── public/                   # フォームの静的ファイル（AWS版と共通）
+│   ├── environment.example       # 環境変数テンプレート
+│   └── package.json
+├── nginx/file-uploader.conf      # nginx設定（AWS版と内容は同じ、クラウド非依存）
+└── systemd/file-uploader.service # systemdユニット（GCEはユーザー名が固定でないため要置換）
+```
+
+### AWS版との対応
+
+| AWS | GCP | 役割 |
+|---|---|---|
+| EC2 | Compute Engine（GCE） | 仮想マシン本体 |
+| IAMロール＋インスタンスプロファイル | サービスアカウント | VMに紐付ける権限（GCPは1つの概念で完結し、AWSのような2段構えのラッパーが不要） |
+| セキュリティグループ | ファイアウォールルール | ネットワーク到達性の制御 |
+| S3バケットポリシー＋Block Public Access | Cloud StorageのIAMバインディング（`allUsers`に`objectViewer`） | オブジェクトの公開設定 |
+| キーペア（`.pem`）を事前作成し手動SSH | `gcloud compute ssh`（鍵の生成・登録を自動管理） | SSH接続 |
+
+### セットアップ手順
+
+前提: `gcloud auth login`済み、プロジェクトが設定済み（`gcloud config get-value project`で確認）。
+
+#### 1. Cloud Storageバケットを作成し、公開読み取りを設定
+
+```
+BUCKET_NAME=day3-file-uploader-gcp-<好きな接尾辞>
+REGION=asia-northeast1
+
+gcloud storage buckets create "gs://$BUCKET_NAME" \
+  --location="$REGION" \
+  --uniform-bucket-level-access
+
+# バケットレベルのIAMバインディングで公開読み取りを許可（オブジェクト単位のACLは使わない）
+gcloud storage buckets add-iam-policy-binding "gs://$BUCKET_NAME" \
+  --member=allUsers --role=roles/storage.objectViewer
+```
+
+#### 2. サービスアカウントを作成し、アップロード権限だけ付与
+
+```
+gcloud iam service-accounts create file-uploader-gce-sa \
+  --display-name="day3 file uploader"
+
+SA_EMAIL="file-uploader-gce-sa@$(gcloud config get-value project).iam.gserviceaccount.com"
+
+# プロジェクト全体ではなく、このバケットにだけ objectCreator を付与（最小権限）
+gcloud storage buckets add-iam-policy-binding "gs://$BUCKET_NAME" \
+  --member="serviceAccount:$SA_EMAIL" --role=roles/storage.objectCreator
+```
+
+#### 3. ファイアウォールルールを作成
+
+```
+gcloud compute firewall-rules create allow-file-uploader-http \
+  --allow=tcp:80 --source-ranges=0.0.0.0/0 --target-tags=file-uploader
+
+# デフォルトネットワークに"default-allow-ssh"が無い場合のみ、自分のIP限定で作成
+gcloud compute firewall-rules list --filter="name~ssh"
+gcloud compute firewall-rules create allow-file-uploader-ssh \
+  --allow=tcp:22 --source-ranges=<自分のグローバルIP>/32 --target-tags=file-uploader
+```
+
+#### 4. Compute Engineインスタンスを起動
+
+```
+gcloud compute instances create day3-file-uploader-gcp \
+  --zone=asia-northeast1-a \
+  --machine-type=e2-micro \
+  --image-family=debian-12 --image-project=debian-cloud \
+  --tags=file-uploader \
+  --service-account="$SA_EMAIL" \
+  --scopes=cloud-platform
+```
+
+`e2-micro`の無料枠は`us-west1`/`us-central1`/`us-east1`限定なので、東京（`asia-northeast1`）は課金対象（AWSのEC2と同様、日常使いの数時間なら数円〜十数円程度の想定）。
+
+#### 5. SSH接続してNode.js/nginxをインストール
+
+```
+gcloud compute ssh day3-file-uploader-gcp --zone=asia-northeast1-a
+
+# Debian 12の場合
+sudo apt-get update
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt-get install -y nodejs nginx
+```
+
+`gcloud compute ssh`は初回実行時にSSH鍵を自動生成してメタデータに登録してくれるため、AWSのようにキーペアを事前に手動作成する必要はない。ユーザー名も自動決定されるので、接続後に`whoami`で確認しておく（後述のsystemdユニットで使う）。
+
+#### 6. アプリ一式を転送
+
+```
+gcloud compute scp --recurse \
+  day3/gcp/app/* day3/gcp/nginx/file-uploader.conf day3/gcp/systemd/file-uploader.service \
+  day3-file-uploader-gcp:~/file-uploader --zone=asia-northeast1-a
+```
+
+#### 7. 環境変数ファイルを作成
+
+```
+# GCE上で
+cd ~/file-uploader
+rm -rf node_modules && npm install --omit=dev
+cp environment.example environment
+nano environment   # BUCKET_NAME を実際のバケット名に書き換え
+```
+
+#### 8. systemd常駐化・nginx設定
+
+```
+# file-uploader.service の YOUR_USERNAME を whoami の結果に置換してから
+sudo cp ~/file-uploader/file-uploader.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now file-uploader
+sudo systemctl status file-uploader
+
+sudo cp ~/file-uploader/file-uploader.conf /etc/nginx/conf.d/
+sudo nginx -t
+sudo systemctl enable --now nginx
+sudo systemctl reload nginx
+```
+
+#### 9. 動作確認
+
+```
+gcloud compute instances describe day3-file-uploader-gcp --zone=asia-northeast1-a \
+  --format='get(networkInterfaces[0].accessConfigs[0].natIP)'
+```
+
+表示されたIPにブラウザでアクセスし、AWS版と同様にアップロード→公開URL確認を行う。
+
+### 学び（AWSとの違い）
+
+実際に手を動かして、想定外だった点も含めてAWSとの違いを記録する。
+
+1. **GCPのデフォルトネットワークは、最初からSSHを全世界に公開している**
+   `default-allow-ssh`という名前のファイアウォールルールが、何もしなくても`0.0.0.0/0`に対してtcp:22を許可した状態で存在していた。AWSはセキュリティグループを都度自分で作る必要があった（何もしなければ何も空いていない）のに対し、GCPは「作ってある前提」からスタートする設計思想の違いを体感した。今回は削除して自分のIP限定のルールに置き換えた
+2. **GCPのファイアウォールルールは"許可の合算"方式**
+   タグ限定で厳しめのルールを追加しても、タグ指定なしの緩いルールが別に存在していれば、緩い方が生きたまま合算されて適用される（AWS的な「明示的Denyが常に勝つ」ような優先順位の概念とは異なる）。緩いルールは個別に消さない限り効き続ける
+3. **サービスアカウントは「役割＋装着」がロール1つで完結する**
+   AWSは「信頼ポリシー」「権限ポリシー」「インスタンスプロファイル」の3点セットだったが、GCPは「サービスアカウントを作る」→「そのアカウントに直接ロールを付与する」→「VM作成時に指定する」の1本道。概念数が少ない分シンプルだが、裏側でやっていること（VMに紐付いた実行主体に、必要な権限だけ与える）は同じ
+4. **GCE内のgcloudは、VMにアタッチしたサービスアカウントとして動く**
+   VM上で`gcloud compute instances describe`を実行したところ`compute.instances.get`権限がなく失敗した。これはバグではなく、サービスアカウントに`storage.objectCreator`しか与えていなかったため。ローカルのMacで実行した同じコマンドは自分のGoogleアカウント（Owner権限）で動くため成功した。「今どの主体（identity）で実行されているか」を意識する必要がある、という点はAWSのIAMロールにも共通する
+5. **Debianのnginxパッケージには、競合するデフォルトサイトが最初から有効化されている**
+   `/etc/nginx/sites-enabled/default`が`listen 80 default_server;`を持っており、`conf.d/`に自分の設定を置いただけでは上書きされず、「Welcome to nginx!」が表示され続けた。`sites-enabled/default`のシンボリックリンクを削除して初めて自分の設定が有効になった。Amazon Linuxのnginxにはこの機構がなく、`conf.d/`に置くだけで良かったので、同じnginxでもディストリビューション・パッケージングの流儀の違いに気づけた
+6. **SSH鍵の運用はGCPの方が手間が少ない**
+   AWSはコンソールでキーペアを事前作成し`.pem`ファイルを自分で管理する必要があったが、GCPは`gcloud compute ssh`が初回接続時に鍵を自動生成・登録してくれるため、キーペアの作成・ダウンロード・権限設定（`chmod 400`）といった手順が丸ごと不要だった
+
+### 片付け（2026-09-23）
+
+動作確認が終わり、課金対象・公開状態のリソースはもう使わないため削除済み（AWS版と同じ「確認後は消す」方針）。
+
+```
+gcloud compute instances delete day3-file-uploader-gcp --zone=asia-northeast1-a --quiet
+gcloud compute firewall-rules delete allow-file-uploader-http allow-file-uploader-ssh --quiet
+gcloud iam service-accounts delete file-uploader-gce-sa@<project>.iam.gserviceaccount.com --quiet
+gcloud storage rm --recursive gs://day3-file-uploader-gcp
+```
+
+- GCEインスタンス・ファイアウォールルール2件・サービスアカウント・バケット（中のテストオブジェクト含む）をすべて削除し、`list`系コマンドで0件になったことを確認済み
+- なお、動作確認中に見つけて削除した`default-allow-ssh`（デフォルトネットワークの全世界SSH許可ルール）は今回の後片付けとは別に恒久的に削除済みで、復元していない
+- リポジトリのコード（`day3/gcp/`）はそのまま残しており、本READMEのGCPセットアップ手順で再デプロイすれば再現可能（バケット名・GCEのパブリックIPは作り直しになる）

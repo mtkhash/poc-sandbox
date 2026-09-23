@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ミニファイルアップローダー（GCP版）</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main>
+    <h1>ミニファイルアップローダー（GCP版）</h1>
+    <p>ファイルを選んでアップロードすると、Cloud Storageに保存され公開URLが表示されます。</p>
+
+    <form id="upload-form">
+      <input type="file" id="file-input" name="file" required />
+      <button type="submit">アップロード</button>
+    </form>
+
+    <div id="status" role="status"></div>
+    <div id="result"></div>
+  </main>
+
+  <script>
+    const form = document.getElementById("upload-form");
+    const statusEl = document.getElementById("status");
+    const resultEl = document.getElementById("result");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fileInput = document.getElementById("file-input");
+      if (!fileInput.files[0]) return;
+
+      statusEl.textContent = "アップロード中…";
+      resultEl.innerHTML = "";
+
+      const formData = new FormData();
+      formData.append("file", fileInput.files[0]);
+
+      try {
+        const res = await fetch("/upload", { method: "POST", body: formData });
+        const data = await res.json();
+
+        if (!res.ok) {
+          statusEl.textContent = data.error || "アップロードに失敗しました";
+          return;
+        }
+
+        statusEl.textContent = "アップロード完了";
+        resultEl.innerHTML = `<a href="${data.url}" target="_blank" rel="noopener">${data.url}</a>`;
+      } catch (err) {
+        statusEl.textContent = "通信エラーが発生しました";
+      }
+    });
+  </script>
+</body>
+</html>

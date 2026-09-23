@@ -1,0 +1,15 @@
+{
+  "name": "day3-file-uploader-gcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GCE + nginx + Cloud Storage のミニファイルアップローダー（AWS版の比較用）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@google-cloud/storage": "^7.14.0",
+    "express": "^4.21.0",
+    "multer": "^1.4.5-lts.1"
+  }
+}
