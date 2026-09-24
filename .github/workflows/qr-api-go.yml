@@ -1,0 +1,100 @@
+name: qr-api-go
+
+# day4/app-go（またはこのワークフロー自体）に変更があった時だけ動かす
+on:
+  push:
+    branches: [main]
+    paths:
+      - "day4/app-go/**"
+      - ".github/workflows/qr-api-go.yml"
+  pull_request:
+    paths:
+      - "day4/app-go/**"
+      - ".github/workflows/qr-api-go.yml"
+  # Actionsタブから手動実行もできるようにする
+  workflow_dispatch:
+
+# 同じブランチで連続pushした時は古い実行をキャンセルする
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_DIR: day4/app-go
+  # GHCRのイメージ名（小文字である必要がある）
+  IMAGE: ghcr.io/${{ github.repository_owner }}/qr-api
+
+jobs:
+  # ===== ジョブ1: lint と test =====
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ env.APP_DIR }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ env.APP_DIR }}/go.mod
+          cache-dependency-path: ${{ env.APP_DIR }}/go.sum
+
+      # gofmtで整形されていないファイルがあれば失敗させる
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+
+      - name: go vet
+        run: go vet ./...
+
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.13
+          working-directory: ${{ env.APP_DIR }}
+
+      - name: go test
+        run: go test -v -race ./...
+
+  # ===== ジョブ2: イメージのビルドとGHCRへのpush =====
+  build:
+    # testが成功した時だけ動く
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # GHCRへpushするための権限（GITHUB_TOKENに付与される）
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      # PRではpushしないのでログインも不要
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # タグを決める: コミットSHA（sha-xxxxxxx）と、mainならlatest
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ env.APP_DIR }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # GitHub Actionsのキャッシュにレイヤーを保存し、次回のビルドを速くする
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

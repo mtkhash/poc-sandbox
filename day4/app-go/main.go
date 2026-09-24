@@ -53,12 +53,8 @@ func handleQR(w http.ResponseWriter, r *http.Request) {
 	w.Write(png)
 }
 
-func main() {
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "3000"
-	}
-
+// ルーティングを組み立てる。テストからもサーバーを起動せずに呼べるよう main から分けている
+func newMux() *http.ServeMux {
 	static, err := fs.Sub(publicFS, "public")
 	if err != nil {
 		log.Fatal(err)
@@ -67,9 +63,17 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /qr", handleQR)
 	mux.Handle("GET /", http.FileServerFS(static))
+	return mux
+}
+
+func main() {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
 
 	// コンテナの外（ホスト）からアクセスできるよう、全インターフェースで待ち受ける
-	server := &http.Server{Addr: "0.0.0.0:" + port, Handler: mux}
+	server := &http.Server{Addr: "0.0.0.0:" + port, Handler: newMux()}
 
 	// SIGINT（Ctrl+C）/ SIGTERM（docker stop）を受け取るとctxがキャンセルされる
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
