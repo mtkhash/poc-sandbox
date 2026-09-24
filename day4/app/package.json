@@ -1,0 +1,14 @@
+{
+  "name": "day4-qr-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "テキスト/URLからQRコード画像を返すAPI（Docker学習用）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "qrcode": "^1.5.4"
+  }
+}

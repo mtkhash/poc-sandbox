@@ -19,7 +19,11 @@
 | day1 | 101projects 進捗トラッカー | 完了 |
 | day2 | 天気アプリ（外部API連携） | 完了 |
 | day3 | ミニファイルアップローダー（EC2 + nginx + S3） | 完了 |
-| day4 | QRコード生成API（Docker基礎） | 計画中 |
+| day4 | QRコード生成API（Docker基礎） | 完了 |
+
+## day4メモ
+
+QRコード生成API（Express）を**Dockerでコンテナ化**。Dockerfile・レイヤーキャッシュ・ポート公開（`-p`と`-e PORT`の関係）・環境変数の上書きを体験し、PID 1でCtrl+C/`docker stop`が効かない問題を終了処理（graceful shutdown）で解決（`docker stop` 10.2秒→0.2秒）。イメージサイズ173MB（day5のGo版と比較予定）。詳細は [day4/README.md](day4/README.md) 参照。
 
 ## day3メモ
 

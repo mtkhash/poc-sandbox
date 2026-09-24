@@ -1,0 +1,7 @@
+# ホスト（macOS）でinstallしたものはコンテナ内でnpm ciし直すので送らない
+node_modules
+npm-debug.log
+.git
+.gitignore
+Dockerfile
+.dockerignore
