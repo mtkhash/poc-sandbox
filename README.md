@@ -74,6 +74,20 @@ day1の進捗トラッカー（localStorage版）を発展させる案。節目�
 - **GitHubのセキュリティ機能**: secret scanning（トークン等のコミット検知）、CodeQL（コードの静的解析）。privateリポジトリでは有料プランが必要な機能があるので利用条件を確認してから
 - **依存の棚卸し**: 更新が止まっているライブラリ（例: QR生成の`skip2/go-qrcode`は2020年から更新なし）の見直し、GHCRに溜まる古いイメージの削除（保持ルール）、手元の認証情報の整理（`docker login ghcr.io`に使ったgh CLIトークンや、追加した`read:packages`スコープ）
 
-公開サイトができた後に試したい計測系の案。
+公開サイトができた後に試したい計測・監視系の案。組み込み（SDK・エージェント・構築）まで毎回やらなくても、各ツールのGUI（Grafana / Kibana / Sentry / CloudWatch / Cloud Loggingなど）でログを検索・絞り込み、ダッシュボードやアラートを作る「使い方」だけを1日で触ってみるのも十分学習になる。デモ環境やサンプルデータ（`grafana/otel-lgtm`・Kibanaのサンプルデータ・Sentryのデモプロジェクト・各クラウドに既にあるday2〜day5のログ）を使えば準備も軽い。
 
 - **Google Analytics（GA4）導入**: 計測タグ（gtag.js）を埋め込み、ページビューやカスタムイベント（例: QR生成ボタンのクリック、短縮URLのアクセス）を計測してみる。実際にアクセスがある公開URLが必要なので、day6のReactフロントを公開した後や、URL短縮サービスを作る時に組み合わせると良さそう。SPAでのページ遷移計測やCookie同意まわりも合わせて学べる
+- **Sentry導入（エラー監視）**: フロント（React）とAPI（Go/Node.js）にSentry SDKを組み込み、本番で起きた例外をスタックトレース・発生環境・直前の操作（breadcrumbs）付きで収集・通知させる。GAが「ユーザーが何をしたか」の計測なのに対し、Sentryは「何が壊れたか」の検知という役割の違いを整理する。ソースマップのアップロード（ビルド後のminifyされたJSを元のコードに対応付ける）をGitHub Actionsに組み込む、リリース（コミット）ごとのエラー追跡、パフォーマンス監視（トレース）も合わせて試す。無料枠（Developerプラン）で足りるかも確認。day5でクラウドにデプロイした後、day6のReactフロントと組み合わせると良さそう
+- **OpenTelemetry + LGTMスタック（オブザーバビリティ）**: アプリにOpenTelemetry（OTel）のSDKを組み込み、ログ・メトリクス・トレースをベンダー非依存の形式で出力する。受け側はGrafanaのLGTMスタック（Loki=ログ、Grafana=可視化、Tempo=トレース、Mimir/Prometheus=メトリクス）で、`grafana/otel-lgtm`イメージを使えばDocker Compose一発で手元に立てられる。フロント→API→DBのように複数サービスをまたぐリクエストを1本のトレースで追えることを体験し、ログにtrace IDを載せてトレースからログへ飛ぶ流れも試す。OTel Collectorを間に挟めば、アプリ側のコードを変えずに送り先（LGTM・Elastic・Sentry・各クラウドの監視サービスなど）を差し替えられる点も確認する
+- **Elastic Stack（比較対象）**: Elasticsearch + Kibana（+ Elastic APM / OTel経由の取り込み）で同じデータを可視化し、LGTMと比較する。Elasticは全文検索インデックスでログを自由に検索・集計できるのが強みでリソースを多く使い、Lokiはラベルだけをインデックスして軽く安くする設計、という思想の違いを整理する。ElasticsearchはメモリをGB単位で使うので、手元のマシンで動くか・無料で使える範囲（ライセンス）も確認してから
+- **監視ツールの比較・整理**: Sentry（エラー監視・SaaS）、LGTM（OSSでセルフホスト、Grafana Cloudの無料枠もあり）、Elastic、クラウド標準（AWS CloudWatch / X-Ray、GCP Cloud Logging / Cloud Trace）の役割の重なりと違いを表にまとめる。day5でFargate / Cloud Runにデプロイしたアプリのログ・メトリクスがクラウド標準の監視にどう出ているかを最初に見ておくと、「何が足りないから入れるのか」を比較しやすい。いきなり全部を入れず、OTelで計測を1回書いて送り先を切り替えながら比べるのが効率的
+- **Linuxのログの基礎**: 監視ツールに送る前の「ログが元々どこにどう出ているか」を押さえる。`/var/log`配下（`syslog`/`messages`、`auth.log`、nginxの`access.log`/`error.log`）、systemdの`journalctl`（`-u <サービス>`・`-f`・`--since`・`-p err`での絞り込み）、カーネルの`dmesg`、`tail -f`・`less`・`grep`・`awk`での調査、`logrotate`によるローテーションと保持期間。アプリ側では標準出力/標準エラー（stdout/stderr）の使い分け、ログレベル、構造化ログ（JSON）にする理由（LokiやElasticで検索・集計しやすくなる）。コンテナでは「ファイルではなくstdoutに出す」のが基本で、`docker logs`がそれを拾う仕組み（ロギングドライバ）、Fargate/Cloud Runでは同じstdoutがCloudWatch Logs/Cloud Loggingに流れることをつなげて理解する。day3のEC2/GCE（nginx）、day4のコンテナ（graceful shutdownのログ）が題材に使える。上記の監視ツールより先にやると、ツールが裏で何を集めているかが分かりやすい
+
+定期実行・バッチ処理の案。
+
+- **cron / バッチ処理**: まずLinuxの`cron`（`crontab -e`、`* * * * *`の書式、実行ユーザー・環境変数・PATHが対話シェルと違う落とし穴、出力の行き先）と、その後継のsystemdタイマー（`.timer`ユニット、`journalctl`でログ確認、取りこぼした実行の`Persistent=`）を比較する。次にクラウドのマネージドな定期実行（GCP Cloud Scheduler + Cloud Run Jobs、AWS EventBridge Scheduler + ECSスケジュールタスク/Lambda）、GitHub Actionsの`schedule`トリガーも試す。バッチ特有の設計として、冪等性（2回走っても壊れない）、失敗時のリトライ、前回の実行が終わる前に次が始まる多重起動の防止、タイムゾーン（cronやクラウドはUTC基準が多い）、失敗の検知（上記の監視・アラートと組み合わせる）を押さえる。題材は、URL短縮サービスの期限切れリンク削除、GHCRの古いイメージ削除、day1トラッカーの日次集計など
+
+テスト・CIを広げる案。
+
+- **E2Eテスト**: Playwright（比較対象としてCypress）で、ブラウザを実際に動かしてフロント→API→DBまで通しで確認する。Docker Composeで環境をまるごと立ててテストし、GitHub ActionsのCIにも組み込む。失敗時のスクリーンショット・動画・トレースをCIの成果物（artifact）として残す、不安定なテスト（flaky test）の原因と対策（固定の`sleep`ではなく要素の出現を待つ）、ユニット/結合/E2Eのテストピラミッドでの役割分担も整理する。day6のReactフロントができた後が題材として自然
+- **GitHub Actions以外のCIツール**: GitLab CI/CD、CircleCI、クラウド標準（GCP Cloud Build、AWS CodeBuild/CodePipeline）、セルフホストの定番Jenkinsなどで、day4と同じパイプライン（lint/test → build → レジストリへpush）を組んで比較する。設定ファイルの書き方、実行環境（ホスト型ランナー/セルフホストランナー）、キャッシュ、シークレット管理、クラウドへの認証（GitHub ActionsのOIDC連携との比較）、料金・無料枠の違いを表にまとめる
