@@ -63,6 +63,17 @@ day1の進捗トラッカー（localStorage版）を発展させる案。節目�
 
 - **Docker Compose**: 複数のコンテナ（例: API + DB、フロント + API、nginx + API）を1つの`compose.yaml`で定義し、`docker compose up`でまとめて起動する。day4まではコンテナ1つだけなので出番がなかった。day6のReact（フロント+API）か、URL短縮サービス（API + PostgreSQL/Redis）で使うのが自然
 
+セキュリティ・依存関係の管理にまとめて時間を取ってやりたい案。day4でCI、day5でデプロイの流れができた後（パイプラインに組み込める状態）にやると効果を実感しやすい。
+
+- **Dependabot（バージョン更新）**: `.github/dependabot.yml` で、GitHub Actions（`actions/checkout@v7`など）、Goモジュール（`day4/app-go`）、npm（`day3/app`・`day4/app`）、Dockerfileのベースイメージ（`node:24-alpine`・`golang:1.27-alpine`・`alpine:3.24`）の更新PRを自動で作らせる。PRにCIが走るので、更新しても壊れないかを確認してからマージする流れも体験できる
+- **Dependabotアラート / セキュリティアップデート**: 既知の脆弱性がある依存を検知してアラート・修正PRを出す仕組み。バージョン更新との違いを整理する
+- **コンテナイメージの脆弱性スキャン**: Docker Scout（`docker build`の出力で案内されていた`docker scout quickview`）やTrivyをCIに組み込み、脆弱性があればCIを失敗させる。Node.js版（Alpine+Node.js）とGo版（scratch）で検出数を比較すると、day4のイメージサイズ比較と同じく「中身が少ないほど攻撃対象も少ない」ことを数字で確認できる
+- **言語ごとの脆弱性チェック**: Goは`govulncheck`（実際に呼んでいるコードに脆弱性があるかまで判定する）、npmは`npm audit`
+- **Actionsのハードニング**: Actionsをタグ（`@v7`）ではなくコミットSHAで固定する（タグの付け替えによるサプライチェーン攻撃対策。Dependabotで更新を追従できる）、`permissions`を最小にする（day4のワークフローではジョブごとに設定済み）、`runs-on`のバージョン固定（`ubuntu-latest`はUbuntu 26へ移行予定と予告が出ていた）
+- **SBOM / provenance（来歴証明）**: `docker/build-push-action`の`sbom`・`provenance`オプションで、イメージに「何が入っているか」「どこでどうビルドされたか」を添付する
+- **GitHubのセキュリティ機能**: secret scanning（トークン等のコミット検知）、CodeQL（コードの静的解析）。privateリポジトリでは有料プランが必要な機能があるので利用条件を確認してから
+- **依存の棚卸し**: 更新が止まっているライブラリ（例: QR生成の`skip2/go-qrcode`は2020年から更新なし）の見直し、GHCRに溜まる古いイメージの削除（保持ルール）、手元の認証情報の整理（`docker login ghcr.io`に使ったgh CLIトークンや、追加した`read:packages`スコープ）
+
 公開サイトができた後に試したい計測系の案。
 
 - **Google Analytics（GA4）導入**: 計測タグ（gtag.js）を埋め込み、ページビューやカスタムイベント（例: QR生成ボタンのクリック、短縮URLのアクセス）を計測してみる。実際にアクセスがある公開URLが必要なので、day6のReactフロントを公開した後や、URL短縮サービスを作る時に組み合わせると良さそう。SPAでのページ遷移計測やCookie同意まわりも合わせて学べる
