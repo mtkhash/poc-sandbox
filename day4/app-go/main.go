@@ -28,7 +28,10 @@ var publicFS embed.FS
 func writeError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]string{"error": message})
+	// ヘッダー送信後なのでステータスは変えられない。失敗（クライアント切断など）はログに残す
+	if err := json.NewEncoder(w).Encode(map[string]string{"error": message}); err != nil {
+		log.Println(err)
+	}
 }
 
 // GET /qr?text=... → QRコードのPNG画像を返す
@@ -50,7 +53,9 @@ func handleQR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
-	w.Write(png)
+	if _, err := w.Write(png); err != nil {
+		log.Println(err)
+	}
 }
 
 // ルーティングを組み立てる。テストからもサーバーを起動せずに呼べるよう main から分けている
