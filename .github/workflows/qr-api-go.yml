@@ -92,6 +92,8 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: ${{ env.APP_DIR }}
+          # amd64（CIランナー/一般的なサーバー）とarm64（Apple Silicon/Graviton）の両方を作り、1つのタグにまとめる
+          platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

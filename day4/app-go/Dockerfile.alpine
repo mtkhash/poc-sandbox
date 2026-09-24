@@ -2,7 +2,12 @@
 # ビルドステージは Dockerfile と同じ。違うのは実行用ステージのベースイメージだけ
 
 # ===== ステージ1: ビルド用 =====
-FROM golang:1.27-alpine AS build
+# --platform=$BUILDPLATFORM: ビルド自体はビルドするマシン（CIならamd64）のCPUで動かす。
+# 別アーキテクチャ用の実行ファイルはGoのクロスコンパイルで作るので、エミュレーションが不要で速い
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+
+# docker buildx が --platform の指定に応じて自動でセットする（例: linux / arm64）
+ARG TARGETOS TARGETARCH
 
 WORKDIR /src
 
@@ -11,7 +16,7 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /qr-api .
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /qr-api .
 
 # ===== ステージ2: 実行用（scratchではなくAlpine） =====
 FROM alpine:3.24
