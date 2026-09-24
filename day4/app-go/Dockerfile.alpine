@@ -1,0 +1,27 @@
+# Node.js版（node:24-alpine = Alpine 3.24）とOS部分をそろえて、言語による差だけを比較するための版
+# ビルドステージは Dockerfile と同じ。違うのは実行用ステージのベースイメージだけ
+
+# ===== ステージ1: ビルド用 =====
+FROM golang:1.27-alpine AS build
+
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /qr-api .
+
+# ===== ステージ2: 実行用（scratchではなくAlpine） =====
+FROM alpine:3.24
+
+COPY --from=build /qr-api /qr-api
+
+ENV PORT=3000
+EXPOSE 3000
+
+# Alpineには/etc/passwdがあるので、nobodyユーザーを名前で指定できる
+USER nobody
+
+ENTRYPOINT ["/qr-api"]

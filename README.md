@@ -19,11 +19,11 @@
 | day1 | 101projects 進捗トラッカー | 完了 |
 | day2 | 天気アプリ（外部API連携） | 完了 |
 | day3 | ミニファイルアップローダー（EC2 + nginx + S3） | 完了 |
-| day4 | QRコード生成API（Docker基礎） | 完了 |
+| day4 | QRコード生成API（Docker基礎 + Go版） | 完了 |
 
 ## day4メモ
 
-QRコード生成API（Express）を**Dockerでコンテナ化**。Dockerfile・レイヤーキャッシュ・ポート公開（`-p`と`-e PORT`の関係）・環境変数の上書きを体験し、PID 1でCtrl+C/`docker stop`が効かない問題を終了処理（graceful shutdown）で解決（`docker stop` 10.2秒→0.2秒）。イメージサイズ173MB（day5のGo版と比較予定）。詳細は [day4/README.md](day4/README.md) 参照。
+QRコード生成API（Express）を**Dockerでコンテナ化**。Dockerfile・レイヤーキャッシュ・ポート公開（`-p`と`-e PORT`の関係）・環境変数の上書きを体験し、PID 1でCtrl+C/`docker stop`が効かない問題を終了処理（graceful shutdown）で解決（`docker stop` 10.2秒→0.2秒）。続けて同じアプリをGoで書き直し、マルチステージビルドでイメージサイズを比較（Node.js版173MB → Go版はscratchで6.55MB、Node.js版と同じAlpineにそろえても15.2MB）。詳細は [day4/README.md](day4/README.md) 参照。
 
 ## day3メモ
 
@@ -33,24 +33,23 @@ QRコード生成API（Express）を**Dockerでコンテナ化**。Dockerfile・
 
 OpenWeatherMap APIを叩く天気アプリ。APIキーをブラウザに持たせないよう、GCP Cloud FunctionsとAWS Lambdaの両方でプロキシを実装・比較。詳細は [day2/README.md](day2/README.md) 参照。
 
-## 今後のロードマップ（day4〜day9予定）
+## 今後のロードマップ（day4〜day8予定）
 
 day3までのアプリ単体の学習から、コンテナ・CI/CD・IaCといったインフラ寄りの技術に軸足を移す。day4で作るQRコード生成アプリを土台に、同じ成果物を一本のパイプラインで育てていく（day数が増えるほど「以前手動でやったことをコード化する」対比学習ができる設計）。
 
 | Day | テーマ | 内容 |
 |---|---|---|
-| day4 | Docker / Linuxコンテナ基礎 | QRコード生成API（Node.js）をコンテナ化 |
-| day5 | Go言語 | day4のアプリをGoで書き直し、マルチステージビルドでイメージサイズをNode.js版と比較 |
-| day6 | GitHub Actions | day5のGo版アプリにCI（lint/test/build、レジストリへのpush）を構築 |
-| day7 | Fargate | day6でビルドしたイメージをECS Fargateにデプロイ（day3のEC2手動運用との対比） |
-| day8 | Terraform | day7のFargate環境をコード化し、`terraform apply`で再現できるようにする（手動構築 vs IaCの対比） |
-| day9 | React | QRアプリ（またはday1のトラッカー）のフロントエンドをReactで構築 |
+| day4 | Docker / Linuxコンテナ基礎 + Go言語 | QRコード生成API（Node.js）をコンテナ化し、同日中にGoで書き直してマルチステージビルドでイメージサイズを比較 |
+| day5 | GitHub Actions | day4のGo版アプリにCI（lint/test/build、レジストリへのpush）を構築 |
+| day6 | Fargate | day5でビルドしたイメージをECS Fargateにデプロイ（day3のEC2手動運用との対比） |
+| day7 | Terraform | day6のFargate環境をコード化し、`terraform apply`で再現できるようにする（手動構築 vs IaCの対比） |
+| day8 | React | QRアプリ（またはday1のトラッカー）のフロントエンドをReactで構築 |
 
-具体的な内容は各dayの着手時に対話で詰める。ここは大枠の予定であり、進めながら変更してよい。
+当初day5に予定していたGo言語をday4で前倒し実施したため、day5以降は1日ずつ前倒しにした（2026-09-24）。具体的な内容は各dayの着手時に対話で詰める。ここは大枠の予定であり、進めながら変更してよい。
 
 ## 今後のアイデアメモ
 
-day9以降、上記のパイプラインが一段落した後に、また別の技術を試す時の題材として温存しているアプリ案。
+day8以降、上記のパイプラインが一段落した後に、また別の技術を試す時の題材として温存しているアプリ案。
 
 - **URL短縮サービス**: 長いURLを渡すと短いコードを発行し、アクセスするとリダイレクトする。これまでのプロジェクトで未経験の「永続化（DB/KVストア）」を扱う題材として良さそう
 - **簡易メモ/掲示板API**: CRUD（作成・一覧・削除）の練習になる汎用的な構成。どのフレームワーク学習にも使い回しやすい
@@ -63,4 +62,4 @@ day1の進捗トラッカー（localStorage版）を発展させる案。節目�
 
 公開サイトができた後に試したい計測系の案。
 
-- **Google Analytics（GA4）導入**: 計測タグ（gtag.js）を埋め込み、ページビューやカスタムイベント（例: QR生成ボタンのクリック、短縮URLのアクセス）を計測してみる。実際にアクセスがある公開URLが必要なので、day9のReactフロントを公開した後や、URL短縮サービスを作る時に組み合わせると良さそう。SPAでのページ遷移計測やCookie同意まわりも合わせて学べる
+- **Google Analytics（GA4）導入**: 計測タグ（gtag.js）を埋め込み、ページビューやカスタムイベント（例: QR生成ボタンのクリック、短縮URLのアクセス）を計測してみる。実際にアクセスがある公開URLが必要なので、day8のReactフロントを公開した後や、URL短縮サービスを作る時に組み合わせると良さそう。SPAでのページ遷移計測やCookie同意まわりも合わせて学べる
