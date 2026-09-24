@@ -20,6 +20,7 @@
 | day2 | 天気アプリ（外部API連携） | 完了 |
 | day3 | ミニファイルアップローダー（EC2 + nginx + S3） | 完了 |
 | day4 | QRコード生成API（Docker基礎 + Go版 + GitHub Actions） | 完了 |
+| day5 | コンテナのクラウド実行（ECS Fargate / Cloud Run）+ Terraform | 計画中 |
 
 ## day4メモ
 
@@ -40,7 +41,7 @@ day3までのアプリ単体の学習から、コンテナ・CI/CD・IaCとい�
 | Day | テーマ | 内容 |
 |---|---|---|
 | day4 | Docker / Linuxコンテナ基礎 + Go言語 + GitHub Actions | QRコード生成API（Node.js）をコンテナ化し、同日中にGoで書き直してマルチステージビルドでイメージサイズを比較。さらにGo版にCI（lint/test/build、GHCRへのpush）を構築 |
-| day5 | コンテナのクラウド実行 + Terraform | day4のGo版イメージを各クラウドのレジストリ（AWS ECR / GCP Artifact Registry）にpushし、AWS ECS Fargate と GCP Cloud Run にデプロイ（day3のEC2/GCE手動運用との対比）。環境はTerraformでコード化し、`terraform apply`で再現できるようにする |
+| day5 | コンテナのクラウド実行 + Terraform | day4のGo版イメージを各クラウドのレジストリ（AWS ECR / GCP Artifact Registry）にpushし、AWS ECS Fargate と GCP Cloud Run にデプロイ（day3のEC2/GCE手動運用との対比）。まず手動（コンソール/CLI）で構築・確認・削除してから、同じ環境をTerraformでコード化し`terraform apply`で再現する（最初からTerraformは使わない）。詳細は [day5/README.md](day5/README.md) |
 | day6 | React（+ Docker Compose候補） | QRアプリ（またはday1のトラッカー）のフロントエンドをReactで構築。フロント+APIをDocker Composeでまとめて起動する案も |
 
 当初day5に予定していたGo言語、day6に予定していたGitHub Actionsをday4で前倒し実施したため、day5以降は2日分前倒しにし、さらにFargateとTerraformを同じday5にまとめた（2026-09-24）。具体的な内容は各dayの着手時に対話で詰める。ここは大枠の予定であり、進めながら変更してよい。
