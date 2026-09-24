@@ -109,14 +109,13 @@ http://localhost:3000 を開く。APIを直接叩く場合は `curl "localhost:3
 ## スコープ外（今回はやらないこと）
 
 - 認証・永続化（DBは使わない。まずはコンテナ化そのものに集中する）
-- クラウドへのデプロイ（day5のFargateで扱う予定）
+- クラウドへのデプロイ（day5のFargate / Cloud Runで扱う予定）
 
 ## 今後の発展（day5以降の予定）
 
-このQRアプリ（Go版）とCIを土台に、day5以降で同じアプリを育てていく計画。当初day5予定だったGo言語、day6予定だったGitHub Actionsをday4で実施したため、以降は2日分前倒し。
+このQRアプリ（Go版）とCIを土台に、day5以降で同じアプリを育てていく計画。当初day5予定だったGo言語、day6予定だったGitHub Actionsをday4で実施したため、以降は2日分前倒しにし、FargateとTerraformはday5にまとめた。
 
-- **day5（Fargate）**: CIでGHCRにpushしたイメージをECS Fargateにデプロイ（amd64/arm64のどちらでも選べる。ECR+OIDC連携もここで検討）
-- **day6（Terraform）**: day5のFargate環境をコード化し、`terraform apply`で再現できるようにする
+- **day5（コンテナのクラウド実行 + Terraform）**: Go版イメージを AWS ECR / GCP Artifact Registry にpushし、AWS ECS Fargate と GCP Cloud Run にデプロイ（amd64/arm64のどちらでも選べる）。GitHub Actionsからのレジストリ認証はOIDC連携（AWS IAMロール / GCP Workload Identity連携）で静的キーを使わない構成を検討。環境はTerraformでコード化
 
 ## 前提
 
