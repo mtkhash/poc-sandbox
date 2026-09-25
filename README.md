@@ -20,7 +20,7 @@
 | day2 | 天気アプリ（外部API連携） | 完了 |
 | day3 | ミニファイルアップローダー（EC2 + nginx + S3） | 完了 |
 | day4 | QRコード生成API（Docker基礎 + Go版 + GitHub Actions） | 完了 |
-| day5 | コンテナのクラウド実行（ECS Fargate / Cloud Run）+ Terraform | 計画中 |
+| day5 | コンテナのクラウド実行（ECS Fargate / Cloud Run）+ Terraform | 進行中 |
 
 ## day4メモ
 
