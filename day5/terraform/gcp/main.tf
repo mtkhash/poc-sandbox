@@ -45,6 +45,9 @@ resource "google_cloud_run_v2_service" "qr_api" {
           memory = "512Mi"
         }
         startup_cpu_boost = true
+        # リクエストを処理していない間はCPUを絞る＝リクエストベース課金（gcloud run deployの既定）
+        # 書かないとTerraformではfalse（CPU常時割り当て＝インスタンスベース課金、メモリ512Mi以上必須）になる
+        cpu_idle = true
       }
     }
   }

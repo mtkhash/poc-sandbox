@@ -4,7 +4,7 @@ day4で作ったQRコード生成API（Go版）のコンテナイメージを、
 
 ## ステータス
 
-進行中（2026-09-25 着手）: 事前に決める事項を確定。GCP Cloud Run・AWS ECS Fargateとも手動で構築・動作確認・削除まで完了。Terraformでのコード化はGCPの `apply` と動作確認まで完了
+進行中（2026-09-25 着手）: 事前に決める事項を確定。GCP Cloud Run・AWS ECS Fargateとも手動で構築・動作確認・削除まで完了。Terraformでのコード化はGCPの `apply` → 変更 → `destroy` まで完了。次はAWSのTerraform化
 
 ## 進め方（重要: 最初からTerraformを使わない）
 
@@ -280,7 +280,7 @@ stateファイル・`.terraform/`・`*.tfvars` は [terraform/.gitignore](terraf
 手動からの変更点:
 
 - **専用のサービスアカウント `qr-api-run` を作って指定**: ロールは何も付けない（アプリはGCPの他のサービスを呼ばないため）。手動ではプロジェクトの編集者権限を持つデフォルトのサービスアカウントで動いていた
-- **デフォルト値もコードに明示**: CPU 1 / メモリ 512Mi / ポート 8080 / 起動時CPUブースト。手動では省略していた値をコードに書いておくと、設定が一目でわかる
+- **デフォルト値もコードに明示**: CPU 1 / メモリ 512Mi / ポート 8080 / 起動時CPUブースト / `cpu_idle = true`（リクエストベース課金）。手動では省略していた値をコードに書いておくと、設定が一目でわかる
 - **`deletion_protection = false`**: `google_cloud_run_v2_service` は既定で誤削除防止が有効で、そのままだと `terraform destroy` できないため無効にした（学習用）
 
 ### 実行手順
@@ -318,6 +318,10 @@ curl "$(terraform output -raw url)/qr?text=hello" -o /tmp/qr.png && file /tmp/qr
 - **レジストリとサービスの「卵が先か鶏が先か」**: Cloud Runを作るにはイメージがレジストリに必要だが、そのレジストリもTerraformで作る。今回は `-target` で2段階に分けてapplyした。`-target` は「例外的な状況のためのもの」と警告が出る。実務では、めったに変わらない土台（レジストリ等）を別のディレクトリ（別のstate）に分けて先に作り、イメージのpushとデプロイはCIに任せる形が一般的
 - **承認は `yes` のみ**: `terraform apply` の確認は `yes` と打たないと中止になる（`y` は不可）。gcloudの `(Y/n)` より厳しく、打ち間違いで実行されないようにしている
 - **planの記号**: `+` 作成、`~` 変更、`-` 削除、`-/+` 作り直し。`(known after apply)` は作ってみるまで決まらない値。providerが自動で `goog-terraform-provisioned = "true"` のラベルを付けるので、コンソールでTerraform製のリソースを見分けられる
+- **ツールごとにデフォルト値が違う（`cpu_idle`）**: 変更の練習でメモリを512Mi→256Miにしたら、`Total memory < 512 Mi is not supported with cpu always allocated` で失敗した。調べると、Terraformで作ったサービスは `cpu_idle = false`（CPU常時割り当て＝インスタンスベース課金。インスタンスが起動している間ずっと課金され、メモリは512Mi以上必須）になっていた。`gcloud run deploy` の既定はリクエストベース課金（リクエスト処理中だけ課金、それ以外はCPUを絞る）なので、コードに書かなかった値が手動と食い違っていた。`cpu_idle = true` を明示して直した。IaCでは「書かなかった値」がツールのデフォルトになるので、手動と同じにしたい値は明示する
+- **applyが途中で失敗しても壊れない**: 失敗直後のstateには適用されていない値（256Mi）が残っていたが、`plan` / `apply` のたびに実際のリソースを読み直す（`Refreshing state...`）ので、次のplanでは正しい差分が出た
+- **変更はその場で（`~ update in-place`）**: メモリを変えると変わる行だけが `"512Mi" -> "256Mi"` と表示され、applyでCloud Runの新しいリビジョンができた。手動なら `gcloud run services update --memory` を打つところが、コードでは1行の差分として履歴に残る
+- **`terraform destroy` で4リソースをまとめて削除**: 手動では依存の順番を考えながら消したが、Terraformは依存関係から逆順を自動で決める。レジストリ内のイメージも一緒に消える。push時に手元に残るイメージ（タグ付きのローカルコピー）は別途 `docker rmi` で消した
 
 ## スコープ外（今回はやらないこと）
 
