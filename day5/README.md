@@ -270,6 +270,9 @@ Fargate + ALBは起動しているだけで課金されるため、確認が終�
 - **GCP**: Cloud Runサービス（`allUsers` の公開設定も一緒に消える）→ Artifact Registryリポジトリ `qr-api`（イメージごと）
 - **ローカル**: push用にタグを付けたイメージ2つ（ECR用・Artifact Registry用）と動作確認の `qr.png`
 - **ついでに削除**: day5以前からあった未使用のセキュリティグループ `LinuxTest_SG_apnortheast1`（SSHを特定IPから許可するだけで、どのENIからも使われていなかった）
+- **不要な設定の棚卸し**: AWSは全リージョン、GCPはプロジェクト全体を確認し、課金対象（インスタンス・ディスク・固定IP・NAT・ロードバランサー）が残っていないことを確認。あわせて以下を削除した
+  - AWS us-east-2: 2018年のEC2起動時に自動で作られた残骸（セキュリティグループ `launch-wizard-1`、キーペア `CtoUmgmt_test`）
+  - GCP: Compute Engine APIの有効化時（day3）に `default` ネットワークと一緒に自動で作られたファイアウォールルールのうち、`default-allow-rdp`（3389番を全世界に開放。Windows用で不要）と `default-allow-icmp`（pingを全世界から許可）。ネットワーク内部同士の通信を許可する `default-allow-internal` は残した
 - **残したもの**: `AWSServiceRoleForECS`（ECSの初回利用時にAWSが自動で作るサービスリンクロール。無料で、Terraformで作り直す時にも使われる）、デフォルトVPC・サブネット・`default` セキュリティグループ（デフォルトVPCの `default` は単体では削除できない）、GCPのday2の資産（`stop-billing-func`、`cloud-run-source-deploy`、`gcf-artifacts`）
 
 ## 前提
