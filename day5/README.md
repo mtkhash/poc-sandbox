@@ -4,7 +4,7 @@ day4で作ったQRコード生成API（Go版）のコンテナイメージを、
 
 ## ステータス
 
-進行中（2026-09-25 着手）: 事前に決める事項を確定。GCP Cloud Run・AWS ECS Fargateとも手動で構築・動作確認・削除まで完了。Terraformでのコード化はGCPの `apply` → 変更 → `destroy` まで完了、AWSは `apply` と動作確認まで完了
+完了（2026-09-25）: GCP Cloud Run・AWS ECS Fargate（arm64）とも、手動（CLI）で構築 → 動作確認 → 削除 → Terraformで再構築 → 変更・壊す実験 → `terraform destroy` まで実施。両クラウドとも消し残しなし
 
 ## 進め方（重要: 最初からTerraformを使わない）
 
@@ -17,7 +17,7 @@ day4で作ったQRコード生成API（Go版）のコンテナイメージを、
 
 手動で作る時に**作ったリソースと設定値を記録しておく**こと。Terraformで書く時の設計図になり、「手動では何クリック/何コマンド必要だったものが、コードでは何行になるか」の対比もできる（day3のEC2手動運用と同じく、手動→コード化の対比学習が目的）。
 
-## 構成（予定）
+## 構成
 
 | | AWS | GCP |
 |---|---|---|
@@ -398,6 +398,41 @@ curl "$(terraform output -raw url)/qr?text=hello" -o /tmp/qr.png && file /tmp/qr
 - **ECSの自己修復**: `unhealthy` から約20秒でECSが新しいタスクを起動し、名簿に載せてから古いタスクを止めた。ただし原因がネットワーク側だと、新しいタスクも届かずに入れ替えが繰り返される（空回り）。アプリのログ（CloudWatch Logs）にはエラーが何も出ない。「ログがきれいなのに障害」「`replaced ... due to an unhealthy status` が並び続ける」時はネットワークを疑う
 - **ALBは全ターゲットが unhealthy でも転送をやめない（fail open）**: 誰にも回さないよりはましという判断で、全員に回し続ける。そのため `504` が続く
 
+## まとめ
+
+### 手動 vs Terraform
+
+| | 手動（CLI） | Terraform |
+|---|---|---|
+| GCP Cloud Run | コマンド4つ | 4リソース（専用サービスアカウントを追加） |
+| AWS ECS Fargate | 11ステップ（コマンド約17個） | 16リソース（送信ルールを明示したので手動より多い） |
+| IDの受け渡し | シェル変数（1つ失敗すると後ろが連鎖して失敗） | 参照で書き、作る順番もTerraformが決める |
+| 削除 | 依存の逆順を考えて1つずつ。`ResourceInUse` / `DependencyViolation` は手で再実行 | `terraform destroy` 1回。待ちと再試行も自動（タスク定義は `INACTIVE` で残るので別途削除した） |
+| 省略した設定 | ツールのデフォルトになる | 同じくデフォルトになるが、**ツールごとにデフォルトが違う**（Cloud Runの `cpu_idle`、セキュリティグループの送信ルール） |
+| 見えるもの | 結果がIDとJSONで返るだけ | `.tf` と `plan` で「何ができるか」は透明、「どう作るか」は見えない |
+
+「作るのはコード、見るのはコンソール」。先に手動で作ったことで、`depends_on` や送信ルールがなぜ要るかを理解したうえでコードを書けた。
+
+### AWS vs GCP
+
+| | AWS（ECS Fargate） | GCP（Cloud Run） |
+|---|---|---|
+| 自分で組み立てるもの | VPC（既存）、セキュリティグループ、ALB・リスナー・ターゲットグループ、クラスター・タスク定義・サービス、実行ロール、ロググループ | サービス1つ（+ 公開設定） |
+| 管理してくれる範囲 | マシン・OS・コンテナ実行（ネットワークと入口は自分で） | マシン・OS・コンテナ実行・入口（URL/HTTPS）・スケール |
+| URL | ALBのDNS名（HTTP。HTTPSには証明書が別途必要） | HTTPSのURLが自動で発行 |
+| 待機中の課金 | ALBとタスクが常時課金（1時間あたり約$0.05） | 0台まで縮むのでほぼ無料 |
+| レジストリの認証 | 12時間有効なトークンで `docker login` | 認証ヘルパーを登録すれば自動 |
+| CPU | arm64（Graviton）を選べる | amd64のみ |
+
+AWSは部品を全部自分で組み立てる分、細かく作り込める（1つのALBで複数サービスを振り分ける、タスクを外部から隠す等）。Cloud Runは同じ部品を見えないところで肩代わりしてくれる。コンテナ1つを公開するだけならCloud Runが圧倒的に楽。
+
+### 今回やらなかったこと（次の発展候補）
+
+- **GitHub ActionsからのOIDC認証**: 当初の構成案にあったが、pushは手元から行った。CIからECR / Artifact Registryへのpushとデプロイを自動化すると、`-target` の2段階applyも不要になる（レジストリはTerraform、イメージのpushとデプロイはCI、と役割を分ける）
+- **Terraformの運用をCIに載せる**: PRで `plan` の結果をコメント、マージで `apply`。コードの外の手順（認証・2段階apply）もワークフローに残る
+- **リモートstate（S3 / GCS）**: 今回はローカルのまま
+- **残りの壊す実験**: ヘルスチェックのパスを存在しないものにする（`503`）、`assign_public_ip = false`（`CannotPullContainerError`）、タスク定義を `X86_64` にする（`exec format error`）
+
 ## スコープ外（今回はやらないこと）
 
 - 独自ドメイン・HTTPS証明書の設定（ALBのDNS名 / Cloud Runの発行URLで確認する）
@@ -419,6 +454,12 @@ Fargate + ALBは起動しているだけで課金されるため、確認が終�
   - AWS us-east-2: 2018年のEC2起動時に自動で作られた残骸（セキュリティグループ `launch-wizard-1`、キーペア `CtoUmgmt_test`）
   - GCP: Compute Engine APIの有効化時（day3）に `default` ネットワークと一緒に自動で作られたファイアウォールルールのうち、`default-allow-rdp`（3389番を全世界に開放。Windows用で不要）と `default-allow-icmp`（pingを全世界から許可）。ネットワーク内部同士の通信を許可する `default-allow-internal` は残した
 - **残したもの**: `AWSServiceRoleForECS`（ECSの初回利用時にAWSが自動で作るサービスリンクロール。無料で、Terraformで作り直す時にも使われる）、デフォルトVPC・サブネット・`default` セキュリティグループ（デフォルトVPCの `default` は単体では削除できない）、GCPのday2の資産（`stop-billing-func`、`cloud-run-source-deploy`、`gcf-artifacts`）
+
+### Terraform構築分の削除（2026-09-25）
+
+- **GCP**: `terraform destroy`（4リソース）。push時に手元に残ったイメージを `docker rmi`
+- **AWS**: `terraform destroy`（16リソース）。ALBのENIが遅れて消えるまで `qr-api-alb-sg` の削除をTerraformが自動で再試行して待った。`destroy` はタスク定義を登録解除（`INACTIVE`）するだけなので、`qr-api:2` は `aws ecs delete-task-definitions` で別途削除。手元のイメージも `docker rmi`
+- 両方のstateが空、両クラウドに day5 のリソースが残っていないことを確認
 
 ## 前提
 

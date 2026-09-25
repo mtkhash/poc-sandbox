@@ -20,7 +20,11 @@
 | day2 | 天気アプリ（外部API連携） | 完了 |
 | day3 | ミニファイルアップローダー（EC2 + nginx + S3） | 完了 |
 | day4 | QRコード生成API（Docker基礎 + Go版 + GitHub Actions） | 完了 |
-| day5 | コンテナのクラウド実行（ECS Fargate / Cloud Run）+ Terraform | 進行中 |
+| day5 | コンテナのクラウド実行（ECS Fargate / Cloud Run）+ Terraform | 完了 |
+
+## day5メモ
+
+day4のGo版QRコードAPIを**GCP Cloud Run と AWS ECS Fargate（arm64）の両方**にデプロイ。まず手動（CLI）で構築・確認・削除し、同じ環境をTerraformでコード化して `apply` → 変更 → `destroy` まで実施。Cloud Runはコマンド4つ、Fargateは11ステップ（VPC・セキュリティグループ・ALB・ECS）という差から、各クラウドが「どこまで管理してくれるか」を比較。Terraform化では、ツールごとにデフォルト値が違う落とし穴（Cloud Runの `cpu_idle`、セキュリティグループの送信ルール）に遭遇。セキュリティグループをわざと壊して `504` とECSの自己修復の空回りも観察した。詳細は [day5/README.md](day5/README.md) 参照。
 
 ## day4メモ
 
