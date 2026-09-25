@@ -4,7 +4,7 @@ day4で作ったQRコード生成API（Go版）のコンテナイメージを、
 
 ## ステータス
 
-進行中（2026-09-25 着手）: 事前に決める事項を確定。GCP Cloud Run・AWS ECS Fargateとも手動で構築・動作確認・削除まで完了。Terraformでのコード化はGCPの `apply` → 変更 → `destroy` まで完了。次はAWSのTerraform化
+進行中（2026-09-25 着手）: 事前に決める事項を確定。GCP Cloud Run・AWS ECS Fargateとも手動で構築・動作確認・削除まで完了。Terraformでのコード化はGCPの `apply` → 変更 → `destroy` まで完了、AWSは `apply` と動作確認まで完了
 
 ## 進め方（重要: 最初からTerraformを使わない）
 
@@ -322,6 +322,60 @@ curl "$(terraform output -raw url)/qr?text=hello" -o /tmp/qr.png && file /tmp/qr
 - **applyが途中で失敗しても壊れない**: 失敗直後のstateには適用されていない値（256Mi）が残っていたが、`plan` / `apply` のたびに実際のリソースを読み直す（`Refreshing state...`）ので、次のplanでは正しい差分が出た
 - **変更はその場で（`~ update in-place`）**: メモリを変えると変わる行だけが `"512Mi" -> "256Mi"` と表示され、applyでCloud Runの新しいリビジョンができた。手動なら `gcloud run services update --memory` を打つところが、コードでは1行の差分として履歴に残る
 - **`terraform destroy` で4リソースをまとめて削除**: 手動では依存の順番を考えながら消したが、Terraformは依存関係から逆順を自動で決める。レジストリ内のイメージも一緒に消える。push時に手元に残るイメージ（タグ付きのローカルコピー）は別途 `docker rmi` で消した
+
+## Terraform化: AWS ECS Fargate（2026-09-25）
+
+コードは [terraform/aws/](terraform/aws/)。aws provider 6.66.0。`aws login` の資格情報をTerraformがそのまま読める。アカウントIDはコードに書かずに済むので、tfvarsは不要。
+
+| ファイル | 中身 | 手動のステップ |
+|---|---|---|
+| `network.tf` | デフォルトVPC・サブネットの読み取り（`data`）、セキュリティグループ2つ + ルール4つ | ⑥ |
+| `alb.tf` | ALB、ターゲットグループ、リスナー | ⑦ |
+| `ecs.tf` | ECR、IAMロール、ロググループ、クラスター、タスク定義、サービス | ①④⑤⑧⑨⑩⑪ |
+| `versions.tf` / `variables.tf` / `outputs.tf` | provider設定（`default_tags`）、入力値、出力値 | |
+
+リソースは16個（GCPは4個）。
+
+### 手動からの変更点
+
+- **VPCは `data`（読むだけ）**: `resource` は「Terraformが作って管理するもの」、`data` は「既存のものを読むだけ」。`destroy` してもデフォルトVPCは消えない
+- **送信（アウトバウンド）ルールを明示**: CLI/コンソールで作ったセキュリティグループには「全送信を許可」が自動で付くが、Terraformで作ると付かない。書き忘れるとタスクがECRからpullできない（GCPの `cpu_idle` と同じ「ツールごとにデフォルトが違う」問題）
+- **`depends_on` で順番を1か所だけ指定**: ECSサービスはALBに紐づいたターゲットグループでないと作れないが、サービスのコードはリスナーを直接参照しないので、Terraformが順番を判断できない。他は参照から順番が自動で決まる
+- **`deregistration_delay = 30`**: 手動の時は既定の300秒で、削除のたびに5分待たされた
+- **`wait_for_steady_state = true`**: 手動の⑪ `aws ecs wait services-stable` にあたる。タスクが安定するまで `apply` が終わらないので、終わった時点ですぐ `curl` できる
+- **IAMロール名を `qr-api-task-execution` に**: 手動では汎用の `ecsTaskExecutionRole` だった。このアプリ専用だとわかる名前にした
+- **`default_tags`**: 全リソースに `Project` / `Day` / `ManagedBy = terraform` のタグが自動で付く
+- **IDの受け渡しが参照に**: 手動の `$ALB_SG` → `$TASK_SG` → `$TG_ARN` のシェル変数や、タスク定義の `ACCOUNT_ID` の `sed` 置き換えが不要になった
+
+### 実行手順
+
+```bash
+cd day5/terraform/aws
+terraform init
+
+# 1段目: ECRだけ作る
+terraform apply -target=aws_ecr_repository.qr_api
+
+# ECRにログインして、arm64でビルドしてpush
+aws ecr get-login-password | docker login --username AWS --password-stdin $(terraform output -raw registry)
+(cd ../../../day4/app-go && docker buildx build --platform linux/arm64 \
+  -t $(cd - >/dev/null && terraform output -raw image) --push .)
+
+# 2段目: 残りを全部作る（タスクが安定するまで待つので数分かかる）
+terraform apply
+
+# 動作確認 → 300x300のPNGが返った
+curl "$(terraform output -raw url)/qr?text=hello" -o /tmp/qr.png && file /tmp/qr.png
+```
+
+- 作成後の `plan` は「変更なし」、ターゲットグループの登録解除の待ち時間は30秒、送信ルールも入っていることを確認
+
+### 学び
+
+- **Terraformの単位はディレクトリ**: ディレクトリ内の `*.tf` を全部つなげて1つの設定として読む。ファイルの分け方も書く順番もTerraformにとっては意味がなく、人間が読みやすくするためだけのもの（全部 `main.tf` 1つでも同じ結果）。docker composeやGitHub Actionsのワークフローが「ファイル」単位なのとの違い。stateもディレクトリごとに1つなので、`gcp/` と `aws/` を分けた
+- **`-target` はファイルではなくアドレスで指定**: `aws_ecr_repository.qr_api`（リソースの種類.名前）。ファイルに意味がないため。一覧は `terraform state list` で見られる
+- **ブラックボックス感**: 「何ができるか」は `.tf`（最終的な状態を書く＝宣言的）と `plan` の出力でむしろ透明。「どうやって作るか」（APIを呼ぶ順番、再試行）は見えなくなる。手動で先に作ったので `depends_on` や送信ルールがなぜ要るかがわかる。ただし手動もCLIだったので、結果がIDとJSONで返るだけで「つながり」は見ていなかった。**作るのはコード、見るのはコンソール**と分けるとよい（ALBとVPCの「リソースマップ」がこのREADMEの全体図とほぼ同じ図になっている）
+- **コードの外の手順はドキュメントが要る**: 認証（ADC / `aws login`）、`-target` の2段階apply、tfvarsの作り方、stateの置き場所はコードからは伝わらない。README → Makefile/スクリプト → CI（PRで `plan`、マージで `apply`）と進めると、手順そのものが自動で実行される形になる
 
 ## スコープ外（今回はやらないこと）
 
