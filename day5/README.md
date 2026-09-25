@@ -4,7 +4,7 @@ day4で作ったQRコード生成API（Go版）のコンテナイメージを、
 
 ## ステータス
 
-進行中（2026-09-25 着手）: 事前に決める事項を確定。GCP Cloud Run・AWS ECS Fargateとも手動で構築し、動作確認まで完了。次は手動構築分の削除
+進行中（2026-09-25 着手）: 事前に決める事項を確定。GCP Cloud Run・AWS ECS Fargateとも手動で構築・動作確認・削除まで完了。次はTerraformでのコード化
 
 ## 進め方（重要: 最初からTerraformを使わない）
 
@@ -248,6 +248,10 @@ VPC・サブネットはデフォルトVPC（`vpc-65b67d02`）のものを使い
   ECS + Fargate : マシン・OS・コンテナ実行      ← ネットワークと入口は自分で
   Cloud Run     : マシン・OS・コンテナ実行・入口（URL/HTTPS）・スケール
   ```
+- **ALBのターゲットグループ＝転送先の名簿**: 「誰に（タスクのIP）・どう（HTTP:3000）転送するか」と「定期的な健康診断（`GET /`）」をまとめたもの。ALB＋リスナーが「受ける側」、ターゲットグループが「渡す先」。名簿への記入・削除はECSサービスが自動で行う（イベントの `registered 1 targets` がそれ）ので、タスクが入れ替わってIPが変わってもALBの設定は触らなくてよい。1つのALBに複数の名簿を持たせ、パスごとに振り分けることもできる。Fargateはタスクごとに専用のIPを持つので `--target-type ip`。nginxでいえば `upstream` ブロックにあたる（ALB＝AWSが運用してくれるnginxのリバースプロキシ）
+- **削除が5分待たされる（deregistration delay）**: `delete-service --force` の後、`aws ecs wait services-inactive` が5分以上返ってこなかった。ALBはターゲットを外す時、処理中のリクエストが途中で切れないよう、既定で最大300秒待つ（ターゲットは `draining` 状態）。アクセスが無くても律儀に待つ。Terraformで作り直す時は `deregistration_delay` を30秒程度に短くするとデプロイ・削除が速くなる
+- **削除直後は参照が残っていることがある（結果整合性）**: `wait load-balancers-deleted` が終わった直後にターゲットグループを消すと `ResourceInUse`（リスナーが使用中）で失敗した。ALB本体が消えても、一緒に消えるリスナーの情報は少し遅れて反映される。少し待って再実行すれば通る。セキュリティグループも、タスクやALBのENIが遅れて消えるまで `DependencyViolation` で消せなかった
+- **gcloudの確認プロンプトに次の行が吸われる**: 削除コマンドを2行まとめて貼り付けたら、2行目のコマンドが1行目の `(Y/n)?` への回答として入力され、実行されなかった。削除系は1つずつ実行するか、`--quiet` で確認を省く
 
 ## スコープ外（今回はやらないこと）
 
@@ -257,6 +261,16 @@ VPC・サブネットはデフォルトVPC（`vpc-65b67d02`）のものを使い
 ## 後片付け
 
 Fargate + ALBは起動しているだけで課金されるため、確認が終わったら必ず削除する（手動構築分・Terraform構築分の両方）。削除したリソースは day3 と同じくこのREADMEに記録する。
+
+### 手動構築分の削除（2026-09-25）
+
+依存関係の逆順に削除した。
+
+- **AWS**: ECSサービス（`--force`）→ クラスター → タスク定義（登録解除 → 削除。`DELETE_IN_PROGRESS` のままAWS側で順次消える）→ ALB（リスナーも一緒に消える）→ ターゲットグループ → セキュリティグループ（タスク用が先。タスク用のルールがALB用を参照しているため）→ ロググループ → IAMロール（ポリシーを外してから）→ ECR（`--force` でイメージごと）
+- **GCP**: Cloud Runサービス（`allUsers` の公開設定も一緒に消える）→ Artifact Registryリポジトリ `qr-api`（イメージごと）
+- **ローカル**: push用にタグを付けたイメージ2つ（ECR用・Artifact Registry用）と動作確認の `qr.png`
+- **ついでに削除**: day5以前からあった未使用のセキュリティグループ `LinuxTest_SG_apnortheast1`（SSHを特定IPから許可するだけで、どのENIからも使われていなかった）
+- **残したもの**: `AWSServiceRoleForECS`（ECSの初回利用時にAWSが自動で作るサービスリンクロール。無料で、Terraformで作り直す時にも使われる）、デフォルトVPC・サブネット・`default` セキュリティグループ（デフォルトVPCの `default` は単体では削除できない）、GCPのday2の資産（`stop-billing-func`、`cloud-run-source-deploy`、`gcf-artifacts`）
 
 ## 前提
 
