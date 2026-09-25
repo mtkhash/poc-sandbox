@@ -4,7 +4,7 @@ day4で作ったQRコード生成API（Go版）のコンテナイメージを、
 
 ## ステータス
 
-進行中（2026-09-25 着手）: 事前に決める事項を確定。GCP Cloud Runを手動で構築し、動作確認まで完了。次はAWS ECS Fargateの手動構築
+進行中（2026-09-25 着手）: 事前に決める事項を確定。GCP Cloud Run・AWS ECS Fargateとも手動で構築し、動作確認まで完了。次は手動構築分の削除
 
 ## 進め方（重要: 最初からTerraformを使わない）
 
@@ -87,6 +87,167 @@ curl "https://qr-api-<number>.asia-northeast1.run.app/qr?text=hello" -o qr.png
 - **ポートはCloud Runが決める**: コンテナポートは8080で、Cloud Runが `PORT=8080` を渡す。Dockerfileの `ENV PORT=3000` はこれで上書きされる（day4で見た「`-e` > `ENV`」の優先順位と同じ）。アプリが `PORT` 環境変数を読む作りなので、コードの変更は不要だった
 - **レジストリ上のサイズは圧縮後の値**: day4でローカルに表示された6.55MBに対して、Artifact Registryでは3.03MB。レジストリにはレイヤーがgzip圧縮された状態で保存される
 - **実行時のサービスアカウントは未指定**: Compute Engineのデフォルトサービスアカウント（プロジェクトの編集者ロールを持つ強い権限）で動いている。Terraform化の時は、権限を持たない専用のサービスアカウントを作って指定することを検討する
+
+## 手動構築の記録: AWS ECS Fargate（2026-09-25）
+
+JSONで渡す設定は [aws-manual/](aws-manual/) に置いた。アカウントIDはリポジトリに入れないよう、ファイル内は `ACCOUNT_ID` と書いておき、実行時に `sed` で置き換える。
+
+- [ecs-tasks-trust-policy.json](aws-manual/ecs-tasks-trust-policy.json): ECSのタスクがロールを引き受けるための信頼ポリシー（day2のLambda用と同じ形）
+- [task-definition.json](aws-manual/task-definition.json): タスク定義（ARM64、0.25vCPU / 512MB、ポート3000、ログはCloudWatch Logsへ）
+
+### 実行したコマンド
+
+リポジトリ直下で、同じターミナルで順に実行する（途中のIDをシェル変数で引き継ぐため）。
+
+```bash
+# 変数の準備
+export ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+export REGISTRY=$ACCOUNT_ID.dkr.ecr.ap-northeast-1.amazonaws.com
+export VPC_ID=vpc-65b67d02
+export SUBNETS=subnet-2ce18f65,subnet-ecf155b7,subnet-d70740ff
+
+# ① ECRリポジトリ
+aws ecr create-repository --repository-name qr-api
+
+# ② ECRにログイン（12時間有効なトークンを発行してdocker loginする方式）
+aws ecr get-login-password | docker login --username AWS --password-stdin $REGISTRY
+
+# ③ arm64でビルドしてpush
+(cd day4/app-go && docker buildx build --platform linux/arm64 -t $REGISTRY/qr-api:v1 --push .)
+
+# ④ タスク実行ロール（ECRからのpull、CloudWatch Logsへの書き込み用）
+aws iam create-role --role-name ecsTaskExecutionRole \
+  --assume-role-policy-document file://day5/aws-manual/ecs-tasks-trust-policy.json
+aws iam attach-role-policy --role-name ecsTaskExecutionRole \
+  --policy-arn arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+
+# ⑤ ロググループ（保存期間7日）
+aws logs create-log-group --log-group-name /ecs/qr-api
+aws logs put-retention-policy --log-group-name /ecs/qr-api --retention-in-days 7
+
+# ⑥ セキュリティグループ（ALB: 80番をインターネットから / タスク: 3000番をALBからだけ）
+export ALB_SG=$(aws ec2 create-security-group --group-name qr-api-alb-sg \
+  --description "qr-api ALB" --vpc-id $VPC_ID --query GroupId --output text)
+aws ec2 authorize-security-group-ingress --group-id $ALB_SG --protocol tcp --port 80 --cidr 0.0.0.0/0
+export TASK_SG=$(aws ec2 create-security-group --group-name qr-api-task-sg \
+  --description "qr-api Fargate task" --vpc-id $VPC_ID --query GroupId --output text)
+aws ec2 authorize-security-group-ingress --group-id $TASK_SG --protocol tcp --port 3000 --source-group $ALB_SG
+
+# ⑦ ALB（ターゲットグループ → ロードバランサー → リスナー）
+export TG_ARN=$(aws elbv2 create-target-group --name qr-api-tg --protocol HTTP --port 3000 \
+  --vpc-id $VPC_ID --target-type ip --health-check-path / \
+  --query 'TargetGroups[0].TargetGroupArn' --output text)
+export ALB_ARN=$(aws elbv2 create-load-balancer --name qr-api-alb \
+  --subnets subnet-2ce18f65 subnet-ecf155b7 subnet-d70740ff --security-groups $ALB_SG \
+  --query 'LoadBalancers[0].LoadBalancerArn' --output text)
+aws elbv2 create-listener --load-balancer-arn $ALB_ARN --protocol HTTP --port 80 \
+  --default-actions Type=forward,TargetGroupArn=$TG_ARN
+
+# ⑧ ECSクラスター
+aws ecs create-cluster --cluster-name qr-api
+
+# ⑨ タスク定義を登録（ACCOUNT_IDを置き換えて渡す）
+aws ecs register-task-definition \
+  --cli-input-json "$(sed "s/ACCOUNT_ID/$ACCOUNT_ID/g" day5/aws-manual/task-definition.json)"
+
+# ⑩ ECSサービス（タスク1つ。ECRからpullするためにパブリックIPを付ける）
+aws ecs create-service --cluster qr-api --service-name qr-api --task-definition qr-api \
+  --desired-count 1 --launch-type FARGATE \
+  --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$TASK_SG],assignPublicIp=ENABLED}" \
+  --load-balancers "targetGroupArn=$TG_ARN,containerName=qr-api,containerPort=3000"
+
+# ⑪ 安定するまで待って動作確認 → 300x300のPNGが返った
+aws ecs wait services-stable --cluster qr-api --services qr-api
+curl "http://qr-api-alb-1106001308.ap-northeast-1.elb.amazonaws.com/qr?text=hello" -o qr.png && file qr.png
+```
+
+### 全体像
+
+```
+                    インターネット
+                         │  http://qr-api-alb-....elb.amazonaws.com
+                         ▼
+┌─ デフォルトVPC（172.31.0.0/16）──────────────────────────────┐
+│                                                               │
+│  [SG: qr-api-alb-sg] 80番を誰からでも許可                      │
+│   ┌────────────────────────────┐                              │
+│   │ ALB qr-api-alb             │ ⑦ 入口                       │
+│   │  └ リスナー :80 ───────────┼─→ ターゲットグループ qr-api-tg │
+│   └────────────────────────────┘      （転送先の一覧 +          │
+│                                         ヘルスチェック GET /）  │
+│                                              │ :3000           │
+│  [SG: qr-api-task-sg] 3000番をALBからだけ許可  ▼                │
+│   ┌─ ECSクラスター qr-api ⑧ ──────────────────────┐            │
+│   │  ECSサービス qr-api ⑩                          │            │
+│   │   「タスクを常に1台動かし、ターゲットグループに  │            │
+│   │     登録しておく」という見張り役               │            │
+│   │      └ タスク（コンテナ）172.31.24.146 ────────┼─ パブリックIP
+│   │          ↑ 設計図: タスク定義 qr-api ⑨         │   経由でpull
+│   └────────────────────────────────────────────────┘      │     │
+└──────────────────────────────────────────────────────────┼─────┘
+                                                           ▼
+   ECR qr-api:v1 ①③ ←── pullする権限: タスク実行ロール ④
+   CloudWatch Logs /ecs/qr-api ⑤ ←── ログを書く権限も ④
+```
+
+### 作成されたリソース
+
+| リソース | 名前 / 値 | 主な設定 |
+|---|---|---|
+| ECRリポジトリ | `qr-api` | イメージ `qr-api:v1`（linux/arm64、レジストリ上のサイズ 2.75MB） |
+| IAMロール | `ecsTaskExecutionRole` | 信頼: `ecs-tasks.amazonaws.com`、ポリシー: `AmazonECSTaskExecutionRolePolicy`（AWS管理） |
+| CloudWatch Logsロググループ | `/ecs/qr-api` | 保存期間7日 |
+| セキュリティグループ | `qr-api-alb-sg`（sg-0ee9b68b6dab3600b） | インバウンド: TCP 80 ← 0.0.0.0/0 |
+| セキュリティグループ | `qr-api-task-sg`（sg-0be360d52991e518f） | インバウンド: TCP 3000 ← `qr-api-alb-sg` |
+| ターゲットグループ | `qr-api-tg` | HTTP:3000、ターゲット種別 ip、ヘルスチェック `GET /`（30秒間隔）、登録解除の待ち時間 300秒（デフォルト） |
+| ALB | `qr-api-alb` | インターネット向け、サブネット3つ（1a/1c/1d）、DNS名 `qr-api-alb-1106001308.ap-northeast-1.elb.amazonaws.com` |
+| リスナー | `qr-api-alb` の HTTP:80 | `qr-api-tg` へ転送 |
+| ECSクラスター | `qr-api` | |
+| タスク定義 | `qr-api:1` | FARGATE、awsvpc、ARM64、CPU 256 / メモリ 512 |
+| ECSサービス | `qr-api` | 起動タイプ FARGATE（プラットフォーム 1.4.0）、タスク1つ、サブネット3つ、`qr-api-task-sg`、パブリックIPあり |
+
+VPC・サブネットはデフォルトVPC（`vpc-65b67d02`）のものを使い、新しくは作っていない。
+
+### Cloud Runとの比較
+
+| 役割 | AWS（作ったもの） | Cloud Run |
+|---|---|---|
+| イメージ置き場 | ECRリポジトリ | Artifact Registry（同じく自分で作った） |
+| 入口（URL・振り分け） | ALB + リスナー + ターゲットグループ | 自動（URLとHTTPSが付く） |
+| 通信の許可 | セキュリティグループ2つ、VPC、パブリックIP | 自動（意識しない） |
+| 実行（何をどう動かすか） | クラスター + タスク定義 + サービス | `gcloud run deploy` 1回 |
+| 権限・ログ | タスク実行ロール、ロググループ | 自動（デフォルトのサービスアカウント、Cloud Loggingに自動で出る） |
+
+- **ステップ数**: Cloud Runはコマンド4つ、Fargateは11ステップ（コマンド約17個）
+- **設計思想の違い**: AWSはネットワーク・ロードバランサー・権限を部品として全部自分で組み立てる。面倒な代わりに細かく作り込める（ALBの裏に複数サービスを並べる、タスクをインターネットから隠す、ロールを最小権限にする等）。Cloud Runは同じ部品がGoogleの管理側に最初から組み込まれていて見えない。コンテナ1つを公開するだけなら圧倒的に楽だが、省略した設定はデフォルトのままになる（権限の強いデフォルトのサービスアカウントなど）。AWSでCloud Runに近いのはApp Runner
+- **手動構築はIDの受け渡しがつらい**: 前のステップのID（`$ALB_SG` → `$TASK_SG` → `$TG_ARN` …）をシェル変数で引き継ぐ必要があり、1つ失敗すると後ろのステップが連鎖して失敗する。Terraformでは参照（`aws_lb.qr_api.arn` など）で書け、作る順番もTerraformが決めるので、AWSのほうがコード化の効果が大きいはず
+
+### 学び
+
+- **zshでは変数展開が単語分割されない**: ⑦で `--subnets ${SUBNETS//,/ }`（カンマをスペースに置換）と書いたところ、bashなら3つの引数に分かれるが、zshでは分割されず `'subnet-2ce18f65 subnet-ecf155b7 subnet-d70740ff'` という1つのIDとして渡り `InvalidSubnet` になった。ALBが作られず `$ALB_ARN` が空になったため、続くリスナー作成も `expected one argument` で失敗（連鎖）。サブネットを直接並べて再実行した。zshで分割するなら `${=SUBNETS//,/ }` と書く。⑩の `subnets=[$SUBNETS]` はカンマ区切りの1つの文字列として渡す書き方なのでzshでも問題ない
+- **タスクにパブリックIPが必要**: デフォルトVPCにはNATゲートウェイもVPCエンドポイントも無いので、タスクがECRからイメージをpullするには `assignPublicIp=ENABLED` でインターネットに出られる必要がある。Cloud Runでは意識しなかった部分
+- **ECRのログインは期限付きトークン**: GCPは `gcloud auth configure-docker` で認証ヘルパーを登録すれば以後自動だが、ECRは `aws ecr get-login-password` で12時間有効なトークンを取って `docker login` する（期限が切れたらやり直し）
+- **arm64版の方が少し小さい**: 同じDockerfileでも、レジストリ上のサイズはamd64（Artifact Registry）3.03MB、arm64（ECR）2.75MB。アーキテクチャごとに別の実行ファイルがビルドされるため
+- **ECSとFargateの役割分担**: ECSは「何を・どう・何台動かすか」を管理する係（オーケストレーター）で、クラスター・タスク定義・サービスがこれにあたる。Fargateは「どこで動かすか」の実行環境（⑩の `--launch-type FARGATE`）。もう一つの選択肢は `EC2`（自分で管理するインスタンス群）。コンテナの設定（イメージ、CPU・メモリ、ポート、ログ）はECSのタスク定義に書く。ただし完全に独立ではなく、Fargateで動かすならネットワークモードは `awsvpc` のみ、CPU/メモリは決まった組み合わせから選ぶ、という制約がタスク定義に入る（`requiresCompatibilities: ["FARGATE"]` はその宣言）。FargateはECS専用ではなく、EKS（Kubernetes）の実行場所としても使える。Cloud Runはこの2つが1つにまとまっていて区別が見えない
+- **「ECSサービス」は特定のリソース名**: 「タスクを常にN台動かし続け、落ちたら入れ替え、ALBに登録する」見張り役。1回だけ動かして終わるバッチ処理なら、サービスを作らず `aws ecs run-task` を使う
+- **day4（ローカルのDocker）との対応**:
+
+  | day4（ローカル） | AWS |
+  |---|---|
+  | `docker build` | 同じ（手元のMac。あとでCI） |
+  | GHCR / Docker Hub | ECR |
+  | `docker run` のオプション（イメージ、`-p`、`-e`、CPU・メモリ制限） | タスク定義 |
+  | `docker run` を実行し、落ちたら起動し直す（`--restart always`） | ECSサービス |
+  | Docker Engine + それが動くマシン（Docker DesktopのLinux VM） | Fargate |
+
+  Fargateは「コンテナを動かすエンジンと下のマシン一式をAWSが管理してくれるもの」と捉えられる。ただし中身はDocker Engineではなくcontainerd（Docker Engineも内部で使っている、コンテナを実際に起動する部品。プラットフォーム1.4.0から）で、同じOCI形式なので `docker build` したイメージがそのまま動く。タスクごとに専用の分離された実行環境が付き、タスク定義のCPU/メモリはその箱の大きさ。ホストにはSSHできず、コンテナに入るにはECS Execを使う（scratchイメージなのでシェルが無く、どのみち入れない）
+- **管理してくれる範囲の違い**:
+
+  ```
+  EC2（day3）   : なし（マシンから自分で）
+  ECS + Fargate : マシン・OS・コンテナ実行      ← ネットワークと入口は自分で
+  Cloud Run     : マシン・OS・コンテナ実行・入口（URL/HTTPS）・スケール
+  ```
 
 ## スコープ外（今回はやらないこと）
 

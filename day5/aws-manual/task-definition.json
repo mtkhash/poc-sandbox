@@ -1,0 +1,28 @@
+{
+  "family": "qr-api",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "runtimePlatform": {
+    "cpuArchitecture": "ARM64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "arn:aws:iam::ACCOUNT_ID:role/ecsTaskExecutionRole",
+  "containerDefinitions": [
+    {
+      "name": "qr-api",
+      "image": "ACCOUNT_ID.dkr.ecr.ap-northeast-1.amazonaws.com/qr-api:v1",
+      "essential": true,
+      "portMappings": [{ "containerPort": 3000, "protocol": "tcp" }],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/qr-api",
+          "awslogs-region": "ap-northeast-1",
+          "awslogs-stream-prefix": "qr-api"
+        }
+      }
+    }
+  ]
+}
