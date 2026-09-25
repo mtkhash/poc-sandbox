@@ -1,0 +1,2 @@
+# terraform.tfvars にコピーして使う（terraform.tfvars はコミットしない）
+project_id = "your-project-id"

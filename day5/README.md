@@ -4,7 +4,7 @@ day4で作ったQRコード生成API（Go版）のコンテナイメージを、
 
 ## ステータス
 
-進行中（2026-09-25 着手）: 事前に決める事項を確定。GCP Cloud Run・AWS ECS Fargateとも手動で構築・動作確認・削除まで完了。次はTerraformでのコード化
+進行中（2026-09-25 着手）: 事前に決める事項を確定。GCP Cloud Run・AWS ECS Fargateとも手動で構築・動作確認・削除まで完了。Terraformでのコード化はGCPの `apply` と動作確認まで完了
 
 ## 進め方（重要: 最初からTerraformを使わない）
 
@@ -252,6 +252,72 @@ VPC・サブネットはデフォルトVPC（`vpc-65b67d02`）のものを使い
 - **削除が5分待たされる（deregistration delay）**: `delete-service --force` の後、`aws ecs wait services-inactive` が5分以上返ってこなかった。ALBはターゲットを外す時、処理中のリクエストが途中で切れないよう、既定で最大300秒待つ（ターゲットは `draining` 状態）。アクセスが無くても律儀に待つ。Terraformで作り直す時は `deregistration_delay` を30秒程度に短くするとデプロイ・削除が速くなる
 - **削除直後は参照が残っていることがある（結果整合性）**: `wait load-balancers-deleted` が終わった直後にターゲットグループを消すと `ResourceInUse`（リスナーが使用中）で失敗した。ALB本体が消えても、一緒に消えるリスナーの情報は少し遅れて反映される。少し待って再実行すれば通る。セキュリティグループも、タスクやALBのENIが遅れて消えるまで `DependencyViolation` で消せなかった
 - **gcloudの確認プロンプトに次の行が吸われる**: 削除コマンドを2行まとめて貼り付けたら、2行目のコマンドが1行目の `(Y/n)?` への回答として入力され、実行されなかった。削除系は1つずつ実行するか、`--quiet` で確認を省く
+
+## Terraform化: GCP Cloud Run（2026-09-25）
+
+コードは [terraform/gcp/](terraform/gcp/)。Terraform v1.16.4（`brew install hashicorp/tap/terraform`）、google provider 8.4.0。
+
+| ファイル | 中身 |
+|---|---|
+| `versions.tf` | Terraform・providerのバージョン、providerの設定 |
+| `variables.tf` | 入力値（プロジェクトID、リージョン、イメージのタグ） |
+| `main.tf` | リソース本体（手動のコマンドとの対応をコメントに記載） |
+| `outputs.tf` | 作成後に表示する値（pushするイメージ名、URL） |
+| `terraform.tfvars` | プロジェクトIDの実際の値（コミットしない。`terraform.tfvars.example` をコピーして作る） |
+| `.terraform.lock.hcl` | providerのバージョン固定（コミットする。npmの `package-lock.json` と同じ役割） |
+
+stateファイル・`.terraform/`・`*.tfvars` は [terraform/.gitignore](terraform/.gitignore) で除外。
+
+### 手動との対応
+
+| Terraformのリソース | 手動 |
+|---|---|
+| `google_artifact_registry_repository` | `gcloud artifacts repositories create` |
+| `google_service_account` | （手動では作らず、デフォルトのサービスアカウントを使っていた） |
+| `google_cloud_run_v2_service` | `gcloud run deploy` |
+| `google_cloud_run_v2_service_iam_member` | `--allow-unauthenticated` |
+
+手動からの変更点:
+
+- **専用のサービスアカウント `qr-api-run` を作って指定**: ロールは何も付けない（アプリはGCPの他のサービスを呼ばないため）。手動ではプロジェクトの編集者権限を持つデフォルトのサービスアカウントで動いていた
+- **デフォルト値もコードに明示**: CPU 1 / メモリ 512Mi / ポート 8080 / 起動時CPUブースト。手動では省略していた値をコードに書いておくと、設定が一目でわかる
+- **`deletion_protection = false`**: `google_cloud_run_v2_service` は既定で誤削除防止が有効で、そのままだと `terraform destroy` できないため無効にした（学習用）
+
+### 実行手順
+
+```bash
+cd day5/terraform/gcp
+cp terraform.tfvars.example terraform.tfvars   # project_id を書き換える
+
+# Terraform用のGCP認証（gcloud CLIのログインとは別。Application Default Credentials）
+gcloud auth application-default login
+
+terraform init
+terraform plan
+
+# 1段目: レジストリだけ作る（Cloud Runを作るにはイメージがレジストリに必要なため）
+terraform apply -target=google_artifact_registry_repository.qr_api
+
+# イメージをpush（イメージ名はTerraformのoutputから取り出す）
+(cd ../../../day4/app-go && docker buildx build --platform linux/amd64 \
+  -t $(cd - >/dev/null && terraform output -raw image) --push .)
+
+# 2段目: 残りを全部作る
+terraform apply
+
+# 動作確認 → 300x300のPNGが返った
+curl "$(terraform output -raw url)/qr?text=hello" -o /tmp/qr.png && file /tmp/qr.png
+```
+
+- 作成後に再度 `terraform plan` すると「変更なし」（コードと実際の状態が一致。何度applyしても同じ結果になる＝冪等性）
+- URLは手動の時と同じ `https://qr-api-uxolm6aoiq-an.a.run.app`。ハッシュ部分はプロジェクト・リージョン・サービス名で決まるため、作り直しても変わらない
+
+### 学び
+
+- **ADC（Application Default Credentials）は別のログイン**: `gcloud auth login` はgcloudコマンド用。Terraformなどのプログラムは `gcloud auth application-default login` で保存される別の資格情報を読む。ブラウザの同意画面で権限ごとのチェックボックスにチェックを入れないと `cloud-platform scope is required but not consented` で失敗する（「すべて選択」にチェックする）
+- **レジストリとサービスの「卵が先か鶏が先か」**: Cloud Runを作るにはイメージがレジストリに必要だが、そのレジストリもTerraformで作る。今回は `-target` で2段階に分けてapplyした。`-target` は「例外的な状況のためのもの」と警告が出る。実務では、めったに変わらない土台（レジストリ等）を別のディレクトリ（別のstate）に分けて先に作り、イメージのpushとデプロイはCIに任せる形が一般的
+- **承認は `yes` のみ**: `terraform apply` の確認は `yes` と打たないと中止になる（`y` は不可）。gcloudの `(Y/n)` より厳しく、打ち間違いで実行されないようにしている
+- **planの記号**: `+` 作成、`~` 変更、`-` 削除、`-/+` 作り直し。`(known after apply)` は作ってみるまで決まらない値。providerが自動で `goog-terraform-provisioned = "true"` のラベルを付けるので、コンソールでTerraform製のリソースを見分けられる
 
 ## スコープ外（今回はやらないこと）
 
