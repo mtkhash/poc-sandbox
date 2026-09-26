@@ -1,121 +1,76 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useCallback, useEffect, useState } from 'react'
+import { deleteLink, listLinks, type Link } from './api'
+import { LinkList } from './LinkList'
+import { ShortenForm } from './ShortenForm'
 import './App.css'
 
 function App() {
-  const [count, setCount] = useState(0)
+  const [links, setLinks] = useState<Link[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  // 作ったばかりの行を目立たせる
+  const [highlightCode, setHighlightCode] = useState<string | null>(null)
+
+  // stateの更新はすべてAPIの応答後（then/catchの中）に行う。effectの中で同期的にsetStateすると
+  // 余計な再描画が連鎖するため（oxlintの react/set-state-in-effect が検出する）
+  const refresh = useCallback(() => {
+    listLinks()
+      .then((links) => {
+        setLinks(links)
+        setError(null)
+      })
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setLoading(false))
+  }, [])
+
+  useEffect(() => {
+    // 初回表示時に一覧を取得する
+    refresh()
+    // 短縮URLを別タブで開いて戻ってきた時に、増えたクリック数を反映する
+    window.addEventListener('focus', refresh)
+    // コンポーネントが消える時にリスナーを外す（StrictModeでは開発中に2回実行されるので、外さないと二重登録になる）
+    return () => window.removeEventListener('focus', refresh)
+  }, [refresh])
+
+  function handleCreated(link: Link) {
+    // 一覧を取り直さず、返ってきた1件を先頭に足す（stateは直接書き換えず、新しい配列を作る）
+    setLinks((prev) => [link, ...prev])
+    setHighlightCode(link.code)
+  }
+
+  async function handleDelete(code: string) {
+    try {
+      await deleteLink(code)
+      setLinks((prev) => prev.filter((l) => l.code !== code))
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+    <main>
+      <h1>URL短縮</h1>
+      <ShortenForm onCreated={handleCreated} />
+
+      <section>
+        <div className="list-header">
+          <h2>発行済み</h2>
+          <button type="button" onClick={refresh}>
+            更新
+          </button>
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
+        {error && (
+          <p className="error" role="alert">
+            {error}
           </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
+        )}
+        {loading ? (
+          <p className="empty">読み込み中…</p>
+        ) : (
+          <LinkList links={links} highlightCode={highlightCode} onDelete={handleDelete} />
+        )}
       </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    </main>
   )
 }
 
