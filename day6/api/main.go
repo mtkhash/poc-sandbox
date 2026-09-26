@@ -3,13 +3,32 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// 接続プールを作り、実際に1回つないで確認する（pgxpool.Newは接続せずに成功するので、
+// ここで確かめないと接続先の誤りに最初のリクエストまで気づけない）
+func connectDB(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := pool.Ping(pingCtx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("DBに接続できません: %w", err)
+	}
+	return pool, nil
+}
 
 func main() {
 	port := os.Getenv("PORT")
@@ -17,15 +36,27 @@ func main() {
 		port = "8080"
 	}
 
-	store := NewMemoryStore()
-	log.Println("保存先: メモリ（再起動するとデータは消えます）")
-
-	// コンテナの外（ホスト）からアクセスできるよう、全インターフェースで待ち受ける
-	server := &http.Server{Addr: "0.0.0.0:" + port, Handler: newMux(store)}
-
 	// SIGINT（Ctrl+C）/ SIGTERM（docker stop）を受け取るとctxがキャンセルされる
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	// DATABASE_URLがあればPostgreSQL、なければメモリに保存する
+	var store Store
+	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
+		pool, err := connectDB(ctx, dsn)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer pool.Close()
+		store = NewPostgresStore(pool)
+		log.Println("保存先: PostgreSQL")
+	} else {
+		store = NewMemoryStore()
+		log.Println("保存先: メモリ（再起動するとデータは消えます）")
+	}
+
+	// コンテナの外（ホスト）からアクセスできるよう、全インターフェースで待ち受ける
+	server := &http.Server{Addr: "0.0.0.0:" + port, Handler: newMux(store)}
 
 	go func() {
 		log.Printf("url-shortener api listening on port %s", port)
