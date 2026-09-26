@@ -224,3 +224,58 @@ $ curl -o /dev/null -w "%{http_code} -> %{redirect_url}\n" localhost:8080/ARPk9t
 - **`/healthz` はnginxからは転送しない**: 外から叩くとReactの画面（`index.html`）が返る。ヘルスチェックは内部用なので外に出す必要はない
 - **scratchのapiにはhealthcheckを書けない**: dbは `pg_isready` を使えたが、apiのイメージ（scratch）にはシェルも `curl` / `wget` もないので、Composeの `healthcheck` で `/healthz` を叩けない。やるならGoのバイナリ自身に「自分の `/healthz` を叩いて終了コードを返す」モードを足す必要がある
 - **`.dockerignore` で `node_modules` を送らない**: 手元の `node_modules` にはMac用のネイティブバイナリ（oxlintなど）が入っている。コンテナ内（Linux）で `npm ci` し直すので送る必要がなく、送ると遅くなるうえ混ざると壊れる
+
+## ステップ5: 実験（2026-09-26）
+
+### 実験1: apiを作り直すとnginxはどうなるか → 502
+
+nginxは `proxy_pass http://api:8080;` の `api` を**起動時に1回だけ**名前解決し、そのIPを使い続ける。apiのコンテナを作り直してIPが変わった時の動きを見た（Dockerは空いたIPを再利用しがちなので、別のコンテナで古いIPを先に埋めてから作り直した）。
+
+```bash
+$ docker compose rm -sf api                                        # api(172.21.0.3) を削除
+$ docker run -d --rm --network day6_default alpine sleep 600       # 古いIP 172.21.0.3 を埋める
+$ docker compose up -d api                                         # api は 172.21.0.5 で作り直される
+$ curl -o /dev/null -w "%{http_code}\n" localhost:8080/api/links
+502
+$ docker compose logs web
+connect() failed (111: Connection refused) while connecting to upstream, ... upstream: "http://172.21.0.3:8080/api/links"
+```
+
+nginxは古いIP（いまは別のコンテナ）に送り続けていた。今回は相手が8080で待ち受けていなかったので502で済んだが、**別のサービスが同じポートで動いていたら無関係なサービスにリクエストが届く**。
+
+**修正**: `resolver 127.0.0.11 valid=10s;`（コンテナ内から見たDockerのDNS）を指定し、転送先を変数（`set $api http://api:8080;` → `proxy_pass $api;`）にした。変数を使った `proxy_pass` はリクエスト時に名前解決されるので、apiのIPが `172.21.0.6` に変わっても200で追従した。副作用として、nginxが起動時に `api` を引かなくなり、イメージ単体でも `nginx -t` が通るようになった（ステップ4の `host not found in upstream` が出なくなる）。
+
+day5のECS/ALBではターゲットの登録・解除をALBが面倒を見ていたが、自前のnginxでは「転送先の居場所が変わる」ことへの対応を自分で書く必要がある。
+
+### 実験2: DBを止めるとAPIはどうなるか
+
+| DBの状態 | 一覧・リダイレクト | `/healthz` | 復旧 |
+|---|---|---|---|
+| `docker compose stop db`（停止） | 0.002秒で500（`lookup db ... no such host`） | 200のまま | `start` でAPIを再起動せずに自動復旧（pgxのプールがつなぎ直す） |
+| `docker compose pause db`（固まって応答しない） | **返ってこない**（curlの15秒タイムアウトで打ち切り） | ― | `unpause` で復旧 |
+
+停止より「固まって応答しない」方がたちが悪い。APIはDBの応答をいつまでも待ち、ユーザーはnginxのタイムアウト（既定60秒）まで画面が固まったまま待たされる。
+
+**修正**: APIのリクエストのcontextに5秒の期限を付けるミドルウェア（`withTimeout`）を追加。pgxはcontextの期限を守るので、DBが固まっていても5秒で打ち切って500を返すようになった（ログは `context deadline exceeded`）。テストでは「contextが打ち切られるまで戻らないStore」を差し込んで確認している。
+
+```bash
+$ docker compose pause db
+$ curl -w "  <- %{http_code} %{time_total}s\n" localhost:8080/api/links
+{"error":"一覧の取得に失敗しました"}  <- 500 5.013830s
+```
+
+**`/healthz` がDBを見ていないのは意図どおりか**: DBが止まっていても `/healthz` は200を返す。一見まずそうだが、ECSやCloud Runのヘルスチェック（day5）は失敗したコンテナを**再起動**する仕組みなので、`/healthz` でDBまで確認すると「DBが落ちただけでAPIのコンテナが全部再起動され続ける」ことになり、再起動してもDBは直らない。「プロセスが生きているか（liveness）」と「リクエストを受けられるか（readiness、DBの接続まで見る）」は分けて考えるのが定石で、今回の `/healthz` は前者にあたる。
+
+### 実験3: `down -v` でデータは消えるか
+
+```bash
+$ docker compose down -v      # Volume day6_db-data Removed（7件あったデータごと消える）
+$ docker compose up -d
+$ curl localhost:8080/api/links
+[]
+$ docker compose logs db
+running /docker-entrypoint-initdb.d/init.sql
+CREATE TABLE
+```
+
+`down`（ステップ2）ではボリュームが残ってデータも残ったが、`-v` を付けるとボリュームごと消える。空のボリュームで起動したので、`init.sql` が再び実行されてテーブルが作り直された。**init.sqlは「ボリュームが空の時だけ」動く**ので、後からテーブル定義を変えても既存のボリュームには反映されない（本番ではマイグレーションツールでスキーマの変更を管理する理由）。
