@@ -127,3 +127,50 @@ PostgreSQL Database directory appears to contain a database; Skipping initializa
 - **クリック数の更新は1文で**: 「SELECTで読んで+1してUPDATE」だと同時アクセスでカウントが抜ける。`UPDATE ... SET clicks = clicks + 1 ... RETURNING url` で加算とURL取得を1文で行い、原子的にした（メモリ版はMutexで同じことをしている）
 - **`pgxpool.New` は接続しない**: プールを作るだけで成功するので、起動時に `Ping` しないとDATABASE_URLの誤りに最初のリクエストまで気づけない
 - **共通テスト**: `store_test.go` の `testStore` をメモリ版・PostgreSQL版の両方に流し、同じ振る舞いをすることを確認。空の一覧で `nil` を返すとJSONが `[]` ではなく `null` になるので、それもテストに入れた
+
+## ステップ3: Reactでフロント（2026-09-26）
+
+`npm create vite@latest web -- --template react-ts` で雛形を作り（Vite 8 / React 19 / TypeScript 6）、雛形はそのまま一度コミットしてから自分の実装を載せた（差分で自分の変更だけを追えるように）。
+
+| ファイル | 内容 |
+|---|---|
+| `web/src/api.ts` | APIとの通信と `Link` 型（Goの構造体のJSONタグに合わせる） |
+| `web/src/App.tsx` | 一覧の状態を持つ親。初回表示時とウィンドウに戻ってきた時に一覧を取り直す |
+| `web/src/ShortenForm.tsx` | URL入力フォーム。送信中・エラーの状態はフォーム自身が持つ |
+| `web/src/LinkList.tsx` | 一覧とコピー・削除ボタン。「コピーしました」の表示は行ごとの状態 |
+| `web/vite.config.ts` | 開発サーバーのプロキシ（`/api` と `/{6文字}` をapiへ転送） |
+
+```bash
+cd day6
+docker compose up -d        # db + api（8080）
+cd web && npm run dev       # http://localhost:5173
+```
+
+### CORSではなくプロキシにした
+
+ブラウザは、ページ（`localhost:5173`）と別のオリジン（`localhost:8080`）へのfetchを、相手が `Access-Control-Allow-Origin` を返さない限りブロックする（CORS）。解決方法は2つある。
+
+| | API側でCORSを許可する | 同じオリジンに見せる（プロキシ） |
+|---|---|---|
+| やり方 | GoでCORSヘッダーを返す（`OPTIONS` のプリフライトにも対応） | 開発中はViteの `server.proxy`、本番はnginxが `/api` をapiへ転送 |
+| フロントのURL | `http://localhost:8080/api/...` を環境ごとに切り替える | 常に `/api/...`（相対パス） |
+| 短縮URL | APIのオリジン（`:8080/{code}`）になる | フロントと同じオリジン（`:5173/{code}`） |
+
+今回はプロキシにした。ステップ4のnginxでも同じルール（`/api` と `/{6文字}` をapiへ）で転送するので、**開発と本番で構成の形が揃い、APIにCORSの設定が要らない**。Viteのプロキシは開発サーバー（`npm run dev`）だけの機能で、`npm run build` の成果物には含まれない点に注意。
+
+```bash
+$ curl -o /dev/null -w "%{http_code} -> %{redirect_url}\n" localhost:5173/PlK2LU   # 6文字 → apiへ転送
+302 -> https://react.dev/learn
+$ curl -o /dev/null -w "%{http_code}\n" localhost:5173/src/main.tsx                 # Vite自身が返す
+200
+```
+
+### 気づいたこと
+
+- **stateは書き換えずに作り直す**: 発行した1件を一覧に足す時は `links.unshift(link)` ではなく `setLinks(prev => [link, ...prev])`。Reactは「前と別の配列か」で変化を判断するので、同じ配列を書き換えても再描画されない
+- **`key`**: 一覧の各行に `key={link.code}` を付ける。先頭への追加や削除で行の位置がずれても、Reactがどの行がどのデータかを見分けて、各行の状態（「コピーしました」の表示）を取り違えない
+- **useEffectの後片付け**: ウィンドウに戻った時（`focus`）に一覧を取り直すリスナーは、effectの戻り値で外す。開発中はStrictModeがeffectをわざと2回実行するので、外し忘れると二重登録になる
+- **lintの `react/set-state-in-effect`**: effectから呼ぶ関数の中でstateを更新すると、oxlintが「effect内で同期的にsetStateしている」と警告する。実際はawaitの後で更新していたが、`then` / `catch` の中で更新する書き方に変えて、応答を待ってから更新することをlintにも分かる形にした
+- **fetchは404や500では例外を投げない**: 例外になるのは通信自体の失敗だけなので、`res.ok` を見てAPIの `{"error": "..."}` を取り出す。204は本文がないので `res.json()` を呼ばない
+- **gridの `1fr` ではみ出す**: `1fr` は「中身の最小幅より縮まない」ので、`white-space: nowrap` の長いURLがあるとスマホ幅で横にはみ出した。`minmax(0, 1fr)` にして省略表示（…）にした
+- **headless Chromeの最小幅**: スマホ幅の確認で `--window-size=390,...` を指定しても、実際の描画幅は500pxだった（`innerWidth` で確認）。幅390pxのiframeに入れて撮り直した
