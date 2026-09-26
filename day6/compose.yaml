@@ -1,4 +1,4 @@
-# docker compose up --build で db → api の順に起動する
+# docker compose up --build で db → api → web の順に起動し、http://localhost:8080 で開く
 services:
   db:
     image: postgres:18-alpine
@@ -29,11 +29,20 @@ services:
       # ホスト名の db は、Composeが作るネットワーク内でサービス名がそのままDNS名になる
       DATABASE_URL: postgres://app:app@db:5432/shortener
     ports:
-      - "8080:8080"
+      # 外からの入口はwebだけ。これはViteの開発サーバー（npm run dev）から直接つなぐ用で、127.0.0.1に限定する
+      - "127.0.0.1:8081:8080"
     depends_on:
       db:
         # コンテナが「起動した」ではなく、healthcheckが通る（接続を受け付けられる）まで待つ
         condition: service_healthy
+
+  web:
+    build: ./web
+    ports:
+      - "8080:80"
+    depends_on:
+      # nginxは起動時に転送先の api を名前解決するので、apiのコンテナが先に作られている必要がある
+      - api
 
 volumes:
   db-data:
