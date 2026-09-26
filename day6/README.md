@@ -51,3 +51,31 @@ day6/
 | フロント | React（Vite + TypeScript） | 型があるとAPIのレスポンスの形をフロントでも表現できる |
 | リダイレクトのステータス | 302（一時的） | 301（恒久的）はブラウザにキャッシュされ、2回目以降はサーバーに来ないためクリック数を数えられない |
 | 短縮コード | 英数字（62種）6文字をランダム生成（`crypto/rand`） | 連番だと他人の短縮URLを推測できてしまう。62^6 ≈ 568億通りあり、衝突したら作り直す |
+
+## ステップ1: Go API（メモリ保存）（2026-09-26）
+
+`api/` に標準ライブラリだけで実装（外部依存なし）。保存先は `Store` インターフェース（`Create` / `List` / `Delete` / `Resolve`）で抽象化し、まずはメモリ版の `MemoryStore` を作った。ハンドラーは `Store` にしか依存しないので、ステップ2ではPostgreSQL版を作って `main.go` で差し替えるだけで済む。
+
+```bash
+cd day6/api
+go test ./...   # 作成→リダイレクト、クリック数、新しい順、削除、不正な入力、404
+go run .        # PORT未指定なら8080
+```
+
+```bash
+$ curl -X POST localhost:8080/api/links -d '{"url":"https://github.com/golang/go/issues?q=is%3Aopen"}'
+{"code":"GPVSMJ","url":"https://github.com/golang/go/issues?q=is%3Aopen","clicks":0,"createdAt":"2026-09-26T01:25:51.68626Z"}
+
+$ curl -o /dev/null -w "%{http_code} -> %{redirect_url}\n" localhost:8080/GPVSMJ
+302 -> https://github.com/golang/go/issues?q=is%3Aopen
+
+$ curl -X POST localhost:8080/api/links -d '{"url":"javascript:alert(1)"}'
+{"error":"http:// または https:// で始まるURLを指定してください"}
+```
+
+### 気づいたこと
+
+- **ルーティングの優先順位**: `GET /{code}`（ワイルドカード）と `GET /healthz` が両方マッチしうるが、Go 1.22以降の `ServeMux` は「より具体的なパターン」を優先するので、登録順を気にせず `/healthz` が勝つ
+- **乱数の偏り**: `byte`（0〜255）を `% 62` すると、256は62で割り切れないため先頭の8文字（`0`〜`7`）だけ出やすくなる。62の倍数（248）以上の値は捨てて引き直すことで一様にした
+- **リダイレクト先の検証**: 何でも受け付けると `javascript:` や別スキームのURLへ飛ばす踏み台にされるので、`http` / `https` の絶対URLだけ許可
+- **一覧の並び順**: mapは順序を持たないので作成日時でソートしていたが、同じ時刻になるとテストで順序がぶれうる。作成順のスライスを別に持って逆順にたどる形にした（PostgreSQLでは連番の `id` で並べる予定）
