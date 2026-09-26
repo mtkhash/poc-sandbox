@@ -43,7 +43,7 @@ QRコード生成API（Express）を**Dockerでコンテナ化**。Dockerfile・
 
 OpenWeatherMap APIを叩く天気アプリ。APIキーをブラウザに持たせないよう、GCP Cloud FunctionsとAWS Lambdaの両方でプロキシを実装・比較。詳細は [day2/README.md](day2/README.md) 参照。
 
-## 今後のロードマップ（day4〜day6予定）
+## 今後のロードマップ（day4〜day7予定）
 
 day3までのアプリ単体の学習から、コンテナ・CI/CD・IaCといったインフラ寄りの技術に軸足を移す。day4で作るQRコード生成アプリを土台に、同じ成果物を一本のパイプラインで育てていく（day数が増えるほど「以前手動でやったことをコード化する」対比学習ができる設計）。
 
@@ -51,9 +51,10 @@ day3までのアプリ単体の学習から、コンテナ・CI/CD・IaCとい�
 |---|---|---|
 | day4 | Docker / Linuxコンテナ基礎 + Go言語 + GitHub Actions | QRコード生成API（Node.js）をコンテナ化し、同日中にGoで書き直してマルチステージビルドでイメージサイズを比較。さらにGo版にCI（lint/test/build、GHCRへのpush）を構築 |
 | day5 | コンテナのクラウド実行 + Terraform | day4のGo版イメージを各クラウドのレジストリ（AWS ECR / GCP Artifact Registry）にpushし、AWS ECS Fargate と GCP Cloud Run にデプロイ（day3のEC2/GCE手動運用との対比）。まず手動（コンソール/CLI）で構築・確認・削除してから、同じ環境をTerraformでコード化し`terraform apply`で再現する（最初からTerraformは使わない）。詳細は [day5/README.md](day5/README.md) |
-| day6 | React（+ Docker Compose候補） | QRアプリ（またはday1のトラッカー）のフロントエンドをReactで構築。フロント+APIをDocker Composeでまとめて起動する案も |
+| day6 | React（+ Docker Compose候補） | QRアプリ（またはday1のトラッカー）のフロントエンドをReactで構築。フロント+APIをDocker Composeでまとめて起動する案も → 実際は新規にURL短縮サービスを作り、React + Go API + PostgreSQLをComposeで起動 |
+| day7 | セキュリティ・依存関係の管理 + day6のCI | 下の「今後のアイデアメモ」のセキュリティ系の案（Dependabot、Trivyによるイメージスキャン、`govulncheck` / `npm audit`、Actionsのハードニングなど）から着手時に範囲を決める。day6のCI（PostgreSQLをservicesで起動して `go test`、`npm run lint` / `build`）もあわせて作る |
 
-当初day5に予定していたGo言語、day6に予定していたGitHub Actionsをday4で前倒し実施したため、day5以降は2日分前倒しにし、さらにFargateとTerraformを同じday5にまとめた（2026-09-24）。具体的な内容は各dayの着手時に対話で詰める。ここは大枠の予定であり、進めながら変更してよい。
+当初day5に予定していたGo言語、day6に予定していたGitHub Actionsをday4で前倒し実施したため、day5以降は2日分前倒しにし、さらにFargateとTerraformを同じday5にまとめた（2026-09-24）。day7は、day6でnpm・pgxの依存が増え、CIとデプロイの流れもそろったので、セキュリティ系の案を実施することにした（2026-09-26）。具体的な内容は各dayの着手時に対話で詰める。ここは大枠の予定であり、進めながら変更してよい。
 
 ## 今後のアイデアメモ
 
@@ -71,6 +72,7 @@ day1の進捗トラッカー（localStorage版）を発展させる案。節目�
 複数コンテナを扱う時に試したい案。
 
 - ~~**Docker Compose**: 複数のコンテナ（例: API + DB、フロント + API、nginx + API）を1つの`compose.yaml`で定義し、`docker compose up`でまとめて起動する。day4まではコンテナ1つだけなので出番がなかった。day6のReact（フロント+API）か、URL短縮サービス（API + PostgreSQL/Redis）で使うのが自然~~ → day6で実施（web + api + PostgreSQL）
+- **Kubernetes（保留）**: day6の3コンテナをkindで手元のKubernetesに載せ替え、Composeと比較する案。ただし個人〜中規模のアプリならCloud Run / ECS Fargateで十分で、Kubernetesが必要になる規模（多数のサービスを複数チームで運用）のアプリを作る予定は当面ない。主要な考え方（宣言した状態への収束、ヘルスチェックと自己修復、サービス名での名前解決）はECS・Terraform・Composeで体験済み。仕事で既存のクラスターを触る必要が出た時などに再検討する。入口としては、Cloud Runの定義（`gcloud run services describe <サービス名> --format yaml`）がKubernetes（Knative）の形式になっているのを眺めるのが手軽（2026-09-26）
 
 セキュリティ・依存関係の管理にまとめて時間を取ってやりたい案。day4でCI、day5でデプロイの流れができた後（パイプラインに組み込める状態）にやると効果を実感しやすい。
 
