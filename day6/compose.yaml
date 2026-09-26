@@ -41,7 +41,7 @@ services:
     ports:
       - "8080:80"
     depends_on:
-      # nginxは起動時に転送先の api を名前解決するので、apiのコンテナが先に作られている必要がある
+      # nginxはリクエスト時に api を名前解決する（nginx.confのresolver）ので必須ではないが、起動順を揃えておく
       - api
 
 volumes:
