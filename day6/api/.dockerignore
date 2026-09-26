@@ -1,0 +1,4 @@
+# テストはイメージに不要。Dockerfile自体の変更でソースのレイヤーキャッシュが無効にならないよう除外
+*_test.go
+Dockerfile
+.dockerignore
