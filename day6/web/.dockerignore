@@ -1,0 +1,5 @@
+# node_modulesはMac用のバイナリ（oxlintなど）を含み、コンテナ内で npm ci し直すので送らない
+node_modules
+dist
+Dockerfile
+.dockerignore
