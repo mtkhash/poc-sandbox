@@ -174,3 +174,53 @@ $ curl -o /dev/null -w "%{http_code}\n" localhost:5173/src/main.tsx             
 - **fetchは404や500では例外を投げない**: 例外になるのは通信自体の失敗だけなので、`res.ok` を見てAPIの `{"error": "..."}` を取り出す。204は本文がないので `res.json()` を呼ばない
 - **gridの `1fr` ではみ出す**: `1fr` は「中身の最小幅より縮まない」ので、`white-space: nowrap` の長いURLがあるとスマホ幅で横にはみ出した。`minmax(0, 1fr)` にして省略表示（…）にした
 - **headless Chromeの最小幅**: スマホ幅の確認で `--window-size=390,...` を指定しても、実際の描画幅は500pxだった（`innerWidth` で確認）。幅390pxのiframeに入れて撮り直した
+
+## ステップ4: フロントもコンテナ化して一括起動（2026-09-26）
+
+- `web/Dockerfile`: マルチステージビルド。`node:24-alpine` で `npm run build` → `nginx:1.30-alpine` にビルド成果物（`dist/`）だけをコピー（62MB。Node.jsは実行用イメージに入らない）
+- `web/nginx.conf`: Reactの画面を配信し、`/api/` と `/{6文字}` をapiへ転送（Viteの `server.proxy` と同じルール）
+- `compose.yaml`: webを追加。**外からの入口はweb（`localhost:8080`）だけ**にし、apiはViteの開発サーバーから直接つなぐ用に `127.0.0.1:8081` へ限定公開（day5でALBだけを公開してECSのタスクを直接見せなかったのと同じ考え方）
+
+```bash
+cd day6
+docker compose up -d --build   # http://localhost:8080
+docker compose ps
+```
+
+| サービス | イメージ | ホストへの公開 | 役割 |
+|---|---|---|---|
+| web | nginx:1.30-alpine（自前ビルド、62MB） | `0.0.0.0:8080` | 画面の配信、`/api` と短縮URLをapiへ転送 |
+| api | scratch（自前ビルド、10.4MB） | `127.0.0.1:8081`（開発用） | 短縮URLの発行・一覧・削除・リダイレクト |
+| db | postgres:18-alpine | `127.0.0.1:5432`（開発用） | データの保存（ボリューム `db-data`） |
+
+開発時の2通りの起動方法:
+
+```
+本番相当:  ブラウザ → web(nginx :8080) ─┬→ dist/（React）
+                                        └→ api(:8080) → db
+開発中:    ブラウザ → Vite(:5173) ──────┬→ src/（React、保存すると即反映）
+                                        └→ api(127.0.0.1:8081) → db
+```
+
+### 動作確認
+
+```bash
+$ curl -o /dev/null -w "%{http_code} cache=%header{cache-control}\n" localhost:8080/
+200 cache=no-cache
+$ curl -o /dev/null -w "%{http_code} cache=%header{cache-control}\n" localhost:8080/assets/index-BwUCs3bK.js
+200 cache=public, max-age=31536000, immutable
+$ curl -X POST localhost:8080/api/links -d '{"url":"https://nginx.org/en/docs/"}'
+{"code":"ARPk9t","url":"https://nginx.org/en/docs/","clicks":0,"createdAt":"2026-09-26T01:57:49.700312Z"}
+$ curl -o /dev/null -w "%{http_code} -> %{redirect_url}\n" localhost:8080/ARPk9t
+302 -> https://nginx.org/en/docs/
+```
+
+画面上の短縮URLも `http://localhost:8080/ARPk9t` になり、開発中（`:5173`）と同じく「フロントと同じオリジン」で動いた。
+
+### 気づいたこと
+
+- **nginxは起動時に転送先を名前解決する**: イメージ単体で `docker run ... nginx -t` すると `host not found in upstream "api"` で失敗する。Composeのネットワーク内でしか `api` が引けないため。`depends_on: [api]` でapiのコンテナを先に作らせている（この「起動時に1回だけ解決する」性質はステップ5で実験する）
+- **キャッシュの使い分け**: Viteのビルド成果物はファイル名に中身のハッシュが入る（`index-BwUCs3bK.js`）ので、中身が変われば名前も変わる。だから `/assets/` は1年キャッシュしてよい。逆に `index.html` は名前が変わらないので `no-cache` にし、デプロイ後すぐ新しいJSを読ませる
+- **`/healthz` はnginxからは転送しない**: 外から叩くとReactの画面（`index.html`）が返る。ヘルスチェックは内部用なので外に出す必要はない
+- **scratchのapiにはhealthcheckを書けない**: dbは `pg_isready` を使えたが、apiのイメージ（scratch）にはシェルも `curl` / `wget` もないので、Composeの `healthcheck` で `/healthz` を叩けない。やるならGoのバイナリ自身に「自分の `/healthz` を叩いて終了コードを返す」モードを足す必要がある
+- **`.dockerignore` で `node_modules` を送らない**: 手元の `node_modules` にはMac用のネイティブバイナリ（oxlintなど）が入っている。コンテナ内（Linux）で `npm ci` し直すので送る必要がなく、送ると遅くなるうえ混ざると壊れる
