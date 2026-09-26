@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func do(t *testing.T, mux http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -135,5 +137,26 @@ func TestGenerateCodeUsesWholeAlphabet(t *testing.T) {
 	}
 	if len(seen) != len(codeAlphabet) {
 		t.Errorf("saw %d distinct chars, want %d", len(seen), len(codeAlphabet))
+	}
+}
+
+// DBが応答しない状態を模したStore。contextが打ち切られるまで戻らない
+type hangingStore struct{ Store }
+
+func (hangingStore) List(ctx context.Context) ([]Link, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestTimeoutWhenStoreHangs(t *testing.T) {
+	h := withTimeout(newMux(hangingStore{}), 50*time.Millisecond)
+
+	start := time.Now()
+	rec := do(t, h, "GET", "/api/links", "")
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", rec.Code)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("took %v, want to give up around 50ms", elapsed)
 	}
 }

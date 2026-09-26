@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 const (
@@ -149,6 +151,16 @@ func (s *server) handleRedirect(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// リクエストのcontextに期限を付ける。pgxはcontextの期限を守るので、DBが応答しない（固まっている）時も
+// 待ち続けずにエラーを返せる（期限なしだと、クライアントかnginxが諦めるまで待たされる。ステップ5で再現）
+func withTimeout(next http.Handler, d time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), d)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 // ルーティングを組み立てる。テストからもサーバーを起動せずに呼べるよう main から分けている

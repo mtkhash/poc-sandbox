@@ -30,6 +30,9 @@ func connectDB(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
+// 1リクエストにかける時間の上限（DBの問い合わせを含む）
+const requestTimeout = 5 * time.Second
+
 func main() {
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -56,7 +59,7 @@ func main() {
 	}
 
 	// コンテナの外（ホスト）からアクセスできるよう、全インターフェースで待ち受ける
-	server := &http.Server{Addr: "0.0.0.0:" + port, Handler: newMux(store)}
+	server := &http.Server{Addr: "0.0.0.0:" + port, Handler: withTimeout(newMux(store), requestTimeout)}
 
 	go func() {
 		log.Printf("url-shortener api listening on port %s", port)
