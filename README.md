@@ -21,7 +21,11 @@
 | day3 | ミニファイルアップローダー（EC2 + nginx + S3） | 完了 |
 | day4 | QRコード生成API（Docker基礎 + Go版 + GitHub Actions） | 完了 |
 | day5 | コンテナのクラウド実行（ECS Fargate / Cloud Run）+ Terraform | 完了 |
-| day6 | URL短縮サービス（React + Go API + PostgreSQL / Docker Compose） | 進行中 |
+| day6 | URL短縮サービス（React + Go API + PostgreSQL / Docker Compose） | 完了 |
+
+## day6メモ
+
+アイデアメモに温存していた**URL短縮サービス**を、React（Vite + TypeScript）+ Go API + PostgreSQLで作り、**Docker Composeで3コンテナ（web / api / db）を一括起動**。これまで未経験だった永続化（DB・ボリューム）とReactを扱った。Go APIは保存先をインターフェースで抽象化し、メモリ版 → PostgreSQL版へ差し替え（同じテストを両方に流す）。開発中はViteのプロキシ、本番相当はnginxで同じ転送ルールにして、CORSなしで「フロントと同じオリジンの短縮URL」を実現。壊す実験では、nginxがapiのIPを起動時に固定して作り直し後に `502` になる問題（DockerのDNSで都度解決して修正）と、DBが固まるとAPIが待ち続ける問題（リクエストに5秒の期限を付けて修正）を見つけた。分量はday5並みだったが、手元で完結しフィードバックが速いぶん認知負荷はずっと低かった。詳細は [day6/README.md](day6/README.md) 参照。
 
 ## day5メモ
 
@@ -55,7 +59,7 @@ day3までのアプリ単体の学習から、コンテナ・CI/CD・IaCとい�
 
 day6以降、上記のパイプラインが一段落した後に、また別の技術を試す時の題材として温存しているアプリ案。
 
-- **URL短縮サービス**: 長いURLを渡すと短いコードを発行し、アクセスするとリダイレクトする。これまでのプロジェクトで未経験の「永続化（DB/KVストア）」を扱う題材として良さそう
+- ~~**URL短縮サービス**: 長いURLを渡すと短いコードを発行し、アクセスするとリダイレクトする。これまでのプロジェクトで未経験の「永続化（DB/KVストア）」を扱う題材として良さそう~~ → day6で実施
 - **簡易メモ/掲示板API**: CRUD（作成・一覧・削除）の練習になる汎用的な構成。どのフレームワーク学習にも使い回しやすい
 
 day1の進捗トラッカー（localStorage版）を発展させる案。節目の日にやると良さそう。
@@ -66,7 +70,7 @@ day1の進捗トラッカー（localStorage版）を発展させる案。節目�
 
 複数コンテナを扱う時に試したい案。
 
-- **Docker Compose**: 複数のコンテナ（例: API + DB、フロント + API、nginx + API）を1つの`compose.yaml`で定義し、`docker compose up`でまとめて起動する。day4まではコンテナ1つだけなので出番がなかった。day6のReact（フロント+API）か、URL短縮サービス（API + PostgreSQL/Redis）で使うのが自然
+- ~~**Docker Compose**: 複数のコンテナ（例: API + DB、フロント + API、nginx + API）を1つの`compose.yaml`で定義し、`docker compose up`でまとめて起動する。day4まではコンテナ1つだけなので出番がなかった。day6のReact（フロント+API）か、URL短縮サービス（API + PostgreSQL/Redis）で使うのが自然~~ → day6で実施（web + api + PostgreSQL）
 
 セキュリティ・依存関係の管理にまとめて時間を取ってやりたい案。day4でCI、day5でデプロイの流れができた後（パイプラインに組み込める状態）にやると効果を実感しやすい。
 
