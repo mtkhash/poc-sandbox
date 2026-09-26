@@ -79,3 +79,51 @@ $ curl -X POST localhost:8080/api/links -d '{"url":"javascript:alert(1)"}'
 - **乱数の偏り**: `byte`（0〜255）を `% 62` すると、256は62で割り切れないため先頭の8文字（`0`〜`7`）だけ出やすくなる。62の倍数（248）以上の値は捨てて引き直すことで一様にした
 - **リダイレクト先の検証**: 何でも受け付けると `javascript:` や別スキームのURLへ飛ばす踏み台にされるので、`http` / `https` の絶対URLだけ許可
 - **一覧の並び順**: mapは順序を持たないので作成日時でソートしていたが、同じ時刻になるとテストで順序がぶれうる。作成順のスライスを別に持って逆順にたどる形にした（PostgreSQLでは連番の `id` で並べる予定）
+
+## ステップ2: PostgreSQL + Docker Compose（2026-09-26）
+
+- `api/store_postgres.go`: `Store` のPostgreSQL版（ドライバはpgx v5、ORMなしでSQLを直接書く）。`DATABASE_URL` があればこちら、なければメモリ版を使う
+- `db/init.sql`: テーブル定義。PostgreSQL公式イメージが初回起動時だけ自動実行する
+- `api/Dockerfile`: day4と同じマルチステージビルド + scratch（10.4MB。day4のQR APIは6.55MBで、pgxの分だけ増えた）
+- `compose.yaml`: db と api を定義。dbのhealthcheckが通ってからapiを起動する
+
+```bash
+cd day6
+docker compose up -d --build
+docker compose ps                     # db が (healthy) になってから api が起動する
+docker compose exec db psql -U app -d shortener -c 'SELECT * FROM links'
+docker compose down                   # コンテナとネットワークは消えるが、ボリュームは残る
+docker compose down -v                # ボリュームごと消す（データも消える）
+
+# ストアのテストをPostgreSQLに対しても流す（テーブルを空にするので注意）
+cd api && TEST_DATABASE_URL=postgres://app:app@localhost:5432/shortener go test ./...
+```
+
+### 動作確認
+
+```bash
+$ curl -X POST localhost:8080/api/links -d '{"url":"https://www.postgresql.org/docs/18/"}'
+{"code":"HPYVlv","url":"https://www.postgresql.org/docs/18/","clicks":0,"createdAt":"2026-09-26T01:34:02.558854Z"}
+
+$ docker compose exec db psql -U app -d shortener -c 'SELECT * FROM links'
+ id |  code  |                 url                 | clicks |          created_at
+----+--------+-------------------------------------+--------+-------------------------------
+  1 | HPYVlv | https://www.postgresql.org/docs/18/ |      1 | 2026-09-26 01:34:02.558854+00
+
+$ docker compose down && docker compose up -d
+$ curl localhost:8080/api/links      # コンテナを作り直してもデータが残っている
+[{"code":"HPYVlv","url":"https://www.postgresql.org/docs/18/","clicks":1,...}]
+
+$ docker compose logs db
+PostgreSQL Database directory appears to contain a database; Skipping initialization
+```
+
+### 気づいたこと
+
+- **PostgreSQL 18でデータの置き場所が変わった**: `PGDATA` が `/var/lib/postgresql/18/docker` になり、イメージのVOLUMEも `/var/lib/postgresql` に変わった。ネット上の多くの例（17以前）にある `/var/lib/postgresql/data` にマウントすると、データがボリュームに入らず `down` で消える。`docker image inspect` で `PGDATA` を確認してから親ディレクトリにマウントした
+- **healthcheckは `-h 127.0.0.1` でTCP経由にする**: 初回起動時、公式イメージはinit.sqlを流す間だけUnixソケットのみで一時サーバーを立てる。`pg_isready` を `-h` なしで使うとこの一時サーバーを見て「ready」と判定し、init.sqlの途中でapiが起動してしまう可能性がある
+- **`depends_on` だけでは足りない**: 単に `depends_on: [db]` と書くと「dbコンテナが起動した」時点でapiが動き出し、PostgreSQLが接続を受け付ける前につなぎに行って失敗する。`condition: service_healthy` でhealthcheckが通るまで待たせる
+- **サービス名がホスト名になる**: Composeはプロジェクトごとにネットワーク（`day6_default`）を作り、その中ではサービス名 `db` で名前解決できる。`DATABASE_URL` の接続先が `localhost` ではなく `db` になるのはこのため（コンテナの中の `localhost` はそのコンテナ自身）
+- **クリック数の更新は1文で**: 「SELECTで読んで+1してUPDATE」だと同時アクセスでカウントが抜ける。`UPDATE ... SET clicks = clicks + 1 ... RETURNING url` で加算とURL取得を1文で行い、原子的にした（メモリ版はMutexで同じことをしている）
+- **`pgxpool.New` は接続しない**: プールを作るだけで成功するので、起動時に `Ping` しないとDATABASE_URLの誤りに最初のリクエストまで気づけない
+- **共通テスト**: `store_test.go` の `testStore` をメモリ版・PostgreSQL版の両方に流し、同じ振る舞いをすることを確認。空の一覧で `nil` を返すとJSONが `[]` ではなく `null` になるので、それもテストに入れた
