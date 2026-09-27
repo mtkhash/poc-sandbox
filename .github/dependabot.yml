@@ -37,11 +37,12 @@ updates:
       go-minor:
         update-types: [minor, patch]
 
+  # day2・day3は完了済みでCIもないので、バージョン更新は追わない
+  # （脆弱性が見つかった時のセキュリティアップデートは、この設定に関係なく全ディレクトリに来る）
   - package-ecosystem: npm
     directories:
       - /day6/web
       - /day4/app
-      - /day3/app
     schedule:
       interval: weekly
       day: monday
