@@ -130,3 +130,31 @@ day6 webのDockerfileの実行用ステージに `RUN apk upgrade --no-cache` �
 
 1. Trivyを追加してpush → 想定どおり `image (web)` がlibexpatで失敗。ところが**検出0件の `image (api)` も `cancelled` になった**。matrixはデフォルトで `fail-fast: true` のため、webが失敗した時点で実行中のapiが巻き添えでキャンセルされていた（`gh pr checks` では `fail` と表示されるので紛らわしい）。イメージごとの結果を独立して見たいので `fail-fast: false` にした
 2. webのDockerfileに `apk upgrade` を追加してpush → 緑
+
+## ステップ4: Dependabot（2026-09-27）
+
+### 3つの仕組みの違い
+
+| 仕組み | きっかけ | 何をする | 設定場所 |
+|---|---|---|---|
+| **Dependabotアラート** | 使っている依存に脆弱性が公開された | Securityタブに警告を出す（PRは作らない） | リポジトリ設定（Code security） |
+| **セキュリティアップデート** | アラートが出た | 脆弱性を直せる最小のバージョンに上げるPRを作る | リポジトリ設定（アラートが前提） |
+| **バージョン更新** | 定期実行（週1など） | 脆弱性に関係なく、新しいバージョンへ上げるPRを作る | `.github/dependabot.yml` |
+
+- アラートとセキュリティアップデートは「脆弱性が出た時の対応」、バージョン更新は「普段から最新に近づけておく」もの。普段から追従していれば、脆弱性が出た時の差分が小さく済む
+- ステップ2・3の `govulncheck` / Trivy も脆弱性の検知だが、**CIが動いた時（pushやPR）にしか調べない**。Dependabotアラートは、コードを触っていなくても脆弱性DBの更新をきっかけに通知が来る点が違う
+
+### `.github/dependabot.yml`
+
+| エコシステム | 対象 |
+|---|---|
+| `github-actions` | `.github/workflows/` のActions |
+| `gomod` | day4/app-go、day6/api |
+| `npm` | day6/web、day4/app、day3/app |
+| `docker` | 4つのDockerfileの `FROM` |
+| `docker-compose` | day6/compose.yaml の `postgres:18-alpine` |
+
+- **スケジュール**: 毎週月曜9時（`timezone: Asia/Tokyo`。指定しないとUTC）
+- **groups**: minor/patchはエコシステムごとに1つのPRにまとめ、メジャーだけ個別のPRにする。更新ごとにPRが出ると数が多くなりすぎるため
+- **cooldown（7日）**: 公開から7日たったバージョンだけを提案する。trivy-actionの件のように、乗っ取られて公開された悪意あるバージョンは数日以内に見つかって取り下げられることが多いので、すぐに取り込まない。セキュリティアップデートには適用されない（脆弱性の修正は急ぐため）
+- 共通設定をYAMLのアンカー（`&common` / `<<: *common`）で1か所にまとめようとしたが、`dependabot.yml` が未定義のトップレベルキーやマージキーを受け付けるか確証がなかったので、各エントリに同じ設定を書いた
