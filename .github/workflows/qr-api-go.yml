@@ -24,19 +24,29 @@ env:
   # GHCRのイメージ名（小文字である必要がある）
   IMAGE: ghcr.io/${{ github.repository_owner }}/qr-api
 
+# ハードニング（day7）:
+# - Actionsはタグ（@v7）ではなくコミットSHAで固定する。タグは後から別のコミットに付け替えられるため
+#   （2026-03のtrivy-actionの事件）。末尾のコメントは人間とDependabot用で、DependabotはSHAとコメントを両方更新する
+# - runs-onは ubuntu-latest ではなくバージョンを固定する。latestの指す先が変わった日に、ワークフローを変えていないのに環境が変わるため
+# ワークフロー全体の既定はゼロにし、必要な権限は各ジョブで明示する
+permissions: {}
+
 jobs:
   # ===== ジョブ1: lint と test =====
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     defaults:
       run:
         working-directory: ${{ env.APP_DIR }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # GITHUB_TOKENを .git/config に残さない（後続のステップや成果物から漏れないように）。git pushしないので不要
+          persist-credentials: false
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: ${{ env.APP_DIR }}/go.mod
           cache-dependency-path: ${{ env.APP_DIR }}/go.sum
@@ -48,7 +58,7 @@ jobs:
       - name: go vet
         run: go vet ./...
 
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.13
           working-directory: ${{ env.APP_DIR }}
@@ -64,20 +74,23 @@ jobs:
   build:
     # testが成功した時だけ動く
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       # GHCRへpushするための権限（GITHUB_TOKENに付与される）
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # GITHUB_TOKENを .git/config に残さない（後続のステップや成果物から漏れないように）。git pushしないので不要
+          persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # PRではpushしないのでログインも不要
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v4
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -86,14 +99,14 @@ jobs:
       # タグを決める: コミットSHA（sha-xxxxxxx）と、mainならlatest
       - name: Docker metadata
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
           tags: |
             type=sha
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ env.APP_DIR }}
           # amd64（CIランナー/一般的なサーバー）とarm64（Apple Silicon/Graviton）の両方を作り、1つのタグにまとめる

@@ -158,3 +158,113 @@ day6 webのDockerfileの実行用ステージに `RUN apk upgrade --no-cache` �
 - **groups**: minor/patchはエコシステムごとに1つのPRにまとめ、メジャーだけ個別のPRにする。更新ごとにPRが出ると数が多くなりすぎるため
 - **cooldown（7日）**: 公開から7日たったバージョンだけを提案する。trivy-actionの件のように、乗っ取られて公開された悪意あるバージョンは数日以内に見つかって取り下げられることが多いので、すぐに取り込まない。セキュリティアップデートには適用されない（脆弱性の修正は急ぐため）
 - 共通設定をYAMLのアンカー（`&common` / `<<: *common`）で1か所にまとめようとしたが、`dependabot.yml` が未定義のトップレベルキーやマージキーを受け付けるか確証がなかったので、各エントリに同じ設定を書いた
+
+### マージ後に起きたこと
+
+`dependabot.yml` をmainにマージし、Dependabotアラートとセキュリティアップデートを `gh api` で有効にした（`PUT /repos/{owner}/{repo}/vulnerability-alerts`・`automated-security-fixes`）。数分で次のPRとアラートが出た。
+
+| PR | 内容 | 種類 | CI |
+|---|---|---|---|
+| #5 | node 24-alpine → 25-alpine（day4/app） | バージョン更新 | なし |
+| #6 | node 24-alpine → 25-alpine（day6/web） | バージョン更新 | 緑 |
+| #7 | express 4.22.3 → 5.2.1（day3/app） | バージョン更新 | なし |
+| #8 | multer 1.4.5-lts.2 → 2.4.0（day3/app） | バージョン更新（脆弱性の修正も兼ねる） | なし |
+| #9 | express 4.22.3 → 5.2.1（day4/app） | バージョン更新 | なし |
+| #10 | typescript 6.0.3 → 7.0.2（day6/web） | バージョン更新 | 緑 |
+| #11 | multer 1.4.5-lts.2 → 2.3.0（day3/gcp/app） | セキュリティアップデート | なし |
+
+アラートは23件: multerが day3/app と day3/gcp/app に11件ずつ（ほぼHIGH）、uuidが day3/gcp/app に1件（MEDIUM・間接依存）。
+
+- minor/patchのグループPRは0本。cooldown（7日）の間にあるものを除くと、minor/patchの更新はなかった
+- `day3/gcp/app`（と day2 の関数）にも `package.json` があることを見落としていて、`dependabot.yml` にも、ステップ2の `npm audit` の対象にも入れていなかった。**セキュリティアップデートは `dependabot.yml` の対象に関係なく、依存グラフが見つけた全マニフェストが対象**なので、そちらで拾われた
+- CIがあるのはday6の2本だけ。**Dependabotが出したPRが安全かどうかは、結局CIがどれだけ確認しているかで決まる**
+
+### `npm audit` は0件だったのに、multerに脆弱性が23件あった理由
+
+ステップ2で day3/app の `npm audit` は「0件」だった。npmレジストリの監査APIにバージョンを渡して確かめると、次のようになった。
+
+| multerのバージョン | npm監査APIのアドバイザリ数 |
+|---|---|
+| 1.4.4 | 11件 |
+| **1.4.5-lts.2** | **0件** |
+| 2.0.0 | 10件 |
+
+`1.4.5-lts.2` のように `-` が付いたバージョンは、semverでは**プレリリース版**扱いになる。npmのsemverは、`<2.0.0` のような範囲にプレリリース版を含めない（`semver.satisfies("1.4.5-lts.2", "<2.0.0")` は `false`。`includePrerelease: true` なら `true`）。multerはLTS版にこの命名を使っていたため、`npm audit` では**見逃し（偽陰性）**になり、GitHub（Dependabot）では検出された。**ツールが「0件」と言っても安全とは限らず、複数のツールを重ねる意味がある**例。
+
+### PRごとの判断
+
+| PR | 判断 | 理由 |
+|---|---|---|
+| #5・#6（Node 25） | `@dependabot ignore this major version` でクローズ | Node.jsは奇数版がLTSにならず、25は**2026-06-01にEOL済み**。サポートの切れた版に上げるのは逆効果。24はLTSで2028-04-30まで使える。このコメントで「25は今後提案しない」とDependabotに覚えさせる（26は提案される）。26は2026-10-28にLTSになるので、その後に移行を検討する |
+| #10（TypeScript 7） | マージ | CI（`tsc -b` の型チェック → `vite build`、イメージビルド、Trivy）が緑。TypeScript 7はGoで書き直された新しいコンパイラだが、`tsc` コマンドとしての使い方は同じで、day6のコードでは型エラーも出なかった |
+| #8・#11（multer 2.x） | 手元で動作確認してマージ | HIGHの脆弱性の修正。CIがないので、更新前と更新後のアプリを起動して同じリクエストを送り、結果を比べた（下記） |
+| #9（Express 5・day4） | 手元で動作確認してマージ | 脆弱性の修正ではないが、完了済みのアプリも最新に追従させておく方が、次に脆弱性が出た時の差分が小さい。Express 5の主な破壊的変更（ルートのワイルドカード構文、`req.param()` の削除など）は使っていなかった |
+| #7（Express 5・day3） | 動作確認後、`@dependabot rebase` してマージ | #8と同じ `day3/app/package-lock.json` を変えるので、#8のマージ後にコンフリクトした。コメントでDependabotにrebaseさせ、multer 2.4.0を保ったままexpressだけ上がっていることを確認してマージ |
+
+手元の動作確認は、作業ツリーを汚さないようスクラッチ領域にアプリをコピーし、`npm install` で更新後のバージョンにして起動した。S3 / Cloud Storageの接続先は `127.0.0.1:9`（つながらないポート）に向けて、実際のクラウドにはリクエストを送らない。
+
+| リクエスト | 更新前（express 4 / multer 1.4.5-lts.2） | 更新後（express 5 / multer 2.x） |
+|---|---|---|
+| day3 `GET /` | 200 | 200 |
+| day3 `POST /upload`（ファイルなし） | 400 ファイルが選択されていません | 同じ |
+| day3 `POST /upload`（1.2MB、上限1MB） | 413 ファイルサイズが上限を超えています | 同じ |
+| day3 `POST /upload`（2KB・日本語テキスト） | 500（`ECONNREFUSED 127.0.0.1:9`＝ファイルを受け取り、保存処理まで進んだ） | 同じ |
+| day4 `GET /qr?text=hi` | 200 image/png | 同じ |
+| day4 `GET /qr` | 400 | 同じ |
+| day4 `SIGTERM` | 終了コード0（graceful shutdown） | 同じ |
+
+結果、multerのアラート22件はすべて `fixed` になった。
+
+### 残った1件（uuid）は却下した
+
+day3/gcp/app の uuid 9.0.1（CVE-2026-41907、MEDIUM）は、セキュリティアップデートが3回とも失敗していた。
+
+- uuidは `@google-cloud/storage@7` → `gaxios@6` / `teeny-request@9` 経由の間接依存で、親が `^9` で固定している。修正版は11.1.1（メジャーが2つ上）なので、親の範囲内では上げられずDependabotが失敗していた。`@google-cloud/storage` を最新の8.2.0にしても、`gaxios@^6` のままなので解消しない
+- 脆弱性の内容は「`v3()` / `v5()` / `v6()` に呼び出し側が出力バッファを渡した時、範囲外への書き込みを拒否しない」というもの。`node_modules` を調べると、gaxios・teeny-requestは `uuid.v4()` をバッファなしで呼んでいるだけで、**脆弱な関数は使われていない**
+- `overrides` でuuid 11を強制することもできるが、親パッケージが想定していない組み合わせになるリスクの方が大きい
+
+そこで、アラートを却下（dismiss）した。理由は `not_used`（GUIの表示は「Vulnerable code is not actually used」）で、コメントに根拠を残した。再オープンもできる。`govulncheck` が自動でやってくれていた「呼び出し経路があるか」の判定を、npmでは手で行った形になる。
+
+### 設定の見直し
+
+`dependabot.yml` のnpmの対象から day3/app を外した。day2・day3は完了済みでCIもなく、バージョン更新PRを受けても安全を確認する手段が手作業しかないため。脆弱性が見つかった時のセキュリティアップデートは、設定に関係なく来る。
+
+## ステップ5: Actionsのハードニング（2026-09-27）
+
+### Actionsをコミット単位で固定（SHA固定）
+
+`uses: actions/checkout@v7` のようなタグ指定を、`uses: actions/checkout@3d3c42e...  # v7.0.1` のようにコミットSHAで指定する形に書き換えた（9種類、16か所）。
+
+- タグは後から別のコミットに付け替えられる（ステップ3のtrivy-actionの事件）。SHAは中身から計算される値なので、同じSHAで別の中身を指すことはできない
+- 末尾のコメント（`# v7.0.1`）は人間用。DependabotはSHAで固定された `uses:` も更新でき、その時はSHAとこのコメントの両方を書き換えたPRを作る
+- メジャータグ（`v7`）が今どのコミットを指しているかは `gh api repos/actions/checkout/commits/v7 --jq .sha` で調べ、同じSHAのタグから正確なバージョン（v7.0.1）を特定した
+
+### `runs-on` のバージョン固定
+
+`ubuntu-latest` を `ubuntu-24.04` にした（CIのログの `Image: ubuntu-24.04` で、今のlatestが24.04であることを確認）。latestの指す先が26.04に変わった日に、ワークフローを変えていないのに環境（入っているツールのバージョンなど）が変わってCIが壊れる、という事態を避ける。26.04への移行は自分のタイミングで行う。
+
+### zizmor（GitHub Actionsの静的解析）で確認
+
+```bash
+brew install zizmor   # 1.30.1
+zizmor --offline .github/workflows/
+zizmor --offline --persona pedantic .github/workflows/   # より厳しいモード
+```
+
+| 時点 | 結果 |
+|---|---|
+| 固定前（main） | `unpinned-uses` 16件（high）、`artipacked` 5件 |
+| SHA固定後 | `artipacked` 5件（medium） |
+| 下記の対応後 | 0件（通常モード） |
+
+対応したもの:
+
+- **`artipacked`**: `actions/checkout` は、デフォルトでGITHUB_TOKENを `.git/config` に書き込んだままジョブを続ける。後続のステップで動く第三者のActionや、アップロードした成果物からトークンが漏れる経路になる（trivy-actionの事件で盗まれたのもこの種の認証情報）。どのジョブもgit pushしないので、`persist-credentials: false` を付けた
+- **`excessive-permissions`**（pedanticモード）: ワークフロー全体に `permissions: {}` を置いた。各ジョブには必要な権限（`contents: read`、GHCRへのpushには `packages: write`）を書いてあるので、既定をゼロにしておけば、将来ジョブを追加して `permissions` を書き忘れても権限なしで動く（リポジトリ設定の既定権限に依存しない）
+
+見送ったもの:
+
+- **`unpinned-images`**（pedanticモード）: `services` の `postgres:18-alpine` をダイジェスト（`@sha256:...`）で固定していない。固定すると、Dependabotはワークフロー内の `services` のイメージを更新しないので、手作業で追い続けることになる。テスト用のDBで本番に出るものではないため、タグのままにした
+- 名前やコメントがない（`anonymous-definition` など）という指摘はスタイルの問題なので対応していない
+
+さらに、`.github/workflows/actions-security.yml` を追加し、`.github/**` を変更した時にCIでzizmorを実行するようにした（バージョンは `pipx run zizmor==1.30.1` で固定）。今後ワークフローを追加した時に、SHA固定を忘れるなどの退行を防ぐ。
