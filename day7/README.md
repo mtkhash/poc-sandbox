@@ -1,0 +1,132 @@
+# day7: セキュリティ・依存関係の管理 + day6のCI
+
+day4でCI、day5でデプロイ、day6でnpm・pgxの依存を持つ複数コンテナのアプリまでそろったので、今回は**それらの依存やイメージに既知の脆弱性がないかを継続的に確認する仕組み**を作る。土台として、まだCIがないday6にCIを作り、そこにチェックを積み上げていく。
+
+## ステータス
+
+進行中（2026-09-27〜）
+
+## 進め方
+
+day5と同じく「まず手元で試して結果を読む → CIに組み込む」の順で進める。
+
+1. **day6のCI**: api（PostgreSQLを `services` で起動して `go test -race`、gofmt・vet・golangci-lint）と web（`npm ci` → lint → build）、イメージのビルド確認
+2. **言語ごとの脆弱性チェック**: `govulncheck`（Go）と `npm audit`（npm）を手元で実行し、CIに追加
+3. **コンテナイメージの脆弱性スキャン**: Trivyで day4 Node版 / day4 Go版 / day6 api / day6 web を比較し、CIでHIGH/CRITICALがあれば失敗させる
+4. **Dependabot**: Actions・gomod・npm・Dockerfileのバージョン更新PRを作らせ、CIが通るのを確認してマージする。アラート/セキュリティアップデートとの違いを整理
+5. **Actionsのハードニング**: Actionsをコミット単位で固定（SHA固定）、`runs-on` のバージョン固定。SHA固定でもDependabotで更新を追従できることを確認
+
+## 事前に決めたこと（2026-09-27）
+
+| 項目 | 決定 | 理由 |
+|---|---|---|
+| 範囲 | 上の1〜5。SBOM/provenance・依存の棚卸しは今回やらない | ロードマップのセキュリティ系の案のうち、CIに組み込めて効果を体感しやすいものに絞る |
+| CodeQL / secret scanning | 利用条件の確認のみ | リポジトリがprivateのため、GitHub Advanced Security（有料）が必要。Dependabot・Trivy・`govulncheck`・`npm audit` は無料で使える |
+| day6のイメージ | CIではビルドのみ（GHCRへpushしない） | day6はデプロイ先がないので、Dockerfileが壊れていないことと、スキャン対象を作ることが目的 |
+
+## ステップ1: day6のCI（2026-09-27）
+
+`.github/workflows/day6-url-shortener.yml` を追加。day4のワークフロー（`qr-api-go.yml`）と同じ形で、`day6/**` の変更時だけ動く。
+
+| ジョブ | 内容 |
+|---|---|
+| `api` | `services` でPostgreSQL（compose.yamlと同じ `postgres:18-alpine`）を起動 → `init.sql` を流す → gofmt / vet / golangci-lint / `go test -race` |
+| `web` | `npm ci` → `npm run lint`（oxlint）→ `npm run build`（`tsc -b` の型チェック込み） |
+| `image` | api・webのイメージをmatrixでビルド（pushはしない） |
+
+- day6のDBのテスト（`TestPostgresStore`）は `TEST_DATABASE_URL` がある時だけ動く作りにしていたので、CIでは環境変数を設定するだけでスキップされなくなる
+- `services` のコンテナはリポジトリをチェックアウトする前に起動するため、Composeのように `init.sql` をマウントできない。ランナーに入っている `psql` でテーブルを作る
+
+### 結果
+
+PR（#3）上で4ジョブすべて緑。`api` ジョブのログで、手元ではスキップされていた `TestPostgresStore` の4サブテストがPostgreSQLに対して走り、PASSしたことを確認した。
+
+## ステップ2: 言語ごとの脆弱性チェック（2026-09-27）
+
+### 手元で実行
+
+```bash
+go install golang.org/x/vuln/cmd/govulncheck@latest
+cd day6/api && govulncheck ./...
+cd day6/web && npm audit
+```
+
+| 対象 | ツール | 結果 |
+|---|---|---|
+| day6/api | `govulncheck` | **1件検出**（下記） |
+| day4/app-go | `govulncheck` | 0件 |
+| day6/web・day4/app・day3/app | `npm audit` | 0件 |
+
+day6/apiの検出内容:
+
+```
+Vulnerability #1: GO-2026-5970
+    Infinite loop on invalid input in golang.org/x/text
+  Found in: golang.org/x/text@v0.29.0
+  Fixed in: golang.org/x/text@v0.39.0
+  Example traces found:
+    #1: main.go:26:21: url.connectDB calls pgxpool.Pool.Ping, which eventually calls norm.Form.Properties
+```
+
+- 自分では `golang.org/x/text` を直接使っていないが、pgx（`pgconn` → `x/text/secure/precis`、`go mod why -m` で確認）経由の**間接依存**に脆弱性があった
+- `govulncheck` は「依存に脆弱性があるか」だけでなく、**自分のコードからその脆弱な関数まで呼び出し経路があるか**まで調べ、経路（trace）を示してくれる。経路がなければ「importしているが呼んでいない」として別枠の表示になり、失敗にはならない。`npm audit` はこの判定をせず、依存ツリーにあれば報告する
+
+### CIに追加 → 失敗を確認 → 修正
+
+1. `govulncheck`（day4・day6のapi）と `npm audit --audit-level=high`（day6のweb）をCIに追加してpush → 想定どおり day6の `api` ジョブが `govulncheck` で失敗し、後続の `image` はスキップされた（day4は緑）
+2. `go get golang.org/x/text@v0.39.0 && go mod tidy` で修正。`x/sync` も v0.17.0 → v0.21.0 に上がった（新しい `x/text` が要求するため。Goは要求される中で最小のバージョンを選ぶ＝MVS）
+
+- `govulncheck` のバージョンは `go run ...@v1.8.0` で固定した（`@latest` だとツールの更新でCIの結果が変わりうる）。ただし脆弱性DBは実行時に取得するので、**コードを変えていなくても、新しい脆弱性が公開された日からCIが赤くなる**ことがある
+- `npm audit` はhigh以上で失敗にした。lowやmoderateまで失敗にすると、影響の小さい指摘でも開発が止まるため
+
+## ステップ3: コンテナイメージの脆弱性スキャン（Trivy）（2026-09-27）
+
+### 手元で4つのイメージを比較
+
+```bash
+brew install trivy   # v0.74.0
+docker build -t scan/qr-node day4/app   # ほか3つも同様
+trivy image scan/qr-node
+```
+
+| イメージ | ベース | サイズ | 検出（全重大度） |
+|---|---|---|---|
+| day4 Node版（qr-node） | `node:24-alpine` | 173MB | **9件**（HIGH 4 / MEDIUM 5）。OSパッケージは0件 |
+| day4 Go版（qr-go） | `scratch` | 6.55MB | 0件 |
+| day6 api | `scratch` | 10.4MB | 0件 |
+| day6 web | `nginx:1.30-alpine` | 62MB | **1件**（HIGH: libexpat CVE-2026-93990） |
+
+- Go版（scratch）はイメージ内にGoバイナリ1つしかないので、Trivyが調べる対象は「バイナリに埋め込まれたGoモジュールの一覧」だけ。day4のイメージサイズの比較と同じく、**中身が少ないほど攻撃対象（と対応の手間）も少ない**
+- day6 apiの `x/text` の脆弱性はステップ2で修正済みなので0件。修正前なら、Trivyもバイナリに埋め込まれたモジュールのバージョンから検出していたはず（ただし `govulncheck` と違い、呼び出し経路までは見ない）
+
+### `npm audit` は0件なのに、Trivyで9件出た理由
+
+9件すべてが `usr/local/lib/node_modules/npm/node_modules/...`（brace-expansion・ip-address・tar・undici）だった。**アプリの依存ではなく、ベースイメージ `node:24-alpine` に同梱されている npm CLI 自体の依存**。
+
+| | 見ている範囲 |
+|---|---|
+| `npm audit` | アプリの `package-lock.json` に書かれた依存だけ |
+| Trivy（イメージ） | イメージに入っている全ファイル（OSパッケージ、ベースイメージ同梱のnpm、Goバイナリ内のモジュール情報など） |
+
+アプリの実行にnpmは不要なので、対策としては実行用のステージでnpmを消す（`rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx`）か、distroless等のnpmが入っていないイメージを使う方法がある。day4のNode版は現在CIの対象外なので、今回は記録のみ。
+
+### ベースイメージがまだ修正されていない
+
+最新の `node:24-alpine`・`nginx:1.30-alpine` をpullし直しても同じ脆弱性が残っていた。一方、`apk list -u` で見るとAlpineのリポジトリにはlibexpatの修正版（2.8.5-r0）がすでに出ていた。**Alpineのパッケージ更新 → 公式イメージの作り直し**の間には時間差がある。
+
+day6 webのDockerfileの実行用ステージに `RUN apk upgrade --no-cache` を追加して解消（手元のTrivyで0件を確認）。
+
+- トレードオフ: ビルドするたびにその時点の最新パッケージが入るので、同じDockerfileでもビルド日によって中身が変わる（再現性が下がる）。その代わり公式イメージを待たずに修正が入る。Dependabotでベースイメージのダイジェストを追う（ステップ4）方法と組み合わせる
+
+### CIに追加
+
+`image` ジョブでビルド（`load: true`）した後、`aquasecurity/trivy-action` でスキャンする。修正版がある（`ignore-unfixed: true`）HIGH/CRITICALがあれば失敗にする。
+
+- 修正版がない脆弱性まで失敗の対象にすると、自分では対処できない理由でCIが止まり続けるので除外した（表示はされる）
+- **`trivy-action` はタグではなくコミットSHAで固定**した。2026-03-19に、盗まれた認証情報で `trivy-action` の77タグ中76タグが強制pushで書き換えられ、CIのシークレットを盗むコードに差し替えられる事件があった（[GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)）。`@v0.35.0` のようにタグを指定していた利用者は、ワークフローを変えていないのに悪意あるコードを実行させられた。**セキュリティツールそのものがサプライチェーン攻撃の入口になった例**で、ステップ5のSHA固定の動機そのもの。Trivy本体のバージョン（`version: v0.74.0`）も固定した
+- 実害を減らす意味では、ジョブの `permissions` を `contents: read` に絞り、シークレットを渡していないことも効く（盗まれるものが少ない）
+
+### CIで起きたこと
+
+1. Trivyを追加してpush → 想定どおり `image (web)` がlibexpatで失敗。ところが**検出0件の `image (api)` も `cancelled` になった**。matrixはデフォルトで `fail-fast: true` のため、webが失敗した時点で実行中のapiが巻き添えでキャンセルされていた（`gh pr checks` では `fail` と表示されるので紛らわしい）。イメージごとの結果を独立して見たいので `fail-fast: false` にした
+2. webのDockerfileに `apk upgrade` を追加してpush → 緑

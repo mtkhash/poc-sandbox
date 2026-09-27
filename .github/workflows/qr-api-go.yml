@@ -56,6 +56,10 @@ jobs:
       - name: go test
         run: go test -v -race ./...
 
+      # 既知の脆弱性（Go脆弱性DB）を持つ依存を、実際に呼んでいるコードがあるかまで判定する。見つかれば失敗（exit 3）
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+
   # ===== ジョブ2: イメージのビルドとGHCRへのpush =====
   build:
     # testが成功した時だけ動く
