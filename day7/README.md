@@ -4,7 +4,7 @@ day4でCI、day5でデプロイ、day6でnpm・pgxの依存を持つ複数コン
 
 ## ステータス
 
-進行中（2026-09-27〜）
+完了（2026-09-27）: day6のCI、`govulncheck` / `npm audit`、Trivyによるイメージスキャン、Dependabot（バージョン更新・アラート・セキュリティアップデート）、Actionsのハードニング（SHA固定・`runs-on` 固定・zizmor）まで実施。PR #3・#4・#12 と、Dependabotの PR #7〜#11 をマージ（#5・#6はクローズ）
 
 ## 進め方
 
@@ -268,3 +268,65 @@ zizmor --offline --persona pedantic .github/workflows/   # より厳しいモー
 - 名前やコメントがない（`anonymous-definition` など）という指摘はスタイルの問題なので対応していない
 
 さらに、`.github/workflows/actions-security.yml` を追加し、`.github/**` を変更した時にCIでzizmorを実行するようにした（バージョンは `pipx run zizmor==1.30.1` で固定）。今後ワークフローを追加した時に、SHA固定を忘れるなどの退行を防ぐ。
+
+## まとめ
+
+### 道具ごとに「見ている範囲」が違い、どれも他が見逃したものを見つけた
+
+| 道具 | 見ている範囲 | いつ | 今回見つけたもの |
+|---|---|---|---|
+| `govulncheck` | Goの依存 + **呼び出し経路** | CI（push/PR） | pgx経由の `x/text`（GO-2026-5970）。呼び出し経路つき |
+| `npm audit` | `package-lock.json` の依存 | CI（push/PR） | 0件。ただしmulterのプレリリース版の表記（`-lts`）で**見逃し**があった |
+| Trivy | イメージ内の全ファイル（OS・ベースイメージ同梱物・バイナリ） | CI（push/PR） | `node:24-alpine` 同梱のnpm CLIの依存9件、`nginx:1.30-alpine` のlibexpat。言語ごとのツールには見えない |
+| Dependabotアラート | リポジトリ内の全マニフェスト（GitHubのアドバイザリDB） | **脆弱性DBの更新時**（コードを触らなくても） | `npm audit` が見逃したmulter 22件。自分が対象から漏らしていた `day3/gcp/app` も |
+| zizmor | ワークフローの書き方 | CI（`.github/**` の変更時） | 固定されていないActions 16件、checkoutのトークン残し5件 |
+
+「0件」は「その道具が見ている範囲に、その道具の判定方法で見つからなかった」という意味でしかない。day6/apiは `npm audit` の対象ではなく、day6/webのnginxは `govulncheck` の対象ではない。**範囲の違う道具を重ねて、隙間を減らす**という考え方になる。
+
+### 検知しても、直し方は1つではなかった
+
+| ケース | 対応 |
+|---|---|
+| 直接の依存に修正版がある（multer） | 上げる。CIがないので手元で前後比較 |
+| 間接依存で、親の範囲内に修正版がある（`x/text`） | `go get` で上げる（MVSで `x/sync` もついてくる） |
+| ベースイメージがまだ作り直されていない（libexpat） | Dockerfileで `apk upgrade`。再現性とのトレードオフ |
+| ベースイメージ同梱物で、アプリは使っていない（npm CLI） | 記録のみ（対策案: 実行用ステージでnpmを消す） |
+| 間接依存で、親が古いメジャーに固定している（uuid） | 脆弱な関数が呼ばれていないことを確認し、理由を書いて却下 |
+| 更新先がEOL（Node 25） | `@dependabot ignore this major version` |
+
+アラートを「全部ゼロにする」ことが目的ではなく、**1件ずつ「自分のアプリに影響があるか」「上げると何が壊れうるか」を判断して、判断の根拠を残す**のが実際の作業だった。
+
+### Dependabotの価値はCIで決まる
+
+Dependabotは「PRを作る」ところまでしかやらない。day6のPR（#6・#10）はCIが緑かどうかで判断できたが、CIのないday3・day4/app（5本）は手でアプリを起動して確かめるしかなかった。TypeScript 7のようなメジャー更新を気軽にマージできたのは、ステップ1で型チェックとビルドをCIに入れておいたから。
+
+### 守る道具そのものが攻撃の入口になりうる
+
+trivy-actionの事件（2026-03）では、脆弱性スキャナーのActionのタグが書き換えられ、CIの認証情報が盗まれた。今回入れた対策は、どれもこの種の攻撃に効く。
+
+- **SHA固定**: タグを付け替えられても、固定したコミットのまま動く
+- **Dependabotのcooldown（7日）**: 公開直後の悪意あるバージョンを取り込む前に、見つかって取り下げられる時間を取る
+- **`persist-credentials: false`・`permissions: {}`**: それでも悪意あるコードが動いた時に、盗めるものを減らす
+
+### 今回やらなかったこと（次の発展候補）
+
+- **SBOM / provenance**: `docker/build-push-action` の `sbom`・`provenance` でイメージに添付する（day4のGHCRへのpushに足せる）
+- **依存の棚卸し**: 更新が止まっている `skip2/go-qrcode`、GHCRに溜まった古いイメージ、手元のトークンやスコープの整理
+- **CodeQL / secret scanning**: privateリポジトリではGitHub Advanced Security（有料）が必要。利用条件の確認のみで未実施
+- **ブランチ保護（必須チェック）**: 今はCIが赤でもマージできる。mainへのマージにCIの成功を必須にする（privateリポジトリでの利用条件は要確認）
+- **day4 Node版のイメージからnpmを消す**、day3・day4/appのCI（今はDependabotのPRを手で確認するしかない）
+- **Node 26への移行**: 2026-10-28にLTSになった後
+- **`services` のイメージのダイジェスト固定**: Dependabotが追わないので見送った
+
+## 後片付け（2026-09-27）
+
+```bash
+# スキャン用にビルドしたイメージと、今回のビルドで取得したベースイメージを削除
+docker rmi scan/qr-node scan/qr-go scan/shortener-api scan/shortener-web 416b661c5bee node:24-alpine nginx:1.30-alpine
+```
+
+- 残したもの:
+  - 手元のツール: `trivy`・`zizmor`（Homebrew）、`govulncheck`（`go install`）
+  - リポジトリ設定: Dependabotアラートとセキュリティアップデートは有効のまま（継続的に使う）
+  - day3/gcp/appのuuidアラートは却下済み（理由とコメントつき。再オープン可能）
+- クラウドのリソースは作っていない。day4のワークフローがmainへのマージのたびにGHCRへイメージをpushしている（day4から続く動き）ので、古いイメージの削除は「依存の棚卸し」でまとめて行う
