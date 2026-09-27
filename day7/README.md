@@ -78,3 +78,55 @@ Vulnerability #1: GO-2026-5970
 
 - `govulncheck` のバージョンは `go run ...@v1.8.0` で固定した（`@latest` だとツールの更新でCIの結果が変わりうる）。ただし脆弱性DBは実行時に取得するので、**コードを変えていなくても、新しい脆弱性が公開された日からCIが赤くなる**ことがある
 - `npm audit` はhigh以上で失敗にした。lowやmoderateまで失敗にすると、影響の小さい指摘でも開発が止まるため
+
+## ステップ3: コンテナイメージの脆弱性スキャン（Trivy）（2026-09-27）
+
+### 手元で4つのイメージを比較
+
+```bash
+brew install trivy   # v0.74.0
+docker build -t scan/qr-node day4/app   # ほか3つも同様
+trivy image scan/qr-node
+```
+
+| イメージ | ベース | サイズ | 検出（全重大度） |
+|---|---|---|---|
+| day4 Node版（qr-node） | `node:24-alpine` | 173MB | **9件**（HIGH 4 / MEDIUM 5）。OSパッケージは0件 |
+| day4 Go版（qr-go） | `scratch` | 6.55MB | 0件 |
+| day6 api | `scratch` | 10.4MB | 0件 |
+| day6 web | `nginx:1.30-alpine` | 62MB | **1件**（HIGH: libexpat CVE-2026-93990） |
+
+- Go版（scratch）はイメージ内にGoバイナリ1つしかないので、Trivyが調べる対象は「バイナリに埋め込まれたGoモジュールの一覧」だけ。day4のイメージサイズの比較と同じく、**中身が少ないほど攻撃対象（と対応の手間）も少ない**
+- day6 apiの `x/text` の脆弱性はステップ2で修正済みなので0件。修正前なら、Trivyもバイナリに埋め込まれたモジュールのバージョンから検出していたはず（ただし `govulncheck` と違い、呼び出し経路までは見ない）
+
+### `npm audit` は0件なのに、Trivyで9件出た理由
+
+9件すべてが `usr/local/lib/node_modules/npm/node_modules/...`（brace-expansion・ip-address・tar・undici）だった。**アプリの依存ではなく、ベースイメージ `node:24-alpine` に同梱されている npm CLI 自体の依存**。
+
+| | 見ている範囲 |
+|---|---|
+| `npm audit` | アプリの `package-lock.json` に書かれた依存だけ |
+| Trivy（イメージ） | イメージに入っている全ファイル（OSパッケージ、ベースイメージ同梱のnpm、Goバイナリ内のモジュール情報など） |
+
+アプリの実行にnpmは不要なので、対策としては実行用のステージでnpmを消す（`rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx`）か、distroless等のnpmが入っていないイメージを使う方法がある。day4のNode版は現在CIの対象外なので、今回は記録のみ。
+
+### ベースイメージがまだ修正されていない
+
+最新の `node:24-alpine`・`nginx:1.30-alpine` をpullし直しても同じ脆弱性が残っていた。一方、`apk list -u` で見るとAlpineのリポジトリにはlibexpatの修正版（2.8.5-r0）がすでに出ていた。**Alpineのパッケージ更新 → 公式イメージの作り直し**の間には時間差がある。
+
+day6 webのDockerfileの実行用ステージに `RUN apk upgrade --no-cache` を追加して解消（手元のTrivyで0件を確認）。
+
+- トレードオフ: ビルドするたびにその時点の最新パッケージが入るので、同じDockerfileでもビルド日によって中身が変わる（再現性が下がる）。その代わり公式イメージを待たずに修正が入る。Dependabotでベースイメージのダイジェストを追う（ステップ4）方法と組み合わせる
+
+### CIに追加
+
+`image` ジョブでビルド（`load: true`）した後、`aquasecurity/trivy-action` でスキャンする。修正版がある（`ignore-unfixed: true`）HIGH/CRITICALがあれば失敗にする。
+
+- 修正版がない脆弱性まで失敗の対象にすると、自分では対処できない理由でCIが止まり続けるので除外した（表示はされる）
+- **`trivy-action` はタグではなくコミットSHAで固定**した。2026-03-19に、盗まれた認証情報で `trivy-action` の77タグ中76タグが強制pushで書き換えられ、CIのシークレットを盗むコードに差し替えられる事件があった（[GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)）。`@v0.35.0` のようにタグを指定していた利用者は、ワークフローを変えていないのに悪意あるコードを実行させられた。**セキュリティツールそのものがサプライチェーン攻撃の入口になった例**で、ステップ5のSHA固定の動機そのもの。Trivy本体のバージョン（`version: v0.74.0`）も固定した
+- 実害を減らす意味では、ジョブの `permissions` を `contents: read` に絞り、シークレットを渡していないことも効く（盗まれるものが少ない）
+
+### CIで起きたこと
+
+1. Trivyを追加してpush → 想定どおり `image (web)` がlibexpatで失敗。ところが**検出0件の `image (api)` も `cancelled` になった**。matrixはデフォルトで `fail-fast: true` のため、webが失敗した時点で実行中のapiが巻き添えでキャンセルされていた（`gh pr checks` では `fail` と表示されるので紛らわしい）。イメージごとの結果を独立して見たいので `fail-fast: false` にした
+2. webのDockerfileに `apk upgrade` を追加してpush → 緑

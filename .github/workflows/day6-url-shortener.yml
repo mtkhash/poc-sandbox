@@ -106,6 +106,8 @@ jobs:
     permissions:
       contents: read
     strategy:
+      # デフォルト（true）だと片方が失敗した時点でもう片方がキャンセルされ、結果が分からなくなる
+      fail-fast: false
       matrix:
         app: [api, web]
     steps:
