@@ -122,3 +122,16 @@ jobs:
           tags: url-shortener-${{ matrix.app }}:ci
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+
+      # イメージ内のOSパッケージ・言語パッケージ・Goバイナリの既知の脆弱性をスキャンする
+      # 2026-03にtrivy-actionのタグが書き換えられ認証情報を盗むコードに差し替えられた事件があったので、
+      # タグではなくコミットSHAで固定する（コメントのバージョンは人間が読むためのもの）
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: url-shortener-${{ matrix.app }}:ci
+          # Trivy本体のバージョンも固定する
+          version: v0.74.0
+          severity: HIGH,CRITICAL
+          # 修正版が出ていない脆弱性は、自分では対処できないので失敗の対象から外す
+          ignore-unfixed: true
+          exit-code: "1"
