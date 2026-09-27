@@ -22,6 +22,11 @@
 | day4 | QRコード生成API（Docker基礎 + Go版 + GitHub Actions） | 完了 |
 | day5 | コンテナのクラウド実行（ECS Fargate / Cloud Run）+ Terraform | 完了 |
 | day6 | URL短縮サービス（React + Go API + PostgreSQL / Docker Compose） | 完了 |
+| day7 | セキュリティ・依存関係の管理 + day6のCI（govulncheck / Trivy / Dependabot / Actionsのハードニング） | 完了 |
+
+## day7メモ
+
+まだCIのなかったday6に、PostgreSQLを `services` で起動するCIを作り、その上に**脆弱性の検知を重ねた**。`govulncheck` はpgx経由の間接依存 `x/text` の脆弱性を呼び出し経路つきで検出し、Trivyは `npm audit` には見えないベースイメージ同梱のnpm CLIやnginxのlibexpatを検出した。Dependabotを有効にすると、`npm audit` が「0件」と言っていたmulterに脆弱性が22件あった（`1.4.5-lts.2` がsemverのプレリリース扱いで範囲判定から漏れる見逃し）。初回のPR 7本は、CIの結果・手元での前後比較・EOL（Node 25）などを根拠に1本ずつマージ/クローズし、親の固定で直せないuuidのアラートは脆弱な関数が呼ばれていないことを確認して却下した。仕上げに、2026-03のtrivy-actionのタグ書き換え事件を踏まえてActionsをコミットSHAで固定し、zizmorでワークフロー自体も検査（未固定16件 → 0件）。「0件」は道具の見ている範囲での話にすぎず、範囲の違う道具を重ねることと、Dependabotの価値はCIで決まることを実感した。詳細は [day7/README.md](day7/README.md) 参照。
 
 ## day6メモ
 
@@ -52,7 +57,7 @@ day3までのアプリ単体の学習から、コンテナ・CI/CD・IaCとい�
 | day4 | Docker / Linuxコンテナ基礎 + Go言語 + GitHub Actions | QRコード生成API（Node.js）をコンテナ化し、同日中にGoで書き直してマルチステージビルドでイメージサイズを比較。さらにGo版にCI（lint/test/build、GHCRへのpush）を構築 |
 | day5 | コンテナのクラウド実行 + Terraform | day4のGo版イメージを各クラウドのレジストリ（AWS ECR / GCP Artifact Registry）にpushし、AWS ECS Fargate と GCP Cloud Run にデプロイ（day3のEC2/GCE手動運用との対比）。まず手動（コンソール/CLI）で構築・確認・削除してから、同じ環境をTerraformでコード化し`terraform apply`で再現する（最初からTerraformは使わない）。詳細は [day5/README.md](day5/README.md) |
 | day6 | React（+ Docker Compose候補） | QRアプリ（またはday1のトラッカー）のフロントエンドをReactで構築。フロント+APIをDocker Composeでまとめて起動する案も → 実際は新規にURL短縮サービスを作り、React + Go API + PostgreSQLをComposeで起動 |
-| day7 | セキュリティ・依存関係の管理 + day6のCI | 下の「今後のアイデアメモ」のセキュリティ系の案（Dependabot、Trivyによるイメージスキャン、`govulncheck` / `npm audit`、Actionsのハードニングなど）から着手時に範囲を決める。day6のCI（PostgreSQLをservicesで起動して `go test`、`npm run lint` / `build`）もあわせて作る |
+| day7 | セキュリティ・依存関係の管理 + day6のCI | 下の「今後のアイデアメモ」のセキュリティ系の案（Dependabot、Trivyによるイメージスキャン、`govulncheck` / `npm audit`、Actionsのハードニングなど）から着手時に範囲を決める。day6のCI（PostgreSQLをservicesで起動して `go test`、`npm run lint` / `build`）もあわせて作る → 1〜5（CI・`govulncheck` / `npm audit`・Trivy・Dependabot・Actionsのハードニング）を実施。SBOM・棚卸しは次回以降 |
 
 当初day5に予定していたGo言語、day6に予定していたGitHub Actionsをday4で前倒し実施したため、day5以降は2日分前倒しにし、さらにFargateとTerraformを同じday5にまとめた（2026-09-24）。day7は、day6でnpm・pgxの依存が増え、CIとデプロイの流れもそろったので、セキュリティ系の案を実施することにした（2026-09-26）。具体的な内容は各dayの着手時に対話で詰める。ここは大枠の予定であり、進めながら変更してよい。
 
@@ -76,11 +81,11 @@ day1の進捗トラッカー（localStorage版）を発展させる案。節目�
 
 セキュリティ・依存関係の管理にまとめて時間を取ってやりたい案。day4でCI、day5でデプロイの流れができた後（パイプラインに組み込める状態）にやると効果を実感しやすい。
 
-- **Dependabot（バージョン更新）**: `.github/dependabot.yml` で、GitHub Actions（`actions/checkout@v7`など）、Goモジュール（`day4/app-go`）、npm（`day3/app`・`day4/app`）、Dockerfileのベースイメージ（`node:24-alpine`・`golang:1.27-alpine`・`alpine:3.24`）の更新PRを自動で作らせる。PRにCIが走るので、更新しても壊れないかを確認してからマージする流れも体験できる
-- **Dependabotアラート / セキュリティアップデート**: 既知の脆弱性がある依存を検知してアラート・修正PRを出す仕組み。バージョン更新との違いを整理する
-- **コンテナイメージの脆弱性スキャン**: Docker Scout（`docker build`の出力で案内されていた`docker scout quickview`）やTrivyをCIに組み込み、脆弱性があればCIを失敗させる。Node.js版（Alpine+Node.js）とGo版（scratch）で検出数を比較すると、day4のイメージサイズ比較と同じく「中身が少ないほど攻撃対象も少ない」ことを数字で確認できる
-- **言語ごとの脆弱性チェック**: Goは`govulncheck`（実際に呼んでいるコードに脆弱性があるかまで判定する）、npmは`npm audit`
-- **Actionsのハードニング**: Actionsをタグ（`@v7`）ではなくコミットSHAで固定する（タグの付け替えによるサプライチェーン攻撃対策。Dependabotで更新を追従できる）、`permissions`を最小にする（day4のワークフローではジョブごとに設定済み）、`runs-on`のバージョン固定（`ubuntu-latest`はUbuntu 26へ移行予定と予告が出ていた）
+- ~~**Dependabot（バージョン更新）**: `.github/dependabot.yml` で、GitHub Actions（`actions/checkout@v7`など）、Goモジュール（`day4/app-go`）、npm（`day3/app`・`day4/app`）、Dockerfileのベースイメージ（`node:24-alpine`・`golang:1.27-alpine`・`alpine:3.24`）の更新PRを自動で作らせる。PRにCIが走るので、更新しても壊れないかを確認してからマージする流れも体験できる~~ → day7で実施
+- ~~**Dependabotアラート / セキュリティアップデート**: 既知の脆弱性がある依存を検知してアラート・修正PRを出す仕組み。バージョン更新との違いを整理する~~ → day7で実施
+- ~~**コンテナイメージの脆弱性スキャン**: Docker Scout（`docker build`の出力で案内されていた`docker scout quickview`）やTrivyをCIに組み込み、脆弱性があればCIを失敗させる。Node.js版（Alpine+Node.js）とGo版（scratch）で検出数を比較すると、day4のイメージサイズ比較と同じく「中身が少ないほど攻撃対象も少ない」ことを数字で確認できる~~ → day7で実施
+- ~~**言語ごとの脆弱性チェック**: Goは`govulncheck`（実際に呼んでいるコードに脆弱性があるかまで判定する）、npmは`npm audit`~~ → day7で実施
+- ~~**Actionsのハードニング**: Actionsをタグ（`@v7`）ではなくコミットSHAで固定する（タグの付け替えによるサプライチェーン攻撃対策。Dependabotで更新を追従できる）、`permissions`を最小にする（day4のワークフローではジョブごとに設定済み）、`runs-on`のバージョン固定（`ubuntu-latest`はUbuntu 26へ移行予定と予告が出ていた）~~ → day7で実施
 - **SBOM / provenance（来歴証明）**: `docker/build-push-action`の`sbom`・`provenance`オプションで、イメージに「何が入っているか」「どこでどうビルドされたか」を添付する
 - **GitHubのセキュリティ機能**: secret scanning（トークン等のコミット検知）、CodeQL（コードの静的解析）。privateリポジトリでは有料プランが必要な機能があるので利用条件を確認してから
 - **依存の棚卸し**: 更新が止まっているライブラリ（例: QR生成の`skip2/go-qrcode`は2020年から更新なし）の見直し、GHCRに溜まる古いイメージの削除（保持ルール）、手元の認証情報の整理（`docker login ghcr.io`に使ったgh CLIトークンや、追加した`read:packages`スコープ）
