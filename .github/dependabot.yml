@@ -1,0 +1,80 @@
+# Dependabotのバージョン更新（脆弱性の有無に関係なく、新しいバージョンが出たら更新PRを作る）
+# このファイルがデフォルトブランチ（main）にある時だけ動く
+# 全エントリで「毎週月曜9時（日本時間）」「公開から7日待つ」をそろえている
+version: 2
+
+updates:
+  # ワークフロー（.github/workflows/）で使っているActions
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    # 公開されてから7日たったバージョンだけを提案する。公開直後に乗っ取られた悪意あるバージョン
+    # （trivy-actionのタグ書き換えのような事件）を、見つかって取り下げられる前に取り込まないため
+    # ※セキュリティアップデート（脆弱性の修正PR）には適用されない
+    cooldown:
+      default-days: 7
+    groups:
+      # メジャー以外はまとめて1つのPRにする（PRの数を減らす）
+      actions-minor:
+        update-types: [minor, patch]
+
+  - package-ecosystem: gomod
+    directories:
+      - /day4/app-go
+      - /day6/api
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    groups:
+      go-minor:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directories:
+      - /day6/web
+      - /day4/app
+      - /day3/app
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    groups:
+      npm-minor:
+        update-types: [minor, patch]
+
+  # DockerfileのFROM（node:24-alpine・golang:1.27-alpine・nginx:1.30-alpineなど）
+  - package-ecosystem: docker
+    directories:
+      - /day4/app
+      - /day4/app-go
+      - /day6/api
+      - /day6/web
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+
+  # compose.yaml の image（postgres:18-alpine）
+  - package-ecosystem: docker-compose
+    directory: /day6
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
