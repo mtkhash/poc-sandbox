@@ -1,0 +1,118 @@
+name: day6-url-shortener
+
+# day6（またはこのワークフロー自体）に変更があった時だけ動かす
+on:
+  push:
+    branches: [main]
+    paths:
+      - "day6/**"
+      - ".github/workflows/day6-url-shortener.yml"
+  pull_request:
+    paths:
+      - "day6/**"
+      - ".github/workflows/day6-url-shortener.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ===== api: lint と test（PostgreSQLに対するテストも含む） =====
+  api:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: day6/api
+    # ジョブの間だけ動く付随コンテナ。compose.yaml の db と同じイメージ・設定にそろえる
+    services:
+      db:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: shortener
+        ports:
+          - 5432:5432
+        # healthcheckが通るまで、ステップの実行を待ってくれる
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U app -d shortener"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      TEST_DATABASE_URL: postgres://app:app@localhost:5432/shortener
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: day6/api/go.mod
+          cache-dependency-path: day6/api/go.sum
+
+      # servicesはチェックアウト前に起動するので init.sql をマウントできない。ランナーにあるpsqlで流す
+      - name: Create schema
+        run: psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../db/init.sql
+
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+
+      - name: go vet
+        run: go vet ./...
+
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.13
+          working-directory: day6/api
+
+      # TEST_DATABASE_URL があるので TestPostgresStore もスキップされずに走る
+      - name: go test
+        run: go test -v -race ./...
+
+  # ===== web: lint と build（型チェック込み） =====
+  web:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: day6/web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: day6/web/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      # tsc -b（型チェック）→ vite build
+      - run: npm run build
+
+  # ===== イメージのビルド（pushはしない。Dockerfileが壊れていないかの確認） =====
+  image:
+    needs: [api, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        app: [api, web]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: day6/${{ matrix.app }}
+          push: false
+          # ランナーのDockerに読み込む（後でイメージスキャンに使う）
+          load: true
+          tags: url-shortener-${{ matrix.app }}:ci
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
