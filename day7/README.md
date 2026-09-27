@@ -228,3 +228,43 @@ day3/gcp/app の uuid 9.0.1（CVE-2026-41907、MEDIUM）は、セキュリティ
 ### 設定の見直し
 
 `dependabot.yml` のnpmの対象から day3/app を外した。day2・day3は完了済みでCIもなく、バージョン更新PRを受けても安全を確認する手段が手作業しかないため。脆弱性が見つかった時のセキュリティアップデートは、設定に関係なく来る。
+
+## ステップ5: Actionsのハードニング（2026-09-27）
+
+### Actionsをコミット単位で固定（SHA固定）
+
+`uses: actions/checkout@v7` のようなタグ指定を、`uses: actions/checkout@3d3c42e...  # v7.0.1` のようにコミットSHAで指定する形に書き換えた（9種類、16か所）。
+
+- タグは後から別のコミットに付け替えられる（ステップ3のtrivy-actionの事件）。SHAは中身から計算される値なので、同じSHAで別の中身を指すことはできない
+- 末尾のコメント（`# v7.0.1`）は人間用。DependabotはSHAで固定された `uses:` も更新でき、その時はSHAとこのコメントの両方を書き換えたPRを作る
+- メジャータグ（`v7`）が今どのコミットを指しているかは `gh api repos/actions/checkout/commits/v7 --jq .sha` で調べ、同じSHAのタグから正確なバージョン（v7.0.1）を特定した
+
+### `runs-on` のバージョン固定
+
+`ubuntu-latest` を `ubuntu-24.04` にした（CIのログの `Image: ubuntu-24.04` で、今のlatestが24.04であることを確認）。latestの指す先が26.04に変わった日に、ワークフローを変えていないのに環境（入っているツールのバージョンなど）が変わってCIが壊れる、という事態を避ける。26.04への移行は自分のタイミングで行う。
+
+### zizmor（GitHub Actionsの静的解析）で確認
+
+```bash
+brew install zizmor   # 1.30.1
+zizmor --offline .github/workflows/
+zizmor --offline --persona pedantic .github/workflows/   # より厳しいモード
+```
+
+| 時点 | 結果 |
+|---|---|
+| 固定前（main） | `unpinned-uses` 16件（high）、`artipacked` 5件 |
+| SHA固定後 | `artipacked` 5件（medium） |
+| 下記の対応後 | 0件（通常モード） |
+
+対応したもの:
+
+- **`artipacked`**: `actions/checkout` は、デフォルトでGITHUB_TOKENを `.git/config` に書き込んだままジョブを続ける。後続のステップで動く第三者のActionや、アップロードした成果物からトークンが漏れる経路になる（trivy-actionの事件で盗まれたのもこの種の認証情報）。どのジョブもgit pushしないので、`persist-credentials: false` を付けた
+- **`excessive-permissions`**（pedanticモード）: ワークフロー全体に `permissions: {}` を置いた。各ジョブには必要な権限（`contents: read`、GHCRへのpushには `packages: write`）を書いてあるので、既定をゼロにしておけば、将来ジョブを追加して `permissions` を書き忘れても権限なしで動く（リポジトリ設定の既定権限に依存しない）
+
+見送ったもの:
+
+- **`unpinned-images`**（pedanticモード）: `services` の `postgres:18-alpine` をダイジェスト（`@sha256:...`）で固定していない。固定すると、Dependabotはワークフロー内の `services` のイメージを更新しないので、手作業で追い続けることになる。テスト用のDBで本番に出るものではないため、タグのままにした
+- 名前やコメントがない（`anonymous-definition` など）という指摘はスタイルの問題なので対応していない
+
+さらに、`.github/workflows/actions-security.yml` を追加し、`.github/**` を変更した時にCIでzizmorを実行するようにした（バージョンは `pipx run zizmor==1.30.1` で固定）。今後ワークフローを追加した時に、SHA固定を忘れるなどの退行を防ぐ。

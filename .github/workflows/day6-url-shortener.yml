@@ -17,10 +17,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# ハードニング（day7）:
+# - Actionsはタグ（@v7）ではなくコミットSHAで固定する。タグは後から別のコミットに付け替えられるため
+#   （2026-03のtrivy-actionの事件）。末尾のコメントは人間とDependabot用で、DependabotはSHAとコメントを両方更新する
+# - runs-onは ubuntu-latest ではなくバージョンを固定する。latestの指す先が変わった日に、ワークフローを変えていないのに環境が変わるため
+# ワークフロー全体の既定はゼロにし、必要な権限は各ジョブで明示する
+permissions: {}
+
 jobs:
   # ===== api: lint と test（PostgreSQLに対するテストも含む） =====
   api:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     defaults:
@@ -45,9 +52,12 @@ jobs:
     env:
       TEST_DATABASE_URL: postgres://app:app@localhost:5432/shortener
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # GITHUB_TOKENを .git/config に残さない（後続のステップや成果物から漏れないように）。git pushしないので不要
+          persist-credentials: false
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: day6/api/go.mod
           cache-dependency-path: day6/api/go.sum
@@ -62,7 +72,7 @@ jobs:
       - name: go vet
         run: go vet ./...
 
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.13
           working-directory: day6/api
@@ -77,16 +87,19 @@ jobs:
 
   # ===== web: lint と build（型チェック込み） =====
   web:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     defaults:
       run:
         working-directory: day6/web
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # GITHUB_TOKENを .git/config に残さない（後続のステップや成果物から漏れないように）。git pushしないので不要
+          persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
           cache: npm
@@ -102,7 +115,7 @@ jobs:
   # ===== イメージのビルド（pushはしない。Dockerfileが壊れていないかの確認） =====
   image:
     needs: [api, web]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     strategy:
@@ -111,11 +124,14 @@ jobs:
       matrix:
         app: [api, web]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # GITHUB_TOKENを .git/config に残さない（後続のステップや成果物から漏れないように）。git pushしないので不要
+          persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: day6/${{ matrix.app }}
           push: false
