@@ -71,6 +71,10 @@ jobs:
       - name: go test
         run: go test -v -race ./...
 
+      # 既知の脆弱性（Go脆弱性DB）を持つ依存を、実際に呼んでいるコードがあるかまで判定する。見つかれば失敗（exit 3）
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+
   # ===== web: lint と build（型チェック込み） =====
   web:
     runs-on: ubuntu-latest
@@ -89,6 +93,8 @@ jobs:
           cache-dependency-path: day6/web/package-lock.json
 
       - run: npm ci
+      # 既知の脆弱性がある依存を検出する。highとcriticalだけで失敗させる（lowやmoderateは表示のみ）
+      - run: npm audit --audit-level=high
       - run: npm run lint
       # tsc -b（型チェック）→ vite build
       - run: npm run build
