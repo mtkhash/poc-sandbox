@@ -43,6 +43,8 @@ updates:
     directories:
       - /day6/web
       - /day4/app
+      # Playwright（@playwright/test）。更新PRにはday8-e2eのCIが走る
+      - /day8/e2e
     schedule:
       interval: weekly
       day: monday
