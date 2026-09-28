@@ -181,3 +181,44 @@ video: 'retain-on-failure',
 - PRの差分の該当行（`shortener.spec.ts:25`）に、エラーの内容つきで注釈が付いた
 - `Compose logs` と `upload-artifact` は `if: failure()` で失敗時だけ動いた。artifact（835KB）には、失敗した1本のスクリーンショット・トレース・動画・ページのスナップショットが入っていて、`gh run download <run-id> -n playwright-report` → `npx playwright show-report <展開先>` で手元と同じように見られる
 - Composeのログにはnginxのアクセスログ（APIへのリクエスト）も出ていた。アプリ側のエラー（500など）で落ちた時の手がかりになる
+
+## ステップ6: Cypressとの比較（2026-09-28）
+
+`day8/cypress/` に Cypress 16.1.0 を入れ、Playwrightと同じシナリオのうち、違いが出やすい3本（作成・削除・リダイレクト）を書いた（`cypress/e2e/shortener.cy.ts`）。比較が目的なので、CIやDependabotには入れていない。
+
+### 導入でつまずいたこと
+
+- **npm 11.19では、依存パッケージのinstallスクリプトが既定でブロックされる**。Cypressは `postinstall` で本体（Electron入りのバイナリ、約640MB）をダウンロードする作りだが、`npm install` の時点では実行されず、`npm install-scripts ls` に「未承認」として出た。本体は直後の `npx cypress verify` の時にダウンロードされた。day7のサプライチェーン対策（依存のインストール時に任意のコードが走るのを防ぐ）と同じ流れの変更。承認はせず、CIで使う場合は `npx cypress install` を明示的に呼ぶ（Playwrightの `npx playwright install` と同じ形になる）
+- **VS Code拡張から起動したシェルでは `ELECTRON_RUN_AS_NODE=1` が設定されていて、Cypressが起動しなかった**（`bad option: --smoke-test`）。Electronでできたアプリが「Node.jsとして」起動してしまうための変数で、`unset ELECTRON_RUN_AS_NODE` で動いた。普通のターミナルでは設定されていない
+- TypeScript 7（day6と同じ）のままで設定ファイル・テストとも動いた。設定ファイル（`cypress.config.ts`）はNode.jsで動くので、`process` の型に `@types/node`（24系）が必要
+
+### 書いてみて失敗したこと
+
+| 失敗 | 原因 | 対策 |
+|---|---|---|
+| 削除: 2回目の `confirm` でもキャンセルされる | `cy.on('window:confirm', ...)` のリスナーは上書きされず積み重なり、どれか1つでも `false` を返すとキャンセルになる。1回目に付けた「キャンセル」が残っていた | `cy.stub()` で「1回目は `false`、2回目は `true`」と呼び出し回数ごとに戻り値を決める。呼ばれ方（引数）も記録されるので、ダイアログの文言も確かめられる |
+| 削除: 短縮URLのテキストを後で取り出すと失敗 | Cypress 12以降、`.as()` のエイリアスは既定で値ではなく「探し方」を保存し、取り出すたびに探し直す。削除後に取り出したので、もうない行を探しに行った | `.as('short', { type: 'static' })` で、その時の値を保存する |
+
+### 違いのまとめ
+
+| 観点 | Playwright | Cypress |
+|---|---|---|
+| 書き方 | `async/await`。各行がその場で実行され、値はそのまま変数に入る | `cy.xxx()` はキューに積まれ、後でまとめて実行される。値は `.then()` やエイリアスで受け取る |
+| 自動で待つ | `expect(locator)` が再試行（既定5秒）。`textContent()` などの値の取得は待たない | クエリ（`cy.get`・`cy.contains`）と直後の `should` をまとめて再試行（既定4秒） |
+| `window.confirm` | 既定で**キャンセル**。`page.once('dialog')` で応答する | 既定で**OK**。`cy.on('window:confirm')` のリスナーで応答（積み重なる点に注意） |
+| 複数タブ | `target="_blank"` の新しいタブを `popup` イベントで扱える | 1タブのみ。リダイレクトは `cy.request({ followRedirect: false })` でHTTPとして確かめた（ブラウザでリンクを開く確認にはならない） |
+| 要素の探し方 | `getByRole` が標準 | 標準はCSSセレクターと `cy.contains`。役割で探すにはTesting Libraryのプラグインを足す |
+| 並列実行 | 標準（ワーカー）。無料 | 1プロセスでspecを順番に実行。並列にはCypress Cloud（有料）かCIのマシンを分ける |
+| ブラウザ | Chromium・Firefox・WebKit | Chrome系・Firefox・Electron（WebKitは実験的） |
+| 実行の仕組み | ブラウザの外からDevTools Protocol等で操作する | テストコードをブラウザの中（アプリと同じページ）で動かす。`cypress open` で操作を1つずつ見返せるGUIが強み |
+| 導入サイズ | `node_modules` 21MB + Chromium等 557MB | `node_modules` 53MB + 本体 641MB |
+
+同じマシンでの実行時間（3回）:
+
+| 実行 | 所要時間 |
+|---|---|
+| Playwright 5本（既定のワーカー数） | 2.6s / 2.7s / 3.1s |
+| Playwright 5本（1ワーカー） | 3.7s / 3.6s / 3.8s |
+| Cypress 3本 | 5.1s / 4.8s / 5.4s |
+
+Cypressは起動（Electronの立ち上げ）が重く、本数が少なくてもPlaywrightより遅かった。今回の題材（新しいタブ・並列実行・DevToolsのような外からの操作）ではPlaywrightが合っている。CypressはGUIで操作を見返しながら書く体験が良く、1タブで完結するSPAを手元で開発しながらテストするような使い方に向く。
