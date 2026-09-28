@@ -146,3 +146,38 @@ video: 'retain-on-failure',
 
 - Playwrightの雛形（`npm init playwright`）は「CIでは `retries: 2` + `trace: 'on-first-retry'`」。これは記録のコストを失敗時だけに抑えられるが、ステップ3のとおりflakyを緑にしてしまう。しかもトレースを取るのはリトライの時なので、リトライが成功すると**成功した時の記録**しか残らない
 - テストが増えて記録のコストが問題になったら、`trace: 'retain-on-first-failure'`（1回目を記録し、失敗した時だけ残す）+ `retries` + `failOnFlakyTests` の組み合わせを検討する
+
+## ステップ5: CIへの組み込み（2026-09-28）
+
+`.github/workflows/day8-e2e.yml` を追加（PR #14）。`day6/**`（テスト対象）か `day8/e2e/**`（テスト自体）の変更時に動く。
+
+1. `npm ci` → `npx playwright install --with-deps chromium`（ブラウザとUbuntuに足りない共有ライブラリ）
+2. `docker compose up --build --wait` でday6を起動
+3. `/api/links` が200を返すまで `curl --retry` で待つ
+4. `npx playwright test`
+5. 失敗時だけ: `docker compose logs` を出力し、HTMLレポート（トレース・スクリーンショット・動画を含む）をartifactとして保存（7日間）
+
+- ハードニングはday7と同じ（ActionsのSHA固定、`runs-on: ubuntu-24.04`、`permissions: {}` + ジョブで `contents: read`、`persist-credentials: false`）。手元のzizmor 1.30.1で指摘なし。`actions/upload-artifact` は新しく使うので、v7.0.1のコミットSHAを調べて固定した
+- `--wait` が健全性まで確認できるのはhealthcheckのあるdbだけで、api・webは「起動した」までしか待たない。nginx経由の `/healthz` はSPAのフォールバック（`location /`）に落ちて常に200を返すので、nginx → API → DB を通る `/api/links` で待つ
+- CIでは `github` レポーターを追加し、失敗がPRの該当行に注釈として出るようにした（GitHub Actionsは `CI=true` を自動で設定する）
+- Dependabotのnpmの対象に `/day8/e2e` を追加し、Playwrightの更新PRにもこのCIが走るようにした
+
+### 結果
+
+| ステップ | 所要時間 |
+|---|---|
+| Chromiumのインストール | 27s |
+| day6のビルドと起動 | 52s |
+| Playwright（5本） | 6s |
+| ジョブ全体 | 1m34s |
+
+- テスト自体は数秒で、時間の大半はイメージのビルド（キャッシュなし）とブラウザのインストール。気になるようになったら、day7の `image` ジョブと同じくビルドにGitHub Actionsのキャッシュ（`type=gha`）を使う
+- CIは1ワーカーで動いた。privateリポジトリの標準ランナーは2コアで、Playwrightの既定のワーカー数はコア数の半分のため
+
+### 失敗時の経路の確認
+
+テストを1本わざと壊したコミット（「0 クリック」→「99 クリック」）をpushし、失敗時の経路を確かめてからrevertした。
+
+- PRの差分の該当行（`shortener.spec.ts:25`）に、エラーの内容つきで注釈が付いた
+- `Compose logs` と `upload-artifact` は `if: failure()` で失敗時だけ動いた。artifact（835KB）には、失敗した1本のスクリーンショット・トレース・動画・ページのスナップショットが入っていて、`gh run download <run-id> -n playwright-report` → `npx playwright show-report <展開先>` で手元と同じように見られる
+- Composeのログにはnginxのアクセスログ（APIへのリクエスト）も出ていた。アプリ側のエラー（500など）で落ちた時の手がかりになる
