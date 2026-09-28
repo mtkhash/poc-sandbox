@@ -22,7 +22,7 @@ test('URLを短縮すると一覧に出る', async ({ page }) => {
   await page.goto('/')
   const row = await shorten(page, url)
 
-  await expect(row).toContainText('99 クリック')
+  await expect(row).toContainText('0 クリック')
   // 入力欄は作成後に空に戻る
   await expect(page.getByRole('textbox', { name: '短縮するURL' })).toHaveValue('')
 })
