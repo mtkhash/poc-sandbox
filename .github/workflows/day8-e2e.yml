@@ -1,0 +1,78 @@
+name: day8-e2e
+
+# day6のアプリ（テスト対象）か、day8のE2Eテスト自体に変更があった時に動かす
+on:
+  push:
+    branches: [main]
+    paths:
+      - "day6/**"
+      - "day8/e2e/**"
+      - ".github/workflows/day8-e2e.yml"
+  pull_request:
+    paths:
+      - "day6/**"
+      - "day8/e2e/**"
+      - ".github/workflows/day8-e2e.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# ハードニングはday7と同じ（ActionsのSHA固定・runs-onの固定・既定の権限ゼロ・checkoutのトークン残し無効）
+permissions: {}
+
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: day8/e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # GITHUB_TOKENを .git/config に残さない（後続のステップや成果物から漏れないように）。git pushしないので不要
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: day8/e2e/package-lock.json
+
+      - run: npm ci
+
+      # ブラウザ本体と、Ubuntuに足りない共有ライブラリ（--with-deps）を入れる。
+      # ブラウザはキャッシュしない（復元にかかる時間がダウンロードとほぼ同じ、とPlaywright公式が案内している）
+      - run: npx playwright install --with-deps chromium
+
+      # day6のCompose（db → api → web）を本番相当のまま起動する
+      - name: Start day6
+        working-directory: day6
+        run: docker compose up --build --wait
+
+      # --wait が健全性まで確認できるのはhealthcheckのあるdbだけで、api・webは「起動した」までしか待たない。
+      # nginx → API → DB を通る /api/links が200を返すまで待つ（nginx経由の /healthz はSPAのフォールバックで常に200なので使えない）
+      - name: Wait for app
+        run: curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:8080/api/links
+
+      # CI=true（GitHub Actionsが自動で設定する）なので、forbidOnly と githubレポーターが有効になる
+      - run: npx playwright test
+
+      # 失敗の原因がアプリ側にある時の手がかり（apiのエラーログやnginxのアクセスログ）
+      - name: Compose logs
+        if: failure()
+        working-directory: day6
+        run: docker compose logs --no-color
+
+      # HTMLレポート（トレース・スクリーンショット・動画を含む）を保存する。ダウンロードして
+      # npx playwright show-report <展開先> で開くと、手元と同じようにTrace Viewerで原因を追える
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: failure()
+        with:
+          name: playwright-report
+          path: day8/e2e/playwright-report/
+          retention-days: 7
