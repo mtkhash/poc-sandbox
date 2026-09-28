@@ -52,6 +52,11 @@ updates:
       timezone: Asia/Tokyo
     cooldown:
       default-days: 7
+    ignore:
+      # Node.jsの型定義は、実際に動かすNode.jsのメジャー版（DockerfileのFROM・setup-nodeのnode-version。24）に合わせる。
+      # 型だけ先に上げると、実行環境にないAPIを使っても型チェックが通ってしまう。Node.js本体を上げる時に手動で合わせる
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor:
         update-types: [minor, patch]
