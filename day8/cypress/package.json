@@ -1,0 +1,14 @@
+{
+  "name": "cypress-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "cypress run",
+    "open": "cypress open"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.0",
+    "cypress": "^16.1.0",
+    "typescript": "~7.0.2"
+  }
+}
