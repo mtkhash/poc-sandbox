@@ -1,0 +1,12 @@
+[Unit]
+Description=day9 demo app (stdout/stderrだけに書く)
+
+[Service]
+ExecStart=/usr/local/bin/demo-app.sh
+# 既定値と同じだが明示: 標準出力・標準エラーはjournaldへ送られる
+StandardOutput=journal
+StandardError=journal
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

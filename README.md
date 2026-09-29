@@ -24,6 +24,11 @@
 | day6 | URL短縮サービス（React + Go API + PostgreSQL / Docker Compose） | 完了 |
 | day7 | セキュリティ・依存関係の管理 + day6のCI（govulncheck / Trivy / Dependabot / Actionsのハードニング） | 完了 |
 | day8 | E2Eテスト（Playwright + CI、Cypressとの比較） | 完了 |
+| day9 | Linuxのログの基礎（journald・/var/log・logrotate → コンテナ → day6の構造化ログ） | 完了 |
+
+## day9メモ
+
+監視ツールを入れる前に、**ログが元々どこにどう出ているか**を押さえた。systemd入りのUbuntuコンテナで `journalctl`・`/var/log`・logrotateを触ると、`-u` で0件なのにエラーがある（すぐ終了したプロセスはサービス名が付かない）、stderrに書いても `PRIORITY=6`（info）でstdoutとの区別も消える、`rm` したログはプロセスが開いている間ディスクを解放しない、といった落とし穴が見えた。logrotateは、Dockerのイメージの `policy-rc.d` のせいで `postrotate` が終了コード0のまま拒否され、出力も捨てられていたので**静かに壊れ**、`notifempty` との組み合わせで自然には直らなかった。コンテナでは、nginxの `access.log` が `/dev/stdout` へのリンクで、`docker logs` の実体はローテーションしないjson-fileだった（Composeに `max-size` を追加）。day6は、`slog.SetDefault` だけだと既存のエラーがすべてINFOになるので、1リクエスト1行のログと `slog.ErrorContext` に置き換え、nginxのJSONアクセスログと**リクエストIDでweb → apiをつないだ**。DBの停止・固まり・apiの停止を起こして `jq` で追うと、1つのIDでnginxの5秒とapiの `context deadline exceeded` が並んだ。途中、自分でも `docker compose start api >/dev/null 2>&1` で起動の失敗（DBが `unhealthy`）を見逃し、「出力を捨てると失敗も捨てる」を二度体験した。詳細は [day9/README.md](day9/README.md) 参照。
 
 ## day8メモ
 
@@ -102,7 +107,7 @@ day1の進捗トラッカー（localStorage版）を発展させる案。節目�
 - **OpenTelemetry + LGTMスタック（オブザーバビリティ）**: アプリにOpenTelemetry（OTel）のSDKを組み込み、ログ・メトリクス・トレースをベンダー非依存の形式で出力する。受け側はGrafanaのLGTMスタック（Loki=ログ、Grafana=可視化、Tempo=トレース、Mimir/Prometheus=メトリクス）で、`grafana/otel-lgtm`イメージを使えばDocker Compose一発で手元に立てられる。フロント→API→DBのように複数サービスをまたぐリクエストを1本のトレースで追えることを体験し、ログにtrace IDを載せてトレースからログへ飛ぶ流れも試す。OTel Collectorを間に挟めば、アプリ側のコードを変えずに送り先（LGTM・Elastic・Sentry・各クラウドの監視サービスなど）を差し替えられる点も確認する
 - **Elastic Stack（比較対象）**: Elasticsearch + Kibana（+ Elastic APM / OTel経由の取り込み）で同じデータを可視化し、LGTMと比較する。Elasticは全文検索インデックスでログを自由に検索・集計できるのが強みでリソースを多く使い、Lokiはラベルだけをインデックスして軽く安くする設計、という思想の違いを整理する。ElasticsearchはメモリをGB単位で使うので、手元のマシンで動くか・無料で使える範囲（ライセンス）も確認してから
 - **監視ツールの比較・整理**: Sentry（エラー監視・SaaS）、LGTM（OSSでセルフホスト、Grafana Cloudの無料枠もあり）、Elastic、クラウド標準（AWS CloudWatch / X-Ray、GCP Cloud Logging / Cloud Trace）の役割の重なりと違いを表にまとめる。day5でFargate / Cloud Runにデプロイしたアプリのログ・メトリクスがクラウド標準の監視にどう出ているかを最初に見ておくと、「何が足りないから入れるのか」を比較しやすい。いきなり全部を入れず、OTelで計測を1回書いて送り先を切り替えながら比べるのが効率的
-- **Linuxのログの基礎**: 監視ツールに送る前の「ログが元々どこにどう出ているか」を押さえる。`/var/log`配下（`syslog`/`messages`、`auth.log`、nginxの`access.log`/`error.log`）、systemdの`journalctl`（`-u <サービス>`・`-f`・`--since`・`-p err`での絞り込み）、カーネルの`dmesg`、`tail -f`・`less`・`grep`・`awk`での調査、`logrotate`によるローテーションと保持期間。アプリ側では標準出力/標準エラー（stdout/stderr）の使い分け、ログレベル、構造化ログ（JSON）にする理由（LokiやElasticで検索・集計しやすくなる）。コンテナでは「ファイルではなくstdoutに出す」のが基本で、`docker logs`がそれを拾う仕組み（ロギングドライバ）、Fargate/Cloud Runでは同じstdoutがCloudWatch Logs/Cloud Loggingに流れることをつなげて理解する。day3のEC2/GCE（nginx）、day4のコンテナ（graceful shutdownのログ）が題材に使える。上記の監視ツールより先にやると、ツールが裏で何を集めているかが分かりやすい
+- ~~**Linuxのログの基礎**: 監視ツールに送る前の「ログが元々どこにどう出ているか」を押さえる。`/var/log`配下（`syslog`/`messages`、`auth.log`、nginxの`access.log`/`error.log`）、systemdの`journalctl`（`-u <サービス>`・`-f`・`--since`・`-p err`での絞り込み）、カーネルの`dmesg`、`tail -f`・`less`・`grep`・`awk`での調査、`logrotate`によるローテーションと保持期間。アプリ側では標準出力/標準エラー（stdout/stderr）の使い分け、ログレベル、構造化ログ（JSON）にする理由（LokiやElasticで検索・集計しやすくなる）。コンテナでは「ファイルではなくstdoutに出す」のが基本で、`docker logs`がそれを拾う仕組み（ロギングドライバ）、Fargate/Cloud Runでは同じstdoutがCloudWatch Logs/Cloud Loggingに流れることをつなげて理解する。day3のEC2/GCE（nginx）、day4のコンテナ（graceful shutdownのログ）が題材に使える。上記の監視ツールより先にやると、ツールが裏で何を集めているかが分かりやすい~~ → day9で実施（logrotate・`dmesg`・journald・stdout/stderr・構造化ログ。day3のEC2/GCEの代わりにsystemd入りのコンテナ、題材はday6）
 
 定期実行・バッチ処理の案。
 
