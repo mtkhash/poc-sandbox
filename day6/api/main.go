@@ -3,8 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -25,7 +24,7 @@ func connectDB(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	defer cancel()
 	if err := pool.Ping(pingCtx); err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("DBに接続できません: %w", err)
+		return nil, err
 	}
 	return pool, nil
 }
@@ -34,6 +33,10 @@ func connectDB(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 const requestTimeout = 5 * time.Second
 
 func main() {
+	// ログを1行1つのJSONにして標準出力に出す（Dockerがstdoutを拾い、jqやLoki/CloudWatchで検索しやすくする）。
+	// contextHandlerでリクエストIDを自動で付ける
+	slog.SetDefault(slog.New(contextHandler{slog.NewJSONHandler(os.Stdout, nil)}))
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
@@ -48,33 +51,35 @@ func main() {
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
 		pool, err := connectDB(ctx, dsn)
 		if err != nil {
-			log.Fatal(err)
+			slog.Error("DBに接続できません", "err", err)
+			os.Exit(1)
 		}
 		defer pool.Close()
 		store = NewPostgresStore(pool)
-		log.Println("保存先: PostgreSQL")
+		slog.Info("保存先: PostgreSQL")
 	} else {
 		store = NewMemoryStore()
-		log.Println("保存先: メモリ（再起動するとデータは消えます）")
+		slog.Info("保存先: メモリ（再起動するとデータは消えます）")
 	}
 
 	// コンテナの外（ホスト）からアクセスできるよう、全インターフェースで待ち受ける
-	server := &http.Server{Addr: "0.0.0.0:" + port, Handler: withTimeout(newMux(store), requestTimeout)}
+	server := &http.Server{Addr: "0.0.0.0:" + port, Handler: withRequestLog(withTimeout(newMux(store), requestTimeout))}
 
 	go func() {
-		log.Printf("url-shortener api listening on port %s", port)
+		slog.Info("url-shortener api listening", "port", port)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatal(err)
+			slog.Error("サーバーが停止しました", "err", err)
+			os.Exit(1)
 		}
 	}()
 
 	<-ctx.Done()
-	log.Println("シグナルを受信、シャットダウンします")
+	slog.Info("シグナルを受信、シャットダウンします")
 
 	// 新規接続を止め、処理中のリクエストが終わるのを最大10秒待つ
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		log.Println(err)
+		slog.Error("シャットダウンに失敗しました", "err", err)
 	}
 }

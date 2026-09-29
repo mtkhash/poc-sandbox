@@ -1,7 +1,18 @@
 # docker compose up --build で db → api → web の順に起動し、http://localhost:8080 で開く
+
+# 3サービス共通のログ設定。Dockerの既定（json-file）はローテーションしないので、
+# 長く動かすと /var/lib/docker/containers/<ID>/<ID>-json.log が際限なく大きくなる。
+# 10MBで切り替え、3世代（最大30MB）だけ残す
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
     image: postgres:18-alpine
+    logging: *logging
     environment:
       # ローカル学習用の固定値。本番ではシークレット管理（day5ならSecrets Manager / Secret Manager）に置く
       POSTGRES_USER: app
@@ -25,6 +36,7 @@ services:
 
   api:
     build: ./api
+    logging: *logging
     environment:
       # ホスト名の db は、Composeが作るネットワーク内でサービス名がそのままDNS名になる
       DATABASE_URL: postgres://app:app@db:5432/shortener
@@ -38,6 +50,7 @@ services:
 
   web:
     build: ./web
+    logging: *logging
     ports:
       - "8080:80"
     depends_on:

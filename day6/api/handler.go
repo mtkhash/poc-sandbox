@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
@@ -63,7 +63,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	// ヘッダー送信後なのでステータスは変えられない。失敗（クライアント切断など）はログに残す
 	if err := json.NewEncoder(w).Encode(v); err != nil {
-		log.Println(err)
+		slog.Warn("レスポンスの書き込みに失敗しました", "err", err)
 	}
 }
 
@@ -96,14 +96,14 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if err != nil {
-			log.Println(err)
+			slog.ErrorContext(r.Context(), "短縮URLの作成に失敗しました", "err", err)
 			writeError(w, http.StatusInternalServerError, "短縮URLの作成に失敗しました")
 			return
 		}
 		writeJSON(w, http.StatusCreated, link)
 		return
 	}
-	log.Println("短縮コードの衝突が続いたため作成を諦めました")
+	slog.ErrorContext(r.Context(), "短縮コードの衝突が続いたため作成を諦めました", "attempts", maxCodeAttempts)
 	writeError(w, http.StatusInternalServerError, "短縮URLの作成に失敗しました")
 }
 
@@ -111,7 +111,7 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 	links, err := s.store.List(r.Context())
 	if err != nil {
-		log.Println(err)
+		slog.ErrorContext(r.Context(), "一覧の取得に失敗しました", "err", err)
 		writeError(w, http.StatusInternalServerError, "一覧の取得に失敗しました")
 		return
 	}
@@ -126,7 +126,7 @@ func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		log.Println(err)
+		slog.ErrorContext(r.Context(), "削除に失敗しました", "err", err)
 		writeError(w, http.StatusInternalServerError, "削除に失敗しました")
 		return
 	}
@@ -141,7 +141,7 @@ func (s *server) handleRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		log.Println(err)
+		slog.ErrorContext(r.Context(), "リダイレクト先の取得に失敗しました", "err", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
