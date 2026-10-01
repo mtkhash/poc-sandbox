@@ -167,11 +167,11 @@ func withTimeout(next http.Handler, d time.Duration) http.Handler {
 func newMux(store Store) *http.ServeMux {
 	s := &server{store: store}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/links", s.handleCreate)
-	mux.HandleFunc("GET /api/links", s.handleList)
-	mux.HandleFunc("DELETE /api/links/{code}", s.handleDelete)
-	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("POST /api/links", withRoute(s.handleCreate))
+	mux.HandleFunc("GET /api/links", withRoute(s.handleList))
+	mux.HandleFunc("DELETE /api/links/{code}", withRoute(s.handleDelete))
+	mux.HandleFunc("GET /healthz", withRoute(s.handleHealth))
 	// より具体的なパターン（/healthz など）が優先されるので、残りの1階層パスだけがここに来る
-	mux.HandleFunc("GET /{code}", s.handleRedirect)
+	mux.HandleFunc("GET /{code}", withRoute(s.handleRedirect))
 	return mux
 }
