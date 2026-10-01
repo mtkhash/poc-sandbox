@@ -65,7 +65,7 @@ POST /api/links [otelhttp] 7.8ms  http.response.status_code=201 http.route=/api/
 - **送信の失敗がINFOで出ていた**: OTel SDKのエラーは標準の `log` パッケージに出る。`slog.SetDefault` の後だとそれが `"level":"INFO"` のJSONになり、day9の「エラーはレベルで明示する」に反していた。`otel.SetErrorHandler` でslogのERRORに出し直した
 - **`docker compose start api` は依存先も起こす**: LGTMを止めた状態を作ってからapiを `start` すると、`depends_on` の `lgtm` まで起動した。そのため、送信エラーがいつまでも出なかった。止めたいものは最後に止める
 - **計装のコスト**: 直接の依存が1つ（pgx）から6つに、go.modの行数が5行から29行に増えた。HTTPのエクスポーターしか使っていないのに、`google.golang.org/grpc` と `grpc-gateway` が間接的に入った。apiのイメージは10.5MB → 19.5MB。コードは `otel.go` が約80行、`main.go` の変更が約30行
-- `govulncheck` は手元では脆弱性DBへの接続がリセットされて失敗したので、CIの結果で確認する
+- **govulncheckは通ったのに、Trivyで落ちた**: PRのCIで、イメージのスキャン（Trivy）が `google.golang.org/grpc` v1.83.1 のHIGH（CVE-2026-84445、不正なRPCリクエストによるDoS）を検出した。`go mod why` で調べると、gRPCは使っていないのに、`otlptracehttp` の内部（`internal/otlpconfig`）がgrpcを読み込んでいた。govulncheckは「脆弱な関数を実際に呼んでいるか」まで見るので、gRPCのサーバーを動かしていないこのコードは対象外になる。一方、Trivyは「バイナリに入っているバージョン」だけで判定する。day7で両方入れた理由がここで出た。間接依存のまま修正版の v1.83.2 に上げた（`go get google.golang.org/grpc@v1.83.2`）。本来はOTelの側が上げるのを待つものだが、それまではgo.modで指定して先に上げられる
 
 ## 確かめたいこと
 
