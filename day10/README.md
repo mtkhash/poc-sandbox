@@ -4,7 +4,7 @@ day9でログをJSONにし、リクエストIDでweb → apiをつないだ。�
 
 ## ステータス
 
-未着手（アイデアの記録のみ。2026-09-30）
+進行中（2026-10-01）: ステップ1（LGTMを立てる）まで完了
 
 ## 進め方（案）
 
@@ -16,6 +16,27 @@ day9でログをJSONにし、リクエストIDでweb → apiをつないだ。�
 6. **壊して調べる（day9と同じ3パターン）**: DB停止・DBが固まる（`pause`）・api停止を起こし、day9の `jq` での調査とGrafanaでの調査を比べる。特にapi停止時の502がトレース上でどう見えるか
 7. **OTel Collector（余裕があれば）**: アプリとLGTMの間にCollectorを挟み、アプリのコードを変えずに送り先を差し替えられること（例: デバッグ出力を増やす、別のバックエンドに二重送信）を確かめる
 8. **まとめ**
+
+## ステップ1: LGTMを立てる（2026-10-01）
+
+本体の `compose.yaml` は変えず、[day6/compose.otel.yaml](../day6/compose.otel.yaml) を重ねる方式にした。day8のCI（`day8-e2e.yml`）は `docker compose up` を本体だけで動かしているので、CIは今まで通り「LGTMがいない状態」で動く。後で確かめる「LGTMがいない時にapiが遅くならないか」の検証環境もそのまま残る。
+
+```bash
+cd day6
+docker compose -f compose.yaml -f compose.otel.yaml up -d --build --wait
+open http://localhost:3000   # Grafana
+```
+
+- イメージは `grafana/otel-lgtm:0.34.0` に固定した（2.55GB。中身はGrafana 13.2.2・Tempo 3.0.3・Loki 3.7.8・Prometheus 3.14.0・OTel Collector 0.161.0・Pyroscope 2.3.1）。`latest` だと中のバージョンが知らないうちに変わる
+- 公開するのはGrafana（3000）とOTLP（4317 gRPC / 4318 HTTP）だけで、すべて `127.0.0.1` に限定した。Compose内のapi・webからは `lgtm:4318` で届くので、ホストに出すOTLPは `go run` などホストで動かすプロセス用
+- healthcheck: 中の `run-all.sh` は、全コンポーネントのヘルスチェックが通ると `/tmp/ready` を作る。`test -f /tmp/ready` で判定し、`--wait` で約7秒でhealthyになった
+- 起動直後のメモリは約600MiB
+
+### 気づいたこと
+
+- **Grafanaは既定でログインなしのAdmin**: `run-grafana.sh` が `GF_AUTH_ANONYMOUS_ENABLED=true`・`GF_AUTH_ANONYMOUS_ORG_ROLE=Admin` を設定している。実際、ログインなしで `curl localhost:3000/api/datasources` が読めた。`127.0.0.1` に限定しないと、同じLANの誰でもデータソースの設定を変えられる
+- **YAMLのアンカーはファイルをまたげない**: `compose.otel.yaml` で本体の `*logging` を参照すると `unknown anchor 'logging' referenced` になった。Composeはファイルごとに解析してからマージするので、ログ設定（`max-size` など）は重ねる側にも書き直した
+- **アプリの計装前に、OTLPをcurlで手で送って経路を確かめた**: `POST localhost:4318/v1/traces` と `/v1/logs` にJSONで1件ずつ送ると、どちらも200が返り、Tempo（`/api/v2/traces/<trace_id>`）とLokiの両方で読めた。Lokiでは、ログに付けた `trace_id`・`span_id` がラベルではなく **structured metadata**（ログ1行ごとの付加情報）として入っていた。これはステップ4の「トレース → ログ」で使う。中のCollectorの設定（`otelcol-config.yaml`）を見ると、受け取ったものをそれぞれTempo・Prometheus（`/api/v1/otlp`）・Lokiに送るだけの構成で、デバッグ出力（`debug` exporter）はコメントアウトされていた
 
 ## 確かめたいこと
 

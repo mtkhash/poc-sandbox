@@ -1,0 +1,33 @@
+# day10: OpenTelemetryの送り先（Grafanaの手元用LGTMスタック）を、compose.yaml に重ねて足す。
+#   docker compose -f compose.yaml -f compose.otel.yaml up --build
+# で起動し、Grafanaは http://localhost:3000 で開く。
+# compose.yaml だけで起動すれば（day8のCIなど）LGTMなしで今まで通り動く。
+#
+# grafana/otel-lgtm は1コンテナに OTel Collector・Loki（ログ）・Grafana・Tempo（トレース）・
+# Prometheus（メトリクス）・Pyroscope（プロファイル）が入った学習・開発用のイメージ。
+# データは /data に置かれるがボリュームを付けていないので、コンテナを消すと消える。
+
+services:
+  lgtm:
+    # latest だと中身（Grafana・Tempoなどのバージョン）が知らないうちに変わるので固定する
+    image: grafana/otel-lgtm:0.34.0
+    # YAMLのアンカー（compose.yaml の *logging）はファイルをまたいで参照できない
+    # （ファイルごとに解析してからマージされる）ので、同じ設定をここにも書く
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      # Grafanaは既定で「ログインなしの匿名ユーザーにAdmin権限」になっているので、LANには絶対に公開しない
+      - "127.0.0.1:3000:3000"
+      # OTLPの受け口。Composeのネットワーク内のapi・webからは lgtm:4317 / lgtm:4318 で届くので、
+      # ホストに出すのは go run などホストで動かすプロセスから送る用
+      - "127.0.0.1:4317:4317" # gRPC
+      - "127.0.0.1:4318:4318" # HTTP
+    healthcheck:
+      # 中の run-all.sh は、全コンポーネント（Collector含む）のヘルスチェックが通ると /tmp/ready を作る
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
