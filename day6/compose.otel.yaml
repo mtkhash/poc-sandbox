@@ -31,3 +31,13 @@ services:
       interval: 2s
       timeout: 3s
       retries: 60
+
+  # compose.yaml の api に、OTelの送り先とサービス名だけを足す（environment はキーごとにマージされる）。
+  # compose.yaml だけで起動した時はこれが無いので、apiはトレースを無効にして動く
+  api:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      OTEL_SERVICE_NAME: api
+    depends_on:
+      lgtm:
+        condition: service_healthy

@@ -10,13 +10,22 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 // 接続プールを作り、実際に1回つないで確認する（pgxpool.Newは接続せずに成功するので、
 // ここで確かめないと接続先の誤りに最初のリクエストまで気づけない）
 func connectDB(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, dsn)
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	// クエリごとにspanを作る（HTTPリクエストのspanの子になる）。
+	// クエリのパラメーター（短縮元のURLなど）は既定では記録されない
+	cfg.ConnConfig.Tracer = otelpgx.NewTracer()
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -32,6 +41,12 @@ func connectDB(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 // 1リクエストにかける時間の上限（DBの問い合わせを含む）
 const requestTimeout = 5 * time.Second
 
+// ミドルウェアを含めたハンドラー全体。otelhttpを一番外側に置き、
+// リクエストのログ（withRequestLog）もspanの中で動くようにする
+func newHandler(store Store) http.Handler {
+	return otelhttp.NewHandler(withRequestLog(withTimeout(newMux(store), requestTimeout)), "api")
+}
+
 func main() {
 	// ログを1行1つのJSONにして標準出力に出す（Dockerがstdoutを拾い、jqやLoki/CloudWatchで検索しやすくする）。
 	// contextHandlerでリクエストIDを自動で付ける
@@ -45,6 +60,12 @@ func main() {
 	// SIGINT（Ctrl+C）/ SIGTERM（docker stop）を受け取るとctxがキャンセルされる
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	shutdownTracing, err := setupTracing(ctx)
+	if err != nil {
+		slog.Error("トレースの設定に失敗しました", "err", err)
+		os.Exit(1)
+	}
 
 	// DATABASE_URLがあればPostgreSQL、なければメモリに保存する
 	var store Store
@@ -63,7 +84,7 @@ func main() {
 	}
 
 	// コンテナの外（ホスト）からアクセスできるよう、全インターフェースで待ち受ける
-	server := &http.Server{Addr: "0.0.0.0:" + port, Handler: withRequestLog(withTimeout(newMux(store), requestTimeout))}
+	server := &http.Server{Addr: "0.0.0.0:" + port, Handler: newHandler(store)}
 
 	go func() {
 		slog.Info("url-shortener api listening", "port", port)
@@ -81,5 +102,13 @@ func main() {
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		slog.Error("シャットダウンに失敗しました", "err", err)
+	}
+	// 処理中のリクエストが終わってから、たまっているspanを送り切る。
+	// 上のshutdownCtxを使い回すと、送り先（LGTM）が固まっている時に残りの時間を全部使い、
+	// docker stop の猶予（既定10秒）を超えてSIGKILLされる。送れない時は諦めるよう、別に短い上限を付ける
+	tracingCtx, cancelTracing := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelTracing()
+	if err := shutdownTracing(tracingCtx); err != nil {
+		slog.Error("トレースの送信に失敗しました", "err", err)
 	}
 }
