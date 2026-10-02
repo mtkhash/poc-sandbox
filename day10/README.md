@@ -4,7 +4,7 @@ day9でログをJSONにし、リクエストIDでweb → apiをつないだ。�
 
 ## ステータス
 
-進行中（2026-10-01）: ステップ2（Go APIの計装）まで完了
+進行中（2026-10-01）: ステップ3（nginxもつなぐ）まで完了
 
 ## 進め方（案）
 
@@ -66,6 +66,32 @@ POST /api/links [otelhttp] 7.8ms  http.response.status_code=201 http.route=/api/
 - **`docker compose start api` は依存先も起こす**: LGTMを止めた状態を作ってからapiを `start` すると、`depends_on` の `lgtm` まで起動した。そのため、送信エラーがいつまでも出なかった。止めたいものは最後に止める
 - **計装のコスト**: 直接の依存が1つ（pgx）から6つに、go.modの行数が5行から29行に増えた。HTTPのエクスポーターしか使っていないのに、`google.golang.org/grpc` と `grpc-gateway` が間接的に入った。apiのイメージは10.5MB → 19.5MB。コードは `otel.go` が約80行、`main.go` の変更が約30行
 - **govulncheckは通ったのに、Trivyで落ちた**: PRのCIで、イメージのスキャン（Trivy）が `google.golang.org/grpc` v1.83.1 のHIGH（CVE-2026-84445、不正なRPCリクエストによるDoS）を検出した。`go mod why` で調べると、gRPCは使っていないのに、`otlptracehttp` の内部（`internal/otlpconfig`）がgrpcを読み込んでいた。govulncheckは「脆弱な関数を実際に呼んでいるか」まで見るので、gRPCのサーバーを動かしていないこのコードは対象外になる。一方、Trivyは「バイナリに入っているバージョン」だけで判定する。day7で両方入れた理由がここで出た。間接依存のまま修正版の v1.83.2 に上げた（`go get google.golang.org/grpc@v1.83.2`）。本来はOTelの側が上げるのを待つものだが、それまではgo.modで指定して先に上げられる
+
+## ステップ3: nginxもつなぐ（2026-10-01）
+
+- [day6/web/Dockerfile](../day6/web/Dockerfile): ベースを `nginx:1.30-alpine` → `nginx:1.30-alpine-otel` に変え、`nginx.conf` の先頭に `load_module modules/ngx_otel_module.so;` を足した
+- [day6/web/nginx.conf](../day6/web/nginx.conf): `otel_exporter`（`lgtm:4317`）・`otel_service_name web`・`otel_trace $otel_trace_enabled`・`otel_trace_context propagate` を追加。アクセスログに `trace_id`・`span_id` を足した。静的ファイル（`/assets/`・画面の `/`）は `otel_trace off`。span名は `otel_span_name` で `GET /api/`・`GET /{code}` にした
+- [day6/web/otel-trace-off.conf](../day6/web/otel-trace-off.conf) / [otel-trace-on.conf](../day6/web/otel-trace-on.conf)（新規）: `$otel_trace_enabled` を決める `map`。イメージにはoff版を入れ、[compose.otel.yaml](../day6/compose.otel.yaml) でon版を同じパスにマウントして差し替える
+
+web → api → DB が1本のトレースになった（nginxのspanが親になり、`traceparent` でapiに文脈が渡っている）:
+
+```text
+web  GET /api/          25.0ms  parent=-
+api    POST /api/links  15.3ms  parent=web
+api      INSERT         12.2ms
+api        INSERT        8.0ms
+api      pool.acquire    1.1ms
+```
+
+### 気づいたこと
+
+- **OTelモジュールは無印の公式イメージに入っていない**: `nginx:1.30-alpine` の `/usr/lib/nginx/modules/` には `acme`・`geoip`・`image_filter`・`njs`・`xslt` しかない。`-otel` 付きのタグに `ngx_otel_module.so` が入っている（イメージは61.8MB → 108MB）。しかも**入っているだけで読み込まれない**。`load_module` はmainコンテキスト（`http { }` の外）にしか書けず、`conf.d/*.conf` は `http { }` の中で読み込まれる。そのため、Dockerfileで `nginx.conf` 自体に1行足した
+- **`otel_*` を1つでも書くと、`otel_exporter` が必須になる**: 最初は送り先の設定を `compose.otel.yaml` でだけマウントし、本体の `nginx.conf` には `otel_trace off`（静的ファイル用）と `otel_span_name` だけを書いた。すると、`compose.yaml` だけで起動したwebが `"otel_exporter" block is missing` で**起動しなかった**（終了コード1）。モジュールを読み込むだけなら問題ないことも切り分けで確かめた。このままだとday8のCIが落ちていた。送り先は常に書き、`otel_trace` に変数を渡して、オン・オフをファイルの差し替えで切り替える形にした。off の間は送らないので、送り先が存在しなくてもエラーは出ない（存在しないホストで on / off を比べて確認）
+- **nginxは送り先が引けなくても起動する**: apiと同じく、送信の失敗は `[error] OTel export failure: errors resolving ...` が `error.log` に出るだけだった
+- **トレースしないリクエストにも `trace_id` は付く**: `otel_trace off` の `/` でも、アクセスログの `trace_id` は埋まる（IDは発行するが送らない）。Tempoで引くと中身が空。「ログにtrace_idがある = Tempoにトレースがある」ではない
+- **span名と属性名がapiとそろわない**: nginxの既定のspan名は、`location` の書き方そのまま（`/api/`、`^/[0-9A-Za-z]{6}$`）だった。`otel_span_name "$request_method /{code}"` のように、`$uri` を入れずに名前を付けた（コードごとに別の名前になると集計できない）。属性は、nginxが古いセマンティック規約（`http.method`・`http.status_code`）、apiのotelhttpが新しい規約（`http.request.method`・`http.response.status_code`）で、同じ意味でも名前が違う。ステップ5で両方をまとめて集計する時に効いてくる
+- **api停止時の502は、トレースでは「子がいない」としか分からない**: apiを止めて `/api/links` を叩くと、トレースはwebのspan1本だけ（status=ERROR、`http.status_code=502`）で、apiのspanがない。「apiに届いていない」ことは分かるが、理由（`api could not be resolved (3: Host not found)`）はnginxの `error.log` にしかなく、その行にはtrace_idもrequest_idも付かない（`error_log` は書式を変えられない）。day9の課題は、トレースを入れても残った。ステップ6で、時刻とリクエストの行でつなぐ方法も含めて比べる
+- 公式イメージの `error.log` は `/dev/stderr` へのリンクなので、コンテナの中で `grep ... /var/log/nginx/error.log` すると、ファイルの終わりが来ずに待ち続ける（day9で見た `access.log` → `/dev/stdout` と同じ）
 
 ## 確かめたいこと
 

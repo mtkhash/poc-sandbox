@@ -10,9 +10,15 @@ COPY . .
 RUN npm run build
 
 # ===== ステージ2: 実行用（nginxで静的ファイルを配信するだけ。Node.jsは入らない） =====
-FROM nginx:1.30-alpine
+# -otel 付きの公式イメージには、OpenTelemetryのモジュール（ngx_otel_module）が入っている（無印には入っていない）。
+# 入っているだけで読み込まれないので、load_module を nginx.conf の先頭（mainコンテキスト）に足す。
+# conf.d/*.conf は http { } の中で読み込まれるので、load_module はそこには書けない。
+# トレースするかどうかは otel-switch.conf で切り替える（既定は off。nginx.conf のコメント参照）
+FROM nginx:1.30-alpine-otel
+RUN sed -i '1i load_module modules/ngx_otel_module.so;' /etc/nginx/nginx.conf
 # 公式イメージの作り直しを待たずに、Alpineで修正版が出ているOSパッケージを更新する
 # （例: 2026-09-27時点でnginx:1.30-alpineのlibexpat 2.8.4にCVE-2026-93990、修正版2.8.5はAlpineに公開済み）
 RUN apk upgrade --no-cache
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY otel-trace-off.conf /etc/nginx/conf.d/otel-switch.conf
 COPY --from=build /src/dist /usr/share/nginx/html

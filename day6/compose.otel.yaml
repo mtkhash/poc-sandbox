@@ -41,3 +41,8 @@ services:
     depends_on:
       lgtm:
         condition: service_healthy
+
+  # nginxのトレースを on にする（イメージに入っている off 版の otel-switch.conf を差し替える）
+  web:
+    volumes:
+      - ./web/otel-trace-on.conf:/etc/nginx/conf.d/otel-switch.conf:ro
