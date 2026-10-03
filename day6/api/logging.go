@@ -4,9 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 type requestIDKey struct{}
@@ -41,6 +44,34 @@ func (h contextHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h contextHandler) WithGroup(name string) slog.Handler {
 	return contextHandler{h.Handler.WithGroup(name)}
+}
+
+// contextに入っているspan（otelhttpが作る）の trace_id・span_id をログに付けるHandler（day10）。
+// stdoutのJSONにだけ使う。OTLPで送る方（otelslog）は、ログの本来の欄にtrace_idを入れるので、
+// こちらを重ねると属性にも同じ値が二重に入る。
+// トレースが無効（送り先なし）でも、nginxから traceparent を受け取っていれば、その trace_id が付く
+type traceHandler struct {
+	slog.Handler
+}
+
+func (h traceHandler) Handle(ctx context.Context, rec slog.Record) error {
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		rec.AddAttrs(slog.String("trace_id", sc.TraceID().String()), slog.String("span_id", sc.SpanID().String()))
+	}
+	return h.Handler.Handle(ctx, rec)
+}
+
+func (h traceHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return traceHandler{h.Handler.WithAttrs(attrs)}
+}
+
+func (h traceHandler) WithGroup(name string) slog.Handler {
+	return traceHandler{h.Handler.WithGroup(name)}
+}
+
+// stdoutに出すJSONのHandler（trace_id・span_id 付き）。request_id は外側の contextHandler で付ける
+func newStdoutHandler(w io.Writer) slog.Handler {
+	return traceHandler{slog.NewJSONHandler(w, nil)}
 }
 
 // ステータスコードと書いたバイト数を記録するためのResponseWriter

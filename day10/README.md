@@ -4,7 +4,7 @@ day9でログをJSONにし、リクエストIDでweb → apiをつないだ。�
 
 ## ステータス
 
-進行中（2026-10-01）: ステップ3（nginxもつなぐ）まで完了
+進行中（2026-10-02）: ステップ4（ログとトレースをつなぐ）まで完了
 
 ## 進め方（案）
 
@@ -92,6 +92,47 @@ api      pool.acquire    1.1ms
 - **span名と属性名がapiとそろわない**: nginxの既定のspan名は、`location` の書き方そのまま（`/api/`、`^/[0-9A-Za-z]{6}$`）だった。`otel_span_name "$request_method /{code}"` のように、`$uri` を入れずに名前を付けた（コードごとに別の名前になると集計できない）。属性は、nginxが古いセマンティック規約（`http.method`・`http.status_code`）、apiのotelhttpが新しい規約（`http.request.method`・`http.response.status_code`）で、同じ意味でも名前が違う。ステップ5で両方をまとめて集計する時に効いてくる
 - **api停止時の502は、トレースでは「子がいない」としか分からない**: apiを止めて `/api/links` を叩くと、トレースはwebのspan1本だけ（status=ERROR、`http.status_code=502`）で、apiのspanがない。「apiに届いていない」ことは分かるが、理由（`api could not be resolved (3: Host not found)`）はnginxの `error.log` にしかなく、その行にはtrace_idもrequest_idも付かない（`error_log` は書式を変えられない）。day9の課題は、トレースを入れても残った。ステップ6で、時刻とリクエストの行でつなぐ方法も含めて比べる
 - 公式イメージの `error.log` は `/dev/stderr` へのリンクなので、コンテナの中で `grep ... /var/log/nginx/error.log` すると、ファイルの終わりが来ずに待ち続ける（day9で見た `access.log` → `/dev/stdout` と同じ）
+
+## ステップ4: ログとトレースをつなぐ（2026-10-02）
+
+GrafanaのTempo・Lokiのデータソースは、`grafana/otel-lgtm` の中で最初からつながっていた（`grafana/conf/provisioning/datasources/grafana-datasources.yaml`）。
+
+- Tempo → Loki（`tracesToLogsV2`）: spanの `service.name` を使って `{service_name="api"} | trace_id = "<トレースID>"` で探す
+- Loki → Tempo（`derivedFields`）: ログの `trace_id` からトレースへのリンクを張る
+
+足りなかったのは「apiのログがLokiに入っていること」だけだった（day9のログは `docker logs` に出ているだけ）。そこで、slogの出力を2か所に分けた。
+
+- [day6/api/logging.go](../day6/api/logging.go): `traceHandler` を追加。stdoutのJSONに `trace_id`・`span_id` を付ける。day9の `jq` での調べ方はそのまま使える
+- [day6/api/otel.go](../day6/api/otel.go): `setupTracing` → `setupOTel` にし、ログもOTLP/HTTPで送るLoggerProviderを作る。slogからは `otelslog`（slog → OTelのブリッジ）のHandlerで渡す
+- [day6/api/main.go](../day6/api/main.go): 送り先があれば、`slog.NewMultiHandler`（Go 1.26で追加）でstdoutとOTLPの両方に出す。`request_id` は外側の `contextHandler` で両方に付く
+- [day6/api/otel_test.go](../day6/api/otel_test.go): リクエストのログ行に、そのspanと同じ `trace_id`・`span_id` が付くこと
+
+確認した結果:
+
+- `/api/links` のリクエストのログが、Lokiに `trace_id`・`span_id`・`request_id`・`severity_text` 付きで入った。Grafanaが使うのと同じクエリ（`{service_name="api"} | trace_id = "..."`）で引けた
+- DBを止めて500を起こすと、原因のログ（`一覧の取得に失敗しました`）とリクエストのログの2行が、どちらも `severity_text=ERROR` で同じ `trace_id` になった
+
+### 気づいたこと
+
+- **trace_idを二重に入れない**: otelslogは、ログを書いた時のcontextからtrace_id・span_idを取り出し、ログの本来の欄（LogRecordのTraceId・SpanId）に入れる。stdout用の `traceHandler` をOTLP側にも重ねると、属性にも同じ値が入る。そのため、`traceHandler` はstdout側だけに付けた
+- **OTel自身のエラーはstdoutだけに出す**: 送信の失敗を `slog.Error` で出すと、そのログもOTLPで送られる。LGTMが落ちていると、その送信もまた失敗してログになり、循環する。そこで `setupOTel` には、stdoutにだけ書くロガーを渡した。LGTMを止めて50秒見ると、送信失敗のログはトレース・ログ1件ずつだけで、増え続けなかった（応答は2〜31ms、`docker stop` は0.25秒）
+- **エラーの欄の名前がstdoutとLokiで違う**: stdoutでは `"err":"failed to connect ..."` だが、Lokiでは `exception_message`・`exception_type`（`*pgconn.ConnectError`）になった。otelslogが、`error` 型の値をOTelの規約の名前に置き換えるため。Lokiで探す時は `err` ではなく `exception_message` で探す
+- **nginxのログはLokiに入っていない**: Tempoでwebのspan（ルート）から「ログへ」移動すると、`{service_name="web"}` を探しに行くが、nginxはOTLPでログを送れないので何も出ない。apiのspanからなら出る。nginxのログをLokiに入れるには、`docker logs` を読んで送る仕組み（Collectorの `filelog` receiver、Grafana Alloyなど）が要る。ステップ7（Collector）の候補
+- **ログのSDKはまだ安定版ではない**: トレースのSDKは v1.46.0 だが、ログのSDK（`sdk/log`・`otlploghttp`）は v0.22.0、`otelslog` は v0.20.1。v0系はAPIが変わる可能性がある。直接の依存は6つ → 10個（ログの3つと、`traceHandler` で使う `otel/trace`）、go.modの依存の行は29行 → 33行
+- **Grafanaの画面での移動は試していない**: 確かめたのはLoki・TempoのAPIで同じクエリが通るところまで。画面のボタンで行き来できるかは、ステップ6で壊して調べる時に、Grafanaの画面で確かめる
+
+### request_idとtrace_idの使い分け
+
+トレースを無効にした構成（`compose.yaml` だけ）でも、nginxは `traceparent` をapiに渡していた。そのため、nginxとapiのログには同じ `trace_id` が出る（Tempoには送られない）。つまり、ログをつなぐだけなら、trace_idでもrequest_idの代わりになる。それでも、今回は**両方残す**ことにした。
+
+| | request_id（day9） | trace_id（day10） |
+|---|---|---|
+| 発行元 | nginxの `$request_id` | nginxのOTelモジュール（`traceparent` で渡る） |
+| 利用者から見えるか | レスポンスの `X-Request-ID` で返る（問い合わせの時に伝えてもらえる） | 返していない |
+| OTelがなくても付くか | 付く（nginxだけで完結） | `-otel` イメージと `otel_*` の設定が必要 |
+| 何とつながるか | ログ同士（`jq`・LokiのLogQL） | ログとトレース（Grafanaで行き来） |
+
+1つにまとめるなら、nginxで `X-Request-ID` に `$otel_trace_id` を入れて返す方法がある。ただ、トレースのIDを外に見せてよいか、OTelをやめた時にIDの出どころが消えないか、を決めてからにする。今は「利用者に見せるのはrequest_id、内部で行き来するのはtrace_id」と分けておく
 
 ## 確かめたいこと
 

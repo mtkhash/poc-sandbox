@@ -88,3 +88,26 @@ func TestSpanForUnmatchedRoute(t *testing.T) {
 		t.Errorf("span name = %q, want method only (no route matched)", name)
 	}
 }
+
+// リクエストのログ（stdoutのJSON）に、そのリクエストのspanと同じ trace_id・span_id が付くこと
+func TestRequestLogHasTraceID(t *testing.T) {
+	sr := recordSpans(t)
+	logs := captureLogs(t)
+
+	newHandler(NewMemoryStore()).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/api/links", nil))
+
+	span := sr.Ended()[0].SpanContext()
+	var found bool
+	for _, l := range logs() {
+		if l["msg"] != "request" {
+			continue
+		}
+		found = true
+		if l["trace_id"] != span.TraceID().String() || l["span_id"] != span.SpanID().String() {
+			t.Errorf("trace_id/span_id = %v/%v, want %s/%s", l["trace_id"], l["span_id"], span.TraceID(), span.SpanID())
+		}
+	}
+	if !found {
+		t.Fatal("request log line not found")
+	}
+}
