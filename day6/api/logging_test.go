@@ -15,7 +15,7 @@ func captureLogs(t *testing.T) func() []map[string]any {
 	t.Helper()
 	var buf bytes.Buffer
 	orig := slog.Default()
-	slog.SetDefault(slog.New(contextHandler{slog.NewJSONHandler(&buf, nil)}))
+	slog.SetDefault(slog.New(contextHandler{newStdoutHandler(&buf)}))
 	t.Cleanup(func() { slog.SetDefault(orig) })
 
 	return func() []map[string]any {

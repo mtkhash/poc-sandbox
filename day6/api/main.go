@@ -50,7 +50,8 @@ func newHandler(store Store) http.Handler {
 func main() {
 	// ログを1行1つのJSONにして標準出力に出す（Dockerがstdoutを拾い、jqやLoki/CloudWatchで検索しやすくする）。
 	// contextHandlerでリクエストIDを自動で付ける
-	slog.SetDefault(slog.New(contextHandler{slog.NewJSONHandler(os.Stdout, nil)}))
+	stdout := newStdoutHandler(os.Stdout)
+	slog.SetDefault(slog.New(contextHandler{stdout}))
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -61,10 +62,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	shutdownTracing, err := setupTracing(ctx)
+	shutdownOTel, otelLogs, err := setupOTel(ctx, slog.New(stdout))
 	if err != nil {
-		slog.Error("トレースの設定に失敗しました", "err", err)
+		slog.Error("OpenTelemetryの設定に失敗しました", "err", err)
 		os.Exit(1)
+	}
+	if otelLogs != nil {
+		// 同じログをstdout（docker logs・jq用）とOTLP（Loki用）の両方に出す。request_id は両方に付く
+		slog.SetDefault(slog.New(contextHandler{slog.NewMultiHandler(stdout, otelLogs)}))
 	}
 
 	// DATABASE_URLがあればPostgreSQL、なければメモリに保存する
@@ -103,12 +108,13 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		slog.Error("シャットダウンに失敗しました", "err", err)
 	}
-	// 処理中のリクエストが終わってから、たまっているspanを送り切る。
+	// 処理中のリクエストが終わってから、たまっているspan・ログを送り切る。
 	// 上のshutdownCtxを使い回すと、送り先（LGTM）が固まっている時に残りの時間を全部使い、
 	// docker stop の猶予（既定10秒）を超えてSIGKILLされる。送れない時は諦めるよう、別に短い上限を付ける
-	tracingCtx, cancelTracing := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancelTracing()
-	if err := shutdownTracing(tracingCtx); err != nil {
-		slog.Error("トレースの送信に失敗しました", "err", err)
+	otelCtx, cancelOTel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelOTel()
+	if err := shutdownOTel(otelCtx); err != nil {
+		// OTLPへはもう送れないので、stdoutにだけ出す
+		slog.New(stdout).Error("トレース・ログの送信に失敗しました", "err", err)
 	}
 }

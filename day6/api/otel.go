@@ -2,57 +2,79 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 	"strings"
 
+	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
 
-// OpenTelemetryのトレースを設定し、終了時に呼ぶ関数（送り残しを送り切る）を返す。
+// OpenTelemetryのトレースとログを設定する。返すもの:
+//   - shutdown: 終了時に呼ぶ関数（送り残しのspan・ログを送り切る）
+//   - logHandler: slogのログをOTLPでLokiへ送るHandler（無効の時はnil）。トレースの文脈（trace_id・span_id）は
+//     ログを書いた時のcontextから自動で付く
 //
 // 送り先・サービス名・サンプリングはコードに書かず、SDKが標準の環境変数から読む:
 //   - OTEL_EXPORTER_OTLP_ENDPOINT（例: http://lgtm:4318）
 //   - OTEL_SERVICE_NAME（例: api）
 //   - OTEL_TRACES_SAMPLER / OTEL_TRACES_SAMPLER_ARG（既定は全部送る）
 //
-// 送り先が指定されていなければトレースを無効にする（go test・day8のCIなど、LGTMがいない環境）。
+// 送り先が指定されていなければ無効にする（go test・day8のCIなど、LGTMがいない環境）。
 // 未指定のまま有効にすると、SDKの既定の localhost:4318 へ送ろうとして失敗し続けるため。
-func setupTracing(ctx context.Context) (shutdown func(context.Context) error, err error) {
+//
+// errLog はOTel自身のエラー（送信の失敗など）を書くロガー。stdoutだけに出すものを渡す。
+// OTLPにも流すと、LGTMが落ちている時に「送信失敗のログ」を送ろうとしてまた失敗し、それがまたログになる
+func setupOTel(ctx context.Context, errLog *slog.Logger) (shutdown func(context.Context) error, logHandler slog.Handler, err error) {
 	// W3C Trace Context（traceparentヘッダー）で、前段（nginx）から来たトレースの続きとしてspanを作る。
 	// トレースが無効でも、受け取ったtraceparentを後段へ引き継ぐために設定しておく
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
 		propagation.TraceContext{}, propagation.Baggage{},
 	))
 
-	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") == "" && os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") == "" {
-		slog.Info("トレース: 無効（OTEL_EXPORTER_OTLP_ENDPOINT が未設定）")
-		return func(context.Context) error { return nil }, nil
+	endpoint := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	if endpoint == "" {
+		slog.Info("OpenTelemetry: 無効（OTEL_EXPORTER_OTLP_ENDPOINT が未設定）")
+		return func(context.Context) error { return nil }, nil, nil
 	}
 
 	// SDK内部のエラー（送信の失敗など）は、既定では標準のlogパッケージに出る。slog.SetDefault の後だと
 	// それがINFOのJSONになり、-p err 相当の絞り込み（level=ERROR）で拾えないので、ERRORで出し直す
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
-		slog.Error("OpenTelemetryのエラー", "err", err)
+		errLog.Error("OpenTelemetryのエラー", "err", err)
 	}))
 
-	exporter, err := otlptracehttp.New(ctx)
+	traceExporter, err := otlptracehttp.New(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// WithBatcher: spanをためて別のgoroutineでまとめて送る。送り先が落ちていても、
 	// リクエストの処理は送信を待たない（あふれた分は捨てられる）
-	tp := sdktrace.NewTracerProvider(sdktrace.WithBatcher(exporter))
+	tp := sdktrace.NewTracerProvider(sdktrace.WithBatcher(traceExporter))
 	otel.SetTracerProvider(tp)
-	slog.Info("トレース: 有効", "endpoint", os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
-	return tp.Shutdown, nil
+
+	// ログもspanと同じく、ためて別のgoroutineで送る（BatchProcessor）
+	logExporter, err := otlploghttp.New(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	lp := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewBatchProcessor(logExporter)))
+
+	slog.Info("OpenTelemetry: 有効（トレース・ログ）", "endpoint", endpoint)
+	shutdown = func(ctx context.Context) error {
+		return errors.Join(tp.Shutdown(ctx), lp.Shutdown(ctx))
+	}
+	return shutdown, otelslog.NewHandler("url-shortener", otelslog.WithLoggerProvider(lp)), nil
 }
 
 // ServeMuxが決めたルート（r.Pattern、例: "GET /api/links"）を、spanの名前とhttp.routeに付ける。
