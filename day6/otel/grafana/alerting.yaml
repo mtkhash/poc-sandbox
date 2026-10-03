@@ -1,0 +1,43 @@
+# day10: アラートのルールをファイルから読み込ませる（Grafanaのprovisioning）。
+# compose.otel.yaml でLGTMコンテナの provisioning/alerting/ にマウントする。
+# 通知先（contact point）は設定していないので、状態（Normal / Pending / Firing）をGrafanaの画面やAPIで見るだけ
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: day6-api
+    folder: day6
+    interval: 10s
+    rules:
+      - uid: day6-5xx-ratio
+        title: "api: 5xxの割合が5%超"
+        condition: C
+        # 1回超えただけでは鳴らさず、1分続いたら Firing にする（その間は Pending）
+        for: 1m
+        # リクエストが無い時は割合が計算できない（0で割る）。それは障害ではないので OK 扱いにする
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "apiの5xxの割合が{{ humanizePercentage $values.B.Value }}（直近1分）"
+        labels:
+          service: api
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum(rate(http_server_request_duration_seconds_count{service_name="api", http_response_status_code=~"5.."}[1m]))
+                / sum(rate(http_server_request_duration_seconds_count{service_name="api"}[1m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [0.05] }

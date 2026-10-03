@@ -4,7 +4,7 @@ day9でログをJSONにし、リクエストIDでweb → apiをつないだ。�
 
 ## ステータス
 
-進行中（2026-10-02）: ステップ4（ログとトレースをつなぐ）まで完了
+進行中（2026-10-03）: ステップ5（メトリクス）まで完了
 
 ## 進め方（案）
 
@@ -119,6 +119,7 @@ GrafanaのTempo・Lokiのデータソースは、`grafana/otel-lgtm` の中で�
 - **エラーの欄の名前がstdoutとLokiで違う**: stdoutでは `"err":"failed to connect ..."` だが、Lokiでは `exception_message`・`exception_type`（`*pgconn.ConnectError`）になった。otelslogが、`error` 型の値をOTelの規約の名前に置き換えるため。Lokiで探す時は `err` ではなく `exception_message` で探す
 - **nginxのログはLokiに入っていない**: Tempoでwebのspan（ルート）から「ログへ」移動すると、`{service_name="web"}` を探しに行くが、nginxはOTLPでログを送れないので何も出ない。apiのspanからなら出る。nginxのログをLokiに入れるには、`docker logs` を読んで送る仕組み（Collectorの `filelog` receiver、Grafana Alloyなど）が要る。ステップ7（Collector）の候補
 - **ログのSDKはまだ安定版ではない**: トレースのSDKは v1.46.0 だが、ログのSDK（`sdk/log`・`otlploghttp`）は v0.22.0、`otelslog` は v0.20.1。v0系はAPIが変わる可能性がある。直接の依存は6つ → 10個（ログの3つと、`traceHandler` で使う `otel/trace`）、go.modの依存の行は29行 → 33行
+  - **訂正（ステップ5）**: 実際にはこの時点で、ログのAPI・SDK（`otel/log`・`sdk/log`）はv1.47.0で安定版になっていた。`go get` で新しく足すと、その時点で他の依存とそろう版が選ばれるので、最新とは限らない。ステップ5でメトリクスを足した時に、`otel/log` だけv1.47.0に上がり、`sdk/log` がv0.22.0のまま残る組み合わせになって気づいた。v0系のまま残っているのは、`otlploghttp`（v0.23.0）と `otelslog`（v0.21.0）
 - **Grafanaの画面での移動は試していない**: 確かめたのはLoki・TempoのAPIで同じクエリが通るところまで。画面のボタンで行き来できるかは、ステップ6で壊して調べる時に、Grafanaの画面で確かめる
 
 ### request_idとtrace_idの使い分け
@@ -133,6 +134,54 @@ GrafanaのTempo・Lokiのデータソースは、`grafana/otel-lgtm` の中で�
 | 何とつながるか | ログ同士（`jq`・LokiのLogQL） | ログとトレース（Grafanaで行き来） |
 
 1つにまとめるなら、nginxで `X-Request-ID` に `$otel_trace_id` を入れて返す方法がある。ただ、トレースのIDを外に見せてよいか、OTelをやめた時にIDの出どころが消えないか、を決めてからにする。今は「利用者に見せるのはrequest_id、内部で行き来するのはtrace_id」と分けておく
+
+## ステップ5: メトリクス（2026-10-03）
+
+RED（Rate＝リクエスト数・Errors＝エラーの割合・Duration＝かかった時間）の数字には、出どころが2つある。両方をPrometheusに入れ、ダッシュボード1枚に並べた。
+
+| | OTelメトリクス | span-metrics |
+|---|---|---|
+| 作るところ | apiのプロセスの中（otelhttp・otelpgx） | Tempo（届いたトレースから、`metrics_generator` が作る） |
+| メトリクス名 | `http_server_request_duration_seconds` | `traces_spanmetrics_calls_total`・`traces_spanmetrics_latency` |
+| 集計の単位 | `http_route`・`http_response_status_code` | `span_name`・`status_code`（spanの状態。UNSET / ERROR） |
+| 404と200の区別 | できる | できない（どちらもUNSET） |
+| web（nginx） | 出ない（nginxはOTelのメトリクスを送れない） | 出る（トレースから作るので） |
+| 追加の作業 | MeterProviderの設定（コード） | なし（LGTMで最初から有効） |
+| サンプリングの影響 | 受けない（全リクエストを数える） | 受ける（間引いたトレースからは少なく数えられる） |
+
+変更:
+
+- [day6/api/otel.go](../day6/api/otel.go): MeterProvider（OTLP/HTTP・PeriodicReader）を追加。otelhttpが `http.server.request.duration` などを、otelpgxがクエリの時間（`db.client.operation.duration`）を記録する
+- [day6/api/main.go](../day6/api/main.go): `otelpgx.RecordStats(pool)` で接続プールの状態（使用中・空き・取得待ち）をメトリクスにした。otelhttpに `WithServerName("api:8080")` を付けた（下の「気づいたこと」）
+- [day6/compose.otel.yaml](../day6/compose.otel.yaml): `OTEL_METRIC_EXPORT_INTERVAL=10000`（送る間隔を既定の60秒 → 10秒）。Grafanaのダッシュボードとアラートのルールを、LGTMの `provisioning/` にマウントする
+- [day6/otel/grafana/day6-red.json](../day6/otel/grafana/day6-red.json)（新規）: ダッシュボード「day6 URL短縮: RED」。上段がOTelメトリクス（ルート別のRate・5xxの割合・p95、ステータスコード別、接続プール、接続の取得待ち）、下段がspan-metrics（span名別のRate・ERRORの割合・p95）
+- [day6/otel/grafana/alerting.yaml](../day6/otel/grafana/alerting.yaml)（新規）: アラート「api: 5xxの割合が5%超」。10秒ごとに評価し、1分続いたらFiring。リクエストが無い時（0で割る）はOK扱い。通知先は設定していないので、状態を見るだけ
+- [day6/api/otel_test.go](../day6/api/otel_test.go): Hostヘッダーを変えても時系列が分かれず、`server.address=api`・`http.route=/api/links` になること（`WithServerName` を外すと失敗することを確認）
+
+### アラートを鳴らしてみた
+
+0.5秒ごとに `/api/links` と `/zzzzzz` を叩き続けながら、DBを止めた:
+
+| 時刻 | 出来事 | アラートの状態 |
+|---|---|---|
+| 13:17:44 | DBを止める | Normal |
+| 13:18:14 | | **Pending**（+30秒） |
+| 13:18:40 | | Pending（5xxの割合100%） |
+| 13:19:10 | | **Firing**（+1分26秒） |
+| 13:19:36 | DBを戻す | Firing |
+| 13:20:31 | | **Normal**（+55秒。割合は70% → 38% → 14% → 0%と下がった） |
+
+Pendingになるまでの30秒は、apiがメトリクスを送る間隔（10秒）・Prometheusの `rate(...[1m])` に値がたまるまで・ルールの評価の間隔（10秒）の合計。そこから `for: 1m` を待つので、**障害から通知まで約1分半**かかった。戻った後も、`[1m]` の窓に500が残っている間はFiringのまま。`for` を短くすれば早く鳴るが、一瞬のエラーでも鳴るようになる。
+
+### 気づいたこと
+
+- **Hostヘッダーがメトリクスのラベルになっていた**: otelhttpは既定で、リクエストのHostヘッダーを `server.address` にする。`curl -H "Host: evil1.example"` を3回送ると、`server_address` ラベルに `evil1.example`〜`evil3.example` が増えた。外から好きな値を送るだけで時系列が増え（ヒストグラムなのでバケットの数（15）だけ増える）、Prometheusのメモリを食わせられる（カーディナリティ爆発）。`WithServerName("api:8080")` で固定した。ポートを書かないと、Hostのポート（`evil:1234` の1234）が使われる。トレースでspanの属性になるのは1件ごとなので問題になりにくいが、メトリクスでは「値の種類の数」がそのままコストになる
+- **span-metricsはルート名のおかげで使えた**: span-metricsはspan名ごとに集計する。ステップ2・3でspan名にルートを付けていなかったら、`GET`・`POST`・`/api/` のような単位でしか見られなかった
+- **2つの出どころで、件数もp95も一致しない**: 直近10分の `/api/links` の件数は、OTelメトリクスが391.7件、span-metricsが360件（api）・370件（web）で、span-metricsの方が8%ほど少なかった（原因はここでは追っていない）。p50は、OTelメトリクスが6ms、span-metricsが13〜15ms。バケットの境界が違う（OTelは 0.005・0.01・0.025…秒、span-metricsは 0.002・0.004・0.008・0.016…秒の2倍刻み）ので、境界の間を直線で補間した推定値がずれる。2つを並べる時は、絶対値ではなく動きを見る
+- **span-metricsのエラーは5xxだけ**: spanのstatusは、サーバー側では5xxでだけERRORになる（4xxはUNSET）。そのため、span-metricsのエラー率は「5xxの割合」になり、OTelメトリクスで作った式と同じ意味になった
+- **接続プールの数字はステップ6で使う**: `pgxpool_acquired_connections`（使用中）・`pgxpool_idle_connections`（空き）・`pgxpool_empty_acquire_total`（空きがなく待った回数）を出した。DBを `pause` で固めた時に、使用中が上限に張り付くかを見る
+- **依存を足すと、他の依存も上がる**: `otlpmetrichttp` を足すと、OTel全体がv1.46.0 → v1.47.0、otelhttpがv0.71.0 → v0.72.0に上がった（ステップ4の「訂正」も参照）。直接の依存は10個 → 12個
+- **LGTMを作り直すとデータが消える**: `compose.otel.yaml` にマウントを足すとlgtmのコンテナが作り直され、それまでのトレース・ログ・メトリクスがすべて消えた（ボリュームがないため。ステップ1のメモのとおり）
 
 ## 確かめたいこと
 

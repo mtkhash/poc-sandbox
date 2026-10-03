@@ -35,6 +35,13 @@ func connectDB(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 		pool.Close()
 		return nil, err
 	}
+	// 接続プールの状態（使用中・空き・取得待ちの回数と時間など）をメトリクスにする。
+	// DBが固まった時に「接続が全部使用中で、取得待ちが積み上がる」様子が見える。
+	// メトリクスが無効（送り先なし）の時はグローバルのMeterProviderが何もしない実装なので、呼んでも害はない
+	if err := otelpgx.RecordStats(pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
 	return pool, nil
 }
 
@@ -44,7 +51,11 @@ const requestTimeout = 5 * time.Second
 // ミドルウェアを含めたハンドラー全体。otelhttpを一番外側に置き、
 // リクエストのログ（withRequestLog）もspanの中で動くようにする
 func newHandler(store Store) http.Handler {
-	return otelhttp.NewHandler(withRequestLog(withTimeout(newMux(store), requestTimeout)), "api")
+	// WithServerName: メトリクスの server.address（Prometheusの server_address ラベル）を固定する。
+	// 指定しないとリクエストのHostヘッダーがそのまま入り、外から好きなHostを送られるたびに時系列が増える
+	// （ヒストグラムなのでバケットの数だけ増える）。ポートも書かないとHostのポートが使われるので含める
+	return otelhttp.NewHandler(withRequestLog(withTimeout(newMux(store), requestTimeout)), "api",
+		otelhttp.WithServerName("api:8080"))
 }
 
 func main() {

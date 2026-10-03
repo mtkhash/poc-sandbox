@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +10,8 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/propagation"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
@@ -110,4 +113,44 @@ func TestRequestLogHasTraceID(t *testing.T) {
 	if !found {
 		t.Fatal("request log line not found")
 	}
+}
+
+// メトリクスのラベルに、リクエストのHostヘッダーが入らないこと（外から時系列を増やされないように）
+func TestMetricsIgnoreHostHeader(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	prev := otel.GetMeterProvider()
+	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+	t.Cleanup(func() { otel.SetMeterProvider(prev) })
+
+	h := newHandler(NewMemoryStore()) // otelhttpはNewHandlerの時点のMeterProviderを使うので、差し替えた後に作る
+	for _, host := range []string{"evil1.example", "evil2.example:1234"} {
+		req := httptest.NewRequest("GET", "/api/links", nil)
+		req.Host = host
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(context.Background(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			hist, ok := m.Data.(metricdata.Histogram[float64])
+			if m.Name != "http.server.request.duration" || !ok {
+				continue
+			}
+			if len(hist.DataPoints) != 1 {
+				t.Fatalf("data points = %d, want 1 (Host must not split series)", len(hist.DataPoints))
+			}
+			attrs := hist.DataPoints[0].Attributes
+			if v, _ := attrs.Value("server.address"); v.AsString() != "api" {
+				t.Errorf("server.address = %q, want api", v.AsString())
+			}
+			if v, _ := attrs.Value("http.route"); v.AsString() != "/api/links" {
+				t.Errorf("http.route = %q, want /api/links", v.AsString())
+			}
+			return
+		}
+	}
+	t.Fatal("http.server.request.duration not recorded")
 }

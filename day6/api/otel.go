@@ -13,15 +13,17 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
 
-// OpenTelemetryのトレースとログを設定する。返すもの:
-//   - shutdown: 終了時に呼ぶ関数（送り残しのspan・ログを送り切る）
+// OpenTelemetryのトレース・ログ・メトリクスを設定する。返すもの:
+//   - shutdown: 終了時に呼ぶ関数（送り残しのspan・ログ・メトリクスを送り切る）
 //   - logHandler: slogのログをOTLPでLokiへ送るHandler（無効の時はnil）。トレースの文脈（trace_id・span_id）は
 //     ログを書いた時のcontextから自動で付く
 //
@@ -70,9 +72,19 @@ func setupOTel(ctx context.Context, errLog *slog.Logger) (shutdown func(context.
 	}
 	lp := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewBatchProcessor(logExporter)))
 
-	slog.Info("OpenTelemetry: 有効（トレース・ログ）", "endpoint", endpoint)
+	// メトリクスは、SDKの中で集計した値を一定間隔（既定60秒、OTEL_METRIC_EXPORT_INTERVAL で変更）でまとめて送る。
+	// otelhttp（http.server.request.duration など）と otelpgx（接続プール）が、ここで登録したグローバルの
+	// MeterProviderを使う。otelhttpは NewHandler を呼んだ時点のものを使うので、newHandler より先に設定する
+	metricExporter, err := otlpmetrichttp.New(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExporter)))
+	otel.SetMeterProvider(mp)
+
+	slog.Info("OpenTelemetry: 有効（トレース・ログ・メトリクス）", "endpoint", endpoint)
 	shutdown = func(ctx context.Context) error {
-		return errors.Join(tp.Shutdown(ctx), lp.Shutdown(ctx))
+		return errors.Join(tp.Shutdown(ctx), lp.Shutdown(ctx), mp.Shutdown(ctx))
 	}
 	return shutdown, otelslog.NewHandler("url-shortener", otelslog.WithLoggerProvider(lp)), nil
 }

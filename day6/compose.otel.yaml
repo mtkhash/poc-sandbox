@@ -25,6 +25,11 @@ services:
       # ホストに出すのは go run などホストで動かすプロセスから送る用
       - "127.0.0.1:4317:4317" # gRPC
       - "127.0.0.1:4318:4318" # HTTP
+    volumes:
+      # day6のダッシュボードとアラートのルール（Grafanaのprovisioning。起動時に読み込まれる）
+      - ./otel/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/day6.yaml:ro
+      - ./otel/grafana/day6-red.json:/otel-lgtm/day6-dashboards/day6-red.json:ro
+      - ./otel/grafana/alerting.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/day6.yaml:ro
     healthcheck:
       # 中の run-all.sh は、全コンポーネント（Collector含む）のヘルスチェックが通ると /tmp/ready を作る
       test: ["CMD", "test", "-f", "/tmp/ready"]
@@ -38,6 +43,8 @@ services:
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
       OTEL_SERVICE_NAME: api
+      # メトリクスを送る間隔（ミリ秒）。既定の60秒だと、壊して調べる時にグラフへの反映が遅いので10秒にする
+      OTEL_METRIC_EXPORT_INTERVAL: "10000"
     depends_on:
       lgtm:
         condition: service_healthy
