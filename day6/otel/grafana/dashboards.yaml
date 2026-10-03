@@ -1,0 +1,9 @@
+# day10: day6のダッシュボードをファイルから読み込ませる（Grafanaのprovisioning）。
+# compose.otel.yaml でLGTMコンテナの provisioning/dashboards/ にマウントする
+apiVersion: 1
+providers:
+  - name: day6
+    type: file
+    folder: day6
+    options:
+      path: /otel-lgtm/day6-dashboards
