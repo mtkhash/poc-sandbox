@@ -22,12 +22,14 @@ services:
       # PostgreSQL 18からデータの置き場所が /var/lib/postgresql/18/docker に変わったので、親ディレクトリにマウントする
       # （17以前の例にある /var/lib/postgresql/data にマウントすると、データがボリュームに入らない）
       - db-data:/var/lib/postgresql
-      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      # 空のボリュームの初回起動時だけ、ここのSQLが名前順に流れる。既存のボリュームには流れないので、
+      # 新しいファイルを足したら手で流す（day6/README.md の「スキーマの変更」）
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
     ports:
       # ホストから go run / go test でつなぐ用。127.0.0.1に限定してLANには公開しない
       - "127.0.0.1:5432:5432"
     healthcheck:
-      # -h 127.0.0.1 でTCP経由で確認する。初回起動時、init.sqlを流している間の一時サーバーは
+      # -h 127.0.0.1 でTCP経由で確認する。初回起動時、migrations/ のSQLを流している間の一時サーバーは
       # Unixソケットでしか待ち受けないので、-h なしだと準備完了前に「ready」と判定されてしまう
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "shortener"]
       interval: 2s

@@ -64,6 +64,15 @@ func main() {
 	stdout := newStdoutHandler(os.Stdout)
 	slog.SetDefault(slog.New(contextHandler{stdout}))
 
+	// api cleanup で、サーバーを起動せずに期限切れのリンクを消して終了する（day11。cleanup.go）
+	if len(os.Args) > 1 {
+		if os.Args[1] != "cleanup" {
+			slog.Error("不明なサブコマンドです（使えるのは cleanup のみ）", "arg", os.Args[1])
+			os.Exit(2)
+		}
+		os.Exit(runCleanup())
+	}
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"

@@ -27,11 +27,27 @@ day6/
 
 | メソッド | パス | 内容 |
 |---|---|---|
-| `POST` | `/api/links` | `{"url": "https://..."}` を受け取り、短縮コードを発行（201） |
+| `POST` | `/api/links` | `{"url": "https://..."}` を受け取り、短縮コードを発行（201）。`"expiresInSeconds": 60` で有効期限を付けられる（day11。省略すると無期限） |
 | `GET` | `/api/links` | 発行済みの一覧（新しい順） |
 | `DELETE` | `/api/links/{code}` | 削除（204） |
-| `GET` | `/{code}` | 元のURLへリダイレクト（302）し、クリック数を+1 |
+| `GET` | `/{code}` | 元のURLへリダイレクト（302）し、クリック数を+1。期限切れは404 |
 | `GET` | `/healthz` | ヘルスチェック（Composeのhealthcheck用） |
+
+期限切れのリンクは、リダイレクトはされなくなるが行は残る（一覧にも出る）。行を消すのはバッチ `api cleanup`（day11）で、サーバーと同じバイナリのサブコマンド:
+
+```bash
+docker compose run --rm --no-deps api cleanup   # 期限切れの行を消して終了する。失敗したら終了コード1
+```
+
+## スキーマの変更（day11〜）
+
+テーブル定義は `db/migrations/` に番号順のSQLで置く。PostgreSQL公式イメージは**ボリュームが空の初回起動時だけ**ここを名前順に流すので、既存のボリュームには新しいファイルを手で流す:
+
+```bash
+docker compose exec -T db psql -U app -d shortener -v ON_ERROR_STOP=1 -f - < db/migrations/002_expires_at.sql
+```
+
+どこまで流したかを記録する仕組みはないので、どのファイルも何度流しても同じ結果になるように書く（`IF NOT EXISTS`）。順番の管理や適用済みの記録が必要になったら、goose・golang-migrateなどのマイグレーションツールに移す。
 
 ## 進め方
 
@@ -314,7 +330,7 @@ Viteの `server.proxy` とnginxの `location` で、同じ転送ルール（`/ap
 ### 今回やらなかったこと（次の発展候補）
 
 - **クラウドへのデプロイ**: day5のCloud Run / ECS Fargateに載せる。DBはCloud SQL / RDSになり、接続情報をシークレット管理に置く必要が出てくる（Composeの `POSTGRES_PASSWORD: app` は手元専用）
-- **マイグレーションツール**: `init.sql` はボリュームが空の時しか動かないので、テーブル定義の変更を管理できない（golang-migrate、Atlasなど）
+- **マイグレーションツール**: `init.sql` はボリュームが空の時しか動かないので、テーブル定義の変更を管理できない（golang-migrate、Atlasなど） → day11で番号付きのSQLファイルにした（ツールは未導入。上の「スキーマの変更」）
 - **readinessチェック**: `/healthz`（liveness）とは別に、DBの接続まで確認する `/readyz` を用意する。scratchのイメージではComposeのhealthcheckも書けないので、バイナリ自身にヘルスチェックのモードを足す
 - **CI**: day4と同じくGitHub Actionsで `go test`（PostgreSQLはservicesコンテナで起動して `TEST_DATABASE_URL` を渡す）、`npm run lint` / `build`、イメージのビルドを回す
 - **フロントのテスト**: 今回はlintと型チェックと画面の目視のみ。Vitest + Testing Libraryでフォームや一覧の振る舞いをテストする

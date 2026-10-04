@@ -17,6 +17,8 @@ const (
 	maxURLLength = 2048
 	// 衝突（同じコードが既にある）時に作り直す上限。62^6通りあるので実際にはほぼ1回で決まる
 	maxCodeAttempts = 5
+	// 有効期限の上限（day11）。数十秒〜数分で切れるテストデータを作れるよう、下限は1秒にする
+	maxExpiresIn = 365 * 24 * time.Hour
 )
 
 // 英数字62種（crypto/randのrand.Textは大文字+数字のbase32で26文字固定なので使わない）
@@ -75,10 +77,24 @@ type server struct {
 	store Store
 }
 
-// POST /api/links {"url": "..."} → 発行したLink
+// 有効期限の秒数を期限の時刻にする。nilなら無期限
+func expiresAtFrom(seconds *int64, now time.Time) (*time.Time, error) {
+	if seconds == nil {
+		return nil, nil
+	}
+	if *seconds < 1 || *seconds > int64(maxExpiresIn/time.Second) {
+		return nil, fmt.Errorf("expiresInSeconds は1〜%dの整数にしてください", int64(maxExpiresIn/time.Second))
+	}
+	t := now.Add(time.Duration(*seconds) * time.Second).UTC()
+	return &t, nil
+}
+
+// POST /api/links {"url": "...", "expiresInSeconds": 60} → 発行したLink。
+// expiresInSeconds は省略可（省略すると無期限）
 func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		URL string `json:"url"`
+		URL              string `json:"url"`
+		ExpiresInSeconds *int64 `json:"expiresInSeconds"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -89,9 +105,16 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// 期限はAPIの時計で決め、判定（Resolve・バッチ）はDBの時計で行う。
+	// 同じホストのコンテナなら時計は同じだが、別のマシンに分かれると時計のずれの分だけ前後する
+	expiresAt, err := expiresAtFrom(req.ExpiresInSeconds, time.Now())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	for range maxCodeAttempts {
-		link, err := s.store.Create(r.Context(), generateCode(), req.URL)
+		link, err := s.store.Create(r.Context(), generateCode(), req.URL, expiresAt)
 		if errors.Is(err, ErrCodeDuplicate) {
 			continue
 		}
@@ -133,7 +156,7 @@ func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// GET /{code} → 元のURLへ302リダイレクト
+// GET /{code} → 元のURLへ302リダイレクト。期限切れも404（バッチが消した後と同じ結果にする）
 func (s *server) handleRedirect(w http.ResponseWriter, r *http.Request) {
 	target, err := s.store.Resolve(r.Context(), r.PathValue("code"))
 	if errors.Is(err, ErrNotFound) {

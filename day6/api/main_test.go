@@ -113,6 +113,54 @@ func TestCreateRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestCreateWithExpiry(t *testing.T) {
+	mux := newMux(NewMemoryStore())
+	before := time.Now()
+	rec := do(t, mux, "POST", "/api/links", `{"url":"https://example.com","expiresInSeconds":60}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201 (body: %s)", rec.Code, rec.Body)
+	}
+	var l Link
+	if err := json.NewDecoder(rec.Body).Decode(&l); err != nil {
+		t.Fatal(err)
+	}
+	if l.ExpiresAt == nil || l.ExpiresAt.Before(before.Add(60*time.Second)) || l.ExpiresAt.After(time.Now().Add(60*time.Second)) {
+		t.Errorf("expiresAt = %v, want about 60s later", l.ExpiresAt)
+	}
+	if rec := do(t, mux, "GET", "/"+l.Code, ""); rec.Code != http.StatusFound {
+		t.Errorf("redirect status = %d, want 302 before expiry", rec.Code)
+	}
+
+	// 省略すると無期限（JSONでは null）
+	rec = do(t, mux, "POST", "/api/links", `{"url":"https://example.com"}`)
+	if !strings.Contains(rec.Body.String(), `"expiresAt":null`) {
+		t.Errorf("body = %s, want expiresAt null", rec.Body)
+	}
+}
+
+func TestExpiredLinkIs404(t *testing.T) {
+	store := NewMemoryStore()
+	past := time.Now().Add(-time.Second)
+	if _, err := store.Create(context.Background(), "old", "https://example.com", &past); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(t, newMux(store), "GET", "/old", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", rec.Code)
+	}
+}
+
+func TestCreateRejectsInvalidExpiry(t *testing.T) {
+	mux := newMux(NewMemoryStore())
+	for _, v := range []string{"0", "-1", "31536001", "1.5", `"60"`} {
+		t.Run(v, func(t *testing.T) {
+			body := `{"url":"https://example.com","expiresInSeconds":` + v + `}`
+			if rec := do(t, mux, "POST", "/api/links", body); rec.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want 400 (body: %s)", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
 func TestUnknownCodeIs404(t *testing.T) {
 	mux := newMux(NewMemoryStore())
 	if rec := do(t, mux, "GET", "/nothing", ""); rec.Code != http.StatusNotFound {
