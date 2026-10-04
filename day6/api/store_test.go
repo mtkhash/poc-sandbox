@@ -110,8 +110,11 @@ func testStore(t *testing.T, newStore func(t *testing.T) Store) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// 消すのはバッチの仕事なので、期限切れでも一覧には残る
-		if len(links) != 2 || links[1].Code != "old" || links[1].ExpiresAt == nil || !links[1].ExpiresAt.Equal(past.Truncate(time.Microsecond)) {
+		// 消すのはバッチの仕事なので、期限切れでも一覧には残る。
+		// PostgreSQLの時刻はマイクロ秒まで、メモリ版はナノ秒のまま持つので、両方をマイクロ秒にそろえて比べる
+		// （macOSは時計がマイクロ秒単位なので手元では一致してしまい、Linux（CI）でだけ落ちた）
+		if len(links) != 2 || links[1].Code != "old" || links[1].ExpiresAt == nil ||
+			!links[1].ExpiresAt.Truncate(time.Microsecond).Equal(past.Truncate(time.Microsecond)) {
 			t.Errorf("links = %+v, want old with expiresAt %v", links, past)
 		}
 	})
