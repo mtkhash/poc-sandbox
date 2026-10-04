@@ -4,7 +4,7 @@ day6のURL短縮サービスに有効期限を追加し、**期限切れのリ�
 
 ## ステータス
 
-進行中（2026-10-04）: ステップ1（題材の準備）まで完了
+進行中（2026-10-04）: ステップ2（Linuxの `cron`）まで完了
 
 ## 前提: DBを常に立ち上げておかなくてよい
 
@@ -87,6 +87,96 @@ DELETE FROM links WHERE expires_at <= now()
 - **期限の時刻はAPIの時計、判定はDBの時計**: `expiresInSeconds` からの計算はAPI（`time.Now()`）で、`Resolve` とバッチは `now()`（DB）で判定する。同じホストなら同じ時計だが、別のマシンに分かれると時計のずれの分だけ前後する。判定とバッチは同じ時計（DB）にそろえたので、「リダイレクトされないのに消えない」ずれは起きない
 - **手元で通ったテストがCIでだけ落ちた**: 期限切れの行の `expiresAt` を比べるテストで、期待値をPostgreSQLの精度（マイクロ秒）に切り詰めていた。メモリ版はナノ秒のまま持つので本来は一致しないが、macOSは `time.Now()` がマイクロ秒単位なので手元では一致し、Linux（CI、ナノ秒単位）でだけ落ちた。両方を切り詰めて比べるよう直した
 - **テストで手元のデータを消さない**: `TestPostgresStore` はテーブルを `TRUNCATE` する。動いているdbコンテナに `shortener_test` を別に作り、マイグレーションを流してからそこに向けて実行した
+
+## ステップ2: Linuxの `cron`（2026-10-04）
+
+day9のsystemd入りUbuntu 26.04に、`cron` と day6 の `api` バイナリを入れたイメージ（[linux/Dockerfile](linux/Dockerfile)）を作り、day6のComposeのネットワークにつないだ（コンテナから `db` の名前でDBに届く）。
+
+```bash
+cd day11/linux
+# day6/api は名前付きのビルドコンテキストで渡す（Dockerfileの COPY --from=api）
+docker build -t day11-linux --build-context api=../../day6/api .
+docker run -d --name day11-linux --privileged --cgroupns=host \
+  -v /sys/fs/cgroup:/sys/fs/cgroup:rw --network day6_default day11-linux
+```
+
+一般ユーザー `app` のcrontabで、毎分 `api cleanup` を回した。
+
+### 手で動くのに、cronだと動かない
+
+`~/.bashrc` に `export DATABASE_URL=...` を書き、手で `api cleanup` を実行すると動く。同じコマンドを `* * * * * api cleanup` と書くと:
+
+```
+CRON[186]: (app) CMD (api cleanup)
+CRON[184]: (CRON) info (No MTA installed, discarding output)
+```
+
+syslogには「実行した」「出力は捨てた」しか残らない。**終了コードも原因も記録されない**。cronはジョブの出力をメールで送ろうとするが、メールの送信プログラム（MTA）が入っていないので捨てている。出力を `>> cleanup.log 2>&1` でファイルに向けて、初めて原因が見えた:
+
+```
+{"level":"ERROR","msg":"cleanup: DATABASE_URL が未設定です"}
+```
+
+cronのジョブは対話シェルではないので、`~/.bashrc`（も `~/.profile` も）読まれない。ジョブに渡っていた環境変数を `env` で出すとこれだけだった:
+
+```
+HOME=/home/app
+LOGNAME=app
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
+SHELL=/bin/sh
+PWD=/home/app
+```
+
+3つの書き方を並べて1分待った結果:
+
+| crontabの行 | 結果 |
+|---|---|
+| A: 先頭に `DATABASE_URL=...` の行を置き、`api cleanup >> a.log 2>&1` | 動いた |
+| B: `cleanup.sh >> b.log 2>&1`（`~/bin` に置いたスクリプト。ログインシェルなら `which` で見つかる） | `/bin/sh: 1: cleanup.sh: not found` |
+| C: `api cleanup >> c-$(date +%F).log 2>&1` | **ファイルができない**。syslogのコマンドが `CMD (api cleanup >> c-$(date +)` で切れている。エラーは「No MTA ... discarding output」の1行だけ |
+
+- **PATHは予想と違った**: cronの既定のPATHは `/usr/bin:/bin` で、`/usr/local/bin` の `api` は見つからないと予想していた。しかしUbuntuの `/etc/pam.d/cron` は `pam_env` で `/etc/environment` を読むので、そこに書かれたPATH（`/usr/local/bin` を含む）が渡っていた。見つからなかったのは、ログインシェルの `~/.profile` でだけPATHに足される `~/bin` の方だった。ディストリビューションによって違うので、crontabにはフルパスで書くか、先頭で `PATH=` を設定する
+- **`%` はcrontabでは改行**: `%` より後はコマンドの標準入力として渡される。`date +%F` を使うなら `\%` と書く。失敗しても出力は捨てられるので、「ファイルができない」以外に何も分からない
+- **カレントディレクトリはホーム**: `>> cleanup.log` は `/home/app/cleanup.log` にできた
+- **シェルは `/bin/sh`（dash）**: bashの書き方（`[[ ]]`・`source` など）を直接書くと動かない
+
+### 失敗が見えるか: ファイルに残す vs `>/dev/null 2>&1`
+
+2つのジョブを同じ毎分で並べ、途中でDBを止めた（`docker compose stop db`）:
+
+```
+* * * * * api cleanup >> cleanup.log 2>&1
+* * * * * api cleanup > /dev/null 2>&1
+```
+
+| 時刻 | `cleanup.log` | `/dev/null` の方 |
+|---|---|---|
+| 13:38 | `deleted:3` | （分からない） |
+| 13:39 | `deleted:0` | （分からない） |
+| 13:40 | `deleted:0` | （分からない） |
+| 13:41（DB停止中） | `ERROR ... hostname resolving error` | syslogに `CMD (...)` の1行。**成功した時と同じ** |
+| 13:42（DB停止中） | `ERROR` | 同上 |
+
+- `>/dev/null 2>&1` の方は、成功も失敗もsyslogの見た目が全く同じだった。day9のlogrotateの `postrotate` と同じで、**出力を捨てると失敗も捨てる**
+- **件数の記録が合わなかった**: テストデータ7件（期限20秒×3、70秒×2、130秒×2）はすべて消えたのに、`cleanup.log` で数えたのは3件だけ。同じ時刻に走った `/dev/null` 側が残りの4件を先に消していた。`DELETE` 自体は何度走っても壊れない（冪等）が、「何件消したか」の記録は、同じ仕事を2つが取り合うとずれる（ステップ6の多重起動・冪等性につながる）
+
+### 止まっていた間の実行分は消える
+
+13:42:15にcronを止め（`systemctl stop cron`）、期限5秒のリンクを3件作り、13:44:45に起動した:
+
+```
+13:42:01 CRON: (app) CMD (api cleanup >> cleanup.log 2>&1)
+13:44:45 cron: (CRON) INFO (Skipping @reboot jobs -- not system startup)
+13:45:01 CRON: (app) CMD (api cleanup >> cleanup.log 2>&1)     ← deleted:3
+```
+
+13:43・13:44の分は、起動した時にも後からも実行されなかった。**取りこぼしたという記録もどこにも残らない**。`cleanup.log` を見ると、時刻が飛んでいるだけ。削除のように「次の回でまとめて片付く」処理なら困らないが、「毎日0時の集計」のような処理だと、その日の分が丸ごと抜ける。
+
+### 気づいたこと
+
+- **cronは「走らせた」ことしか記録しない**: 成否・終了コード・所要時間は、ジョブの側で残すしかない。`api cleanup` が0件でも1行出すようにしておいたので、「走った」と「走らなかった」を見分けられた（ステップ1で決めたこと）
+- **出力の既定の行き先はメール**: MTAがあれば `/var/mail/app` に届く（`MAILTO=` で宛先を変えられる）。ただし誰も読まないローカルのメールボックスに溜まるだけのことが多い。ここではMTAを入れていないので試していない
+- **`>> cleanup.log` はローテーションされない**: 毎分1行ずつ増え続ける。day9のlogrotateの対象に入れるか、journaldに任せる（ステップ3のsystemdタイマー）必要がある
 
 ## 確かめたいこと
 
