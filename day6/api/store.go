@@ -13,6 +13,13 @@ type Link struct {
 	URL       string    `json:"url"`
 	Clicks    int64     `json:"clicks"`
 	CreatedAt time.Time `json:"createdAt"`
+	// 有効期限（day11）。nilなら無期限で、JSONでは null になる
+	ExpiresAt *time.Time `json:"expiresAt"`
+}
+
+// 期限切れか。期限ちょうどの時刻も期限切れとして扱う（PostgreSQL版の expires_at > now() と合わせる）
+func (l *Link) expired(now time.Time) bool {
+	return l.ExpiresAt != nil && !now.Before(*l.ExpiresAt)
 }
 
 var (
@@ -22,10 +29,13 @@ var (
 
 // 保存先の抽象。ハンドラーはこれだけに依存するので、メモリ版とPostgreSQL版を差し替えられる
 type Store interface {
-	Create(ctx context.Context, code, url string) (Link, error)
+	// expiresAtがnilなら無期限
+	Create(ctx context.Context, code, url string, expiresAt *time.Time) (Link, error)
+	// 期限切れでまだ消されていない行も含める（バッチが消すまで一覧に残る様子を見られるように）
 	List(ctx context.Context) ([]Link, error)
 	Delete(ctx context.Context, code string) error
-	// コードに対応するURLを返し、クリック数を+1する
+	// コードに対応するURLを返し、クリック数を+1する。期限切れなら（行が残っていても）ErrNotFound。
+	// バッチが走ったかどうかで結果が変わらないよう、期限切れの判定はバッチに任せずここで行う
 	Resolve(ctx context.Context, code string) (string, error)
 }
 
@@ -40,13 +50,13 @@ func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{links: map[string]*Link{}}
 }
 
-func (s *MemoryStore) Create(_ context.Context, code, url string) (Link, error) {
+func (s *MemoryStore) Create(_ context.Context, code, url string, expiresAt *time.Time) (Link, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.links[code]; ok {
 		return Link{}, ErrCodeDuplicate
 	}
-	l := &Link{Code: code, URL: url, CreatedAt: time.Now().UTC()}
+	l := &Link{Code: code, URL: url, CreatedAt: time.Now().UTC(), ExpiresAt: expiresAt}
 	s.links[code] = l
 	s.order = append(s.order, code)
 	return *l, nil
@@ -78,7 +88,7 @@ func (s *MemoryStore) Resolve(_ context.Context, code string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	l, ok := s.links[code]
-	if !ok {
+	if !ok || l.expired(time.Now()) {
 		return "", ErrNotFound
 	}
 	l.Clicks++

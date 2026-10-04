@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 )
 
 // Storeの実装が満たすべき振る舞い。メモリ版とPostgreSQL版の両方で同じテストを流す
@@ -13,11 +14,11 @@ func testStore(t *testing.T, newStore func(t *testing.T) Store) {
 
 	t.Run("create and resolve counts clicks", func(t *testing.T) {
 		s := newStore(t)
-		l, err := s.Create(ctx, "abc123", "https://example.com")
+		l, err := s.Create(ctx, "abc123", "https://example.com", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if l.Code != "abc123" || l.URL != "https://example.com" || l.Clicks != 0 || l.CreatedAt.IsZero() {
+		if l.Code != "abc123" || l.URL != "https://example.com" || l.Clicks != 0 || l.CreatedAt.IsZero() || l.ExpiresAt != nil {
 			t.Errorf("created = %+v", l)
 		}
 		for range 2 {
@@ -37,10 +38,10 @@ func testStore(t *testing.T, newStore func(t *testing.T) Store) {
 
 	t.Run("duplicate code", func(t *testing.T) {
 		s := newStore(t)
-		if _, err := s.Create(ctx, "dup", "https://example.com/1"); err != nil {
+		if _, err := s.Create(ctx, "dup", "https://example.com/1", nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.Create(ctx, "dup", "https://example.com/2"); !errors.Is(err, ErrCodeDuplicate) {
+		if _, err := s.Create(ctx, "dup", "https://example.com/2", nil); !errors.Is(err, ErrCodeDuplicate) {
 			t.Errorf("err = %v, want ErrCodeDuplicate", err)
 		}
 	})
@@ -56,7 +57,7 @@ func testStore(t *testing.T, newStore func(t *testing.T) Store) {
 			t.Error("List on empty store returned nil, want empty slice")
 		}
 		for _, code := range []string{"first", "second", "third"} {
-			if _, err := s.Create(ctx, code, "https://example.com/"+code); err != nil {
+			if _, err := s.Create(ctx, code, "https://example.com/"+code, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -75,7 +76,7 @@ func testStore(t *testing.T, newStore func(t *testing.T) Store) {
 
 	t.Run("delete and not found", func(t *testing.T) {
 		s := newStore(t)
-		if _, err := s.Create(ctx, "gone", "https://example.com"); err != nil {
+		if _, err := s.Create(ctx, "gone", "https://example.com", nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.Delete(ctx, "gone"); err != nil {
@@ -86,6 +87,32 @@ func testStore(t *testing.T, newStore func(t *testing.T) Store) {
 		}
 		if _, err := s.Resolve(ctx, "gone"); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Resolve err = %v, want ErrNotFound", err)
+		}
+	})
+
+	t.Run("expired link is not resolved but still listed", func(t *testing.T) {
+		s := newStore(t)
+		past := time.Now().Add(-time.Minute).UTC()
+		future := time.Now().Add(time.Hour).UTC()
+		if _, err := s.Create(ctx, "old", "https://example.com/old", &past); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Create(ctx, "new", "https://example.com/new", &future); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Resolve(ctx, "old"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Resolve(old) err = %v, want ErrNotFound", err)
+		}
+		if url, err := s.Resolve(ctx, "new"); err != nil || url != "https://example.com/new" {
+			t.Errorf("Resolve(new) = %q, %v", url, err)
+		}
+		links, err := s.List(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 消すのはバッチの仕事なので、期限切れでも一覧には残る
+		if len(links) != 2 || links[1].Code != "old" || links[1].ExpiresAt == nil || !links[1].ExpiresAt.Equal(past.Truncate(time.Microsecond)) {
+			t.Errorf("links = %+v, want old with expiresAt %v", links, past)
 		}
 	})
 }
@@ -113,5 +140,35 @@ func TestPostgresStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		return NewPostgresStore(pool)
+	})
+
+	t.Run("DeleteExpired removes only expired links", func(t *testing.T) {
+		ctx := context.Background()
+		if _, err := pool.Exec(ctx, `TRUNCATE links`); err != nil {
+			t.Fatal(err)
+		}
+		s := NewPostgresStore(pool)
+		past := time.Now().Add(-time.Minute)
+		future := time.Now().Add(time.Hour)
+		for code, exp := range map[string]*time.Time{"expired1": &past, "expired2": &past, "future": &future, "forever": nil} {
+			if _, err := s.Create(ctx, code, "https://example.com/"+code, exp); err != nil {
+				t.Fatal(err)
+			}
+		}
+		n, err := s.DeleteExpired(ctx)
+		if err != nil || n != 2 {
+			t.Fatalf("DeleteExpired = %d, %v, want 2", n, err)
+		}
+		// 2回目は消すものがない（冪等）
+		if n, err := s.DeleteExpired(ctx); err != nil || n != 0 {
+			t.Errorf("second DeleteExpired = %d, %v, want 0", n, err)
+		}
+		links, err := s.List(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(links) != 2 {
+			t.Errorf("links = %+v, want future and forever", links)
+		}
 	})
 }

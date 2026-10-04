@@ -62,9 +62,10 @@ jobs:
           go-version-file: day6/api/go.mod
           cache-dependency-path: day6/api/go.sum
 
-      # servicesはチェックアウト前に起動するので init.sql をマウントできない。ランナーにあるpsqlで流す
+      # servicesはチェックアウト前に起動するので db/migrations/ をマウントできない。ランナーにあるpsqlで名前順に流す
+      # （シェルのglobは名前順に展開される。initdb.d と同じ順序）
       - name: Create schema
-        run: psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../db/init.sql
+        run: for f in ../db/migrations/*.sql; do psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"; done
 
       - name: gofmt
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)

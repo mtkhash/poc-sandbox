@@ -4,6 +4,7 @@ export type Link = {
   url: string
   clicks: number
   createdAt: string // ISO 8601（JSONに日付型はないので文字列で届く）
+  expiresAt: string | null // 有効期限（day11）。nullなら無期限。画面ではまだ使っていない
 }
 
 // エラー時、APIは {"error": "..."} を返すのでそのメッセージを使う
