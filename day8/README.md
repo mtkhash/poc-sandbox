@@ -4,7 +4,7 @@ day6のURL短縮サービス（React + Go API + PostgreSQL）には、Goのユ�
 
 ## ステータス
 
-完了（2026-09-29）: Playwrightの導入・テストの独立性・flakyの再現・失敗時の証拠集め・CI（day8-e2e）・Cypressとの比較・まとめまで実施。PR #14・#16・#17 をマージ。Dependabotの #15（`@types/node` 24 → 26）は設定で除外して自動クローズ
+完了（2026-09-29）: Playwrightの導入・テストの独立性・flakyの再現・失敗時の証拠集め・CI（day8-e2e）・まとめまで実施。PR #14・#16・#17 をマージ。Dependabotの #15（`@types/node` 24 → 26）は設定で除外して自動クローズ
 
 ## 進め方
 
@@ -13,14 +13,13 @@ day6のURL短縮サービス（React + Go API + PostgreSQL）には、Goのユ�
 3. **flakyなテストをわざと作る**: 固定の `waitForTimeout` と、要素が出るまで自動で待つアサーションを比べる。APIの応答をわざと遅らせて不安定さを再現する
 4. **失敗時の証拠集め**: トレース・スクリーンショット・動画を残し、Trace Viewerで原因を追う
 5. **CIへの組み込み**: `docker compose up --wait` → Playwright → 失敗時はレポートをartifactとして保存。day7のルール（SHA固定・`persist-credentials: false`・zizmor）に合わせる
-6. **Cypressとの比較（軽く）**: 同じシナリオを1〜2本だけCypressで書き、書き方・待ち方・実行モデルの違いを比べる
-7. **まとめ**: ユニット / 結合 / E2E の役割分担（テストピラミッド）
+6. **まとめ**: ユニット / 結合 / E2E の役割分担（テストピラミッド）
 
 ## 事前に決めたこと（2026-09-28）
 
 | 項目 | 決定 | 理由 |
 |---|---|---|
-| ツール | Playwright（`@playwright/test`）。Cypressは最後に軽く比較 | 複数ブラウザ・並列実行・トレースが標準で揃っている。比較対象は1〜2本で十分 |
+| ツール | Playwright（`@playwright/test`） | 複数ブラウザ・並列実行・トレースが標準で揃っている |
 | 置き場所 | `day8/e2e/` | dayごとのフォルダの慣例どおり。day6のコードは触らず、`day6/compose.yaml` を外から起動してテストする |
 | テスト対象 | Composeで起動した本番相当の構成（nginx経由の `:8080`） | Viteの開発サーバーではなく、実際に配る形（ビルド済みのJS + nginxの転送ルール）で確かめる |
 
@@ -182,48 +181,7 @@ video: 'retain-on-failure',
 - `Compose logs` と `upload-artifact` は `if: failure()` で失敗時だけ動いた。artifact（835KB）には、失敗した1本のスクリーンショット・トレース・動画・ページのスナップショットが入っていて、`gh run download <run-id> -n playwright-report` → `npx playwright show-report <展開先>` で手元と同じように見られる
 - Composeのログにはnginxのアクセスログ（APIへのリクエスト）も出ていた。アプリ側のエラー（500など）で落ちた時の手がかりになる
 
-## ステップ6: Cypressとの比較（2026-09-28）
-
-`day8/cypress/` に Cypress 16.1.0 を入れ、Playwrightと同じシナリオのうち、違いが出やすい3本（作成・削除・リダイレクト）を書いた（`cypress/e2e/shortener.cy.ts`）。比較が目的なので、CIやDependabotには入れていない。
-
-### 導入でつまずいたこと
-
-- **npm 11.19では、依存パッケージのinstallスクリプトが既定でブロックされる**。Cypressは `postinstall` で本体（Electron入りのバイナリ、約640MB）をダウンロードする作りだが、`npm install` の時点では実行されず、`npm install-scripts ls` に「未承認」として出た。本体は直後の `npx cypress verify` の時にダウンロードされた。day7のサプライチェーン対策（依存のインストール時に任意のコードが走るのを防ぐ）と同じ流れの変更。承認はせず、CIで使う場合は `npx cypress install` を明示的に呼ぶ（Playwrightの `npx playwright install` と同じ形になる）
-- **VS Code拡張から起動したシェルでは `ELECTRON_RUN_AS_NODE=1` が設定されていて、Cypressが起動しなかった**（`bad option: --smoke-test`）。Electronでできたアプリが「Node.jsとして」起動してしまうための変数で、`unset ELECTRON_RUN_AS_NODE` で動いた。普通のターミナルでは設定されていない
-- TypeScript 7（day6と同じ）のままで設定ファイル・テストとも動いた。設定ファイル（`cypress.config.ts`）はNode.jsで動くので、`process` の型に `@types/node`（24系）が必要
-
-### 書いてみて失敗したこと
-
-| 失敗 | 原因 | 対策 |
-|---|---|---|
-| 削除: 2回目の `confirm` でもキャンセルされる | `cy.on('window:confirm', ...)` のリスナーは上書きされず積み重なり、どれか1つでも `false` を返すとキャンセルになる。1回目に付けた「キャンセル」が残っていた | `cy.stub()` で「1回目は `false`、2回目は `true`」と呼び出し回数ごとに戻り値を決める。呼ばれ方（引数）も記録されるので、ダイアログの文言も確かめられる |
-| 削除: 短縮URLのテキストを後で取り出すと失敗 | Cypress 12以降、`.as()` のエイリアスは既定で値ではなく「探し方」を保存し、取り出すたびに探し直す。削除後に取り出したので、もうない行を探しに行った | `.as('short', { type: 'static' })` で、その時の値を保存する |
-
-### 違いのまとめ
-
-| 観点 | Playwright | Cypress |
-|---|---|---|
-| 書き方 | `async/await`。各行がその場で実行され、値はそのまま変数に入る | `cy.xxx()` はキューに積まれ、後でまとめて実行される。値は `.then()` やエイリアスで受け取る |
-| 自動で待つ | `expect(locator)` が再試行（既定5秒）。`textContent()` などの値の取得は待たない | クエリ（`cy.get`・`cy.contains`）と直後の `should` をまとめて再試行（既定4秒） |
-| `window.confirm` | 既定で**キャンセル**。`page.once('dialog')` で応答する | 既定で**OK**。`cy.on('window:confirm')` のリスナーで応答（積み重なる点に注意） |
-| 複数タブ | `target="_blank"` の新しいタブを `popup` イベントで扱える | 1タブのみ。リダイレクトは `cy.request({ followRedirect: false })` でHTTPとして確かめた（ブラウザでリンクを開く確認にはならない） |
-| 要素の探し方 | `getByRole` が標準 | 標準はCSSセレクターと `cy.contains`。役割で探すにはTesting Libraryのプラグインを足す |
-| 並列実行 | 標準（ワーカー）。無料 | 1プロセスでspecを順番に実行。並列にはCypress Cloud（有料）かCIのマシンを分ける |
-| ブラウザ | Chromium・Firefox・WebKit | Chrome系・Firefox・Electron（WebKitは実験的） |
-| 実行の仕組み | ブラウザの外からDevTools Protocol等で操作する | テストコードをブラウザの中（アプリと同じページ）で動かす。`cypress open` で操作を1つずつ見返せるGUIが強み |
-| 導入サイズ | `node_modules` 21MB + Chromium等 557MB | `node_modules` 53MB + 本体 641MB |
-
-同じマシンでの実行時間（3回）:
-
-| 実行 | 所要時間 |
-|---|---|
-| Playwright 5本（既定のワーカー数） | 2.6s / 2.7s / 3.1s |
-| Playwright 5本（1ワーカー） | 3.7s / 3.6s / 3.8s |
-| Cypress 3本 | 5.1s / 4.8s / 5.4s |
-
-Cypressは起動（Electronの立ち上げ）が重く、本数が少なくてもPlaywrightより遅かった。今回の題材（新しいタブ・並列実行・DevToolsのような外からの操作）ではPlaywrightが合っている。CypressはGUIで操作を見返しながら書く体験が良く、1タブで完結するSPAを手元で開発しながらテストするような使い方に向く。
-
-## ステップ7: まとめ（2026-09-29）
+## ステップ6: まとめ（2026-09-29）
 
 ### テストピラミッド: day6のテストを層ごとに並べる
 
@@ -267,7 +225,6 @@ E2Eは「細かい条件の網羅」には向かない（遅く、失敗の原�
 | ステップ1（コピー） | 待たずに値を読んだ（`textContent()`） |
 | ステップ2（並列） | 「先頭の行 = 自分の行」という、他のテストがいると崩れる前提 |
 | ステップ3（実験） | 固定時間の待ち（`waitForTimeout`） |
-| ステップ6（Cypress） | リスナーの積み重なり、エイリアスの再評価（ツールの仕組みの誤解） |
 
 どれもアプリ側ではなくテストの問題で、どれも「1回目は通る」か「たまに通る」ものだった。**1回通っただけで信用せず、`--repeat-each` と並列で何度も流してから入れる**のが有効だった。リトライは不安定さを隠すだけなので、CIでは使わず、失敗時の証拠（トレース）を残す方を選んだ。
 
@@ -289,5 +246,9 @@ rm -rf day8/e2e/test-results day8/e2e/playwright-report   # .gitignore済みの�
 
 - 残したもの:
   - day6のDBのボリューム（`day6_db-data`）。中身はテストで作ったデータだけなので、不要なら `docker compose down -v` で消せる
-  - ブラウザと本体のキャッシュ: Playwright（`~/Library/Caches/ms-playwright`、557MB）、Cypress（`~/Library/Caches/Cypress`、641MB）。不要になったら `npx playwright uninstall --all`・`npx cypress cache clear` で消せる
+  - ブラウザのキャッシュ: Playwright（`~/Library/Caches/ms-playwright`、557MB）。不要になったら `npx playwright uninstall --all` で消せる
   - Dependabotの `@types/node` のメジャー更新の除外（Node.js本体を上げる時に見直す）
+
+## 補足: Cypress
+
+`day8/cypress/` に、比較用にCypressで書いたテストが残っている。動作確認していないので、このREADMEでは説明を省いた。

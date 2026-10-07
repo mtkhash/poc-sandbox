@@ -23,7 +23,7 @@
 | day5 | コンテナのクラウド実行（ECS Fargate / Cloud Run）+ Terraform | 完了 |
 | day6 | URL短縮サービス（React + Go API + PostgreSQL / Docker Compose） | 完了 |
 | day7 | セキュリティ・依存関係の管理 + day6のCI（govulncheck / Trivy / Dependabot / Actionsのハードニング） | 完了 |
-| day8 | E2Eテスト（Playwright + CI、Cypressとの比較） | 完了 |
+| day8 | E2Eテスト（Playwright + CI） | 完了 |
 | day9 | Linuxのログの基礎（journald・/var/log・logrotate → コンテナ → day6の構造化ログ） | 完了 |
 
 ## day9メモ
@@ -32,7 +32,7 @@
 
 ## day8メモ
 
-day6のURL短縮サービスに、**Playwrightでブラウザからフロント → nginx → API → DB まで通しで確かめるE2Eテスト**を書き、CIに組み込んだ。最初の実行で、待たずに値を読んだせいで前のテストの行のボタンを押す失敗が出て、並列にすると「先頭の行 = 自分の行」という前提が崩れて5本が落ちた（テストごとに一意なデータを使って解決）。APIの応答をわざと遅らせると、固定時間の待ちは半分失敗し、自動で再試行するアサーションは全部通った。リトライはflakyを緑にして隠すので、CIではリトライせず、失敗時のトレースで原因を追う方針にした（トレースだけで「確認した時点でリクエストがまだ送られていなかった」まで分かった）。CIは失敗時の注釈・Composeのログ・レポートのartifactまで、わざと壊して確認。Cypressとの比較では、コマンドのキュー・`confirm` の既定値・1タブの制約などの違いに加え、npm 11.19のinstallスクリプトのブロックにも遭遇した。flakyの原因はすべてテストの書き方で、細かい条件はユニット/結合で網羅し、E2Eはつなぎ目を主要な流れだけで確かめる、という分担を実感した。詳細は [day8/README.md](day8/README.md) 参照。
+day6のURL短縮サービスに、**Playwrightでブラウザからフロント → nginx → API → DB まで通しで確かめるE2Eテスト**を書き、CIに組み込んだ。最初の実行で、待たずに値を読んだせいで前のテストの行のボタンを押す失敗が出て、並列にすると「先頭の行 = 自分の行」という前提が崩れて5本が落ちた（テストごとに一意なデータを使って解決）。APIの応答をわざと遅らせると、固定時間の待ちは半分失敗し、自動で再試行するアサーションは全部通った。リトライはflakyを緑にして隠すので、CIではリトライせず、失敗時のトレースで原因を追う方針にした（トレースだけで「確認した時点でリクエストがまだ送られていなかった」まで分かった）。CIは失敗時の注釈・Composeのログ・レポートのartifactまで、わざと壊して確認。flakyの原因はすべてテストの書き方で、細かい条件はユニット/結合で網羅し、E2Eはつなぎ目を主要な流れだけで確かめる、という分担を実感した。詳細は [day8/README.md](day8/README.md) 参照。
 
 ## day7メモ
 
@@ -115,5 +115,5 @@ day1の進捗トラッカー（localStorage版）を発展させる案。節目�
 
 テスト・CIを広げる案。
 
-- ~~**E2Eテスト**: Playwright（比較対象としてCypress）で、ブラウザを実際に動かしてフロント→API→DBまで通しで確認する。Docker Composeで環境をまるごと立ててテストし、GitHub ActionsのCIにも組み込む。失敗時のスクリーンショット・動画・トレースをCIの成果物（artifact）として残す、不安定なテスト（flaky test）の原因と対策（固定の`sleep`ではなく要素の出現を待つ）、ユニット/結合/E2Eのテストピラミッドでの役割分担も整理する。day6のReactフロントができた後が題材として自然~~ → day8で実施（Playwright + CI、Cypressは3本だけ比較）
+- ~~**E2Eテスト**: Playwright（比較対象としてCypress）で、ブラウザを実際に動かしてフロント→API→DBまで通しで確認する。Docker Composeで環境をまるごと立ててテストし、GitHub ActionsのCIにも組み込む。失敗時のスクリーンショット・動画・トレースをCIの成果物（artifact）として残す、不安定なテスト（flaky test）の原因と対策（固定の`sleep`ではなく要素の出現を待つ）、ユニット/結合/E2Eのテストピラミッドでの役割分担も整理する。day6のReactフロントができた後が題材として自然~~ → day8で実施（Playwright + CI）
 - **GitHub Actions以外のCIツール**: GitLab CI/CD、CircleCI、クラウド標準（GCP Cloud Build、AWS CodeBuild/CodePipeline）、セルフホストの定番Jenkinsなどで、day4と同じパイプライン（lint/test → build → レジストリへpush）を組んで比較する。設定ファイルの書き方、実行環境（ホスト型ランナー/セルフホストランナー）、キャッシュ、シークレット管理、クラウドへの認証（GitHub ActionsのOIDC連携との比較）、料金・無料枠の違いを表にまとめる

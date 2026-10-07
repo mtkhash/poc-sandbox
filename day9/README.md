@@ -1,215 +1,253 @@
 # day9: Linuxのログの基礎（journald・/var/log・logrotate → コンテナ → 構造化ログ）
 
-監視ツール（OpenTelemetry・Loki・Sentryなど）を入れる前に、**ログが元々どこにどう出ているか**を押さえる。まずLinuxサーバーのログ（`/var/log`・`journalctl`・logrotate）を触り、次にコンテナではそれがstdoutに置き換わる仕組み（`docker logs`・ロギングドライバ）を見て、最後にday6のGo APIとnginxのログをJSON（構造化ログ）にし、リクエストIDでつなげて、壊した時に `jq` で原因を追えるようにする。
+監視ツールを入れる前に、**ログが元々どこにどう出ているか**を押さえる。
+
+1. Linuxサーバーでは、ログはどこに出るか
+2. コンテナでは、それがどう変わるか
+3. day6のアプリのログを、あとから探しやすい形（JSON）にする
+4. わざと壊して、ログから原因を追う
 
 ## ステータス
 
-完了（2026-09-29）: Linuxホストのログ・コンテナのログ・day6の構造化ログ（slog + nginxのJSONログ + リクエストID）・壊して調べる・まとめまで実施。
+完了（2026-09-29）
 
-## 進め方
+## 先に結論
 
-1. **Linuxホストのログ**: systemdをPID 1で動かすUbuntuコンテナ（EC2/GCEの代わり）で、`journalctl`・`/var/log`（`syslog`・`auth.log`・nginx）・`dmesg`・logrotateを触る
-2. **コンテナのログ**: day6で、`docker logs` が何を読んでいるか（nginxの `access.log` の正体、json-fileドライバの実体ファイル）を見る
-3. **構造化ログ**: day6のGo APIを `log/slog` のJSON出力にし、リクエストごとのログを追加。nginxのアクセスログもJSONにして、リクエストIDでweb → apiをつなぐ
-4. **壊して調べる**: DB停止・DBが固まる・api停止を起こし、`jq` で原因を追う
-5. **まとめ**
+- **ログの行き先はアプリごとに違う**。`journalctl` に出ていなくても、ログがないとは限らない
+- **エラーかどうかは、ログの中身に書かないと伝わらない**。stderr（エラー用の出力）に書くだけでは、エラー扱いにならない
+- **`>/dev/null 2>&1` で出力を捨てると、失敗の知らせも捨てる**。今回、これで2回失敗に気づけなかった
+- **ログにリクエストIDを付けると**、1つのリクエストをnginx → apiとまたいで追える
 
-## ステップ1: Linuxホストのログ（2026-09-29）
+## 用語メモ
 
-手元はmacOSなので、[linux/Dockerfile](linux/Dockerfile) で「systemdをPID 1で動かすUbuntu 26.04」を作り、VMの代わりにした（本来コンテナは1プロセスが基本で、これは学習用の使い方）。
+| 用語 | 意味 |
+|---|---|
+| stdout / stderr | プログラムの出力口。stdoutは通常の出力、stderrはエラー用の出力 |
+| journald / `journalctl` | Ubuntuなどでログを受け取って保存する仕組み（総合受付）と、それを見るコマンド |
+| rsyslog | journaldが受け取ったログを、`/var/log/syslog` などのテキストファイルに書き写す仕組み |
+| ログレベル | ログの重さ。err（エラー）・warning（警告）・info（情報）など。journaldでは `PRIORITY` という数字で、3=err、4=warning、6=info |
+| カーネル | OSの一番奥で、CPUやメモリを実際に動かしている部分。コンテナは自分のカーネルを持たず、ホストのものを共有する |
+| logrotate | ログファイルが大きくなりすぎないよう、定期的に改名・圧縮・削除する仕組み |
+| ファイルを「開いている」 | プログラムは、ファイルを**名前ではなく中身**でつかんで書き続ける。名前を変えたり消したりしても、そのことに気づかない |
+| 構造化ログ（JSON） | `{"level":"ERROR","msg":"..."}` のように、項目名つきで書いたログ。あとから項目で絞り込める |
+| リクエストID | 1回のリクエストに付ける番号。nginxとapiのログに同じ番号を出すと、2つのログをつなげて読める |
+| `jq` | JSONを絞り込んだり整形したりするコマンド |
+
+## ステップ1: Linuxサーバーのログ
+
+macOSにはLinuxのログの仕組みがないので、[linux/Dockerfile](linux/Dockerfile) で「Linuxサーバーのように動くUbuntuのコンテナ」を作り、EC2の代わりにした（学習用の特殊な使い方）。
 
 ```bash
 cd day9/linux
 docker build -t day9-linux .
 docker run -d --name day9-linux --privileged --cgroupns=host \
   -v /sys/fs/cgroup:/sys/fs/cgroup:rw -p 127.0.0.1:8090:80 day9-linux
+docker cp demo/demo-app.sh day9-linux:/usr/local/bin/              # 1-3で使う
+docker cp demo/demo-app.service day9-linux:/etc/systemd/system/
 docker exec -it day9-linux bash
+export SYSTEMD_PAGER=cat   # journalctl の結果をページャー（less）を通さずに表示する
 ```
 
-### `journalctl -u` で0件なのに、エラーは出ている
-
-起動直後、`systemctl is-system-running` が `degraded` だった。失敗したのは `systemd-modules-load`（カーネルモジュールの読み込み。コンテナはホストのカーネルを共有するので失敗して当然）。ところが:
-
-```console
-$ journalctl -u systemd-modules-load
--- No entries --
-$ journalctl -p err -b
-Sep 29 09:48:00 e4b5436544fe systemd-modules-load[29]: Failed to initialize libkmod context: Operation not supported
-```
-
-`-o verbose` でフィールドを見ると、このエントリには `_SYSTEMD_UNIT`（どのサービスか）も `_COMM`（コマンド名）も**付いていなかった**。`_` で始まるフィールドはjournaldが送り主の `/proc/<PID>` を読んで付けるもので、失敗してすぐ終了したプロセスは読む前に消えている。`-u` は `_SYSTEMD_UNIT` で絞るので0件になる。本人が名乗る `SYSLOG_IDENTIFIER` は残るので、`journalctl -t systemd-modules-load` なら出た。**「`-u` で出ない = ログがない」ではない**。まず `-p err -b`（今回の起動以降のエラー以上）で全体から探すのが確実。
-
-### `dmesg` / `kern.log` はホストのカーネルのもの
-
-`/var/log/kern.log` が起動直後から41KBあった。中身は `Linux version 6.5.11-linuxkit`、つまりDocker DesktopのVMのカーネルの起動ログ。コンテナにはカーネルがないので、`--privileged` のコンテナから見える `dmesg` はホスト（VM）のもの。
-
-### どこにログが出るかはアプリ次第
-
-| 対象 | ログの行き先 | 見る場所 |
-|---|---|---|
-| nginx | 自分で `/var/log/nginx/access.log`・`error.log` に書く | ファイル。`journalctl -u nginx` には起動・停止の記録しか出ない |
-| sshd・sudo・su・useradd | syslog（authファシリティ）→ journald → rsyslog | `/var/log/auth.log`（存在しないユーザーでのSSH試行、sudoで許可されていないコマンドの実行まで残る） |
-| 自作のサービス（stdout/stderrに書くだけ） | systemdがjournaldにつなぐ | `journalctl -u demo-app` と、rsyslog経由で `/var/log/syslog` にも |
-
-Ubuntuでは journald が一次の受け口で、rsyslog がそれを `/var/log/syslog`・`auth.log` などのテキストに書き写している（同じ内容が両方にある）。nginxの404は `access.log` に記録されるだけで `error.log` は空だった（既定の設定が `try_files ... =404` なので「ファイルを開けなかった」というエラーにならない）。
-
-### stderrに書いても「エラー」にはならない
-
-[linux/demo/demo-app.sh](linux/demo/demo-app.sh) は、stdoutとstderrに書くだけのスクリプト。systemdのサービスにして `journalctl -o json` で見ると:
-
-| 書き方 | `PRIORITY` | `-p warning` で出るか |
-|---|---|---|
-| `echo "tick"`（stdout） | 6（info） | 出ない |
-| `echo "db connection failed" >&2`（stderr） | **6（info）** | **出ない** |
-| `echo "<4>slow response"`（行頭に優先度） | 4（warning） | 出る |
-| `echo "<3>giving up" >&2` | 3（err） | 出る |
-
-stderrに書いた行も `PRIORITY=6`、`_TRANSPORT=stdout` で、**journalではstdoutとstderrの区別自体が消えていた**。エラーかどうかは出力先では決まらず、**ログの中身でレベルを明示する**必要がある（ステップ3の動機）。
-
-### `rm` してもディスクが空かない
-
-access.logに50MBためてから `rm` すると:
-
-```console
-$ df -h /   # rm の前後で変わらない（9.5G）
-$ ls -l /proc/<nginxのworker>/fd | grep access
-l-wx------ ... 4 -> /var/log/nginx/access.log (deleted)
-```
-
-プロセスがファイルを開いている間は、名前が消えても中身は残り、その後のログも誰も読めない場所に書かれ続ける。`nginx -s reopen`（ファイルを開き直させる合図、USR1シグナル）で初めて解放された（9.5G → 9.4G）。
-
-### logrotateが静かに壊れていた
-
-`/etc/logrotate.d/nginx` は「改名 → `postrotate` で `invoke-rc.d nginx rotate`（= 開き直させる）」という手順。`logrotate -f` を2回流すと、`access.log.2.gz` ができず、`access.log.1` が470 → 940バイトに**伸びていた**。
-
-原因は、Docker公式のUbuntuイメージに入っている `/usr/sbin/policy-rc.d`（中身は `exit 101`。イメージのビルド中に `apt install` したサービスが勝手に起動しないための仕掛け）。これで `invoke-rc.d` が拒否されていたが、**終了コードは0**で、しかも `postrotate` は `>/dev/null 2>&1` で出力を捨てているので、何のエラーも出なかった。
-
-さらに、一度こうなると自然には直らない:
-
-1. nginxは改名後の `access.log.1` に書き続ける → `access.log` は空のまま
-2. logrotateは `notifempty`（空なら何もしない）なのでローテーションを丸ごとスキップ
-3. スキップしたので `postrotate` も走らず、nginxが開き直すきっかけが来ない
-
-`policy-rc.d` を消しても直らず、手で1回 `nginx -s reopen` してから正常に回り始めた（`.1` は圧縮せず、それより古いものを `.gz` にする `delaycompress` の形）。本物のサーバーにこのファイルはないが、「postrotateが静かに失敗する」こと自体はどこでも起こりうる。**ローテーション後に `.1` が伸びていないか**で確認できる。
-
-journald側は `/etc/systemd/journald.conf` の `SystemMaxUse=`（既定はファイルシステムの10%）などで容量を制限し、`journalctl --disk-usage`・`--vacuum-size=` で確認・削除する。
-
-## ステップ2: コンテナのログ（2026-09-29）
-
-day6を `docker compose up` して見ると:
-
-- nginx公式イメージの `/var/log/nginx/access.log` は **`/dev/stdout` へのシンボリックリンク**、`error.log` は `/dev/stderr`。ステップ1と同じnginxの設定のまま、出力先だけコンテナ向けに差し替えている
-- apiの出力は2行とも**stderr**（Goの `log` パッケージの既定）。Dockerはjournaldと違い、stdoutとstderrを区別して保持している（`docker logs day6-api-1 2>/dev/null` だと0行）
-- apiへの404（`/nope12`）は、apiのログに一行も出ていなかった（day6はリクエストのログを出していない）
-
-`docker logs` の実体は、Docker DesktopのVMの中の `/var/lib/docker/containers/<ID>/<ID>-json.log`（`docker inspect --format '{{.LogPath}}'`）。1行ずつ次のように包まれていた:
-
-```json
-{"log":"2026/09/29 09:50:26 保存先: PostgreSQL\n","stream":"stderr","time":"2026-09-29T09:50:26.285705722Z"}
-```
-
-`docker inspect` の `LogConfig` は `{"Type":"json-file","Config":{}}` で、**既定ではローテーションしない**。長く動かすとこのファイルが際限なく大きくなるので、[compose.yaml](../day6/compose.yaml) に `max-size: 10m`・`max-file: 3` を3サービス共通（YAMLのアンカー `x-logging`）で入れた。
-
-## ステップ3: 構造化ログ（2026-09-29）
-
-### 切り替えるだけでは足りない
-
-まず `slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))` だけを入れてDBを止めると:
-
-```json
-{"time":"...","level":"INFO","msg":"FATAL: terminating connection due to administrator command (SQLSTATE 57P01)"}
-```
-
-`slog.SetDefault` は既存の `log.Println` もJSONにしてくれるが、**レベルはすべてINFO**になる。どのリクエストで起きたのかも分からない。ステップ1の「stderrに書いてもinfo扱い」と同じ問題。
-
-### 変更内容（day6）
-
-| ファイル | 変更 |
-|---|---|
-| [api/logging.go](../day6/api/logging.go)（新規） | `withRequestLog`: 1リクエスト1行（method・path・status・bytes・duration_ms・request_id）。5xxはERROR、それ以外はINFO（4xxは利用者側の誤りなのでアラートの対象にしない）。`contextHandler`: contextに入れたrequest_idを、そのcontextで書いたすべてのログに自動で付ける |
-| [api/main.go](../day6/api/main.go)・[handler.go](../day6/api/handler.go) | `log.Println` / `log.Fatal` をすべて `slog.Info` / `slog.ErrorContext(r.Context(), "...", "err", err)` に置き換え。出力先をstderrからstdoutへ |
-| [api/logging_test.go](../day6/api/logging_test.go)（新規） | 500の時に原因とリクエストの2行がERROR・同じrequest_idになること、404はINFOでIDを自分で発行すること |
-| [web/nginx.conf](../day6/web/nginx.conf) | `log_format json escape=json` でアクセスログをJSONに（`request_time`・`upstream_status`・`upstream_response_time` も出す）。`proxy_set_header X-Request-ID $request_id` でnginxが発行したIDをapiに渡す |
-| [compose.yaml](../day6/compose.yaml) | ログのローテーション（ステップ2） |
-
-結果、同じリクエストがwebとapiで同じIDになった。レスポンスヘッダーにも `X-Request-Id` が返るので、利用者から「このIDでエラーになった」と聞けばそのまま検索できる。
-
-```json
-{"time":"2026-09-29T09:52:29+00:00","request_id":"91561922abfafa1a6c6b8f4b2ee85237","method":"GET","uri":"/AEI8uU","status":302,"request_time":0.005,"upstream_status":"302","upstream_response_time":"0.004",...}
-{"time":"2026-09-29T09:52:29.037208876Z","level":"INFO","msg":"request","method":"GET","path":"/AEI8uU","status":302,"bytes":47,"duration_ms":3.528,"request_id":"91561922abfafa1a6c6b8f4b2ee85237"}
-```
-
-`/`（Reactの画面）のようにnginxだけで返したものは `upstream_status` が空で、apiには行が出ない。既存のGoのテストとday8のE2E（5本）はそのまま通った。
-
-## ステップ4: 壊して調べる（2026-09-29）
-
-①DB停止（`docker compose stop db`）②DBが固まる（`docker compose pause db`）③api停止、を起こしてから `jq` で調べた。
+### 1-1. `journalctl -u` で0件でも、エラーはある
 
 ```bash
-docker compose logs --no-color --no-log-prefix api > api.log
-docker compose logs --no-color --no-log-prefix web | grep '^{' > web.log   # nginxのエラーログ（JSONでない行）を除く
-
-# 原因のログだけ（リクエストの行を除いたERROR）
-jq -c 'select(.level=="ERROR" and .msg!="request") | {msg, err: (.err|split("\n")[0]), request_id}' api.log
-# 1秒以上かかったリクエスト
-jq -c 'select(.msg=="request" and .duration_ms>1000) | {path, status, duration_ms, request_id}' api.log
-# ステータスごとの件数
-jq -r .status web.log | sort | uniq -c
-# 5xxのうち、apiまで届かなかったもの
-jq -c 'select(.status>=500 and .upstream_status=="")' web.log
-# 1つのIDでwebとapiを並べる
-cat web.log api.log | jq -c --arg id <request_id> 'select(.request_id==$id)'
+systemctl --failed                  # 失敗したサービス → systemd-modules-load
+journalctl -u systemd-modules-load  # サービス名で探す → -- No entries --
+journalctl -p err -b                # エラー以上を全部探す → 出る
 ```
 
-| 壊し方 | web（nginx） | api | 分かったこと |
+- **見るところ**: サービス名で探すと0件なのに、エラーで探すと出てくる
+- **理由**: `-u` は、journaldがあとから付ける「どのサービスか」の情報で探す。このプログラムはすぐ終了したので、その情報が付かなかった
+- **分かったこと**: 困ったら、まず `journalctl -p err -b`（今回の起動以降のエラー）で全体を探す
+
+失敗の原因は、カーネルの部品（モジュール）を読み込もうとしたこと。コンテナにはカーネルがないので失敗して当然。`dmesg`（カーネルのログ）を見ると、中身はUbuntuではなくDocker Desktopの裏で動くLinux（`linuxkit`）のものだった。
+
+### 1-2. nginx と sudo では、ログの行き先が違う
+
+```bash
+curl -s localhost/ >/dev/null; curl -s localhost/nope >/dev/null
+tail -2 /var/log/nginx/access.log   # 200 と 404 が出る
+journalctl -u nginx                 # 起動の記録しかない
+
+useradd -m alice && echo 'alice:pass' | chpasswd
+su - alice -c "echo pass | sudo -S ls"
+grep sudo /var/log/auth.log         # alice : user NOT in sudoers ; ... COMMAND=/usr/bin/ls
+journalctl -t sudo                  # 同じ内容が出る
+```
+
+```
+nginx      ──自分で直接書く──────────────────→ /var/log/nginx/access.log
+sudo・su   ──→ journald ──→ rsyslog（書き写す）──→ /var/log/auth.log
+                  └ journalctl でも見える
+```
+
+- **分かったこと**: nginxのアクセスは `journalctl` には出ない。アプリが自分でどこに書いているかを知っておく必要がある
+- 404は `error.log` には出ない（nginxにとっては正常な動作なので）
+- `auth.log` には、sudoを断られたことまで「誰が・何をしようとしたか」つきで残る
+
+### 1-3. stderr に書いても「エラー」にならない
+
+[linux/demo/demo-app.sh](linux/demo/demo-app.sh) は、画面に文字を出すだけのアプリ。systemdがその出力をjournaldに流す。
+
+```bash
+chmod +x /usr/local/bin/demo-app.sh
+systemctl daemon-reload && systemctl start demo-app
+journalctl -u demo-app -p warning   # warning以上だけ
+```
+
+| スクリプトの書き方 | 出た？ |
+|---|---|
+| `echo "tick"`（stdout） | 出ない |
+| `echo "<4>slow response"`（行頭に `<4>` ＝ warning） | **出る** |
+| `echo "db connection failed" >&2`（**stderr**） | **出ない** |
+| `echo "<3>giving up" >&2`（行頭に `<3>` ＝ err） | **出る** |
+
+- **見るところ**: stderrに書いた `db connection failed` が出てこない
+- **理由**: systemdはstdoutとstderrを1本にまとめてjournaldに渡すので、区別が消える。レベルは行頭の `<N>` があればその値、なければinfo（6）になる
+- **分かったこと**: エラーなら、**ログの中身に「エラーだ」と書く**必要がある（ステップ3の動機）
+
+### 1-4. `rm` しても、ディスクが空かない
+
+```bash
+head -c 50M /dev/urandom | base64 >> /var/log/nginx/access.log   # 68MBのゴミを足す
+df -m /                       # Used をメモ
+rm /var/log/nginx/access.log
+df -m /                       # 減らない
+ls -l /proc/$(pgrep -f "nginx: worker" | head -1)/fd | grep access   # ... (deleted)
+nginx -s reopen               # 「ログを開き直して」とnginxに合図
+sleep 1; df -m /              # 68MB減る
+```
+
+```
+rm の後:     nginx ──→ 中身（68MB）   ← 名前は消えたが、nginxがまだつかんでいる
+reopen の後: nginx ──→ 新しい access.log
+                       古い中身は誰もつかんでいない → 本当に消える
+```
+
+- **分かったこと**: `rm` が消すのは名前だけ。プログラムが開いている間は、中身はディスクに残る
+- `df -h` だと単位が粗く（GB単位）、68MBの変化が見えない。`df -m`（MB単位）で見る
+- `nginx -s reopen` は合図を送るだけですぐ戻るので、直後の `df` ではまだ減っていないことがある
+
+### 1-5. logrotate が、エラーも出さずに壊れていた
+
+logrotateは「`access.log` を `access.log.1` に改名 → nginxに開き直させる」という2段階で動く（設定は `/etc/logrotate.d/nginx`）。
+
+```bash
+for i in 1 2 3; do curl -s localhost/ >/dev/null; done
+logrotate -f /etc/logrotate.d/nginx    # -f: 今すぐ回す
+for i in 1 2 3; do curl -s localhost/ >/dev/null; done
+ls -l /var/log/nginx/                  # access.log は 0、access.log.1 が 258 → 516 に増える
+```
+
+- **見るところ**: 新しいアクセスが、改名された古い `access.log.1` に書かれている
+- **理由**: 2段目の「開き直させる」が失敗していた。Docker公式のUbuntuには `/usr/sbin/policy-rc.d`（中身は `exit 101` ＝ サービスの操作を全部断る）があり、これに断られていた。しかも設定ファイルが `>/dev/null 2>&1` で出力を捨てていたので、何も表示されなかった
+
+さらに、**自然には直らない**:
+
+```
+nginxは .1 に書き続ける → access.log はずっと空
+→ logrotateは notifempty（空なら回さない）設定なので何もしない
+→ 回さないので「開き直させる」処理も走らない → 最初に戻る
+```
+
+`policy-rc.d` を消してもこのままで、手で1回 `nginx -s reopen` してから、ようやく正常に回った。
+
+- **分かったこと**: ローテーションの後に、**`.1` のサイズが増え続けていないか**を見れば気づける
+- `policy-rc.d` はコンテナ特有だが、「開き直させる処理が静かに失敗する」ことは本物のサーバーでも起こりうる
+
+journald自身は、自分で容量を管理している（既定でディスクの10%まで。`journalctl --disk-usage` で確認）。logrotateの対象は、アプリが自分で書くテキストファイル。
+
+### 後片付け
+
+```bash
+exit
+docker rm -f day9-linux
+```
+
+## ステップ2: コンテナのログ
+
+day6を `docker compose up` して、コンテナではログがどうなっているかを見た。
+
+- **nginx**: 公式イメージでは、`/var/log/nginx/access.log` が「画面出力（stdout）」へのリンクになっている。設定はステップ1と同じまま、出力先だけ差し替えている。そのため `docker logs` で見える
+- **`docker logs` の正体**: Dockerがstdout/stderrを受け取り、JSONファイルに保存している。**既定では大きくなり続ける**ので、[compose.yaml](../day6/compose.yaml) に「10MBで切り替え、3世代まで残す」設定（`max-size`・`max-file`）を入れた
+- **api**: リクエストごとのログを出していなかった。404やDBエラーが起きても、どのリクエストのことか分からない
+
+## ステップ3: 構造化ログ（day6を変更）
+
+day6のapiのログを、Goの `log/slog` でJSONにした。
+
+**JSONにするだけでは足りなかった**: 既存のログをそのままJSONにすると、レベルがすべてINFOになる（ステップ1-3と同じ問題）。そこで、ログを書く場所ごとにレベルを指定し直した。
+
+変えたこと:
+
+| 場所 | 内容 |
+|---|---|
+| [api/logging.go](../day6/api/logging.go)（新規） | 1リクエストにつき1行、結果（パス・ステータス・かかった時間・リクエストID）を出す。500番台はERROR、それ以外はINFO |
+| [api/main.go](../day6/api/main.go)・[handler.go](../day6/api/handler.go) | エラーのログを `slog.ErrorContext(...)` に変え、ERRORレベルとリクエストIDが付くようにした |
+| [web/nginx.conf](../day6/web/nginx.conf) | nginxのアクセスログもJSONにした。nginxが作ったリクエストIDを、apiに渡すようにした |
+
+結果、同じリクエストのログが、nginxとapiで**同じ `request_id`** になった:
+
+```json
+{"time":"...","request_id":"91561922abfafa1a6c6b8f4b2ee85237","uri":"/AEI8uU","status":302,"request_time":0.005,...}
+{"time":"...","level":"INFO","msg":"request","path":"/AEI8uU","status":302,"duration_ms":3.528,"request_id":"91561922abfafa1a6c6b8f4b2ee85237"}
+```
+
+1行目がnginx、2行目がapi。
+
+（今の [api/logging.go](../day6/api/logging.go) には、day10で足した `traceHandler` も入っている。day9で足したのはそれ以外の部分）
+
+## ステップ4: 壊して調べる
+
+day6を3通りに壊し、ログを `jq` で調べた。
+
+```bash
+cd day6
+docker compose logs --no-color --no-log-prefix api > api.log
+docker compose logs --no-color --no-log-prefix web | grep '^{' > web.log
+
+jq -c 'select(.level=="ERROR" and .msg!="request")' api.log                # apiのエラーの原因
+jq -r .status web.log | sort | uniq -c                                       # ステータスごとの件数
+cat web.log api.log | jq -c --arg id <request_id> 'select(.request_id==$id)' # 1つのIDで両方を並べる
+```
+
+| 壊し方 | nginx | api | 分かったこと |
 |---|---|---|---|
-| ①DB停止 | 500（`upstream_status` 500） | ERROR `lookup db on 127.0.0.11:53: no such host` | 停止したコンテナはComposeのDNSから消えるので「接続拒否」ではなく「名前が引けない」になる |
-| ②DBが固まる | 500、`request_time` 5.008 | ERROR `context deadline exceeded`、`duration_ms` 5005.982 | day6で入れた5秒の期限。1つのIDで、nginxから見た5秒とapiの原因が並ぶ |
-| ③api停止 | 502、`upstream_status` 空 | 何も出ない | apiに届いていないのでapiのログには残らない。原因はnginxの `error.log`（`api could not be resolved`）だけにあり、こちらはテキストでrequest_idも付かない |
+| DBを止める | 500 | ERROR `no such host` | 止まったコンテナは名前でも引けなくなる |
+| DBを固まらせる（`docker compose pause db`） | 500、5秒かかった | ERROR `context deadline exceeded`（5秒で打ち切り） | 1つのIDで、nginx側の「5秒」とapi側の原因が並ぶ |
+| apiを止める | 502 | **何も出ない** | apiに届いていないので、apiのログには残らない。原因はnginxのエラーログにしかない |
 
-### 出力を捨てて、また失敗を見逃した
+### 自分でも出力を捨てて失敗を見逃した
 
-③の後に `docker compose start api >/dev/null 2>&1` でapiを戻したつもりが、戻っておらず、その後の正常なリクエストも全部502だった。出力を捨てずに再現すると:
+apiを戻すために `docker compose start api >/dev/null 2>&1` を実行したが、実は失敗していた。出力を捨てずにやり直すと:
 
 ```console
 $ docker compose start api
- Container day6-db-1  Error
 dependency failed to start: container day6-db-1 is unhealthy
 ```
 
-②で `pause` している間にDBのhealthcheckがタイムアウトして `unhealthy` になり、再開直後もまだ `unhealthy` のままだったので、`depends_on: condition: service_healthy` を満たせずapiの起動が拒否されていた。数秒後に `healthy` に戻ってから起動したら200に戻った。**ステップ1のpostrotateとまったく同じ「出力を捨てたせいで失敗に気づけない」**を、自分のコマンドでもやってしまった。
+DBを固まらせた影響で、DBがまだ「不調」と判定されていて、apiの起動が止められていた。数秒待ってから起動したら戻った。ステップ1-5のlogrotateと同じ「出力を捨てると、失敗も捨てる」。
 
-## ステップ5: まとめ（2026-09-29）
+## まとめ: どこにログが出るか
 
-### 「どこに出ているか」の対応表
+| 環境 | アプリの書き方 | 見る場所 |
+|---|---|---|
+| Linuxサーバー（EC2など） | ファイルに書く（nginx）/ stdoutに書く（systemdのサービス） | `/var/log/*`・`journalctl` |
+| コンテナ（day4・day6） | stdout / stderr | `docker logs`・`docker compose logs` |
+| Fargate / Cloud Run（day5） | stdout / stderr | CloudWatch Logs / Cloud Logging |
 
-| 環境 | アプリの書き方 | 集める仕組み | 見る場所 |
-|---|---|---|---|
-| Linuxサーバー（day3のEC2/GCE） | ファイルに書く（nginx）/ stdoutに書く（systemdのサービス）/ syslog | journald・rsyslog・logrotate | `/var/log/*`・`journalctl` |
-| コンテナ（day4・day6） | stdout / stderr | Dockerのロギングドライバ（json-file） | `docker logs`・`docker compose logs` |
-| Fargate / Cloud Run（day5） | stdout / stderr | awslogsドライバ / Cloud Runの標準 | CloudWatch Logs / Cloud Logging |
+アプリは**stdoutに書き、集めるのは外の仕組みに任せる**と、置き場所が変わってもアプリを変えずに済む。
 
-どの環境でも「アプリはstdoutに書き、集めるのは外の仕組み」に寄せると、アプリ側は変えずに置き場所だけ差し替えられる。Cloud LoggingはJSONの行を構造化ログとして解釈する（`severity` などのフィールド名を合わせるとレベルとして扱われる）ので、今回のJSON化はそのままクラウドでも効く。
+## 今回やらなかったこと
 
-### 今回見えたこと
-
-- **レベルは出力先ではなく中身で明示する**: journaldはstdout/stderrを区別せず、`slog.SetDefault` も既存のログをINFOにする。「stderrだからエラー」はどこでも通用しない
-- **ログは「探せる形」にしないと意味がない**: day6のapiはリクエストのログを出しておらず、404もDBエラーも「どのリクエストか」が分からなかった。1リクエスト1行 + request_id で、webとapiを1本につなげて追えるようになった
-- **ログの外側にも落とし穴がある**: `rm` しても空かないディスク、静かに止まるlogrotate、ローテーションしない既定のjson-file。どれも「ログが出ている」だけでは気づけない
-- **出力を捨てると、失敗も捨てる**: postrotateの `>/dev/null 2>&1` と、自分の `docker compose start api >/dev/null 2>&1`。終了コードも0だったり見ていなかったりで、結果（`.1` が伸びる・502が続く）から逆算するまで気づけなかった
-
-### 今回やらなかったこと（次の発展候補）
-
-- **nginxのエラーログにrequest_idを付ける**: `error_log` は書式を変えられない。502の原因を1本のIDで追うには、OpenTelemetryのトレースか、nginxのアクセスログ側に `$upstream_addr` などを足して補う
-- **ログ基盤に送る**: 今回の `jq` をLoki（LogQL）・Cloud Logging・CloudWatch Logs Insightsのクエリに置き換える。アイデアメモの「OpenTelemetry + LGTM」でtrace IDとrequest_idをそろえる
-- **Cloud Logging向けのフィールド名**: `level` → `severity`、`msg` → `message` にすると、Cloud Runにデプロイした時にレベルで絞り込める（slogの `ReplaceAttr` で変えられる）
-- **journaldの永続化・転送**: `Storage=persistent`、リモートへの転送（`systemd-journal-remote`）
+- **ログ基盤に送る**: 今回の `jq` を、LokiやCloud Loggingの検索に置き換える
+- **apiが止まった時もIDで追えるようにする**: nginxのエラーログには `request_id` が付かない。OpenTelemetry（トレース）で補う（→ day10）
+- **Cloud Logging向けの名前に合わせる**: `level` を `severity` にすると、Cloud Runでレベルとして扱われる
 
 ## 後片付け（2026-09-29）
 
 ```bash
-docker rm -f day9-linux && docker rmi day9-linux   # ステップ1のUbuntu
-cd day6 && docker compose down                     # コンテナとネットワークを削除（ボリュームは残す）
+cd day6 && docker compose down   # コンテナとネットワークを削除（DBのデータは残す）
 ```
 
-- 残したもの: day6のDBのボリューム（`day6_db-data`）。不要なら `docker compose down -v` で消せる
+DBのデータ（`day6_db-data`）も消すなら `docker compose down -v`。
