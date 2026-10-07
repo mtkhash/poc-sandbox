@@ -25,6 +25,11 @@
 | day7 | セキュリティ・依存関係の管理 + day6のCI（govulncheck / Trivy / Dependabot / Actionsのハードニング） | 完了 |
 | day8 | E2Eテスト（Playwright + CI） | 完了 |
 | day9 | Linuxのログの基礎（journald・/var/log・logrotate → コンテナ → day6の構造化ログ） | 完了 |
+| day10 | OpenTelemetry + LGTMスタック（day6のトレース・ログ・メトリクス、ダッシュボードとアラート） | 完了（Collectorは別日） |
+
+## day10メモ
+
+day6に**OpenTelemetryを入れ、トレース・ログ・メトリクスを手元のLGTMスタック（`grafana/otel-lgtm`）で見た**。本体の `compose.yaml` は変えず、`compose.otel.yaml` を重ねる方式にして、CIはLGTMなしのまま動かした。1リクエストが web（nginx）→ api → DB の1本のトレースになり、ログにtrace_idを付けてTempoとLokiを行き来できるようにし、RED（件数・エラーの割合・時間）のダッシュボードと5xxの割合のアラートを作った。途中、ミドルウェアのせいでspan名が `GET` だけになる、nginxは送り先を書かないと起動しない、Hostヘッダーがメトリクスのラベルになっていて外から時系列を増やせる（カーディナリティ爆発）、といった落とし穴があった。day9と同じ3通りに壊して調べると、DBが固まった時に**どこで5秒待ったか（接続の取得）**までトレースで分かった一方、api停止時の502の原因はやはりnginxのエラーログにしかなかった。さらに、**apiが自分で送るメトリクスで作ったアラートは、api自体が落ちると何も届かず鳴らなかった**ので、nginxのトレースから作るspan-metricsで見張るルールを足した。`jq` より画面の方がずっと調べやすいが、依存は1つ → 12個、LGTMは約850MiBと、コストも小さくない。詳細は [day10/README.md](day10/README.md) 参照。
 
 ## day9メモ
 
@@ -104,7 +109,7 @@ day1の進捗トラッカー（localStorage版）を発展させる案。節目�
 
 - **Google Analytics（GA4）導入**: 計測タグ（gtag.js）を埋め込み、ページビューやカスタムイベント（例: QR生成ボタンのクリック、短縮URLのアクセス）を計測してみる。実際にアクセスがある公開URLが必要なので、day6のReactフロントを公開した後や、URL短縮サービスを作る時に組み合わせると良さそう。SPAでのページ遷移計測やCookie同意まわりも合わせて学べる
 - **Sentry導入（エラー監視）**: フロント（React）とAPI（Go/Node.js）にSentry SDKを組み込み、本番で起きた例外をスタックトレース・発生環境・直前の操作（breadcrumbs）付きで収集・通知させる。GAが「ユーザーが何をしたか」の計測なのに対し、Sentryは「何が壊れたか」の検知という役割の違いを整理する。ソースマップのアップロード（ビルド後のminifyされたJSを元のコードに対応付ける）をGitHub Actionsに組み込む、リリース（コミット）ごとのエラー追跡、パフォーマンス監視（トレース）も合わせて試す。無料枠（Developerプラン）で足りるかも確認。day5でクラウドにデプロイした後、day6のReactフロントと組み合わせると良さそう
-- **OpenTelemetry + LGTMスタック（オブザーバビリティ）**: アプリにOpenTelemetry（OTel）のSDKを組み込み、ログ・メトリクス・トレースをベンダー非依存の形式で出力する。受け側はGrafanaのLGTMスタック（Loki=ログ、Grafana=可視化、Tempo=トレース、Mimir/Prometheus=メトリクス）で、`grafana/otel-lgtm`イメージを使えばDocker Compose一発で手元に立てられる。フロント→API→DBのように複数サービスをまたぐリクエストを1本のトレースで追えることを体験し、ログにtrace IDを載せてトレースからログへ飛ぶ流れも試す。OTel Collectorを間に挟めば、アプリ側のコードを変えずに送り先（LGTM・Elastic・Sentry・各クラウドの監視サービスなど）を差し替えられる点も確認する
+- ~~**OpenTelemetry + LGTMスタック（オブザーバビリティ）**: アプリにOpenTelemetry（OTel）のSDKを組み込み、ログ・メトリクス・トレースをベンダー非依存の形式で出力する。受け側はGrafanaのLGTMスタック（Loki=ログ、Grafana=可視化、Tempo=トレース、Mimir/Prometheus=メトリクス）で、`grafana/otel-lgtm`イメージを使えばDocker Compose一発で手元に立てられる。フロント→API→DBのように複数サービスをまたぐリクエストを1本のトレースで追えることを体験し、ログにtrace IDを載せてトレースからログへ飛ぶ流れも試す。OTel Collectorを間に挟めば、アプリ側のコードを変えずに送り先（LGTM・Elastic・Sentry・各クラウドの監視サービスなど）を差し替えられる点も確認する~~ → day10で実施（トレース・ログ・メトリクス・アラート。OTel Collectorは別日）
 - **Elastic Stack（比較対象）**: Elasticsearch + Kibana（+ Elastic APM / OTel経由の取り込み）で同じデータを可視化し、LGTMと比較する。Elasticは全文検索インデックスでログを自由に検索・集計できるのが強みでリソースを多く使い、Lokiはラベルだけをインデックスして軽く安くする設計、という思想の違いを整理する。ElasticsearchはメモリをGB単位で使うので、手元のマシンで動くか・無料で使える範囲（ライセンス）も確認してから
 - **監視ツールの比較・整理**: Sentry（エラー監視・SaaS）、LGTM（OSSでセルフホスト、Grafana Cloudの無料枠もあり）、Elastic、クラウド標準（AWS CloudWatch / X-Ray、GCP Cloud Logging / Cloud Trace）の役割の重なりと違いを表にまとめる。day5でFargate / Cloud Runにデプロイしたアプリのログ・メトリクスがクラウド標準の監視にどう出ているかを最初に見ておくと、「何が足りないから入れるのか」を比較しやすい。いきなり全部を入れず、OTelで計測を1回書いて送り先を切り替えながら比べるのが効率的
 - ~~**Linuxのログの基礎**: 監視ツールに送る前の「ログが元々どこにどう出ているか」を押さえる。`/var/log`配下（`syslog`/`messages`、`auth.log`、nginxの`access.log`/`error.log`）、systemdの`journalctl`（`-u <サービス>`・`-f`・`--since`・`-p err`での絞り込み）、カーネルの`dmesg`、`tail -f`・`less`・`grep`・`awk`での調査、`logrotate`によるローテーションと保持期間。アプリ側では標準出力/標準エラー（stdout/stderr）の使い分け、ログレベル、構造化ログ（JSON）にする理由（LokiやElasticで検索・集計しやすくなる）。コンテナでは「ファイルではなくstdoutに出す」のが基本で、`docker logs`がそれを拾う仕組み（ロギングドライバ）、Fargate/Cloud Runでは同じstdoutがCloudWatch Logs/Cloud Loggingに流れることをつなげて理解する。day3のEC2/GCE（nginx）、day4のコンテナ（graceful shutdownのログ）が題材に使える。上記の監視ツールより先にやると、ツールが裏で何を集めているかが分かりやすい~~ → day9で実施（logrotate・`dmesg`・journald・stdout/stderr・構造化ログ。day3のEC2/GCEの代わりにsystemd入りのコンテナ、題材はday6）
@@ -117,3 +122,7 @@ day1の進捗トラッカー（localStorage版）を発展させる案。節目�
 
 - ~~**E2Eテスト**: Playwright（比較対象としてCypress）で、ブラウザを実際に動かしてフロント→API→DBまで通しで確認する。Docker Composeで環境をまるごと立ててテストし、GitHub ActionsのCIにも組み込む。失敗時のスクリーンショット・動画・トレースをCIの成果物（artifact）として残す、不安定なテスト（flaky test）の原因と対策（固定の`sleep`ではなく要素の出現を待つ）、ユニット/結合/E2Eのテストピラミッドでの役割分担も整理する。day6のReactフロントができた後が題材として自然~~ → day8で実施（Playwright + CI）
 - **GitHub Actions以外のCIツール**: GitLab CI/CD、CircleCI、クラウド標準（GCP Cloud Build、AWS CodeBuild/CodePipeline）、セルフホストの定番Jenkinsなどで、day4と同じパイプライン（lint/test → build → レジストリへpush）を組んで比較する。設定ファイルの書き方、実行環境（ホスト型ランナー/セルフホストランナー）、キャッシュ、シークレット管理、クラウドへの認証（GitHub ActionsのOIDC連携との比較）、料金・無料枠の違いを表にまとめる
+
+ドキュメントサイトの案。
+
+- **Docusaurus**: Markdown（MDX）からドキュメントサイトを生成するReact製の静的サイトジェネレーター。各dayの `README.md` をまとめて閲覧できるサイトにする題材が手頃で、サイドバー・バージョン管理・全文検索・ブログ機能を試し、GitHub Actionsでビルドして GitHub Pages / Cloudflare Pages などに公開するところまでやる。比較対象として MkDocs（Material for MkDocs）・VitePress・Astro Starlight も候補
