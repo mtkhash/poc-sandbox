@@ -41,3 +41,37 @@ groups:
               expression: B
               conditions:
                 - evaluator: { type: gt, params: [0.05] }
+      # 上のルールはapi自身が送るメトリクスで計算するので、apiが落ちると何も届かず NoData（= OK）になり、鳴らない
+      # （ステップ6のパターン3で確認）。手前のnginxのトレースからTempoが作る span-metrics で、web側からも見張る。
+      # nginxのspanは、apiに届かなかった502も含めて、5xxで ERROR になる（4xxは UNSET）
+      - uid: day6-web-error-ratio
+        title: "web: エラーの割合が5%超（span-metrics）"
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "webのエラーの割合が{{ humanizePercentage $values.B.Value }}（直近1分）"
+        labels:
+          service: web
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum(rate(traces_spanmetrics_calls_total{service="web", status_code="STATUS_CODE_ERROR"}[1m]))
+                / sum(rate(traces_spanmetrics_calls_total{service="web"}[1m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [0.05] }

@@ -12,7 +12,7 @@ day9で残った「apiが止まった時の502を、IDで追えない」問題�
 
 ## ステータス
 
-進行中: ステップ5（メトリクス）まで完了（2026-10-03）。ステップ6〜8は未着手。
+進行中: ステップ6（壊して調べる）まで完了（2026-10-08）。ステップ7・8は未着手。
 
 ## 先に結論
 
@@ -21,6 +21,8 @@ day9で残った「apiが止まった時の502を、IDで追えない」問題�
 - **ログにtrace_idを付けると、トレースとログを行き来できる**
 - **メトリクスのラベルに、外から送られてくる値を入れてはいけない**。値の種類の数だけデータが増える
 - **アラートは、障害から鳴るまで約1分半かかる**
+- **apiが自分で送るメトリクスだけで見張ると、api自体が落ちた時に鳴らない**。手前のnginx側の数字でも見張る
+- **障害を調べるのは、`jq` よりGrafanaの方がずっと楽**。ただし、api停止時の502の原因だけは、どちらでもnginxのエラーログを見るしかない
 
 ## 用語メモ
 
@@ -250,16 +252,116 @@ count by (server_address) (http_server_request_duration_seconds_count)
 - `WithServerName("api:8080")`（[main.go](../day6/api/main.go)）で固定した
 - ルートを `/{code}` のような決まった名前にするのも同じ理由。実際のコードを入れると、短縮URLの数だけ時系列が増える
 
+## ステップ6: 壊して調べる（2026-10-08）
+
+day9と同じ3通りの壊し方で障害を起こし、Grafanaで調べた。最後に、day9の `jq` でも調べて比べた。
+
+**準備**: 別のターミナルで負荷を流し続け、Grafanaでダッシュボード「day6 URL短縮: RED」を開いておく。パターンごとに、戻したら `docker compose ps` で全部が `healthy` になるのを待ってから次に進む。
+
+```bash
+while true; do curl -s -o /dev/null localhost:8080/api/links; curl -s -o /dev/null localhost:8080/zzzzzz; sleep 0.5; done
+```
+
+アラートの状態が変わった時刻は、Alerting → Alert rules → ルール名 → **History** タブで見る（ダッシュボードのグラフには出ない）。ターミナルで見る場合:
+
+```bash
+curl -s "localhost:3000/api/v1/rules/history?ruleUID=day6-5xx-ratio&from=$(( $(date +%s) - 7200 ))&to=$(date +%s)" \
+  | jq -r '.data.values as $v | range(0; ($v[0]|length)) | "\($v[0][.] / 1000000 | localtime | strftime("%H:%M:%S"))  \($v[2][.]) → \($v[3][.])"' | sort
+```
+
+（`Alerting` がFiringのこと。webのルールは `ruleUID=day6-web-error-ratio`）
+
+### 6-1. DBを止める（`docker compose stop db`）
+
+| 時刻 | 出来事 | 5xxの割合 | アラート |
+|---|---|---|---|
+| 00:16:00ごろ | DBを止める | | |
+| 00:16:20 | | 28% | Pending |
+| 00:17:20 | | 100% | Firing |
+| 00:19:00ごろ | DBを戻す | | |
+| 00:19:20〜40 | | 66% → 26% | Firing |
+| 00:20:00 | | 0% | Normal |
+
+500のトレース（Explore → Tempo、TraceQL `{ status = error }`）:
+
+```text
+web  GET /api/          ERROR  18ms
+api    GET /api/links   ERROR  17ms
+api      pool.acquire   ERROR  17ms
+api        connect      ERROR  17ms   lookup db ... no such host
+```
+
+- プールの接続は切れているので、新しくつなぎに行き（`connect`）、名前が引けずに**すぐ（17ms）**失敗した。SQLのspanはそもそもできない
+- `connect` のspanに、エラーの文言（`exception.message`）が付いている。**このパターンは、トレースだけで原因まで分かる**
+- 負荷の `/zzzzzz` も、コードを引くのにDBが要るので、404ではなく500になる。そのため割合は100%になる
+
+### 6-2. DBを固まらせる（`docker compose pause db`）
+
+| 時刻 | 出来事 | 5xxの割合 | 件数/秒 | アラート |
+|---|---|---|---|---|
+| 00:26:30ごろ | pause | 0% | 3.5 | |
+| 00:27:20 | | 11% | ↓ | Pending |
+| 00:28:20 | | 100% | 0.2 | Firing |
+| 00:28:45ごろ | unpause | | | |
+| 00:29:20 | | 4% | ↑ | Normal |
+
+```text
+web  GET /api/          ERROR  5009ms
+api    GET /api/links   ERROR  5009ms
+api      pool.acquire   ERROR  5003ms    context deadline exceeded
+api        connect      （エラーなし） 109093ms  ← 親より長い
+```
+
+- 待っていたのは**接続を手に入れるところ**（`pool.acquire`）で、SQLまで届いていない。day9では「5秒かかった」までしか分からなかった
+- apiのタイムアウト（5秒）で、リクエストは諦める。それでも `connect` は裏でつなぎ続け、unpauseされてから終わった
+- **DBを止めた時より鳴るのが遅い**。負荷のループは1件ずつ順に送るので、1件が5秒待つと、件数が3.5件/秒 → 0.2件/秒に落ちる。500が少しずつしか増えず、割合がなかなか5%を超えない
+- **予想が外れた: 接続プール（上限8本）は張り付かなかった**（使用中は0〜1本）。同時に来るリクエストが常に1件だから。負荷をかける側がサーバーと一緒に遅くなると、本当の混み具合は見えない（実際の利用者は、前の人の返事を待たない）
+
+### 6-3. apiを止める（`docker compose stop api`）
+
+- **apiの5xxのアラートは鳴らなかった**（`Normal (NoData)` のまま）。5xxの割合はapiが自分で数えて送る件数から計算するので、apiが止まると何も届かない。ステップ5で「リクエストがない時は鳴らさない」ために付けた `noDataState: OK` が、「apiが死んでいる時」も静かにした
+- 一方、nginxのトレースから作るspan-metricsでは、webのERRORの割合が100%になっていた
+- そこで、[otel/grafana/alerting.yaml](../day6/otel/grafana/alerting.yaml) に2つ目のルール「web: エラーの割合が5%超（span-metrics）」を足した。apiを止めると、**00:39:30にPending、00:40:30にFiring**になった（apiのルールは変化なし）
+- `noDataState` を `Alerting` にする方法は使わなかった。apiの起動直後（まだリクエストが1件もない間）にも鳴ってしまうため
+- トレースは、webのspan1本だけ（ステップ3と同じ）。原因はnginxのエラーログにしかない
+- **思わぬ発見: 502ではなく504（60秒待ち）が2件あった**。nginxは `resolver ... valid=10s` でapiのIPを10秒覚えているので、止めた直後はもう存在しないIPに送り、返事がないまま既定のタイムアウト（60秒）まで待ったと考えられる（2件目の原因は追っていない）。apiが止まっても、すぐ502が返るとは限らない
+
+ルールのファイルを変えたら、Grafanaに読み直させるため `docker compose restart lgtm` する（作り直しではないので、データは消えない）。読み直しのAPIは、ログインなしのユーザーには権限がなかった。
+
+### 6-4. day9のやり方（`jq`）と比べる
+
+```bash
+docker compose logs --no-color --no-log-prefix api > api.log
+docker compose logs --no-color --no-log-prefix web | grep '^{' > web.log
+jq -r 'select(.level=="ERROR" and .msg!="request") | .err' api.log | sort | uniq -c
+jq -r .status web.log | sort | uniq -c
+```
+
+jqの結果が見にくかった理由:
+
+- エラーの文言に改行が入っていて、同じエラー（586件）が3行に割れた
+- 関係ないエラー（lgtmを再起動した間のOTelの送信失敗、DBを止めた瞬間の `FATAL` など）が混ざる
+- 件数は分かっても、いつ始まっていつ終わったかが分からない
+
+| | day9（ログ + jq） | day10（Grafana） |
+|---|---|---|
+| 原因の文言 | 分かるが、改行で割れ、関係ないエラーと混ざる | 分かる（トレースのspanにも付く） |
+| どこで待ったか | 分からない | 分かる（`pool.acquire`） |
+| いつ始まり、いつ戻ったか | 時刻を目で追う | グラフとアラートの履歴で一目 |
+| apiが落ちた時の原因 | nginxのエラーログだけ | 同じ（トレースは「届いていない」まで） |
+| 気づけるか | 人が見に行く必要がある | アラート（ただし、apiのメトリクスだけでは鳴らなかった） |
+| 準備のコスト | なし | lgtm（約850MiB）、依存12個、イメージ+9MB |
+
 ## 後片付け
 
 ```bash
+rm -f api.log web.log
 docker compose down     # lgtmも消える（DBのデータは残る）
 unset COMPOSE_FILE
 ```
 
 ## この先（未着手）
 
-6. **壊して調べる**: day9と同じ3通り（DB停止・DBが固まる・api停止）を起こし、day9の `jq` での調査とGrafanaでの調査を比べる
 7. **OTel Collector**: アプリとLGTMの間にCollectorを挟み、アプリを変えずに送り先を変えられるかを確かめる。nginxのログをLokiに入れる方法もここで試す
 8. **まとめ**
 
