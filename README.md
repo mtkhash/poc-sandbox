@@ -117,3 +117,7 @@ day1の進捗トラッカー（localStorage版）を発展させる案。節目�
 
 - ~~**E2Eテスト**: Playwright（比較対象としてCypress）で、ブラウザを実際に動かしてフロント→API→DBまで通しで確認する。Docker Composeで環境をまるごと立ててテストし、GitHub ActionsのCIにも組み込む。失敗時のスクリーンショット・動画・トレースをCIの成果物（artifact）として残す、不安定なテスト（flaky test）の原因と対策（固定の`sleep`ではなく要素の出現を待つ）、ユニット/結合/E2Eのテストピラミッドでの役割分担も整理する。day6のReactフロントができた後が題材として自然~~ → day8で実施（Playwright + CI）
 - **GitHub Actions以外のCIツール**: GitLab CI/CD、CircleCI、クラウド標準（GCP Cloud Build、AWS CodeBuild/CodePipeline）、セルフホストの定番Jenkinsなどで、day4と同じパイプライン（lint/test → build → レジストリへpush）を組んで比較する。設定ファイルの書き方、実行環境（ホスト型ランナー/セルフホストランナー）、キャッシュ、シークレット管理、クラウドへの認証（GitHub ActionsのOIDC連携との比較）、料金・無料枠の違いを表にまとめる
+
+ドキュメントサイトの案。
+
+- **Docusaurus**: Markdown（MDX）からドキュメントサイトを生成するReact製の静的サイトジェネレーター。各dayの `README.md` をまとめて閲覧できるサイトにする題材が手頃で、サイドバー・バージョン管理・全文検索・ブログ機能を試し、GitHub Actionsでビルドして GitHub Pages / Cloudflare Pages などに公開するところまでやる。比較対象として MkDocs（Material for MkDocs）・VitePress・Astro Starlight も候補
