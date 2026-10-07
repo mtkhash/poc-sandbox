@@ -5,11 +5,11 @@ on:
   push:
     branches: [main]
     paths:
-      - "day6/**"
+      - "day006/**"
       - ".github/workflows/day6-url-shortener.yml"
   pull_request:
     paths:
-      - "day6/**"
+      - "day006/**"
       - ".github/workflows/day6-url-shortener.yml"
   workflow_dispatch:
 
@@ -32,7 +32,7 @@ jobs:
       contents: read
     defaults:
       run:
-        working-directory: day6/api
+        working-directory: day006/api
     # ジョブの間だけ動く付随コンテナ。compose.yaml の db と同じイメージ・設定にそろえる
     services:
       db:
@@ -59,8 +59,8 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: day6/api/go.mod
-          cache-dependency-path: day6/api/go.sum
+          go-version-file: day006/api/go.mod
+          cache-dependency-path: day006/api/go.sum
 
       # servicesはチェックアウト前に起動するので db/migrations/ をマウントできない。ランナーにあるpsqlで名前順に流す
       # （シェルのglobは名前順に展開される。initdb.d と同じ順序）
@@ -76,7 +76,7 @@ jobs:
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.13
-          working-directory: day6/api
+          working-directory: day006/api
 
       # TEST_DATABASE_URL があるので TestPostgresStore もスキップされずに走る
       - name: go test
@@ -93,7 +93,7 @@ jobs:
       contents: read
     defaults:
       run:
-        working-directory: day6/web
+        working-directory: day006/web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,7 +104,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: day6/web/package-lock.json
+          cache-dependency-path: day006/web/package-lock.json
 
       - run: npm ci
       # 既知の脆弱性がある依存を検出する。highとcriticalだけで失敗させる（lowやmoderateは表示のみ）
@@ -134,7 +134,7 @@ jobs:
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: day6/${{ matrix.app }}
+          context: day006/${{ matrix.app }}
           push: false
           # ランナーのDockerに読み込む（後でイメージスキャンに使う）
           load: true

@@ -3,31 +3,31 @@
 2026-09-21〜2026-12-30の期間、筋トレ的にアプリ開発を続けるプロジェクト集。
 
 - 何を作るかは都度対話で決める（自動生成はしない）
-- 1つの取り組みごとに `day{n}/` フォルダを作成する
+- 1つの取り組みごとに `day{n}/` フォルダを作成する（n は3桁のゼロ埋め: `day001/`, `day013/` …。ファイル一覧で番号順に並ぶように）
 - 各 `day{n}/` は独立したアプリ/実験として進める
 
 ## 進め方
 
-1. `dayN/` フォルダを作成
+1. `dayNNN/` フォルダを作成（例: day13 なら `day013/`）
 2. そのフォルダでClaude Codeを起動して対話しながら進める
-3. 完了・中断に関わらず記録を残す（詳細は各 `dayN/README.md` に書く）
+3. 完了・中断に関わらず記録を残す（詳細は各 `dayNNN/README.md` に書く）
 
 ## Log
 
 | Day | 内容 | ステータス |
 |-----|------|-----------|
-| [day1](day1/README.md) | 101projects 進捗トラッカー | 完了 |
-| [day2](day2/README.md) | 天気アプリ（外部API連携） | 完了 |
-| [day3](day3/README.md) | ミニファイルアップローダー（EC2 + nginx + S3） | 完了 |
-| [day4](day4/README.md) | QRコード生成API（Docker基礎 + Go版 + GitHub Actions） | 完了 |
-| [day5](day5/README.md) | コンテナのクラウド実行（ECS Fargate / Cloud Run）+ Terraform | 完了 |
-| [day6](day6/README.md) | URL短縮サービス（React + Go API + PostgreSQL / Docker Compose） | 完了 |
-| [day7](day7/README.md) | セキュリティ・依存関係の管理 + day6のCI（govulncheck / Trivy / Dependabot / Actionsのハードニング） | 完了 |
-| [day8](day8/README.md) | E2Eテスト（Playwright + CI） | 完了 |
-| [day9](day9/README.md) | Linuxのログの基礎（journald・/var/log・logrotate → コンテナ → day6の構造化ログ） | 完了 |
-| [day10](day10/README.md) | OpenTelemetry + LGTMスタック（day6のトレース・ログ・メトリクス、ダッシュボードとアラート） | 完了（Collectorは別日） |
-| [day11](day11/README.md) | cron / バッチ処理（day6の期限切れリンクを定期削除する） | 進行中 |
-| [day12](day12/README.md) | Sentry（エラー監視） | 未着手 |
+| [day1](day001/README.md) | 101projects 進捗トラッカー | 完了 |
+| [day2](day002/README.md) | 天気アプリ（外部API連携） | 完了 |
+| [day3](day003/README.md) | ミニファイルアップローダー（EC2 + nginx + S3） | 完了 |
+| [day4](day004/README.md) | QRコード生成API（Docker基礎 + Go版 + GitHub Actions） | 完了 |
+| [day5](day005/README.md) | コンテナのクラウド実行（ECS Fargate / Cloud Run）+ Terraform | 完了 |
+| [day6](day006/README.md) | URL短縮サービス（React + Go API + PostgreSQL / Docker Compose） | 完了 |
+| [day7](day007/README.md) | セキュリティ・依存関係の管理 + day6のCI（govulncheck / Trivy / Dependabot / Actionsのハードニング） | 完了 |
+| [day8](day008/README.md) | E2Eテスト（Playwright + CI） | 完了 |
+| [day9](day009/README.md) | Linuxのログの基礎（journald・/var/log・logrotate → コンテナ → day6の構造化ログ） | 完了 |
+| [day10](day010/README.md) | OpenTelemetry + LGTMスタック（day6のトレース・ログ・メトリクス、ダッシュボードとアラート） | 完了（Collectorは別日） |
+| [day11](day011/README.md) | cron / バッチ処理（day6の期限切れリンクを定期削除する） | 進行中 |
+| [day12](day012/README.md) | Sentry（エラー監視） | 未着手 |
 
 ## 今後のアイデアメモ
 
