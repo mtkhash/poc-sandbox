@@ -1,0 +1,67 @@
+# docker compose up --build で db → api → web の順に起動し、http://localhost:8080 で開く
+
+# プロジェクト名を固定する（既定はフォルダ名）。フォルダを day006 に改名しても、
+# ネットワーク（day6_default）・ボリューム（day6_db-data）・コンテナ名は今まで通り
+name: day6
+
+# 3サービス共通のログ設定。Dockerの既定（json-file）はローテーションしないので、
+# 長く動かすと /var/lib/docker/containers/<ID>/<ID>-json.log が際限なく大きくなる。
+# 10MBで切り替え、3世代（最大30MB）だけ残す
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:18-alpine
+    logging: *logging
+    environment:
+      # ローカル学習用の固定値。本番ではシークレット管理（day5ならSecrets Manager / Secret Manager）に置く
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: shortener
+    volumes:
+      # PostgreSQL 18からデータの置き場所が /var/lib/postgresql/18/docker に変わったので、親ディレクトリにマウントする
+      # （17以前の例にある /var/lib/postgresql/data にマウントすると、データがボリュームに入らない）
+      - db-data:/var/lib/postgresql
+      # 空のボリュームの初回起動時だけ、ここのSQLが名前順に流れる。既存のボリュームには流れないので、
+      # 新しいファイルを足したら手で流す（day006/README.md の「スキーマの変更」）
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    ports:
+      # ホストから go run / go test でつなぐ用。127.0.0.1に限定してLANには公開しない
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      # -h 127.0.0.1 でTCP経由で確認する。初回起動時、migrations/ のSQLを流している間の一時サーバーは
+      # Unixソケットでしか待ち受けないので、-h なしだと準備完了前に「ready」と判定されてしまう
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "shortener"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build: ./api
+    logging: *logging
+    environment:
+      # ホスト名の db は、Composeが作るネットワーク内でサービス名がそのままDNS名になる
+      DATABASE_URL: postgres://app:app@db:5432/shortener
+    ports:
+      # 外からの入口はwebだけ。これはViteの開発サーバー（npm run dev）から直接つなぐ用で、127.0.0.1に限定する
+      - "127.0.0.1:8081:8080"
+    depends_on:
+      db:
+        # コンテナが「起動した」ではなく、healthcheckが通る（接続を受け付けられる）まで待つ
+        condition: service_healthy
+
+  web:
+    build: ./web
+    logging: *logging
+    ports:
+      - "8080:80"
+    depends_on:
+      # nginxはリクエスト時に api を名前解決する（nginx.confのresolver）ので必須ではないが、起動順を揃えておく
+      - api
+
+volumes:
+  db-data:

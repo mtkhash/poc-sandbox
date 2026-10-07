@@ -24,8 +24,8 @@ updates:
 
   - package-ecosystem: gomod
     directories:
-      - /day4/app-go
-      - /day6/api
+      - /day004/app-go
+      - /day006/api
     schedule:
       interval: weekly
       day: monday
@@ -41,10 +41,10 @@ updates:
   # （脆弱性が見つかった時のセキュリティアップデートは、この設定に関係なく全ディレクトリに来る）
   - package-ecosystem: npm
     directories:
-      - /day6/web
-      - /day4/app
+      - /day006/web
+      - /day004/app
       # Playwright（@playwright/test）。更新PRにはday8-e2eのCIが走る
-      - /day8/e2e
+      - /day008/e2e
     schedule:
       interval: weekly
       day: monday
@@ -64,10 +64,10 @@ updates:
   # DockerfileのFROM（node:24-alpine・golang:1.27-alpine・nginx:1.30-alpineなど）
   - package-ecosystem: docker
     directories:
-      - /day4/app
-      - /day4/app-go
-      - /day6/api
-      - /day6/web
+      - /day004/app
+      - /day004/app-go
+      - /day006/api
+      - /day006/web
     schedule:
       interval: weekly
       day: monday
