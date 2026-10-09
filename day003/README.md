@@ -338,9 +338,11 @@ gcloud compute ssh day3-file-uploader-gcp --zone=asia-northeast1-a
 
 # Debian 12の場合
 sudo apt-get update
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt-get install -y nodejs nginx
 ```
+
+Node.jsは22以上が必要（`@google-cloud/storage` 8系の要件）。動作確認した時（2026-09）は20だったが、2026-10に脆弱性の修正でstorageを7系から8系に上げたため、当時のLTSの24にした。
 
 `gcloud compute ssh`は初回実行時にSSH鍵を自動生成してメタデータに登録してくれるため、AWSのようにキーペアを事前に手動作成する必要はない。ユーザー名も自動決定されるので、接続後に`whoami`で確認しておく（後述のsystemdユニットで使う）。
 
