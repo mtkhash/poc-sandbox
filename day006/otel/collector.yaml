@@ -1,0 +1,155 @@
+# day10 ステップ7: api・web と lgtm の間に挟む OpenTelemetry Collector の設定。
+# アプリは collector に送るだけで、どこへ転送するかはこのファイルだけで決める。
+#
+# Collectorは receivers（受け口）→ processors（加工）→ exporters（送り先）を、
+# service.pipelines でシグナル（traces / metrics / logs）ごとにつなぐ。
+# 定義しただけで pipelines に入れていない部品は使われない。
+
+receivers:
+  otlp:
+    protocols:
+      # 既定は localhost のみで待ち受けるので、コンテナの外（api・web）から届くように 0.0.0.0 にする
+      grpc:
+        endpoint: 0.0.0.0:4317 # nginx（ngx_otel_module は gRPC だけ）
+      http:
+        endpoint: 0.0.0.0:4318 # api
+
+  # nginx のアクセスログ・エラーログ（ステップ7-3）。nginx は syslog（RFC 3164 形式、UDP）で送ってくる。
+  # 受け取った行は、appname（nginx の tag）・message などの属性に分けられる。
+  # その後の operators で、OTel のログとして扱いやすい形（本文・trace_id・重大度・サービス名）に整える
+  syslog:
+    udp:
+      listen_address: 0.0.0.0:54526
+    protocol: rfc3164
+    operators:
+      # Loki では service_name のラベルになる。apiのログ（service_name="api"）と並べて引けるようにする
+      - type: add
+        field: resource["service.name"]
+        value: web
+      - type: move
+        from: attributes.message
+        to: body
+      # アクセスログ: 本文のJSONを属性に展開し、trace_id・span_id を OTel のログの trace_id・span_id にする
+      # （Grafana で、ログからトレースに飛べるようになる）。静的ファイルはトレースしないので trace_id が空
+      - type: json_parser
+        if: attributes.appname == "nginx_access"
+        parse_from: body
+        parse_to: attributes
+        # 何もしないと 502 も重大度が未設定（Lokiでは info 扱い）になるので、ステータスコードから決める
+        severity:
+          parse_from: attributes.status
+          # 既定では重大度の文字列に元の値（"502"）が入り、Lokiの detected_level も 502 になるので、"ERROR" などで上書きする
+          overwrite_text: true
+          mapping:
+            error: 5xx
+            warn: 4xx
+            info: [2xx, 3xx]
+      - type: trace_parser
+        if: attributes.appname == "nginx_access" and attributes.trace_id != ""
+        trace_id:
+          parse_from: attributes.trace_id
+        span_id:
+          parse_from: attributes.span_id
+      # エラーログ: "2026/10/08 07:00:00 [error] 29#29: *1 ..." の [error] を重大度にする
+      - type: regex_parser
+        if: attributes.appname == "nginx_error"
+        parse_from: body
+        regex: '^\S+ \S+ \[(?P<level>\w+)\]'
+        severity:
+          parse_from: attributes.level
+          mapping:
+            # nginx の crit・alert・emerg は OTel では FATAL 相当
+            fatal: [crit, alert, emerg]
+
+processors:
+  # メモリを使いすぎそうになったら、受け取りを断って（送り元にエラーを返して）Collectorが落ちるのを防ぐ。
+  # 公式のおすすめでは pipelines の先頭に置く
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+    spike_limit_mib: 50
+  # トレースの間引き（ステップ7-4）。tail は「トレースが出そろってから、残すかを決める」方式。
+  # 最初のspanが届いてから decision_wait の間、同じ trace_id のspanをメモリにためてから、policies を順に見る。
+  # どれか1つに当てはまれば残す。アプリ側で決める head 方式（SDKのサンプラー）と違い、「エラーだったか」「遅かったか」で選べる。
+  # 1つのトレースのspanが全部同じCollectorに届く必要がある（Collectorを複数台にするなら、trace_id で振り分ける前段が要る）
+  tail_sampling:
+    decision_wait: 5s
+    policies:
+      - name: errors
+        type: status_code
+        status_code: { status_codes: [ERROR] }
+      - name: slow
+        type: latency
+        latency: { threshold_ms: 1000 }
+      - name: others-10pct
+        type: probabilistic
+        probabilistic: { sampling_percentage: 10 }
+  # まとめて送る。apiのSDKでもまとめているが、nginxなど複数の送り元の分をここでもう一度まとめる
+  batch: {}
+
+exporters:
+  # lgtm の中にも Collector が入っていて、OTLP を受けて Tempo・Loki・Prometheus に振り分けている。
+  # つまり経路は api/web → この collector → lgtm の中の Collector → 各バックエンド
+  otlp_http/lgtm:
+    endpoint: http://lgtm:4318
+  # Jaeger（ステップ7-2）。トレースだけを受ける。Composeのネットワーク内なので TLS なしで送る
+  otlp_grpc/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+  # 届いたデータを Collector 自身のログ（stdout）に出す。basic は件数だけ、detailed は中身まで
+  debug:
+    verbosity: basic
+
+# connector は、あるパイプラインの出口と別のパイプラインの入口を兼ねる部品（ステップ7-4）。
+# spanmetrics は、通ったspanから件数・エラー数・かかった時間のメトリクスを作る。Tempo（lgtmの中）も同じものを作るが、
+# Tempoに届くのは tail_sampling で間引いた後のspanなので、件数が減り、エラーの割合が実際より大きくなる。
+# そこで、間引く前のspanが通るパイプライン（traces/spanmetrics）の出口に置き、metrics パイプラインに流す
+connectors:
+  spanmetrics:
+    # Prometheus では traces_span_metrics_calls_total などになる（Tempoの traces_spanmetrics_* と別の名前）
+    namespace: traces.span.metrics
+    # 既定の60秒だと壊して調べる時に反映が遅いので、apiのメトリクスと同じ10秒にする
+    metrics_flush_interval: 10s
+
+extensions:
+  # http://collector:13133/ で「動いているか」を返す
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  # Collector自身のメトリクス（受け取った・送った・送れなかった・間引いた件数など）を lgtm に送る（ステップ7-5）。
+  # パイプラインとは別の、Collector内蔵のOTel SDKが送るので、自分の otlp receiver を通らない
+  telemetry:
+    # lgtm の中の Collector も同じ Prometheus に service_name="otelcol-contrib" で送っているので、区別できる名前にする
+    resource:
+      service.name: collector
+    metrics:
+      level: normal
+      readers:
+        - periodic:
+            interval: 10000 # ミリ秒
+            exporter:
+              otlp:
+                protocol: http/protobuf
+                endpoint: http://lgtm:4318/v1/metrics
+  pipelines:
+    # 同じ receiver を複数のパイプラインに入れると、同じデータがそれぞれに流れる
+    traces/spanmetrics:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [spanmetrics]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, tail_sampling, batch]
+      # exporters を複数並べると、同じデータが全部に送られる（fan-out）
+      exporters: [otlp_http/lgtm, otlp_grpc/jaeger, debug]
+    metrics:
+      receivers: [otlp, spanmetrics]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/lgtm, debug]
+    logs:
+      receivers: [otlp, syslog]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/lgtm, debug]

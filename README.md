@@ -25,7 +25,7 @@
 | [day7](day007/README.md) | セキュリティ・依存関係の管理 + day6のCI（govulncheck / Trivy / Dependabot / Actionsのハードニング） | 完了 |
 | [day8](day008/README.md) | E2Eテスト（Playwright + CI） | 完了 |
 | [day9](day009/README.md) | Linuxのログの基礎（journald・/var/log・logrotate → コンテナ → day6の構造化ログ） | 完了 |
-| [day10](day010/README.md) | OpenTelemetry + LGTMスタック（day6のトレース・ログ・メトリクス、ダッシュボードとアラート） | 完了（Collectorは別日） |
+| [day10](day010/README.md) | OpenTelemetry + LGTMスタック（day6のトレース・ログ・メトリクス、ダッシュボードとアラート、OTel Collector） | 完了 |
 | [day11](day011/README.md) | cron / バッチ処理（day6の期限切れリンクを定期削除する） | 進行中 |
 | [day12](day012/README.md) | Sentry（エラー監視） | 未着手 |
 
@@ -59,7 +59,6 @@
 
 組み込み（SDK・エージェント・構築）まで毎回やらなくても、各ツールのGUI（Grafana / Kibana / Sentry / CloudWatch / Cloud Loggingなど）でログを検索・絞り込み、ダッシュボードやアラートを作る「使い方」だけを1日で触ってみるのも十分学習になる。デモ環境やサンプルデータ（`grafana/otel-lgtm`・Kibanaのサンプルデータ・Sentryのデモプロジェクト・各クラウドに既にあるday2〜day5のログ）を使えば準備も軽い。
 
-- **OTel Collector**: day10で別日に回した残り。Collectorを間に挟み、アプリ側のコードを変えずに送り先（LGTM・Elastic・Sentry・各クラウドの監視サービスなど）を差し替えられることを確認する
 - **Google Analytics（GA4）導入**: 計測タグ（gtag.js）を埋め込み、ページビューやカスタムイベント（例: QR生成ボタンのクリック、短縮URLのアクセス）を計測してみる。実際にアクセスがある公開URLが必要なので、day6のReactフロントを公開した後に組み合わせると良さそう。SPAでのページ遷移計測やCookie同意まわりも合わせて学べる
 - **Elastic Stack（比較対象）**: Elasticsearch + Kibana（+ Elastic APM / OTel経由の取り込み）で同じデータを可視化し、LGTMと比較する。Elasticは全文検索インデックスでログを自由に検索・集計できるのが強みでリソースを多く使い、Lokiはラベルだけをインデックスして軽く安くする設計、という思想の違いを整理する。ElasticsearchはメモリをGB単位で使うので、手元のマシンで動くか・無料で使える範囲（ライセンス）も確認してから
 - **監視ツールの比較・整理**: Sentry（エラー監視・SaaS）、LGTM（OSSでセルフホスト、Grafana Cloudの無料枠もあり）、Elastic、クラウド標準（AWS CloudWatch / X-Ray、GCP Cloud Logging / Cloud Trace）の役割の重なりと違いを表にまとめる。day5でFargate / Cloud Runにデプロイしたアプリのログ・メトリクスがクラウド標準の監視にどう出ているかを最初に見ておくと、「何が足りないから入れるのか」を比較しやすい。いきなり全部を入れず、OTelで計測を1回書いて送り先を切り替えながら比べるのが効率的

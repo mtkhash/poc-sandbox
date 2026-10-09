@@ -12,7 +12,7 @@ day9で残った「apiが止まった時の502を、IDで追えない」問題�
 
 ## ステータス
 
-完了（2026-10-08）。ステップ7（OTel Collector）は別日に回した。
+完了（2026-10-08）。ステップ7（OTel Collector）まで完了。
 
 ## 先に結論
 
@@ -23,6 +23,9 @@ day9で残った「apiが止まった時の502を、IDで追えない」問題�
 - **アラートは、障害から鳴るまで約1分半かかる**
 - **apiが自分で送るメトリクスだけで見張ると、api自体が落ちた時に鳴らない**。手前のnginx側の数字でも見張る
 - **障害を調べるのは、`jq` よりGrafanaの方がずっと楽**。ただし、api停止時の502の原因だけは、どちらでもnginxのエラーログを見るしかない
+- **Collectorを間に挟むと、送り先はCollectorの設定だけで変えられる**。apiは環境変数1つ、nginxは送り先を書いた1行を変えるだけで、あとはapi・webを作り直さずにJaegerを足したり、Jaegerだけに切り替えたりできた
+- **nginxのエラーログもLokiに入れられた**（syslog → Collector）。502の原因の行を、同じ時刻のアクセスログ（trace_id付き）と並べて見られる
+- **トレースを間引くと、トレースから作ったメトリクスがうそをつく**。本当は5.8%のエラーの割合が、Tempoのspan-metricsでは約47%になった。間引く前にCollectorで数えれば一致する
 
 ## 用語メモ
 
@@ -38,6 +41,11 @@ day9で残った「apiが止まった時の502を、IDで追えない」問題�
 | RED | Rate（件数）・Errors（エラーの割合）・Duration（かかった時間）。APIを見張る基本の3つ |
 | 時系列 | メトリクスの保存の単位。ラベルの値の組み合わせが1つ違えば、別の時系列になる |
 | Pending / Firing | アラートの状態。条件を満たすとPending（様子見）、それが続くとFiring（発報） |
+| OTel Collector | OTelのデータを受け取り、加工して、別の場所へ送る中継役のプログラム。アプリと送り先の間に置く |
+| receiver / processor / exporter | Collectorの部品。受け口 / 加工（まとめる・間引く・書き換える） / 送り先。パイプラインでこの順につなぐ |
+| connector | あるパイプラインの出口と、別のパイプラインの入口を兼ねる部品。例: トレースを受けてメトリクスを出す `spanmetrics` |
+| サンプリング（head / tail） | トレースを間引くこと。headは最初（アプリ側）に決め、tailはトレースが出そろってから「エラーか」「遅いか」を見て決める |
+| syslog | ログを別のプロセスに送る昔からの形式。nginxはこれでログをネットワーク越しに送れる |
 
 ## 全体像
 
@@ -45,14 +53,17 @@ day9で残った「apiが止まった時の502を、IDで追えない」問題�
 curl
  │
  ▼
-web（nginx）──OTLP──┐
- │ traceparent      │
- ▼                  ▼
-api（Go）───OTLP──▶ lgtm ─┬ Tempo（トレース）
- │                        ├ Loki（ログ）
- ▼                        ├ Prometheus（メトリクス）
-db                        └ Grafana（localhost:3000 で全部見る）
+web（nginx）──OTLP（トレース）・syslog（ログ）──┐
+ │ traceparent                                 │
+ ▼                                             ▼
+api（Go）──────────────OTLP─────────────▶ collector ─┬▶ lgtm ─┬ Tempo（トレース）
+ │                                                  │        ├ Loki（ログ）
+ ▼                                                  │        ├ Prometheus（メトリクス）
+db                                                  │        └ Grafana（localhost:3000 で全部見る）
+                                                    └▶ jaeger（トレースだけ。localhost:16686）
 ```
+
+collector はステップ7で足した。ステップ1〜6の間は、api・webは lgtm に直接送っていた。
 
 本体の [compose.yaml](../day006/compose.yaml) は変えず、[compose.otel.yaml](../day006/compose.otel.yaml) を重ねて起動する。重ねなければ、LGTMなしで今までどおり動く（day8のCIはこちら）。
 
@@ -64,6 +75,7 @@ cd day006
 export COMPOSE_FILE=compose.yaml:compose.otel.yaml
 docker compose up -d --build --wait   # 30秒ほど
 open http://localhost:3000            # Grafana（ログインなし）
+open http://localhost:16686           # Jaeger（ステップ7〜。ログインなし）
 ```
 
 `COMPOSE_FILE` を付けずに `docker compose up api` などを打つと、apiがOTelの設定なしで作り直され、トレースが黙って止まる。
@@ -352,6 +364,160 @@ jqの結果が見にくかった理由:
 | 気づけるか | 人が見に行く必要がある | アラート（ただし、apiのメトリクスだけでは鳴らなかった） |
 | 準備のコスト | なし | lgtm（約850MiB）、依存12個、イメージ+9MB |
 
+## ステップ7: OTel Collectorを間に挟む（2026-10-08）
+
+ステップ6までは、api・webが lgtm に直接送っていた。間に自前の **OTel Collector** を置き、次の4つを確かめた。
+
+- アプリを変えずに送り先を変えられるか
+- nginxのログをLokiに入れられるか
+- トレースを間引けるか
+- Collectorが落ちたらどうなるか
+
+変更: [otel/collector.yaml](../day006/otel/collector.yaml)（新規）、[compose.otel.yaml](../day006/compose.otel.yaml)、[web/nginx.conf](../day006/web/nginx.conf)、[web/otel-logs.conf](../day006/web/otel-logs.conf)（新規）、[otel/grafana/alerting.yaml](../day006/otel/grafana/alerting.yaml)、[otel/grafana/day6-red.json](../day006/otel/grafana/day6-red.json)
+
+使ったイメージ: `otel/opentelemetry-collector-contrib:0.162.0`、`jaegertracing/jaeger:2.22.0`
+
+Collectorの設定は、部品を定義してから、`service.pipelines` でシグナル（トレース・メトリクス・ログ）ごとにつなぐ。最終的な形:
+
+```text
+traces/spanmetrics: otlp ─▶ memory_limiter ─▶ spanmetrics（connector）─┐
+traces:             otlp ─▶ memory_limiter ─▶ tail_sampling ─▶ batch ─▶ lgtm・jaeger
+metrics:            otlp ・spanmetrics ◀──────────────────────────────┘ ─▶ batch ─▶ lgtm
+logs:               otlp ・syslog ─▶ memory_limiter ─▶ batch ─▶ lgtm
+```
+
+**Collectorの設定を変えた時**は `docker compose restart collector` だけで反映される（設定ファイルはマウントしているだけなので、作り直しは要らない）。
+
+### 7-1. 間に挟む
+
+- apiは、送り先の環境変数を `http://lgtm:4318` から `http://collector:4318` に変えるだけで済んだ
+- nginxは、送り先が [nginx.conf](../day006/web/nginx.conf) に直接書いてあり、しかもイメージに焼き込まれている。そのため **`collector:4317` に書き換えてビルドし直す必要があった**。以後は「最終的な送り先」ではなく、collectorに固定しておく
+- ホストに出していた4317・4318番は、lgtmからcollectorに移した
+- 経路は「api/web → 自前のcollector → lgtmの中のCollector → Tempoなど」になった。lgtmのイメージにも最初からCollectorが入っている
+- Collectorのイメージには、シェルも `wget` も入っていない。そのため、Composeの `healthcheck` が書けず、依存は「起動した」までしか待てない
+
+**見るところ**: Collectorのログ（`debug` exporter）に件数が出て、Grafanaではステップ6までと同じように、トレース・ログ・メトリクスが見える。
+
+### 7-2. 送り先を増やす・切り替える（Jaeger）
+
+**試す**
+
+1. [collector.yaml](../day006/otel/collector.yaml) のトレースの `exporters` に `otlp_grpc/jaeger` を足す（lgtmと両方に送る）
+2. 次に、`exporters: [otlp_grpc/jaeger, debug]`（Jaegerだけ）に変えて `docker compose restart collector`
+
+**見るところ**
+
+- 1では、同じtrace_idのトレースがTempoとJaeger（localhost:16686）の両方に入る
+- 2では、新しいトレースはJaegerにだけ入り、Tempoでは404になる。**api・webのコンテナは作り直していない**（`docker compose ps` の経過時間がそのまま）
+
+**分かったこと**
+
+- 送り先の切り替えは、Collectorの設定と再起動だけで済む。アプリ側（SDKの設定、nginxのイメージ）には触らない
+- **切り替える時は、シグナル同士のつながりに注意する**。トレースだけJaegerに移すと、ログは引き続きLokiに入るので、Grafanaでログからトレースに飛んでも見つからない
+- Jaeger v2は、それ自体がOTel Collectorをもとに作られていて、OTLPをそのまま受けられる
+- 最初はCollectorの定義（`depends_on`）も一緒に変えたので、Composeがapi・webまで作り直した。設定ファイルだけを変える時は `restart collector` にする
+- Collectorのログに「`otlphttp` は古い名前なので `otlp_http` を使って」という警告が出た（`otlp` も `otlp_grpc` に）。Collectorは毎月のように版が上がり、名前も変わる
+
+### 7-3. nginxのログをLokiに入れる
+
+nginxのOTelモジュールはトレースしか送れない。そこで、ログは **syslog（UDP）** でcollectorに送り、Collectorの `syslog` receiverでOTelのログに変換した。
+
+- [otel-logs.conf](../day006/web/otel-logs.conf) で `access_log` と `error_log` の送り先にsyslogを足し、compose.otel.yamlの時だけマウントする（nginx.confの `include /etc/nginx/server.d/*.conf;` で読み込む）
+- compose.yamlだけの時（day8のCI）はファイルがないので、今までどおり動く。ワイルドカードの `include` は、ファイルがなくてもエラーにならない
+- Collector側では、受け取った行を次のように整える（[collector.yaml](../day006/otel/collector.yaml) の `operators`）
+  - `service.name` を `web` にする（Lokiのラベル `service_name="web"`）
+  - アクセスログはJSONを展開し、`trace_id`・`span_id` をOTelのログの trace_id・span_id にする。重大度はステータスコードから決める（5xx → ERROR、4xx → WARN）
+  - エラーログは、行の中の `[error]` から重大度を取る
+
+**試す**: ステップ3と同じく、apiを止めて502を起こす（止めた直後は504になることがあるので、10秒以上待ってからcurlする）。
+
+```
+{service_name="web"}
+```
+
+**見るところ**
+
+```text
+nginx_access  ERROR  trace_id=efe49b2d…  {"time":"…07:06:10…","status":502,"upstream_status":"",…}
+nginx_error   ERROR  -                   2026/10/08 07:06:10 [error] 40#40: *9 api could not be resolved (3: Host not found), …
+```
+
+**分かったこと**
+
+- **day9からの課題が、半分埋まった**。502の原因の行（`api could not be resolved`）が、Grafanaで同じ時刻の502のアクセスログと並ぶ。アクセスログにはtrace_idがあるので、トレースにも飛べる。ただし、エラーログの行自体には、今でもtrace_idは付かない
+- 最初はLokiに何も入らなかった。原因は、nginx.confを変えたのに `--build` していなかったこと（nginx.confはイメージにCOPYしている）。`docker exec day6-web-1 nginx -T` で、実際に読み込まれている設定を見て気づいた
+- 重大度を `status` から決めるだけでは、重大度の文字列に「502」が入り、Lokiの `detected_level` も502になった。`overwrite_text: true` で `ERROR` に直した
+- `error_log` は、serverブロックに1つでも書くと、上（main）の設定を引き継がなくなる。そのため、stderr行きも書き直した
+- syslogの送り先は、nginxの起動時に1回だけ名前解決される。collectorを作り直してIPが変わったら、webも再起動が必要（UDPなので、送れなくてもエラーにならない）。ステップ5のapiの `resolver` の話と同じ
+
+### 7-4. トレースを間引く（tail sampling）
+
+`tail_sampling` で、エラーのトレース・1秒以上かかったトレースは全部残し、それ以外は10%だけ残すようにした。
+
+**予想**: webのアラート（ステップ6-3で足した）は、Tempoがトレースから作るspan-metricsで計算している。Tempoに届くのは間引いた後のトレースなので、エラーの割合が大きく出るはず。
+
+**試す**: 約70秒負荷を流し、途中で4秒だけDBを止めて500を混ぜる。その後、apiが自分で数えた件数（本当の値）と比べる。
+
+**見るところ**: 間引くだけの時
+
+| | 全体 | エラー | 割合 |
+|---|---|---|---|
+| apiのメトリクス（本当の値） | 529 | 32 | 6.0% |
+| Tempoのspan-metrics（間引いた後） | 83 | 32 | **38.6%** |
+
+もう1回（Collectorの `spanmetrics` connectorを足した後）:
+
+| | 全体 | エラー | 割合 |
+|---|---|---|---|
+| apiのメトリクス（本当の値） | 500 | 29 | 5.8% |
+| Collectorのspanmetrics（間引く前） | 500 | 29 | **5.8%** |
+| Tempoのspan-metrics（間引いた後） | 62 | 29 | **約47%** |
+
+**分かったこと**
+
+- **予想どおり、割合が6倍以上に膨らんだ**。エラーは全部残り、正常なものは10%に減るため。これでは、本当は1%程度でも5%のアラートが鳴ってしまう
+- 対策は、**間引く前に数える**こと。Collectorの `spanmetrics` connectorを、間引く前のパイプライン（`traces/spanmetrics`）の出口に置き、メトリクスのパイプラインに流した。本当の値と1件単位で一致した
+- webのアラートとダッシュボードのspan-metricsのパネルは、Collectorが作る `traces_span_metrics_*` に替えた。Tempo版との違いは次の3つ
+  - ラベルが `service` ではなく `service_name`
+  - かかった時間の単位がミリ秒
+  - `collector_instance_id` が付き、Collectorを再起動するたびに値が変わる（`sum` で合わせる）
+- tail samplingは、1つのトレースのspanが全部同じCollectorに届かないと正しく選べない。Collectorを複数台にするなら、trace_idで振り分ける前段（`loadbalancing` exporter）が要る
+- **集計の落とし穴（Prometheus）**: 最初は `increase(...[100s])` で数えたら、本当の5xxが約1件になった。窓の途中で新しくできた時系列（DBを止めて初めて出た500）の、最初の値を数えないため。「終わりの値 − 始めの値（なければ0）」で数え直した
+- **実験の落とし穴**: 途中でMacがスリープし、負荷のループとメトリクスの時刻がずれて、数字がめちゃくちゃになった。時間を使う実験の間は、スリープさせない（`caffeinate` でもふたを閉じると止まる）
+
+### 7-5. Collectorが落ちたら
+
+**試す**
+
+```bash
+docker compose stop collector
+# リクエストを送って応答時間を測る、apiのログを見る
+docker compose start collector
+```
+
+**見るところ**
+
+| | 応答時間の中央値 | 最大 |
+|---|---|---|
+| Collectorあり | 2.2ms | 30.8ms |
+| Collectorなし | 1.6ms | 3.0ms |
+
+- apiのログに `OpenTelemetryのエラー`（`lookup collector ... no such host`）が出る
+- 止めていた間のnginxのアクセスログは、Lokiに0件。戻した後のものは入る
+
+**分かったこと**
+
+- Collectorが落ちても、**リクエストは遅くならない**（ステップ2でlgtmを止めた時と同じ）。そのかわり、その間のデータは捨てられる。apiのSDKがためておける量にも上限がある
+- nginxのsyslogはUDPなので、送れなくても何も言わずに捨てる。`stop` → `start` ではcollectorのIPが変わらなかったので、nginxを再起動しなくても届いた
+- Collector自身のメトリクス（受け取った件数、送った件数、間引いた件数など）を、lgtmのPrometheusに送るようにした（`service.telemetry`）
+
+```
+sum by (exporter) (otelcol_exporter_sent_spans_total{service_name="collector"})
+sum by (policy, sampled) (otelcol_processor_tail_sampling_count_traces_sampled_total{service_name="collector"})
+```
+
+- lgtmの中のCollectorも、同じPrometheusに `service_name="otelcol-contrib"` で送っていて、区別がつかなかった。そこで、自前の方は `service.name: collector` にした
+
 ## 後片付け
 
 ```bash
@@ -375,18 +541,19 @@ unset COMPOSE_FILE
 
 ### 残ったこと
 
-- **api停止時の502の原因**は、トレースを入れても分からなかった。nginxのエラーログを時刻で探すしかない（day9からの課題のまま）
+- **api停止時の502の原因**は、トレースを入れても分からなかった。ステップ7で、nginxのエラーログをLokiに入れて同じ時刻のアクセスログと並べられるようにはなったが、エラーログの行にはtrace_idが付かないので、つなぐのは時刻頼み
 - **見張り方の穴**: 自分の調子を自分で報告させる見張り（apiのメトリクス）は、本人が落ちると黙る。手前（nginx、本番ならロードバランサーや外からの死活監視）でも見張る必要がある
-- **コスト**: lgtmだけで約850MiB、apiの直接の依存が1つ → 12個、イメージが10.5MB → 19.5MB。依存が増えた分、脆弱性の対応（day7）も増えた
+- **コスト**: lgtmだけで約850MiB、apiの直接の依存が1つ → 12個、イメージが10.5MB → 19.5MB。依存が増えた分、脆弱性の対応（day7）も増えた。ステップ7でcollectorとjaegerのコンテナも増えた
+- **Collectorの設定は、それ自体が1つのプログラム**。部品の名前が版ごとに変わり、間引くとメトリクスがずれるなど、気を付けることが多い。送り先を差し替えやすくなる代わりに、見張る対象が1つ増える
 
 ### 今回やらなかったこと
 
-- **OTel Collector（ステップ7）**: アプリとLGTMの間にCollectorを挟み、アプリを変えずに送り先を変えられるかを確かめる。nginxのログをLokiに入れる、トレースを間引く（サンプリング）もここで試す → 別日
 - **並列の負荷**: 負荷のループが1本だけだったので、DBが固まった時に接続プールが張り付く様子は見られなかった
 - **通知**: アラートは状態を見るだけで、通知先（メール・Slackなど）は設定していない
-- **クラウドに持っていく**: day5のCloud Run / Fargateで、送り先をCloud Trace / X-Rayに変えるだけで済むか
+- **クラウドに持っていく**: day5のCloud Run / Fargateで、Collectorの送り先をCloud Trace / X-Rayに変えるだけで済むか（ステップ7で、アプリ側は変えなくてよいことは確かめた）
+- **Collectorの冗長化**: 複数台にした時の、trace_idでの振り分け（`loadbalancing` exporter）
 
 ## メモ
 
 - `grafana/otel-lgtm` は学習・開発用で、本番向けではない（データの保存や冗長化はない）
-- イメージは `grafana/otel-lgtm:0.34.0` に固定（`latest` だと中のバージョンが知らないうちに変わる）
+- イメージは `grafana/otel-lgtm:0.34.0`・`otel/opentelemetry-collector-contrib:0.162.0`・`jaegertracing/jaeger:2.22.0` に固定（`latest` だと中のバージョンが知らないうちに変わる）

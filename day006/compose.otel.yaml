@@ -6,6 +6,9 @@
 # grafana/otel-lgtm は1コンテナに OTel Collector・Loki（ログ）・Grafana・Tempo（トレース）・
 # Prometheus（メトリクス）・Pyroscope（プロファイル）が入った学習・開発用のイメージ。
 # データは /data に置かれるがボリュームを付けていないので、コンテナを消すと消える。
+#
+# ステップ7から、api・webは lgtm に直接ではなく collector（自前の OTel Collector）に送る。
+# 転送先は otel/collector.yaml で決める。
 
 services:
   lgtm:
@@ -21,10 +24,7 @@ services:
     ports:
       # Grafanaは既定で「ログインなしの匿名ユーザーにAdmin権限」になっているので、LANには絶対に公開しない
       - "127.0.0.1:3000:3000"
-      # OTLPの受け口。Composeのネットワーク内のapi・webからは lgtm:4317 / lgtm:4318 で届くので、
-      # ホストに出すのは go run などホストで動かすプロセスから送る用
-      - "127.0.0.1:4317:4317" # gRPC
-      - "127.0.0.1:4318:4318" # HTTP
+      # OTLPの受け口（4317・4318）はホストに出さない。ホストからの送信も collector を通す
     volumes:
       # day6のダッシュボードとアラートのルール（Grafanaのprovisioning。起動時に読み込まれる）
       - ./otel/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/day6.yaml:ro
@@ -37,19 +37,58 @@ services:
       timeout: 3s
       retries: 60
 
+  # api・web と lgtm の間に挟む OpenTelemetry Collector（ステップ7）。
+  # contrib 版は、公式の core 版に、コミュニティ製の部品（syslog の受け口、tail_sampling など）を足したもの
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.162.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - ./otel/collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      # ホストで動かすプロセス（go run など）から送る用。Composeのネットワーク内からは collector:4317 / collector:4318
+      - "127.0.0.1:4317:4317" # gRPC
+      - "127.0.0.1:4318:4318" # HTTP
+    depends_on:
+      lgtm:
+        condition: service_healthy
+      jaeger:
+        condition: service_started
+    # healthcheck は書けない。イメージにシェルも wget も入っていない（Collectorの実行ファイルだけ）ため、
+    # health_check 拡張（13133番）を叩くコマンドをコンテナ内で実行できない
+
+  # 2つ目のトレースの送り先（ステップ7-2）。Jaeger v2 はそれ自体が OTel Collector をもとに作られていて、
+  # OTLP（4317・4318）をそのまま受けられる。既定の保存先はメモリなので、コンテナを消すとトレースも消える
+  jaeger:
+    image: jaegertracing/jaeger:2.22.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "127.0.0.1:16686:16686" # 画面（ログインなし）
+
   # compose.yaml の api に、OTelの送り先とサービス名だけを足す（environment はキーごとにマージされる）。
   # compose.yaml だけで起動した時はこれが無いので、apiはトレースを無効にして動く
   api:
     environment:
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
       OTEL_SERVICE_NAME: api
       # メトリクスを送る間隔（ミリ秒）。既定の60秒だと、壊して調べる時にグラフへの反映が遅いので10秒にする
       OTEL_METRIC_EXPORT_INTERVAL: "10000"
     depends_on:
-      lgtm:
-        condition: service_healthy
+      # healthcheck がないので「起動した」まで。送れない間のデータはSDKが捨てるだけで、apiの処理は止まらない
+      - collector
 
-  # nginxのトレースを on にする（イメージに入っている off 版の otel-switch.conf を差し替える）
+  # nginxのトレースを on にし（イメージに入っている off 版の otel-switch.conf を差し替える）、ログを collector に送る
   web:
     volumes:
       - ./web/otel-trace-on.conf:/etc/nginx/conf.d/otel-switch.conf:ro
+      # アクセスログ・エラーログを syslog で collector にも送る（ステップ7-3）
+      - ./web/otel-logs.conf:/etc/nginx/server.d/otel-logs.conf:ro
+    depends_on:
+      - collector
