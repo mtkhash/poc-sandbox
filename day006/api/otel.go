@@ -28,7 +28,7 @@ import (
 //     ログを書いた時のcontextから自動で付く
 //
 // 送り先・サービス名・サンプリングはコードに書かず、SDKが標準の環境変数から読む:
-//   - OTEL_EXPORTER_OTLP_ENDPOINT（例: http://lgtm:4318）
+//   - OTEL_EXPORTER_OTLP_ENDPOINT（例: http://collector:4318）
 //   - OTEL_SERVICE_NAME（例: api）
 //   - OTEL_TRACES_SAMPLER / OTEL_TRACES_SAMPLER_ARG（既定は全部送る）
 //

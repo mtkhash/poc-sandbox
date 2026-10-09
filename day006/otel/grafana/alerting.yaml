@@ -42,7 +42,9 @@ groups:
               conditions:
                 - evaluator: { type: gt, params: [0.05] }
       # 上のルールはapi自身が送るメトリクスで計算するので、apiが落ちると何も届かず NoData（= OK）になり、鳴らない
-      # （ステップ6のパターン3で確認）。手前のnginxのトレースからTempoが作る span-metrics で、web側からも見張る。
+      # （ステップ6のパターン3で確認）。手前のnginxのトレースから作る span-metrics で、web側からも見張る。
+      # ステップ7で、Tempoが作る traces_spanmetrics_* から、Collectorが間引く前に作る traces_span_metrics_* に替えた。
+      # Tempoに届くのは間引いた後のトレースなので、エラーの割合が実際より何倍も大きくなる（ステップ7-4）
       # nginxのspanは、apiに届かなかった502も含めて、5xxで ERROR になる（4xxは UNSET）
       - uid: day6-web-error-ratio
         title: "web: エラーの割合が5%超（span-metrics）"
@@ -62,8 +64,8 @@ groups:
               refId: A
               instant: true
               expr: >-
-                sum(rate(traces_spanmetrics_calls_total{service="web", status_code="STATUS_CODE_ERROR"}[1m]))
-                / sum(rate(traces_spanmetrics_calls_total{service="web"}[1m]))
+                sum(rate(traces_span_metrics_calls_total{service_name="web", span_kind="SPAN_KIND_SERVER", status_code="STATUS_CODE_ERROR"}[1m]))
+                / sum(rate(traces_span_metrics_calls_total{service_name="web", span_kind="SPAN_KIND_SERVER"}[1m]))
           - refId: B
             datasourceUid: __expr__
             model: { refId: B, type: reduce, expression: A, reducer: last }

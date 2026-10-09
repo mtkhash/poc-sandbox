@@ -332,7 +332,7 @@
     },
     {
       "type": "row",
-      "title": "span-metrics（Tempoがトレースから作る。web・apiの両方）",
+      "title": "span-metrics（Collectorが間引く前のトレースから作る。web・apiの両方）",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -381,8 +381,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (service, span_name) (rate(traces_spanmetrics_calls_total{span_kind=\"SPAN_KIND_SERVER\"}[$__rate_interval]))",
-          "legendFormat": "{{service}}: {{span_name}}"
+          "expr": "sum by (service_name, span_name) (rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\"}[$__rate_interval]))",
+          "legendFormat": "{{service_name}}: {{span_name}}"
         }
       ]
     },
@@ -425,15 +425,15 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (service) (rate(traces_spanmetrics_calls_total{span_kind=\"SPAN_KIND_SERVER\", status_code=\"STATUS_CODE_ERROR\"}[$__rate_interval])) / sum by (service) (rate(traces_spanmetrics_calls_total{span_kind=\"SPAN_KIND_SERVER\"}[$__rate_interval]))",
-          "legendFormat": "{{service}}"
+          "expr": "sum by (service_name) (rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\", status_code=\"STATUS_CODE_ERROR\"}[$__rate_interval])) / sum by (service_name) (rate(traces_span_metrics_calls_total{span_kind=\"SPAN_KIND_SERVER\"}[$__rate_interval]))",
+          "legendFormat": "{{service_name}}"
         }
       ]
     },
     {
       "type": "timeseries",
       "title": "Duration: span名別のp95",
-      "description": "バケットの境界は 0.002〜16.384秒の2倍刻みで、OTelメトリクスとは違う。同じリクエストでもp95の値は一致しない",
+      "description": "単位はミリ秒。バケットの境界はCollectorのspanmetricsの既定（2ms〜15秒）で、OTelメトリクスとは違う。同じリクエストでもp95の値は一致しない",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -447,7 +447,7 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "s",
+          "unit": "ms",
           "min": 0
         },
         "overrides": []
@@ -468,8 +468,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, service, span_name) (rate(traces_spanmetrics_latency_bucket{span_kind=\"SPAN_KIND_SERVER\"}[$__rate_interval])))",
-          "legendFormat": "{{service}}: {{span_name}}"
+          "expr": "histogram_quantile(0.95, sum by (le, service_name, span_name) (rate(traces_span_metrics_duration_milliseconds_bucket{span_kind=\"SPAN_KIND_SERVER\"}[$__rate_interval])))",
+          "legendFormat": "{{service_name}}: {{span_name}}"
         }
       ]
     }

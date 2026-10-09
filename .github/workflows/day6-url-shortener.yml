@@ -75,7 +75,8 @@ jobs:
 
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.13
+          # v2.13 は go1.27.2 の標準ライブラリの型情報（export data v5）を読めず、typecheck で落ちる
+          version: v2.14
           working-directory: day006/api
 
       # TEST_DATABASE_URL があるので TestPostgresStore もスキップされずに走る
@@ -141,6 +142,9 @@ jobs:
           tags: url-shortener-${{ matrix.app }}:ci
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+          # webの実行用ステージ（apk upgrade がある）はキャッシュを使わない。Dockerfileが変わらないと
+          # 以前の apk upgrade の結果が使い回され、Alpineに修正版が出てもTrivyで落ち続ける（2026-10-09 tiff）
+          no-cache-filters: ${{ matrix.app == 'web' && 'runtime' || '' }}
 
       # イメージ内のOSパッケージ・言語パッケージ・Goバイナリの既知の脆弱性をスキャンする
       # 2026-03にtrivy-actionのタグが書き換えられ認証情報を盗むコードに差し替えられた事件があったので、
