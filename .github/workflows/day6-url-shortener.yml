@@ -142,6 +142,9 @@ jobs:
           tags: url-shortener-${{ matrix.app }}:ci
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+          # webの実行用ステージ（apk upgrade がある）はキャッシュを使わない。Dockerfileが変わらないと
+          # 以前の apk upgrade の結果が使い回され、Alpineに修正版が出てもTrivyで落ち続ける（2026-10-09 tiff）
+          no-cache-filters: ${{ matrix.app == 'web' && 'runtime' || '' }}
 
       # イメージ内のOSパッケージ・言語パッケージ・Goバイナリの既知の脆弱性をスキャンする
       # 2026-03にtrivy-actionのタグが書き換えられ認証情報を盗むコードに差し替えられた事件があったので、
