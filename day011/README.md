@@ -4,7 +4,7 @@ day6のURL短縮サービスに有効期限を追加し、**期限切れのリ�
 
 ## ステータス
 
-進行中（2026-10-04）: ステップ2（Linuxの `cron`）まで完了
+進行中（2026-10-09）: ステップ3（systemdタイマー）まで完了
 
 ## 前提: DBを常に立ち上げておかなくてよい
 
@@ -177,6 +177,94 @@ PWD=/home/app
 - **cronは「走らせた」ことしか記録しない**: 成否・終了コード・所要時間は、ジョブの側で残すしかない。`api cleanup` が0件でも1行出すようにしておいたので、「走った」と「走らなかった」を見分けられた（ステップ1で決めたこと）
 - **出力の既定の行き先はメール**: MTAがあれば `/var/mail/app` に届く（`MAILTO=` で宛先を変えられる）。ただし誰も読まないローカルのメールボックスに溜まるだけのことが多い。ここではMTAを入れていないので試していない
 - **`>> cleanup.log` はローテーションされない**: 毎分1行ずつ増え続ける。day9のlogrotateの対象に入れるか、journaldに任せる（ステップ3のsystemdタイマー）必要がある
+
+## ステップ3: systemdタイマー（2026-10-09）
+
+ステップ2と同じコンテナ（cronは `systemctl stop cron` で止めた）で、同じ `api cleanup` を `.service` + `.timer` にした（[linux/systemd/](linux/systemd/)）。
+
+```bash
+# 接続文字列は root だけが読めるファイルに置く（ユニットの EnvironmentFile= で読む）
+docker exec day11-linux bash -c 'mkdir -p /etc/day11 && echo "DATABASE_URL=postgres://app:app@db:5432/shortener" > /etc/day11/cleanup.env && chmod 600 /etc/day11/cleanup.env'
+docker cp systemd/cleanup.service day11-linux:/etc/systemd/system/
+docker cp systemd/cleanup.timer day11-linux:/etc/systemd/system/
+docker exec day11-linux systemctl daemon-reload
+docker exec day11-linux systemctl enable --now cleanup.timer
+docker exec day11-linux journalctl -u cleanup.service        # 結果
+docker exec day11-linux systemctl list-timers cleanup.timer  # 前回・次回の時刻
+```
+
+cronでつまずいた所は、書く段階で解消される:
+
+| cronでの問題（ステップ2） | systemdタイマー |
+|---|---|
+| `~/.bashrc` の環境変数が読まれない | 最初から読まれない前提で、`EnvironmentFile=`（または `Environment=`）に書く。rootだけが読めるファイルに分けられる |
+| PATHがディストリビューションによって違う | `ExecStart=` はシェルを通さず、フルパスで書く |
+| `%` が改行になる | `%` は指定子（`%h` = ホームなど）で、`%%` と書く。ただしシェルを通さないので `$(date ...)` もそもそも使えない |
+| 出力はメール（MTAがなければ捨てる） | stdout・stderrはjournaldに入る |
+
+### 毎分の予定なのに、0秒に走らない
+
+最初は `OnCalendar=minutely` だけで動かした。`list-timers` の次回（NEXT）は `10:25:00` と出るのに、実際の起動は `10:22:48`・`10:23:38`・`10:24:48` だった。
+
+`AccuracySec=`（既定は1分）の範囲で、systemdが起動の時刻をずらしている。他のタイマーとまとめて起こすことで、CPUを眠らせておける時間を延ばすため。`AccuracySec=1s` にすると、`10:26:00.95`・`10:27:00.95` と毎分ちょうどに走るようになった。日次のバッチなら1分のずれは気にならないが、「毎時0分に集計」のように時刻に意味があるなら指定する。
+
+### 失敗は3か所に残る
+
+DBを止めて（`docker compose stop db`）2回分待った:
+
+```
+10:28:01 api[576]: {"level":"ERROR","msg":"cleanup: DBに接続できません","err":"... no such host ..."}
+10:28:01 systemd[1]: cleanup.service: Main process exited, code=exited, status=1/FAILURE
+10:28:01 systemd[1]: cleanup.service: Failed with result 'exit-code'.
+10:28:01 systemd[1]: Failed to start cleanup.service - day006: 期限切れのリンクを消す（api cleanup）.
+```
+
+- **アプリのログ**: stdoutのJSONがそのままjournaldに入る。何もしなくても `journalctl -u cleanup.service` に出る
+- **終了コード**: `status=1/FAILURE`。cronは終了コードをどこにも残さなかった
+- **ユニットの状態**: `systemctl --failed` に `cleanup.service  failed` と出る。次に成功すると戻る
+
+ただし、アプリのERRORの行は、journaldでは優先度info扱いのまま（day009の「stderrに書いても `PRIORITY=6`」と同じ）。`journalctl -u cleanup.service -p err` で出るのはsystemdの `Failed to start ...` の方だけ。失敗を拾うなら、アプリのログの `level` ではなく、systemdの側（ユニットの状態・`Failed to start`）を見るのが確実。`OnFailure=` に別のユニットを書けば、失敗した時に通知を送る処理も起動できる（今回は試していない）。
+
+### 処理が間隔より長いと、終わった直後に次が走る
+
+実験の間だけ、ドロップイン（`cleanup.service.d/slow.conf`）で `ExecStartPre=/bin/sleep 90` を足し、1回に90秒かかるようにした:
+
+```
+10:30:00.948 Starting cleanup.service
+10:31:31.061 Finished cleanup.service
+10:31:31.064 Starting cleanup.service    ← 10:31:00の予定。前の回が終わるのを待って、すぐ始まった
+10:33:01.176 Finished cleanup.service
+10:33:01.179 Starting cleanup.service
+```
+
+- **2つ同時には動かない**: `Type=oneshot` は、終わるまでユニットが「起動中（activating）」のまま。その間に来た予定で、もう1つ起動されることはない。cronはこういう時、構わず2つ目を起動する（ステップ6で確かめる）
+- **ただし、予定は捨てられない**: 実行中に来た予定は、前の回が終わった直後に実行された。結果として、休みなく90秒ごとに走り続けた。「重ならない」と「間隔が空く」は別で、DBが遅い時などに、少しも休まずに負荷をかけ続けることになる
+- 実行中は `list-timers` の次回（NEXT）が `-` になる
+
+### 止まっていた間の実行分（`Persistent=`）
+
+コンテナごと3分止めて（マシンが落ちていた代わり）、その間に期限5秒のリンクを1件作り、起動した:
+
+| | 停止 → 起動 | 起動した後の最初の実行 |
+|---|---|---|
+| `Persistent=true` | 10:35:08 → 10:38:08 | **10:38:09**（起動の1秒後。`deleted:1`）。逃した3回分のうち1回だけ |
+| `Persistent=false` | 10:38:29 → 10:41:30 | 10:42:00（次の予定まで待つ。cronと同じ） |
+
+`Persistent=true` は、`/var/lib/systemd/timers/stamp-cleanup.timer`（中身が空のファイル）の更新時刻で、最後に実行した時刻を覚えている。起動した時に「その後に予定の時刻を過ぎていたか」を見て、過ぎていれば1回だけ実行する。`false` にすると、起動した後の `list-timers` の前回（LAST）も `-` になった。
+
+コンテナを再起動しても、コンテナの中の `journalctl -b`（今回の起動の分だけ）では前回の起動の分と区別できなかった。起動の区切り（boot ID）はホストのカーネルのものなので、コンテナの再起動では変わらない。
+
+### `RandomizedDelaySec=`
+
+`RandomizedDelaySec=30` を足すと、予定の時刻から0〜30秒の範囲でずらして起動する（3回で11.9秒・9.9秒・11.9秒）。たくさんのマシンが同じ時刻に一斉にDBやAPIを叩くのを避けるためのもの。cronには同じ機能がなく、`sleep $((RANDOM % 30))` のように自分で書く（`/bin/sh` では `$RANDOM` が使えない点も含め、ステップ2の落とし穴がそのまま乗る）。
+
+設定を足して `restart` した時（10:42:19）に1回すぐ走ったが、その分の予定（10:42:00）は実行済みだった。ずらした時刻（10:42:00 + 遅延）がまだ来ていないので、取りこぼしたと判定されたのかもしれない（確かめていない）。
+
+### 気づいたこと
+
+- **cronは「時刻に起動する」だけ、systemdは「ユニットを管理する」**: 起動したプロセスの結果（終了コード・ログ・状態）までsystemdが持っているので、「失敗したか」「いつ最後に走ったか」が `systemctl` だけで分かった。cronはジョブの側で全部残す必要があった
+- **書く量は増える**: crontabは1行、systemdは2ファイルで、`daemon-reload` と `enable --now` も要る。その代わり、cronで書いてから気づいた落とし穴（環境変数・PATH・出力）は、書く段階で考えさせられる
+- **既定値に、知らないとハマるものがある**: `AccuracySec=` の既定が1分なのは、「毎分」の予定だとずれが目立つ。`Persistent=` の既定は `false` で、cronと同じく止まっていた間の分は消える
 
 ## 確かめたいこと
 

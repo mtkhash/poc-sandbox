@@ -1,0 +1,15 @@
+# day011 ステップ3: 期限切れのリンクを消す（day006 の api cleanup）。cleanup.timer から起動される
+[Unit]
+Description=day006: 期限切れのリンクを消す（api cleanup）
+# ネットワークが使えるようになってから動かす（起動直後に Persistent=true で走る時用）
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# 1回動いて終わる処理。終わるまでユニットは「activating」のままなので、その間にタイマーが来ても2つ目は起動しない
+Type=oneshot
+User=app
+# 接続文字列はユニットに直接書かず、root だけが読めるファイルに分ける（crontabに書くと app 本人と root から丸見え）
+EnvironmentFile=/etc/day11/cleanup.env
+# cronと違い、PATHに頼らずフルパスで書く必要がある（systemdはExecStartをシェルを通さずに実行する）
+ExecStart=/usr/local/bin/api cleanup

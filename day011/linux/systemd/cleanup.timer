@@ -1,0 +1,14 @@
+# day011 ステップ3: cleanup.service を毎分起動する（学習用に間隔を縮めている。本番なら hourly や daily）
+[Unit]
+Description=day006: 期限切れのリンクを毎分消す
+
+[Timer]
+OnCalendar=minutely
+# 既定（1分）だと、予定の時刻から最大1分の範囲で、systemdが他のタイマーとまとめやすい時刻に寄せて起動する
+# （毎分の予定でも、38秒・48秒などに走った）。学習用に毎分ちょうど走らせたいので1秒にする
+AccuracySec=1s
+# タイマーが止まっていた（マシンが落ちていた）間に予定の時刻を過ぎていたら、起動した時に1回だけ実行する
+Persistent=true
+
+[Install]
+WantedBy=timers.target
