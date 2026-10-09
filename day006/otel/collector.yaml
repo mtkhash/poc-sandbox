@@ -81,9 +81,11 @@ processors:
       - name: slow
         type: latency
         latency: { threshold_ms: 1000 }
-      - name: others-10pct
+      # 普段は100（全部残す）にしておく。10などに下げると、ステップ1〜4の手順で正常なトレースがTempoで見つからなくなる。
+      # 間引きを試す時（day010/README.md のステップ7-4）だけ 10 にして `docker compose restart collector` する
+      - name: others
         type: probabilistic
-        probabilistic: { sampling_percentage: 10 }
+        probabilistic: { sampling_percentage: 100 }
   # まとめて送る。apiのSDKでもまとめているが、nginxなど複数の送り元の分をここでもう一度まとめる
   batch: {}
 
