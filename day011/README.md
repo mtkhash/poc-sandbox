@@ -4,7 +4,7 @@ day6のURL短縮サービスに有効期限を追加し、**期限切れのリ�
 
 ## ステータス
 
-進行中（2026-10-09）: ステップ3（systemdタイマー）まで完了
+進行中（2026-10-10）: ステップ4（コンテナで定期実行）まで完了
 
 ## 前提: DBを常に立ち上げておかなくてよい
 
@@ -265,6 +265,65 @@ DBを止めて（`docker compose stop db`）2回分待った:
 - **cronは「時刻に起動する」だけ、systemdは「ユニットを管理する」**: 起動したプロセスの結果（終了コード・ログ・状態）までsystemdが持っているので、「失敗したか」「いつ最後に走ったか」が `systemctl` だけで分かった。cronはジョブの側で全部残す必要があった
 - **書く量は増える**: crontabは1行、systemdは2ファイルで、`daemon-reload` と `enable --now` も要る。その代わり、cronで書いてから気づいた落とし穴（環境変数・PATH・出力）は、書く段階で考えさせられる
 - **既定値に、知らないとハマるものがある**: `AccuracySec=` の既定が1分なのは、「毎分」の予定だとずれが目立つ。`Persistent=` の既定は `false` で、cronと同じく止まっていた間の分は消える
+
+## ステップ4: コンテナで定期実行（2026-10-10）
+
+2つの方式を比べた。
+
+- **A. ホストのcronから `docker compose run --rm` する**: Macのcrontabに1行登録した（実験後に `crontab -r` で元の空の状態に戻した）
+- **B. Composeにバッチ用のコンテナを足す**: [day006/compose.cleanup.yaml](../day006/compose.cleanup.yaml) と [day006/cleanup/](../day006/cleanup/)。apiのイメージは `scratch` でシェルもcronもないので、Alpine 3.24（BusyBoxのcrond・sh・sleepが入っている）に同じバイナリを入れた。中で回す方法として、B1: BusyBoxのcrond と B2: シェルのループ を比べた
+
+### A. ホストのcronから `docker compose run --rm`
+
+```
+* * * * * cd ~/Projects/101projects/day006 && /usr/local/bin/docker compose run --rm --no-deps api cleanup >> host-cron.log 2>&1
+```
+
+| 試したこと | 結果 |
+|---|---|
+| `docker` をフルパスにしない | `/bin/sh: docker: command not found`。macOSのcronのPATHは `/usr/bin:/bin` で、Ubuntu（ステップ2）のように `/etc/environment` も読まない。`docker` は `/usr/local/bin` にある |
+| フルパスにする | 動いた。1回にかかる時間は0.26〜0.45秒で、アプリの処理（5ms）以外のほとんどはコンテナを作って消す時間 |
+| `docker compose logs` を見る | **何も残っていない**。`--rm` でコンテナごとログも消える。残るのはホストのcronでリダイレクトしたファイルだけ |
+| Docker Desktopを止める | `Cannot connect to the Docker daemon at unix:///.../docker.sock`。アプリのログは1行も出ない（起動すらできない） |
+| Docker Desktopを起動し直す | day006のコンテナは `Exited (255)` のまま戻らなかった（`restart:` を指定していない）。バッチは `DBに接続できません` で失敗し続けた。起動し直した直後は、コンテナの起動に6〜7秒かかっていた |
+
+ホスト側の方式は、ホストのcronの落とし穴（ステップ2）がそのまま乗った上に、「Dockerが動いているか」「Composeのサービスが起動しているか」にも左右される。
+
+### B1. BusyBoxのcrond（`--profile cron`）
+
+`CMD ["crond", "-f"]`、crontabは `* * * * * api cleanup` で起動した。
+
+- **環境変数も出力も、そのまま届いた**: Composeの `environment` の `DATABASE_URL` がジョブに渡り、ジョブの出力（アプリのJSONのログ）は `docker compose logs cleanup-cron` に出た。ステップ2のDebianのcron（環境変数は消え、出力はメール → MTAがないので捨てる）とは実装が違う。「コンテナでcronを使うと環境変数が渡らない・ログが出ない」とよく言われるのは、Debian/Ubuntuのcronを入れた場合の話だった
+- **crond自身のログは消えていた**: 既定の行き先はsyslogで、コンテナにはsyslogがない。`-d 8` で標準エラーに出すと、実行ごとに `crond: USER root pid 8 cmd api cleanup` が出るようになった
+- **失敗はログにしか出ない**: DBを止めると、ERRORの行は `docker compose logs` に出たが、コンテナは `Up` のまま。ジョブの終了コードはどこにも残らない（systemdの `failed` にあたるものがない）
+- **PID 1のcrondは止まらない**: `docker compose stop` に10.19秒かかり、終了コード137（SIGKILL）。PID 1はシグナルの既定の動作が効かず、crondはSIGTERMを処理しないので、10秒の猶予が切れるまで待たされた（day004のPID 1の問題と同じ）。`init: true`（PID 1に `docker-init` を置き、crondはその子にする）で0.18秒・終了コード143になった
+- **前の回が動いていたら、次の回を飛ばす**: ジョブを「90秒待ってからcleanup」に差し替えると、`crond: user root: process already running: ...` と出てその回は実行されなかった（後からも実行されない）。systemdタイマー（ステップ3）は前の回が終わった直後に実行したので、ここが違う。ただし、crontabを書き換えて読み直した直後の1回は、前の回を見失ったらしく2つ同時に動いた（原因は確かめていない）
+
+### B2. シェルのループ（`--profile loop`）
+
+```yaml
+command: ["sh", "-c", "while true; do api cleanup; sleep 60; done"]
+```
+
+```
+02:14:07.928  ← コンテナを起動した時刻が起点
+02:15:07.948
+02:16:07.968
+02:17:08.000  ← 1回あたり約20ms（処理時間）ずつ後ろにずれる
+```
+
+- 前の回が終わってから60秒待つので、**重なることはない**
+- 決まった時刻（毎分0秒、毎日3:00など）には揃わない。コンテナを作り直すたびに起点も変わる
+- 環境変数・ログはcrondと同じく、そのまま届く。`init: true` があれば止めるのも0.18秒
+- 止まっていた間の分は、当然取り戻さない
+
+### 気づいたこと
+
+- **「コンテナでcron」の落とし穴は、どのcronを入れるかで変わる**: BusyBoxのcrondは環境変数を渡し、出力もそのままstdoutに出した。手で確かめずに「cronはコンテナと相性が悪い」と覚えていると、半分は外れていた。逆に、PID 1の問題（`init: true`）と、crond自身のログの行き先（`-d`）はcronの種類によらず残る
+- **ホストから `run --rm` は手軽だが、記録が残らない**: コンテナが消えるので、`docker compose logs` で後から追えない。ホストのcronの出力の扱い（ステップ2）を自分でやる必要がある
+- **コンテナの中で回すと、「失敗」がコンテナの状態に出ない**: crondもループも動き続けるので、`docker compose ps` は常に `Up`。失敗に気づくにはログを見るしかない（ステップ7で、ログとメトリクスからアラートにする）
+- **profilesで同時起動を防いだ**: 両方のサービスを書いておくと、`up` で2つとも起動して削除を取り合う（ステップ2で件数が合わなかったのと同じ）。`profiles` を付けると、`--profile` で指定した方だけが起動する
+- **`down` はサービスを指定しないと全部消す**: 片付けで `--profile cron --profile loop down` を実行したら、web・api・dbのコンテナまで消えた（ボリュームは残るのでデータは無事）。バッチだけ消すなら `rm -sf cleanup-cron cleanup-loop`
 
 ## 確かめたいこと
 

@@ -1,0 +1,40 @@
+# day011 ステップ4: 期限切れのリンクを消すバッチ（api cleanup）を、Composeの中で定期実行する。
+# 2つの方式を profile で分けている。両方を同時に起動すると同じ削除を取り合うので、どちらか1つだけ起動する:
+#   docker compose -f compose.yaml -f compose.cleanup.yaml --profile cron up -d --build   # crondで毎分0秒に実行
+#   docker compose -f compose.yaml -f compose.cleanup.yaml --profile loop up -d --build   # 実行 → 60秒待つ を繰り返す
+# 結果は docker compose -f compose.yaml -f compose.cleanup.yaml logs cleanup-cron（または cleanup-loop）で見る
+
+x-cleanup: &cleanup
+  build:
+    context: ./cleanup
+    # day006/api を api という名前のビルドコンテキストで渡す（cleanup/Dockerfile の COPY --from=api）
+    additional_contexts:
+      api: ./api
+  # PID 1 に小さなinit（docker-init = tini）を置き、crond・shはその子にする。
+  # crondをPID 1にすると、SIGTERM（docker stop）を無視するので、10秒後にSIGKILLで落とされた（終了コード137）
+  init: true
+  environment:
+    DATABASE_URL: postgres://app:app@db:5432/shortener
+  depends_on:
+    db:
+      condition: service_healthy
+  # YAMLのアンカーは compose.yaml の *logging をファイルをまたいで参照できないので、同じ設定を書く
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  # BusyBoxのcrond。cleanup/crontab のとおり毎分0秒に実行する。
+  # 前の回がまだ動いていれば、その回は飛ばす（process already running）
+  cleanup-cron:
+    <<: *cleanup
+    profiles: [cron]
+
+  # cronを使わず、シェルのループで「実行 → 60秒待つ」を繰り返す。
+  # 重ならないが、起動した時刻が起点で、処理時間の分だけ少しずつ後ろにずれる
+  cleanup-loop:
+    <<: *cleanup
+    profiles: [loop]
+    command: ["sh", "-c", "while true; do api cleanup; sleep 60; done"]

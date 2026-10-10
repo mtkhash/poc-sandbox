@@ -68,6 +68,7 @@ updates:
       - /day004/app-go
       - /day006/api
       - /day006/web
+      - /day006/cleanup
     schedule:
       interval: weekly
       day: monday
@@ -78,7 +79,7 @@ updates:
 
   # compose.yaml の image（postgres:18-alpine）
   - package-ecosystem: docker-compose
-    directory: /day6
+    directory: /day006
     schedule:
       interval: weekly
       day: monday

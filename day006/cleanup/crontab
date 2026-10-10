@@ -1,0 +1,2 @@
+# BusyBoxのcrond用（/etc/crontabs/root）。毎分 api cleanup を実行する（学習用に間隔を縮めている）
+* * * * * api cleanup
