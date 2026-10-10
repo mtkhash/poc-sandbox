@@ -1,0 +1,26 @@
+name: day11-schedule
+
+# day011 ステップ5-1: GitHub Actionsの schedule が、予定の時刻からどれくらい遅れるか・間引かれるかを見る。
+# 何もせず時刻を出すだけ。遅れは gh run list の createdAt と、予定の時刻（5分刻み）の差で測る。
+# schedule は既定のブランチ（main）にあるワークフローしか動かない。観察が終わったら無効にする:
+#   gh workflow disable day11-schedule.yml
+on:
+  schedule:
+    # 5分ごと（UTC）。schedule の最短の間隔は5分
+    - cron: "*/5 * * * *"
+  # 手動でも起動できるようにしておく（動作確認用）
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  tick:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: 予定と実際の時刻を出す
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          echo "event=$GITHUB_EVENT_NAME schedule=$SCHEDULE"
+          echo "started=$(date -u +%FT%TZ)"
