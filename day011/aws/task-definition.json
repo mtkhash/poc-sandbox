@@ -1,0 +1,26 @@
+{
+  "family": "day11-cleanup",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "cpu": "256",
+  "memory": "512",
+  "runtimePlatform": { "cpuArchitecture": "ARM64", "operatingSystemFamily": "LINUX" },
+  "executionRoleArn": "arn:aws:iam::ACCOUNT_ID:role/day11-ecs-exec",
+  "containerDefinitions": [
+    {
+      "name": "cleanup",
+      "image": "ACCOUNT_ID.dkr.ecr.AWS_REGION.amazonaws.com/day11-api:v1",
+      "command": ["cleanup"],
+      "essential": true,
+      "secrets": [{ "name": "DATABASE_URL", "valueFrom": "SECRET_ARN" }],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/day11-cleanup",
+          "awslogs-region": "AWS_REGION",
+          "awslogs-stream-prefix": "cleanup"
+        }
+      }
+    }
+  ]
+}
