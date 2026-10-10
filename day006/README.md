@@ -39,6 +39,14 @@ day006/
 docker compose run --rm --no-deps api cleanup   # 期限切れの行を消して終了する。失敗したら終了コード1
 ```
 
+定期実行は、Composeに重ねる [compose.cleanup.yaml](compose.cleanup.yaml) で起動できる（day11。2つの方式を profile で分けている。どちらか1つだけ起動する）:
+
+```bash
+docker compose -f compose.yaml -f compose.cleanup.yaml --profile cron up -d --build   # BusyBoxのcrondで毎分0秒に実行
+docker compose -f compose.yaml -f compose.cleanup.yaml --profile loop up -d --build   # 実行 → 60秒待つ を繰り返す
+docker compose -f compose.yaml -f compose.cleanup.yaml logs cleanup-cron              # 結果（loopなら cleanup-loop）
+```
+
 ## スキーマの変更（day11〜）
 
 テーブル定義は `db/migrations/` に番号順のSQLで置く。PostgreSQL公式イメージは**ボリュームが空の初回起動時だけ**ここを名前順に流すので、既存のボリュームには新しいファイルを手で流す:
