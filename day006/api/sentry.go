@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/getsentry/sentry-go"
 	sentryhttp "github.com/getsentry/sentry-go/http"
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -100,7 +102,22 @@ func (h sentryErrorHandler) Handle(ctx context.Context, rec slog.Record) error {
 	local := hub.Clone()
 	local.Scope().SetContext("log", logContext)
 	local.Scope().AddEventProcessor(trimAboveLogCall(rec.PC))
+	if fp := fingerprintFor(err); fp != nil {
+		local.Scope().SetFingerprint(fp)
+	}
 	local.CaptureException(err)
+	return nil
+}
+
+// Issueのまとめ方（fingerprint）を自分で決めるエラー。nilならSentryの既定（スタックトレースと例外の型・メッセージ）。
+// DBにつなげない時は、どのハンドラーで起きても原因は1つなので、1件のIssueにまとめる。
+// 既定のままだとハンドラーごとに別のハッシュになり、さらにSentryが似たIssueに自動でまとめることもあって、
+// 同じ障害で何件のIssue（何通のメール）になるかが決まらなかった
+func fingerprintFor(err error) []string {
+	var connectErr *pgconn.ConnectError
+	if errors.As(err, &connectErr) {
+		return []string{"database-unavailable"}
+	}
 	return nil
 }
 
