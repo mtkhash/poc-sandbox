@@ -1,4 +1,5 @@
 # docker compose up --build で db → api → web の順に起動し、http://localhost:8080 で開く
+# day12: Sentryにリリース名（コミットSHA）を付ける時は SENTRY_RELEASE=$(git rev-parse HEAD) docker compose up -d --build
 
 # プロジェクト名を固定する（既定はフォルダ名）。フォルダを day006 に改名しても、
 # ネットワーク（day6_default）・ボリューム（day6_db-data）・コンテナ名は今まで通り
@@ -41,11 +42,22 @@ services:
       retries: 15
 
   api:
-    build: ./api
+    build:
+      context: ./api
+      args:
+        # day12: Sentryのリリース名。SENTRY_RELEASE=$(git rev-parse HEAD) docker compose up -d --build のように渡す
+        SENTRY_RELEASE: ${SENTRY_RELEASE:-}
     logging: *logging
     environment:
       # ホスト名の db は、Composeが作るネットワーク内でサービス名がそのままDNS名になる
       DATABASE_URL: postgres://app:app@db:5432/shortener
+      # day12: Sentry。値は同じフォルダの .env から。SENTRY_DSN が空なら送らない（sentry-goが自動で読む）
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: production
+      # わざとpanic・エラーを起こすルート（/api/sentry-test/...）を有効にするか。.env で true にした時だけ
+      SENTRY_TEST_ROUTES: ${SENTRY_TEST_ROUTES:-false}
+      # SDKが何を送ったかをログに出す（SENTRY_DEBUG=true docker compose up -d api）
+      SENTRY_DEBUG: ${SENTRY_DEBUG:-false}
     ports:
       # 外からの入口はwebだけ。これはViteの開発サーバー（npm run dev）から直接つなぐ用で、127.0.0.1に限定する
       - "127.0.0.1:8081:8080"
@@ -60,6 +72,11 @@ services:
       args:
         # day12: SentryのDSN（ビルド時に埋め込む）。値は同じフォルダの .env から。なければ空（Sentryに送らない）
         VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
+        # day12: Sentryのリリース名（api と同じ）
+        SENTRY_RELEASE: ${SENTRY_RELEASE:-}
+      # day12: ソースマップのアップロード用の認証トークン（秘密）。ビルド引数ではなくシークレットで渡す（web/Dockerfile）
+      secrets:
+        - sentry_auth_token
     logging: *logging
     ports:
       - "8080:80"
@@ -69,3 +86,8 @@ services:
 
 volumes:
   db-data:
+
+secrets:
+  # .env（かシェル）の SENTRY_AUTH_TOKEN を、ビルド用のシークレットとして渡す
+  sentry_auth_token:
+    environment: SENTRY_AUTH_TOKEN

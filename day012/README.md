@@ -19,7 +19,7 @@ day6のURL短縮サービスのフロント（React）とAPI（Go）にSentryの
 
 1. **準備**: sentry.ioでプロジェクトを2つ作る（React用とGo用）。DSNは環境変数で渡す（Goは実行時、ReactはViteのビルド時に `VITE_` 付きの変数で埋め込む）
 2. **フロント（React）**: `@sentry/react` を入れ、わざと例外を投げるボタン（開発時だけ表示）で送信を確認する。エラーバウンダリで画面が真っ白になるのを防ぐ。breadcrumbs（直前のクリック・画面遷移・`fetch`）が自動で付くことを見る
-3. **ソースマップ**: ビルド後のminifyされたJSのままだと、スタックトレースが読めないことをまず確認する。次にソースマップをアップロードして元のTypeScriptの行に対応付ける。アップロードはGitHub Actions（day6のCI）に組み込み、ソースマップ自体はnginxで公開しない（ビルド成果物から消す）
+3. **ソースマップ**: ビルド後のminifyされたJSのままだと、スタックトレースが読めないことをまず確認する。次にソースマップをアップロードして元のTypeScriptの行に対応付ける。ソースマップ自体はnginxで公開しない（ビルド成果物から消す）。アップロードは当初GitHub Actionsでやる案だったが、実際に配るイメージをビルドするDockerのビルドの中でやることにした（ステップ3）
 4. **API（Go）**: `sentry-go` とHTTPミドルウェアを入れ、panicと、`slog.ErrorContext` で出しているエラー（day9で整理したもの）をSentryに送る。day9のrequest_idをタグとして載せ、ログとSentryのIssueを行き来できるようにする
 5. **リリースと環境**: コミットSHAをリリース名にして、「どのリリースから出始めたエラーか」「直したリリースで再発していないか」を追う。`environment`（`development` / `production`）で分ける
 6. **通知とノイズ**: アラートのルールを作り、メール（か、Slackなど）に通知させる。同じエラーが1件のIssueにまとまること（グルーピング）、無視・解決済みにした後の再発時の挙動を見る。day9の「DB停止」を起こし、同じ原因が大量のIssueやメールにならないかを確認する
@@ -72,6 +72,142 @@ DSNの形は `https://<公開鍵>@o<organizationのID>.ingest.us.sentry.io/<プ�
 - **地域（`user.geo`。国・都市）は残った**。Sentryのサーバーが通信元のIPから推定して付けるもので、SDKの設定でも、プロジェクトの設定の「Prevent Storing of IP Addresses」（IPを保存しない。オンのままにした）でも消えなかった。サーバー側で付くので、SDKの `beforeSend` でも消せない。1人で使う学習用なので許容する。本番で消すなら、プロジェクトの設定の Advanced Data Scrubbing のルールで消せるかを試す（未確認）
 - SDKの設定は「送らない」、サーバーの設定は「届いても保存しない」で、守る場所が違う。SDKの設定を外し忘れた古いバージョンが送ってきても、サーバーの設定があれば保存されない
 
+## ステップ3: ソースマップ（2026-10-11）
+
+### ソースマップがない時
+
+Composeで本番ビルド（nginx）を立ち上げ、`http://localhost:8080/?sentry-test` でボタンを押した。
+
+- スタックトレースは `at Wl (/assets/index-c_5bK1z_.js:23:52842)` のように、minify後のファイルの位置と短い関数名（`SentryTest` → `Wl`、`App` → `Kl`）になった。`onClick` だけは、JSXの属性名（オブジェクトのプロパティ名）なのでminifyされずに残る。Vite 8のminifyは改行を少し残す（22行目・23行目）が、1行が数万文字あるので読めない
+- 開発サーバーの時と**別のIssueになった**。Sentryはアプリのコードのフレームの関数名とファイルでIssueをまとめるので、minifyで名前が変わると別の問題になる（`environment` が違うからではない）
+
+### ソースマップを入れる
+
+`@sentry/vite-plugin` 5.4.1（devDependencies）を入れた（`web/vite.config.ts`）。
+
+- **仕組み（Debug ID）**: プラグインは、ビルド後のJSとソースマップに同じDebug IDを埋め込み、ソースマップをSentryにアップロードする。JSには `_sentryDebugIds[...] = "<ID>"` というコードが入り、SDKは例外のイベントにこのIDを付けて送る。Sentryは、そのIDでアップロード済みのソースマップを探す。リリース名でソースマップを探す古い方式と違い、リリースがなくても対応付けられる
+- **ソースマップを公開しない**: `build.sourcemap: 'hidden'`（`.map` は作るが、JSの末尾に `//# sourceMappingURL=...` を書かない）と、`sourcemaps.filesToDeleteAfterUpload: ['./dist/**/*.map']`（アップロードしたら消す）。消さないと `dist/` ごとnginxのイメージに入り、元のソースが誰でも読める。イメージに `.map` がなく、`/assets/index-*.js.map` が404になることを確かめた
+- **認証トークンがない時は何もしない**: `disable: !SENTRY_AUTH_TOKEN`、`sourcemap` も `false`。CIと手元の `npm run build` は、プラグインを入れる前と同じJS（ファイル名のハッシュも同じ）になった
+- **既定で止めたもの**: `telemetry: false`（既定では、プラグイン自身のエラーや所要時間をSentry社に送る）、`release: { create: false, inject: false }`（既定ではgitからリリース名を推測して作る。リリースはステップ5）
+- **トークン**: Organization Token（Settings → Developer Settings → Organization Tokens）を作り、`day006/.env` の `SENTRY_AUTH_TOKEN` に置いた。Personal Tokenと違い、ソースマップのアップロードとリリースの作成しかできないので、漏れた時の被害が小さい
+- **トークンの渡し方は、ビルド用のシークレット**: `compose.yaml` の `secrets`（`environment: SENTRY_AUTH_TOKEN`）→ `web/Dockerfile` の `RUN --mount=type=secret,id=sentry_auth_token`。シークレットはそのRUNの間だけ `/run/secrets/sentry_auth_token` に見え、ARG・ENVと違ってイメージのレイヤーや履歴に残らない（`docker image history` にトークンが出ないことを確かめた）。`--mount=type=secret,env=SENTRY_AUTH_TOKEN` で直接環境変数にする書き方は、Dockerに最初から入っているDockerfileの構文では `unexpected key 'env'` で失敗した（新しい構文を `# syntax=...` で指定すれば使えるが、イメージを1つ余計に取ってくることになる）ので、ファイルを `cat` で読む
+- **アップロードはDockerのビルドの中でやる**（当初の案のGitHub Actionsではなく）: ソースマップはDebug IDでJSと対応付くので、実際に配るものをビルドした場所でアップロードしないと合わない。CIのビルドはDSNが空で、手元のイメージとJSの中身が違う。`sentry-cli`（プラグインの中で使う）はLinuxのコンテナでも動いた（Linux用のバイナリは `package-lock.json` の optionalDependencies に入っている）
+
+### ソースマップを入れた後
+
+- スタックトレースが `at SentryTest (SentryTest.tsx:9:15)`・`at <object>.children.onClick (SentryTest.tsx:20:21)` になった。行は元のファイルと合う（開発サーバーの時の、Viteが変換した後の行よりも正確）。`react-dom-client.production.js` やSentry自身の `errorboundary.js` も元のファイルに戻る。最後の `sentryWrapped` は、SDKがイベントリスナーを包んで例外を拾っている部分
+- **イベントハンドラの例外は、開発サーバーの時のIssueにまとまった**。Sentryはフレームの関数名とファイル（モジュール）でまとめ、行番号は使わないようだ（コードを少し直すだけで変わるため）。`environment` が違っても1つのIssueになる（`environment` は絞り込みに使うもの）
+- **描画中の例外は新しいIssueになった**。先頭の「React ErrorBoundary Error」（コンポーネントスタック）に、開発の時にはなかった `App`・`ErrorBoundary` のフレームが入っていたためと思われる（推測）
+- **ソースマップがないうちに届いたイベントは、後からアップロードしても解析し直されない**。minifyされたままのIssueは取り残される。ソースマップは、配る前（ビルドの時）にアップロードしておく
+
+## ステップ4: API（Go）（2026-10-11）
+
+`sentry-go` v0.50.0 を入れ、panicとERRORのログをSentry（Goのプロジェクト）に送る（`api/sentry.go`）。わざとpanic・エラーを起こすルート（`/api/sentry-test/panic`・`/api/sentry-test/error`）を、環境変数 `SENTRY_TEST_ROUTES=true` の時だけ足した。
+
+### 組み込み方
+
+- **DSNは実行時の環境変数**: `sentry.Init` は `Dsn` を空にすると `SENTRY_DSN` を、`Environment` を空にすると `SENTRY_ENVIRONMENT` を読む。Composeで `.env` の `SENTRY_DSN` と `SENTRY_ENVIRONMENT: production` を渡す。`SENTRY_DSN` が空ならinitしない（テスト・CI）
+- **panic**: `sentryhttp`（`Repanic: true`）で拾って送り、panicし直してnet/httpの既定の動き（スタックをログに出して接続を切る）に任せる。`withRequestLog` の内側に置き、request_id の入ったcontextでHubを作る
+- **タグ**: day9の `request_id` と、day10の `trace_id`。Sentryのタグの request_id が、apiのログの request_id と一致することを確かめた（Sentryで見つけたエラーから、同じリクエストのログを探せる）
+- **ERRORのログは自前のslogのHandlerで送る**: 公式の `sentry-go/slog` は、v0.50.0ではログをSentryの「Logs」に送るもので、Issueにはならない（以前あった「ERROR以上をIssueにする」オプションはなくなっていた）。Loggingはステップ1で選んでいないので、`sentryErrorHandler` を書いた。ERROR以上で `"err"` 属性があるログだけを `CaptureException` で送り、ログのメッセージと属性はイベントの「log」コンテキストに入れる
+- **個人情報**: Go版の `DataCollection` は、**指定しなければ**以前の `SendDefaultPII=false` と同じ控えめな既定（IPアドレス・リクエストの本文・Cookieを送らない）。**1項目でも指定すると、指定しなかった項目は「すべて集める」になり**、受け取ったリクエストの本文（短縮元のURL）まで送る（`data_collection.go` の `snapshotDataCollection` と `resolveDataCollection`）。フロント（v11は指定しないと全部集める）と既定の向きが逆なので、Goでは指定しない
+- **`SENTRY_DEBUG=true`**: SDKが何を送ったか（送れなかったか）を標準エラーに出す（`ClientOptions.Debug`）。`SENTRY_DEBUG=true docker compose up -d api` のように、調べる時だけ付ける
+
+### つまずいたこと
+
+- **Issueが1件もできなかった**: apiは何も言わずに動き続けていた。`SENTRY_DEBUG=true` にすると、`x509: certificate signed by unknown authority` で送信がすべて失敗していた。apiのイメージは `scratch`（空のイメージ）で、HTTPSの相手の証明書を確かめるためのルート証明書が入っていない。day10まではTLSなしの通信（DB・OTel Collector）しかなかったので表に出なかった。ビルド用のイメージ（`golang:alpine`）から `/etc/ssl/certs/ca-certificates.crt` をコピーした（`api/Dockerfile`）。**送れなくてもアプリは落ちないので、届いているかは送り先で確かめる**
+- **5xxの時に、同じ失敗が2件のIssueになった**: 原因のエラーのログ（`"err"` あり）と、1リクエスト1行のログ（5xxはERROR。`"err"` なし）の両方が送られた。`"err"` のあるログだけを送るようにした。`"err"` のないERRORは「短縮コードの衝突が続いた」だけだったので、`errCodeExhausted` を付けた
+- **スタックトレースの一番上が、自前のHandlerとslogの中になった**: `CaptureException` はHandlerの中で呼ぶので、呼んだ時点のスタックの上に `sentryErrorHandler.Handle`・`MultiHandler.Handle`・`Logger.log` などが積まれ、どのIssueも「`sentry.go` で起きた」ように見えた。slogが記録した、ログを書いた場所（`Record.PC`）より上のフレームを、イベントプロセッサーで捨てた。テスト（`api/sentry_test.go`。sentry-go付属の `MockTransport` で送ったイベントを見る）も足した
+- **panicにスタックトレースがなかった**: `panic("文字列")` のようにエラー型でない値のpanicは、メッセージとして送られ、メッセージには既定でスタックトレースが付かない。`AttachStacktrace: true` にした。panicを拾った時点（`sentryhttp` のdefer）のスタックには、panicしたフレームがまだ残っているので、一番上が `handleSentryTestPanic` になる
+
+### 届いたもの
+
+- **エラー**: `*fmt.wrapError: Sentryテスト: APIのエラー: テスト用の元のエラー` と、その下に `*errors.errorString: テスト用の元のエラー`。`%w` で包んだエラーは段になって出る（Goのエラーにはスタックトレースがないので、一番外側のエラーにだけ、呼んだ時点のスタックが付く）。このメッセージは後で、CIのgolangci-lint（staticcheckのST1005: エラーの文字列を大文字で始めない）に引っかかり、`わざと起こしたAPIのエラー（Sentryテスト）: ...` に変えた（手元にgolangci-lintを入れていなかったので、PRで気づいた）
+- **panic**: nginxは502を返す（apiが接続を切る）。apiのログには `http: panic serving ...` が出るが、これはnet/httpが標準の `log` パッケージで出すもので、slogの `SetDefault` 経由で**INFO**になる。panicすると1リクエスト1行のログ（`request`）も出ない。**「ERRORのログを数える」アラート（day10のLGTM）ではpanicが見えない**が、Sentryには届く
+- **依存**: モジュールが102 → 106個（`go list -m all`）。`govulncheck` は「No vulnerabilities found」
+- `api cleanup`（day11のバッチ）にはまだ入れていない（ステップ6〜8で、SentryのCronモニターと合わせて考える）
+
+## ステップ5: リリースと環境（2026-10-11）
+
+コミットSHA（`git rev-parse HEAD`）をリリース名にして、フロントとapiの両方に付けた。`SENTRY_RELEASE=$(git rev-parse HEAD) docker compose up -d --build` で起動する。
+
+### 組み込み方
+
+- **リリース名はビルド時にイメージへ焼き込む**: 実行時の環境変数にすると、イメージの中のコードと違うリリース名で動かせてしまう。Sentryのリリースは組織全体で共有されるので、フロントとapiに同じ名前を付ける
+  - web: `@sentry/vite-plugin` の `release.name`（`web/vite.config.ts`）。ビルドの時にSentryにリリースを作り、JSにも埋め込む（JSに `SENTRY_RELEASE={id:"<SHA>"}` が入る。SDKはそれを読んでイベントに付ける）。既定ではgitからリリース名を推測するが、Dockerのビルド（コンテキストは `web/`）には `.git` がないので明示する
+  - api: `api/Dockerfile` の `ARG SENTRY_RELEASE` → `ENV SENTRY_RELEASE`。sentry-goはこの環境変数を自動で読む。SHAは秘密ではないのでENVでよい
+- **`SENTRY_RELEASE` を渡さなかった時に、ソースマップのアップロードが失敗した**: Dockerfileの `ARG SENTRY_RELEASE=""` は、渡されなくても「空の環境変数」として存在する。プラグインが呼ぶ `sentry-cli` はこの環境変数を自分でも読み、`--release ''` でアップロードしようとして `Invalid release version` で失敗した。リリース名がない時は、プラグインのリリースを止め（`create: false, inject: false`）、空の環境変数も消す（`delete process.env.SENTRY_RELEASE`）ようにした
+- コミットしていない変更があっても、リリース名は直前のコミットのSHAになる。リリース名とコードを一致させるには、コミットしてからビルドする
+
+### 実験: 解決済みのIssueが、どのリリースで起きたら再発になるか
+
+1. リリースA（`98dc3df8ae8a`）で、フロントの「イベントハンドラで例外」を起こす。このタブは開いたままにする
+2. そのIssueを **Resolve → In the next release**（次のリリースで直した）にする
+3. リリースB（`e8aa9698cff4`）を作って立ち上げ直す（コードは同じで、READMEだけ変えたコミット）
+
+| どこで起きたか | Issueの状態 | 理由 |
+|---|---|---|
+| 開いたままの古いタブ（リリースAのJSがメモリに残っている） | Resolved のまま。イベントは同じIssueに追加される | 直す前のコードが、まだ動いているだけ |
+| 新しいタブ（リリースB。直したはずのリリース） | 未解決に戻る（Regressed） | 直したはずのリリースで起きた |
+
+- 「In the next release」で解決しておけば、デプロイ後に古い画面（開きっぱなしのタブ・キャッシュされたJS）から届いたエラーでは開き直されず、本当に直っていない時だけ再発として知らせる。リリース名がなければこの区別はできず、どのイベントでも開き直される
+- 解決済みのIssueは、一覧の既定の絞り込み（`is:unresolved`）では見えない。`is:resolved` で探す
+
+### GitHub連携（見送り）
+
+試さず、何ができるかだけ整理した。気になったら試す。
+
+| | リリースだけ（今回） | GitHub連携を足すと |
+|---|---|---|
+| どのリリースから出始めたか・再発の判定 | できる | 同じ |
+| リリースに含まれるコミットの一覧 | できない | できる（`setCommits`。Dockerのビルドには `.git` がないので、リポジトリ名とSHAを明示して渡す） |
+| 原因と思われるコミットと作者（Suspect Commits） | できない | できる（エラーが出た行を最後に変えたコミット） |
+| スタックトレースからGitHubのコードへのリンク | できない（ソースマップで元のコードはSentryの画面に出る） | できる（コードマッピングの設定が要る） |
+| コミットメッセージでIssueを解決（`Fixes <Issue ID>`） | できない | できる |
+
+- 連携すると、SentryのGitHub Appに、このprivateリポジトリのコードとコミットを読む権限を渡すことになる。許可するリポジトリは絞れる
+
+## ステップ6: 通知とノイズ（2026-10-11）
+
+### 通知
+
+- 新しいIssueができるたびにメールが来た（Issue 2件で2通、1件で1通）。アラートのルールの画面は見当たらなかった（プロジェクトを作った時の既定の通知が効いている。画面の場所は確かめていない）
+- 再発（Regressed）も通知の対象（ステップ5）
+
+### DB停止（day9）で、同じ原因が何件のIssueになるか
+
+`docker compose stop db` で止め、一覧（GET）を10回と、作成・削除・リダイレクトを1回ずつ呼んだ（エラーは `lookup db on 127.0.0.11:53: no such host`。DBのコンテナが止まると、Composeのネットワークで名前を引けなくなる）。
+
+- **予想は4件（ハンドラーごと）、実際は2件**: 一覧・作成・削除が1件（13イベント。開いていたブラウザのタブからの一覧1回を含む）、リダイレクトだけが別の1件。メールは2通
+- **Event Grouping Information**: 作成のイベントのハッシュは、スタックトレースの `handleCreate` を含めて計算されていて、一覧とは別のハッシュだった。それでも一覧のIssueに入ったので、ハッシュとは別に、似た既存のIssueにまとめる仕組み（スタックトレースの似ている度合いを見るもの）が働いたと考えられる（画面には書かれていないので推測）。リダイレクトがまとめられなかった理由は、外からは分からない
+- まとめ方の材料: アプリのコードのフレーム（関数名とモジュール。行番号は使わない）と、スタックトレースを持たない内側のエラー（`*net.DNSError` など）の型とメッセージ。メッセージは `lookup db on <ip>:<int>: no such host` のように、変わりやすい値を置き換えてから使う
+- `request_id` のタグで検索すると、どのリクエストのエラーがどのIssueに入ったかを追える（Issuesの検索欄に `request_id:<ID>`。解決済みも探すなら `is:unresolved` を消す）
+
+### fingerprintで、まとめ方を自分で決める
+
+Sentry任せだと、同じ障害でIssueが何件（メールが何通）になるかが決まらない。`api/sentry.go` の `fingerprintFor` で、エラーの中に `*pgconn.ConnectError`（DBにつなげない。`%w` で包まれていても `errors.As` で見つける）があれば、fingerprintを `database-unavailable` に固定した。
+
+- DBを止めて4つのハンドラーで6回エラーを起こすと、**1件のIssue（6イベント）、メール1通**になった。Event Grouping Informationは「Grouped by: custom client fingerprint」
+- fingerprintが変わると、既存のIssueには入らず新しいIssueになる（前の2件は増えない）
+- Opsgenieの `alias`（文字列が完全に一致したら1件にまとめる）を、送る側で決めるのと同じ考え方。Sentryは既定で構造（スタックトレース・例外の型）でまとめ、合わない時だけfingerprintで上書きする
+- テスト（`TestSentryFingerprint`）は、つながらない宛先に `pgconn.Connect` して本物の `*pgconn.ConnectError` を作り、fingerprintが固定されること・ほかのエラーは既定のまま（nil）であることを見る
+
+### api停止（day9）: 今の作りではSentryのどこにも出ない → フロントから送る
+
+`docker compose stop api` で止めると、nginxが502を返す。画面には「APIエラー（502）」が出るが、**javascript-react にもGoにも何も届かなかった**（apiは止まっていて送れない。フロントはエラーを受け止めて画面に出すだけで、例外にならない）。「押したのに失敗した」は、捕まえて自分で送らない限りSentryには残らない。
+
+`web/src/api.ts` で、apiが応答できない失敗だけを `Sentry.captureException` で送るようにした。
+
+| 失敗 | 送るか | 理由 |
+|---|---|---|
+| 通信自体の失敗（`fetch` が例外を投げる）、502・503・504 | 送る | nginxがapiにつなげない・待ちきれない。apiのSentryには届かない |
+| 500 | 送らない | apiが自分でSentryに送っている。送ると同じ失敗が2件になる |
+| 4xx | 送らない | 利用者側の誤り |
+
+- fingerprintは `['api-unavailable', <種類>]`（`network`・`502` など）。一覧（GET）と作成（POST）の失敗が、**1件のIssue・メール1通**にまとまった。タグは `api.method`・`api.path`（短縮コードは `{code}` に置き換え、タグの値が増えすぎないようにする）・`request_id`
+- **nginxの `X-Request-ID` をレスポンスにも付けた**（`web/nginx.conf` の `add_header ... always`。`always` がないとnginx自身が返す502には付かない。apiも同じ値を返すので `proxy_hide_header` で二重にならないようにした）。Sentryのタグの `request_id` で、nginxのアクセスログ（`"status":502` の行）が見つかることを確かめた
+- `handled: yes`（自分で `captureException` したもの。捕まえていない例外は `no`）
+
 ## 確かめたいこと
 
 - day9の3パターン（DB停止・DBが固まる・api停止）が、Sentryにどう出るか。特にapi停止（nginxが502を返し、apiには届かない）は、フロントのSentryでしか拾えないはず
@@ -88,6 +224,6 @@ DSNの形は `https://<公開鍵>@o<organizationのID>.ingest.us.sentry.io/<プ�
   - LGTM（day10）は、ログ・メトリクス・トレースを時系列のデータとしてためて、数や傾向（エラーの件数・p95のレイテンシ・最後に成功した時刻）を集計し、しきい値でアラートにする。100件のエラーのログは100行のままで、1件ずつ「対応済み」にする仕組みはない
   - Sentryは、同じ原因の例外を1件のIssueにまとめ（グルーピング）、新規・解決済み・再発・無視の状態と、リリースを付けて、直るまで追う。1件ごとに、直すための情報（コードの行・直前の操作・ブラウザやOS）が付く。ブラウザの中のエラーも拾える（day10のLGTMはnginxとapiまで）
   - 境界は重なってきている（SentryにもLogging・Tracing・Metricsがあり、LGTMでもエラーのログを数えればアラートにできる）
-  - 社内で使っているElastic（KibanaでIISのログを見る）は、LGTMの「L（ログ）＋G（画面）」に当たる（Elasticsearch ≒ Loki、Kibana ≒ Grafana）。Elasticsearchは中身を全文検索できるようにインデックスし、Lokiはラベルだけをインデックスする。IISのアクセスログにはステータス・URL・処理時間（`time-taken`）があるので、Kibanaで集計すればメトリクスに近いものも作れる。ただし残るのは「500を返した」という結果までで、例外のスタックトレース（アプリが別に書いていなければ）と、ブラウザの中のエラーは残らない
+  - Elastic（KibanaでIISのログを見る、のような使い方）は、LGTMの「L（ログ）＋G（画面）」に当たる（Elasticsearch ≒ Loki、Kibana ≒ Grafana）。Elasticsearchは中身を全文検索できるようにインデックスし、Lokiはラベルだけをインデックスする。IISのアクセスログにはステータス・URL・処理時間（`time-taken`）があるので、Kibanaで集計すればメトリクスに近いものも作れる。ただし残るのは「500を返した」という結果までで、例外のスタックトレース（アプリが別に書いていなければ）と、ブラウザの中のエラーは残らない
   - Sentryで減るのは「どこで起きたか」を突き止める手間（ログを時刻で探す → 再現 → デバッガー）で、本番でしか起きない・報告されないエラーに効く。「なぜ起きたか」（値がなぜ `null` だったか）・変数の値（ブラウザのSDKは送らない）・例外にならないバグ（計算の間違い・押しても何も起きない）は、引き続き自分で調べる
 - アイデアメモの「Google Analytics（GA4）」は「ユーザーが何をしたか」、Sentryは「何が壊れたか」。GA4は公開URLが必要なので今回は範囲外

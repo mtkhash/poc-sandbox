@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"time"
 )
 
@@ -73,6 +74,9 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
 }
 
+// 短縮コードの衝突が maxCodeAttempts 回続いた
+var errCodeExhausted = errors.New("短縮コードの衝突が続きました")
+
 type server struct {
 	store Store
 }
@@ -126,7 +130,8 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusCreated, link)
 		return
 	}
-	slog.ErrorContext(r.Context(), "短縮コードの衝突が続いたため作成を諦めました", "attempts", maxCodeAttempts)
+	// "err" を付けると、Sentryにも送られる（day12。sentry.go の sentryErrorHandler は "err" のあるERRORだけを送る）
+	slog.ErrorContext(r.Context(), "短縮コードの衝突が続いたため作成を諦めました", "err", errCodeExhausted, "attempts", maxCodeAttempts)
 	writeError(w, http.StatusInternalServerError, "短縮URLの作成に失敗しました")
 }
 
@@ -196,5 +201,24 @@ func newMux(store Store) *http.ServeMux {
 	mux.HandleFunc("GET /healthz", withRoute(s.handleHealth))
 	// より具体的なパターン（/healthz など）が優先されるので、残りの1階層パスだけがここに来る
 	mux.HandleFunc("GET /{code}", withRoute(s.handleRedirect))
+	// day12: Sentryに届くかを確かめるための、わざとpanic・エラーを起こすルート。SENTRY_TEST_ROUTES=true の時だけ
+	if os.Getenv("SENTRY_TEST_ROUTES") == "true" {
+		mux.HandleFunc("GET /api/sentry-test/panic", withRoute(handleSentryTestPanic))
+		mux.HandleFunc("GET /api/sentry-test/error", withRoute(handleSentryTestError))
+	}
 	return mux
+}
+
+// panicはsentryhttp（withSentry）が拾ってSentryに送り、net/httpが接続を切る（クライアントには応答が返らない）
+func handleSentryTestPanic(http.ResponseWriter, *http.Request) {
+	panic("Sentryテスト: APIのpanic")
+}
+
+var errSentryTest = errors.New("テスト用の元のエラー")
+
+// ERRORのログ（"err" 付き）がIssueになるかを見る。%w で包んだエラーは、Sentryで元のエラーと2段に分かれて表示される
+func handleSentryTestError(w http.ResponseWriter, r *http.Request) {
+	err := fmt.Errorf("わざと起こしたAPIのエラー（Sentryテスト）: %w", errSentryTest)
+	slog.ErrorContext(r.Context(), "Sentryテストのエラーです", "err", err)
+	writeError(w, http.StatusInternalServerError, "Sentryテストのエラーです")
 }

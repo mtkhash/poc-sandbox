@@ -54,7 +54,8 @@ func newHandler(store Store) http.Handler {
 	// WithServerName: メトリクスの server.address（Prometheusの server_address ラベル）を固定する。
 	// 指定しないとリクエストのHostヘッダーがそのまま入り、外から好きなHostを送られるたびに時系列が増える
 	// （ヒストグラムなのでバケットの数だけ増える）。ポートも書かないとHostのポートが使われるので含める
-	return otelhttp.NewHandler(withRequestLog(withTimeout(newMux(store), requestTimeout)), "api",
+	// withSentry（day12）は withRequestLog の内側に置き、request_id が入ったcontextでHubを作る
+	return otelhttp.NewHandler(withRequestLog(withSentry(withTimeout(newMux(store), requestTimeout))), "api",
 		otelhttp.WithServerName("api:8080"))
 }
 
@@ -87,9 +88,23 @@ func main() {
 		slog.Error("OpenTelemetryの設定に失敗しました", "err", err)
 		os.Exit(1)
 	}
+	// 同じログをstdout（docker logs・jq用）とOTLP（Loki用）の両方に出す。request_id は両方に付く
+	handlers := []slog.Handler{stdout}
 	if otelLogs != nil {
-		// 同じログをstdout（docker logs・jq用）とOTLP（Loki用）の両方に出す。request_id は両方に付く
-		slog.SetDefault(slog.New(contextHandler{slog.NewMultiHandler(stdout, otelLogs)}))
+		handlers = append(handlers, otelLogs)
+	}
+	// day12: SENTRY_DSN があれば、panicとERRORのログをSentryに送る（sentry.go）
+	sentryEnabled, err := setupSentry()
+	if err != nil {
+		slog.Error("Sentryの設定に失敗しました", "err", err)
+		os.Exit(1)
+	}
+	if sentryEnabled {
+		defer flushSentry()
+		handlers = append(handlers, sentryErrorHandler{})
+	}
+	if len(handlers) > 1 {
+		slog.SetDefault(slog.New(contextHandler{slog.NewMultiHandler(handlers...)}))
 	}
 
 	// DATABASE_URLがあればPostgreSQL、なければメモリに保存する
