@@ -145,6 +145,24 @@ func TestPostgresStore(t *testing.T) {
 		return NewPostgresStore(pool)
 	})
 
+	t.Run("advisory lock is taken by only one at a time", func(t *testing.T) {
+		ctx := context.Background()
+		locked, unlock, err := tryAdvisoryLock(ctx, pool, cleanupLockKey)
+		if err != nil || !locked {
+			t.Fatalf("first tryAdvisoryLock = %v, %v, want locked", locked, err)
+		}
+		// プールの別の接続から取りにいくと、取れない（同じ接続だと、同じセッションなので取れてしまう）
+		if locked2, _, err := tryAdvisoryLock(ctx, pool, cleanupLockKey); err != nil || locked2 {
+			t.Errorf("second tryAdvisoryLock = %v, %v, want not locked", locked2, err)
+		}
+		unlock()
+		locked3, unlock3, err := tryAdvisoryLock(ctx, pool, cleanupLockKey)
+		if err != nil || !locked3 {
+			t.Fatalf("tryAdvisoryLock after unlock = %v, %v, want locked", locked3, err)
+		}
+		unlock3()
+	})
+
 	t.Run("DeleteExpired removes only expired links", func(t *testing.T) {
 		ctx := context.Background()
 		if _, err := pool.Exec(ctx, `TRUNCATE links`); err != nil {

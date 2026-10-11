@@ -4,7 +4,7 @@ day6のURL短縮サービスに有効期限を追加し、**期限切れのリ�
 
 ## ステータス
 
-進行中（2026-10-11）: ステップ5（マネージドな定期実行）まで完了。次: ステップ6（バッチの設計）
+進行中（2026-10-11）: ステップ6-1（多重起動の防止）まで完了。次: ステップ6-2（大量削除）
 
 ## 前提: DBを常に立ち上げておかなくてよい
 
@@ -425,6 +425,45 @@ EventBridge Scheduler（cron(* * * * ? *)、UTC、Mode=OFF）
 - Actions: `gh workflow disable day11-schedule.yml`（ワークフローのファイルは記録として残す）
 - AWS: スケジュール → スケジューラーのロール → RDS（`--skip-final-snapshot`）→ ECSのクラスター → タスク定義（登録解除 → 削除）→ ロググループ → 実行ロール → シークレット（`--force-delete-without-recovery`）→ ECR（`--force`）→ RDSの削除の完了を待つ → セキュリティグループ（DB用 → タスク用）
 - GCP: Cloud Schedulerのジョブ → Cloud Run Jobs → Cloud SQL → シークレット → プロジェクトのIAMの紐付け（`roles/cloudsql.client`）→ サービスアカウント2つ → Artifact Registry。有効にしたAPIは、費用がかからないので残した
+
+## ステップ6: バッチの設計（2026-10-11〜）
+
+| 小ステップ | テーマ | コードの変更 |
+|---|---|---|
+| 6-1 | 多重起動の防止 | `cleanup.go` にadvisory lock |
+| 6-2 | 大量削除 | `store_postgres.go` で区切って消す |
+| 6-3 | タイムゾーン | なし（`systemd-analyze calendar` で計算させる） |
+| 6-4 | 冪等性とリトライ | 少し |
+
+### 6-1. 多重起動の防止（advisory lock）
+
+ステップ2〜5で、BusyBoxのcrond以外（Ubuntuのcronは未確認）は、前の回が動いていても次の回を起動した。特にCloud Run JobsとECSは毎回別のマシンで動くので、`flock`（同じマシンの上のファイルのロック）では防げない。そこで、全員が共有しているDBに「実行中」の札を置く、PostgreSQLのadvisory lockを [cleanup.go](../day006/api/cleanup.go) に入れた。
+
+```go
+locked, unlock, err := tryAdvisoryLock(ctx, pool, cleanupLockKey)  // SELECT pg_try_advisory_lock($1)
+if !locked {
+    slog.Info("cleanup: 前の回が実行中のため、今回は何もしません", "skipped", true, ...)
+    return 0
+}
+defer unlock()                                                      // SELECT pg_advisory_unlock($1)
+```
+
+- **待たない版（`pg_try_advisory_lock`）を使った**: 札が使われていれば、すぐ `false` が返る。消し残しは次の回が消すので、BusyBoxのcrondと同じ「その回は飛ばす」にした。待つ版（`pg_advisory_lock`）なら、systemdタイマーと同じ「終わるのを待ってから実行」になる
+- **札は接続に結び付く**: セッション単位のadvisory lockは、取った接続のもの。接続プールは問い合わせのたびに別の接続を使うことがあるので、`pool.Acquire` で1本借りたまま、札を返すまで手放さない。別の接続から `pg_advisory_unlock` しても返せない
+- **プロセスが落ちても札は残らない**: 接続が切れると、PostgreSQLが自動で札を返す
+- **飛ばした時は終了コード0**: 失敗ではないので。代わりにログに `"skipped": true` を付け、「消すものがなかった（`deleted:0`）」と区別できるようにした（ステップ7で使う）
+
+テーブルを90秒ロック（`LOCK TABLE links IN ACCESS EXCLUSIVE MODE`）して `DELETE` を待たせ、`docker compose run --rm --no-deps api cleanup` を2つのターミナルから数秒ずらして実行した:
+
+| | 変更前 | 変更後 |
+|---|---|---|
+| 1つ目 | 60秒待って `context deadline exceeded` | 同じ（60秒待って失敗） |
+| 2つ目 | **60秒待って失敗**（約54秒間、2つが同時に動いた） | **5ミリ秒で `skipped: true`**（コマンド全体で0.37秒） |
+
+1つ目の実行中に `pg_locks` を見ると、`locktype = advisory`・`objid = 110001`（`cleanupLockKey`）・`granted = t` の行が1つあった。
+
+- **advisory lockは「2つ目以降を止める」だけ**: 1つ目が遅い原因（ここではテーブルのロック）は解決しない。変わるのは、DBで待っている接続が積み上がらなくなること
+- **flockとの使い分け**: 1台のマシンのcron・systemdタイマーなら、`flock -n /tmp/cleanup.lock api cleanup` でアプリを変えずに防げる。毎回別のマシンで動くクラウドの定期実行では、DBなどの共有している場所に札を置く必要がある
 
 ## 確かめたいこと
 
