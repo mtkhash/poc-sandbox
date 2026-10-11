@@ -1,2 +1,4 @@
 # 実データ（個人の進捗記録）。公開用には example.101projects-progress.json を使う
 **/101projects-progress.json
+# day12: SentryのDSNなど、手元の環境ごとの値（見本は .env.example）
+.env

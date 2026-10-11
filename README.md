@@ -27,7 +27,7 @@
 | [day9](day009/README.md) | Linuxのログの基礎（journald・/var/log・logrotate → コンテナ → day6の構造化ログ） | 完了 |
 | [day10](day010/README.md) | OpenTelemetry + LGTMスタック（day6のトレース・ログ・メトリクス、ダッシュボードとアラート、OTel Collector） | 完了 |
 | [day11](day011/README.md) | cron / バッチ処理（day6の期限切れリンクを定期削除: cron・systemdタイマー・コンテナ・Cloud Run Jobs / ECSの比較、多重起動の防止・区切った削除、デッドマンスイッチ） | 完了 |
-| [day12](day012/README.md) | Sentry（エラー監視） | 未着手 |
+| [day12](day012/README.md) | Sentry（エラー監視） | 進行中 |
 
 ## 今後のアイデアメモ
 
