@@ -36,9 +36,41 @@ sentry.ioでorganization（`mtkhash`）と、プロジェクトを2つ（`React`
 - **GitHubとの連携は後回し（ステップ5）**: スタックトレースからGitHubのコードへのリンク・原因と思われるコミット（Suspect Commits）・コミットメッセージでのIssueの解決は、どれもリリースを送っていることが前提。privateリポジトリのコードを読む権限をSentryに渡すことにもなる
 - **追うものは Error monitoring と Tracing だけ選んだ**: この選択は次の画面のコード例が変わるだけで、後から `Sentry.init` で変えられる。Session replayはPII（入力したURL）とバンドルサイズの確認が要るので、エラーだけの状態を見てから。Logging・Application MetricsはLGTM（day10）と重なるので、比べるならステップ8で
 - **Slackなどへの通知はつながない**: 上の「位置づけ」のとおり、無料プランではメールのみ
-- **画面のSDKの組み込み手順（Configure React SDK）はそのまま実施しない**: コード例ではDSNが直書きで、`tracesSampleRate: 1.0`・`tracePropagationTargets: ["localhost", /^https:\/\/yourserver\.io\/api/]` も例のまま。DSNは環境変数で渡し、送る範囲は自分で決める（ステップ2）。コード例には `sendDefaultPii` は入っていなかった
+- **画面のSDKの組み込み手順（Configure React SDK）はそのまま実施しない**: コード例ではDSNが直書きで、`tracesSampleRate: 1.0`・`tracePropagationTargets: ["localhost", /^https:\/\/yourserver\.io\/api/]` も例のまま。DSNは環境変数で渡し、送る範囲は自分で決める（ステップ2）。コード例には `sendDefaultPii` がなく、IPアドレスは送らない既定だと思ったが、間違いだった（v11では既定で送る。ステップ2）
 
-DSNの形は `https://<公開鍵>@o<organizationのID>.ingest.us.sentry.io/<プロジェクトのID>`。公開鍵はイベントを送るだけの鍵で、Issueを読んだり設定を変えたりはできない。DSNは `day006/.env`（`SENTRY_DSN_WEB`・`SENTRY_DSN_API`、gitの対象外。見本は `day006/.env.example`）に置いた。秘密ではないが、知っていれば誰でもイベントを送れて無料枠を使われるので、リポジトリには置かない。Composeは同じフォルダの `.env` を自動で読む
+DSNの形は `https://<公開鍵>@o<organizationのID>.ingest.us.sentry.io/<プロジェクトのID>`。公開鍵はイベントを送るだけの鍵で、Issueを読んだり設定を変えたりはできない。DSNは `day006/.env`（`VITE_SENTRY_DSN`・`SENTRY_DSN`、gitの対象外。見本は `day006/.env.example`）に置いた。秘密ではないが、知っていれば誰でもイベントを送れて無料枠を使われるので、リポジトリには置かない。Composeは同じフォルダの `.env` を自動で読む
+
+## ステップ2: フロント（React）（2026-10-11）
+
+`@sentry/react` 11.6.0 を入れ、わざと例外を起こすボタンで、何がSentryに届くかを見た。
+
+### 組み込み方
+
+- **DSNの渡し方**: `day006/.env` の `VITE_SENTRY_DSN` を、Composeはビルド引数（`compose.yaml` の `build.args` → `web/Dockerfile` の `ARG`）で、Viteの開発サーバーは `envDir: '..'`（`vite.config.ts`）で読む。Viteは `VITE_` で始まる変数だけをブラウザ側のコードに埋め込む。`ARG` はビルドの途中だけの環境変数で、実行用のイメージには残らない（`docker image history` にもDSNは出ない）。CIとE2Eには `.env` がないので、DSNは空になる
+- **DSNが空ならinitしない**（`web/src/sentry.ts`）: `enabled: false` でも計装（fetchやクリックの監視）は動く、と型定義のコメントにあるので、呼ばないことにした。`environment` はViteのモード（`npm run dev` なら `development`、ビルドなら `production`）
+- **2種類の例外**（`web/src/SentryTest.tsx`。開発サーバーか、URLに `?sentry-test` を付けた時だけ表示。ステップ3でビルド後も試すため）:
+  - **イベントハンドラの例外**: Reactのエラーバウンダリでは捕まらず、画面はそのまま。Sentryは `window` の `error` イベントで拾う（`mechanism: auto.browser.global_handlers.onerror`、`handled: no`）
+  - **描画中の例外**: `Sentry.ErrorBoundary`（`web/src/main.tsx`）が受け止めて代わりの画面（`ErrorFallback.tsx`）を出す。ないと画面全体が消える（真っ白）。React 19の `createRoot` の `onUncaughtError`（エラーバウンダリの外の例外）にも `Sentry.reactErrorHandler()` を付けた。`onCaughtError` は、`Sentry.ErrorBoundary` が自分で送るので付けない（付けると二重になる）
+- **バンドルサイズ**（`vite build` のJS）: 223.01 kB（gzip 70.00 kB）→ 317.67 kB（gzip 101.97 kB）。約1.4倍で、このアプリではReact本体と同じくらいの大きさが増えた。`import` しているので、**DSNが空でもSDKはバンドルに入る**（送らないだけ）
+
+### 届いたもの
+
+- **Issueは2件**（重複なし）。ほかに、プロジェクトを作った時にSentryが入れるサンプル（`TypeError: Object [object Object] has no method 'updateFrom'`。古いChromeのメッセージの形）があった
+- **行番号は元のTypeScriptではない**: イベントハンドラの例外は `SentryTest.tsx:26:12` と出たが、元のファイルでは20行目。Viteの開発サーバーが変換した後のコード（Fast Refreshの `_s()` や `_jsxDEV(...)` が足されている）の行だった。変換後のコードにはソースマップが付いているが、イベントのJSONには `scraping_attempts: "Can't connect to restricted host localhost"`・`errors: js_no_source` とあり、Sentryのサーバーは `localhost` のソースマップを取りに行けない。開発サーバーでも元の行は出ない → ステップ3
+- **描画中の例外の先頭は「React ErrorBoundary Error」**: Sentryのエラーバウンダリは、元の例外に、Reactのコンポーネントスタック（`in SentryTest`。`throw` した行ではなく、コンポーネントの場所）を付けて送る
+- **Breadcrumbs**:
+  - `fetch` はメソッド・ステータス・パスだけ（`POST /api/links 201`）。**本文（入力したURL）は載らない**。`?token=abc123&name=taro` を付けたURLを短縮しても、どこにも出なかった
+  - クリックはCSSセレクター（`form.shorten-form > button[type="submit"]`）だけで、入力欄の値は載らない
+  - APIが入力を受け付けなかった `POST 400` は、`warning` の記録として残る。「押したのに何も起きない」はIssueにはならないが、別のエラーが起きた時の直前の経緯としては見える
+  - `console.error` は中身ごと載る（描画中の例外では、Reactの警告とスタックトレースが丸ごと入っていた）。アプリがログに個人情報を出すと、それもSentryに届く
+- **ヘッダー・コンテキスト**: ヘッダーは `User-Agent` だけ。ほかにブラウザ・OS・Reactのバージョン、`culture`（タイムゾーン `Asia/Tokyo`・言語 `ja`）。`release` はまだ `null`（ステップ5）
+
+### 個人情報（IPアドレスと地域）
+
+- **v11では `sendDefaultPii` がなくなり、`dataCollection` になった**。各項目（`userInfo`・`cookies`・`httpHeaders`・`urlQueryParams` など）の既定は `true`（集める）。オンボーディングのコード例のままだと、**IPアドレスと、そこから推定した地域（都市まで）がイベントに付いた**（SDKがSentryに `infer_ip: "auto"` と伝え、Sentryのサーバーが通信元のIPを入れる）
+- `dataCollection: { userInfo: false }` にすると、SDKは `infer_ip: "never"` と伝え、**IPアドレスは消えた**
+- **地域（`user.geo`。国・都市）は残った**。Sentryのサーバーが通信元のIPから推定して付けるもので、SDKの設定でも、プロジェクトの設定の「Prevent Storing of IP Addresses」（IPを保存しない。オンのままにした）でも消えなかった。サーバー側で付くので、SDKの `beforeSend` でも消せない。1人で使う学習用なので許容する。本番で消すなら、プロジェクトの設定の Advanced Data Scrubbing のルールで消せるかを試す（未確認）
+- SDKの設定は「送らない」、サーバーの設定は「届いても保存しない」で、守る場所が違う。SDKの設定を外し忘れた古いバージョンが送ってきても、サーバーの設定があれば保存されない
 
 ## 確かめたいこと
 

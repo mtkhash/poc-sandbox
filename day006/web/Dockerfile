@@ -7,6 +7,9 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+# day12: SentryのDSN。Viteはビルド時に VITE_ で始まる環境変数をJSに埋め込む（compose.yaml の build.args から渡す）。
+# 空ならSentryを初期化しない。ARGはこのステージの RUN の間だけ環境変数になり、実行用のイメージには残らない
+ARG VITE_SENTRY_DSN=""
 RUN npm run build
 
 # ===== ステージ2: 実行用（nginxで静的ファイルを配信するだけ。Node.jsは入らない） =====
