@@ -63,6 +63,14 @@
 - **Elastic Stack（比較対象）**: Elasticsearch + Kibana（+ Elastic APM / OTel経由の取り込み）で同じデータを可視化し、LGTMと比較する。Elasticは全文検索インデックスでログを自由に検索・集計できるのが強みでリソースを多く使い、Lokiはラベルだけをインデックスして軽く安くする設計、という思想の違いを整理する。ElasticsearchはメモリをGB単位で使うので、手元のマシンで動くか・無料で使える範囲（ライセンス）も確認してから
 - **監視ツールの比較・整理**: Sentry（エラー監視・SaaS）、LGTM（OSSでセルフホスト、Grafana Cloudの無料枠もあり）、Elastic、クラウド標準（AWS CloudWatch / X-Ray、GCP Cloud Logging / Cloud Trace）の役割の重なりと違いを表にまとめる。day5でFargate / Cloud Runにデプロイしたアプリのログ・メトリクスがクラウド標準の監視にどう出ているかを最初に見ておくと、「何が足りないから入れるのか」を比較しやすい。いきなり全部を入れず、OTelで計測を1回書いて送り先を切り替えながら比べるのが効率的
 
+### データベース（day11の続き）
+
+- **マルチDB・分散DB**: day11では、DBが1つである前提で、多重起動をPostgreSQLのadvisory lockで防ぎ、バッチの冪等性を考えた。DBが複数になると、その前提が崩れる。たとえば、advisory lockは1つのDBの中でしか効かない。読み取り用のレプリカは、書き込みから遅れて反映される（大量削除のWALの量がレプリカの遅れにつながる、という話もday11で出た）。複数のDB・サービスにまたがる処理は、1つのトランザクションにできない。題材の候補:
+  - **レプリカ**: PostgreSQLのストリーミングレプリケーションで読み取り用のコピーを作り、レプリカの遅れ（書いた直後に読むと古い）を観察する
+  - **複数のDBにまたがる冪等性**: ネットワーク越しのやり直しで同じ処理が2回届く前提（at-least-once）で、冪等キー・outboxパターン・Sagaを試し、2相コミット（2PC）と比べる
+  - **分散DB**: CockroachDB・YugabyteDB・TiDB（手元でも動かせる）や、Spanner・Aurora DSQL（マネージド）で、複数のノードにデータを分けた時の一貫性・トランザクション・レイテンシを、PostgreSQL 1台と比べる
+  - **分散ロック**: DBが複数ある時の多重起動の防止（etcd・Redisのロックと、その注意点）
+
 ### CI
 
 - **GitHub Actions以外のCIツール**: GitLab CI/CD、CircleCI、クラウド標準（GCP Cloud Build、AWS CodeBuild/CodePipeline）、セルフホストの定番Jenkinsなどで、day4と同じパイプライン（lint/test → build → レジストリへpush）を組んで比較する。設定ファイルの書き方、実行環境（ホスト型ランナー/セルフホストランナー）、キャッシュ、シークレット管理、クラウドへの認証（GitHub ActionsのOIDC連携との比較）、料金・無料枠の違いを表にまとめる
