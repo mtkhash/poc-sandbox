@@ -108,6 +108,8 @@ func withRoute(next http.HandlerFunc) http.HandlerFunc {
 		if l, ok := otelhttp.LabelerFromContext(r.Context()); ok {
 			l.Add(attribute.String("http.route", route))
 		}
+		// day12: Sentryのトランザクション名も同じ理由で付け直す（sentryhttpも r.Pattern を見るが、コピーの方なので見えない）
+		nameSentryTransaction(r)
 		next(w, r)
 	}
 }

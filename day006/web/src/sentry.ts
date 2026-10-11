@@ -9,6 +9,10 @@ if (dsn) {
     dsn,
     // npm run dev なら development、vite build なら production（Viteのモード）
     environment: import.meta.env.MODE,
+    // トレース（ステップ7）: ページの読み込みと、その間の fetch をspanにする。同じオリジンへの fetch（/api/...）には
+    // sentry-trace・baggage ヘッダーが付き、apiのトランザクションが同じトレースの続きになる。学習用なので全部送る（1.0）
+    integrations: [Sentry.browserTracingIntegration()],
+    tracesSampleRate: 1.0,
     // 送る個人情報を絞る。v11で sendDefaultPii はなくなり dataCollection になった。各項目の既定は true（集める）で、
     // userInfo が true だとSentryのサーバーが通信元のIPアドレス（と、そこから推定した地域）をイベントに付ける。
     // false にすると、IPを付けないようSentryに伝える（infer_ip: "never"）

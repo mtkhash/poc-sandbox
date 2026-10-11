@@ -30,6 +30,10 @@ func setupSentry() (bool, error) {
 		// メッセージ（CaptureMessage）にも呼んだ時点のスタックを付ける。panic("文字列") のようにエラー型でない値の
 		// panicはメッセージとして送られ、これがないとスタックトレースが付かない
 		AttachStacktrace: true,
+		// トレース（ステップ7）: sentryhttp がリクエストごとにトランザクションを作る。フロントが付けた
+		// sentry-trace・baggage ヘッダーがあれば、その続きにする。学習用なので全部送る（1.0）
+		EnableTracing:    true,
+		TracesSampleRate: 1.0,
 	})
 	return err == nil, err
 }
@@ -44,6 +48,15 @@ func flushSentry() {
 // Repanic: 送った後にpanicし直し、net/httpの既定の動き（スタックをログに出して接続を切る）に任せる
 func withSentry(next http.Handler) http.Handler {
 	return sentryhttp.New(sentryhttp.Options{Repanic: true}).Handle(withSentryTags(next))
+}
+
+// トランザクション名をルート（"GET /{code}" など）にする。URLのままだと短縮コードごとに別の名前になり、
+// Sentryの画面で集計できない（day10のspan名と同じ考え方）。muxの内側（withRoute）から呼ぶ
+func nameSentryTransaction(r *http.Request) {
+	if tx := sentry.TransactionFromContext(r.Context()); tx != nil && r.Pattern != "" {
+		tx.Name = r.Pattern
+		tx.Source = sentry.SourceRoute
+	}
 }
 
 // day9の request_id と、day10の trace_id をタグにする。Sentryで request_id を検索すれば同じリクエストのログを、
