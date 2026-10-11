@@ -46,6 +46,13 @@ services:
     environment:
       # ホスト名の db は、Composeが作るネットワーク内でサービス名がそのままDNS名になる
       DATABASE_URL: postgres://app:app@db:5432/shortener
+      # day12: Sentry。値は同じフォルダの .env から。SENTRY_DSN が空なら送らない（sentry-goが自動で読む）
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: production
+      # わざとpanic・エラーを起こすルート（/api/sentry-test/...）を有効にするか。.env で true にした時だけ
+      SENTRY_TEST_ROUTES: ${SENTRY_TEST_ROUTES:-false}
+      # SDKが何を送ったかをログに出す（SENTRY_DEBUG=true docker compose up -d api）
+      SENTRY_DEBUG: ${SENTRY_DEBUG:-false}
     ports:
       # 外からの入口はwebだけ。これはViteの開発サーバー（npm run dev）から直接つなぐ用で、127.0.0.1に限定する
       - "127.0.0.1:8081:8080"

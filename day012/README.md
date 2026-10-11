@@ -100,6 +100,33 @@ Composeで本番ビルド（nginx）を立ち上げ、`http://localhost:8080/?se
 - **描画中の例外は新しいIssueになった**。先頭の「React ErrorBoundary Error」（コンポーネントスタック）に、開発の時にはなかった `App`・`ErrorBoundary` のフレームが入っていたためと思われる（推測）
 - **ソースマップがないうちに届いたイベントは、後からアップロードしても解析し直されない**。minifyされたままのIssueは取り残される。ソースマップは、配る前（ビルドの時）にアップロードしておく
 
+## ステップ4: API（Go）（2026-10-11）
+
+`sentry-go` v0.50.0 を入れ、panicとERRORのログをSentry（Goのプロジェクト）に送る（`api/sentry.go`）。わざとpanic・エラーを起こすルート（`/api/sentry-test/panic`・`/api/sentry-test/error`）を、環境変数 `SENTRY_TEST_ROUTES=true` の時だけ足した。
+
+### 組み込み方
+
+- **DSNは実行時の環境変数**: `sentry.Init` は `Dsn` を空にすると `SENTRY_DSN` を、`Environment` を空にすると `SENTRY_ENVIRONMENT` を読む。Composeで `.env` の `SENTRY_DSN` と `SENTRY_ENVIRONMENT: production` を渡す。`SENTRY_DSN` が空ならinitしない（テスト・CI）
+- **panic**: `sentryhttp`（`Repanic: true`）で拾って送り、panicし直してnet/httpの既定の動き（スタックをログに出して接続を切る）に任せる。`withRequestLog` の内側に置き、request_id の入ったcontextでHubを作る
+- **タグ**: day9の `request_id` と、day10の `trace_id`。Sentryのタグの request_id が、apiのログの request_id と一致することを確かめた（Sentryで見つけたエラーから、同じリクエストのログを探せる）
+- **ERRORのログは自前のslogのHandlerで送る**: 公式の `sentry-go/slog` は、v0.50.0ではログをSentryの「Logs」に送るもので、Issueにはならない（以前あった「ERROR以上をIssueにする」オプションはなくなっていた）。Loggingはステップ1で選んでいないので、`sentryErrorHandler` を書いた。ERROR以上で `"err"` 属性があるログだけを `CaptureException` で送り、ログのメッセージと属性はイベントの「log」コンテキストに入れる
+- **個人情報**: Go版の `DataCollection` は、**指定しなければ**以前の `SendDefaultPII=false` と同じ控えめな既定（IPアドレス・リクエストの本文・Cookieを送らない）。**1項目でも指定すると、指定しなかった項目は「すべて集める」になり**、受け取ったリクエストの本文（短縮元のURL）まで送る（`data_collection.go` の `snapshotDataCollection` と `resolveDataCollection`）。フロント（v11は指定しないと全部集める）と既定の向きが逆なので、Goでは指定しない
+- **`SENTRY_DEBUG=true`**: SDKが何を送ったか（送れなかったか）を標準エラーに出す（`ClientOptions.Debug`）。`SENTRY_DEBUG=true docker compose up -d api` のように、調べる時だけ付ける
+
+### つまずいたこと
+
+- **Issueが1件もできなかった**: apiは何も言わずに動き続けていた。`SENTRY_DEBUG=true` にすると、`x509: certificate signed by unknown authority` で送信がすべて失敗していた。apiのイメージは `scratch`（空のイメージ）で、HTTPSの相手の証明書を確かめるためのルート証明書が入っていない。day10まではTLSなしの通信（DB・OTel Collector）しかなかったので表に出なかった。ビルド用のイメージ（`golang:alpine`）から `/etc/ssl/certs/ca-certificates.crt` をコピーした（`api/Dockerfile`）。**送れなくてもアプリは落ちないので、届いているかは送り先で確かめる**
+- **5xxの時に、同じ失敗が2件のIssueになった**: 原因のエラーのログ（`"err"` あり）と、1リクエスト1行のログ（5xxはERROR。`"err"` なし）の両方が送られた。`"err"` のあるログだけを送るようにした。`"err"` のないERRORは「短縮コードの衝突が続いた」だけだったので、`errCodeExhausted` を付けた
+- **スタックトレースの一番上が、自前のHandlerとslogの中になった**: `CaptureException` はHandlerの中で呼ぶので、呼んだ時点のスタックの上に `sentryErrorHandler.Handle`・`MultiHandler.Handle`・`Logger.log` などが積まれ、どのIssueも「`sentry.go` で起きた」ように見えた。slogが記録した、ログを書いた場所（`Record.PC`）より上のフレームを、イベントプロセッサーで捨てた。テスト（`api/sentry_test.go`。sentry-go付属の `MockTransport` で送ったイベントを見る）も足した
+- **panicにスタックトレースがなかった**: `panic("文字列")` のようにエラー型でない値のpanicは、メッセージとして送られ、メッセージには既定でスタックトレースが付かない。`AttachStacktrace: true` にした。panicを拾った時点（`sentryhttp` のdefer）のスタックには、panicしたフレームがまだ残っているので、一番上が `handleSentryTestPanic` になる
+
+### 届いたもの
+
+- **エラー**: `*fmt.wrapError: Sentryテスト: APIのエラー: テスト用の元のエラー` と、その下に `*errors.errorString: テスト用の元のエラー`。`%w` で包んだエラーは段になって出る（Goのエラーにはスタックトレースがないので、一番外側のエラーにだけ、呼んだ時点のスタックが付く）
+- **panic**: nginxは502を返す（apiが接続を切る）。apiのログには `http: panic serving ...` が出るが、これはnet/httpが標準の `log` パッケージで出すもので、slogの `SetDefault` 経由で**INFO**になる。panicすると1リクエスト1行のログ（`request`）も出ない。**「ERRORのログを数える」アラート（day10のLGTM）ではpanicが見えない**が、Sentryには届く
+- **依存**: モジュールが102 → 106個（`go list -m all`）。`govulncheck` は「No vulnerabilities found」
+- `api cleanup`（day11のバッチ）にはまだ入れていない（ステップ6〜8で、SentryのCronモニターと合わせて考える）
+
 ## 確かめたいこと
 
 - day9の3パターン（DB停止・DBが固まる・api停止）が、Sentryにどう出るか。特にapi停止（nginxが502を返し、apiには届かない）は、フロントのSentryでしか拾えないはず
@@ -116,6 +143,6 @@ Composeで本番ビルド（nginx）を立ち上げ、`http://localhost:8080/?se
   - LGTM（day10）は、ログ・メトリクス・トレースを時系列のデータとしてためて、数や傾向（エラーの件数・p95のレイテンシ・最後に成功した時刻）を集計し、しきい値でアラートにする。100件のエラーのログは100行のままで、1件ずつ「対応済み」にする仕組みはない
   - Sentryは、同じ原因の例外を1件のIssueにまとめ（グルーピング）、新規・解決済み・再発・無視の状態と、リリースを付けて、直るまで追う。1件ごとに、直すための情報（コードの行・直前の操作・ブラウザやOS）が付く。ブラウザの中のエラーも拾える（day10のLGTMはnginxとapiまで）
   - 境界は重なってきている（SentryにもLogging・Tracing・Metricsがあり、LGTMでもエラーのログを数えればアラートにできる）
-  - 社内で使っているElastic（KibanaでIISのログを見る）は、LGTMの「L（ログ）＋G（画面）」に当たる（Elasticsearch ≒ Loki、Kibana ≒ Grafana）。Elasticsearchは中身を全文検索できるようにインデックスし、Lokiはラベルだけをインデックスする。IISのアクセスログにはステータス・URL・処理時間（`time-taken`）があるので、Kibanaで集計すればメトリクスに近いものも作れる。ただし残るのは「500を返した」という結果までで、例外のスタックトレース（アプリが別に書いていなければ）と、ブラウザの中のエラーは残らない
+  - Elastic（KibanaでIISのログを見る、のような使い方）は、LGTMの「L（ログ）＋G（画面）」に当たる（Elasticsearch ≒ Loki、Kibana ≒ Grafana）。Elasticsearchは中身を全文検索できるようにインデックスし、Lokiはラベルだけをインデックスする。IISのアクセスログにはステータス・URL・処理時間（`time-taken`）があるので、Kibanaで集計すればメトリクスに近いものも作れる。ただし残るのは「500を返した」という結果までで、例外のスタックトレース（アプリが別に書いていなければ）と、ブラウザの中のエラーは残らない
   - Sentryで減るのは「どこで起きたか」を突き止める手間（ログを時刻で探す → 再現 → デバッガー）で、本番でしか起きない・報告されないエラーに効く。「なぜ起きたか」（値がなぜ `null` だったか）・変数の値（ブラウザのSDKは送らない）・例外にならないバグ（計算の間違い・押しても何も起きない）は、引き続き自分で調べる
 - アイデアメモの「Google Analytics（GA4）」は「ユーザーが何をしたか」、Sentryは「何が壊れたか」。GA4は公開URLが必要なので今回は範囲外
