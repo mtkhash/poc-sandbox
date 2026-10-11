@@ -1,0 +1,19 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "ecs:RunTask",
+      "Resource": [
+        "arn:aws:ecs:AWS_REGION:ACCOUNT_ID:task-definition/day11-cleanup",
+        "arn:aws:ecs:AWS_REGION:ACCOUNT_ID:task-definition/day11-cleanup:*"
+      ]
+    },
+    {
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::ACCOUNT_ID:role/day11-ecs-exec",
+      "Condition": { "StringLike": { "iam:PassedToService": "ecs-tasks.amazonaws.com" } }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "Arn": "arn:aws:ecs:AWS_REGION:ACCOUNT_ID:cluster/day11",
+  "RoleArn": "arn:aws:iam::ACCOUNT_ID:role/day11-scheduler",
+  "EcsParameters": {
+    "TaskDefinitionArn": "arn:aws:ecs:AWS_REGION:ACCOUNT_ID:task-definition/day11-cleanup",
+    "LaunchType": "FARGATE",
+    "TaskCount": 1,
+    "NetworkConfiguration": {
+      "awsvpcConfiguration": {
+        "Subnets": [SUBNET_LIST],
+        "SecurityGroups": ["SG_TASK"],
+        "AssignPublicIp": "ENABLED"
+      }
+    }
+  },
+  "RetryPolicy": { "MaximumRetryAttempts": 0, "MaximumEventAgeInSeconds": 60 }
+}
