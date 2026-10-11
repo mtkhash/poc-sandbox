@@ -77,3 +77,76 @@ groups:
               expression: B
               conditions:
                 - evaluator: { type: gt, params: [0.05] }
+
+  # day11 ステップ7: 期限切れのリンクを消すバッチ（api cleanup）の見張り。
+  # cleanup は1回ごとに起動して終わるプロセスなので、最後の値を上書きするゲージ（cleanup.go の cleanupMetrics）で見る
+  - orgId: 1
+    name: day11-cleanup
+    folder: day6
+    interval: 10s
+    rules:
+      - uid: day11-cleanup-failed
+        title: "cleanup: 最後の実行が失敗"
+        condition: C
+        # 毎分実行なので、1分続いた（ほぼ2回続けて失敗した）ら Firing にする
+        for: 1m
+        # cleanup が走らずに値が消えた時は、下の「走らなかった」で鳴らすので、こちらは OK 扱いにする
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "cleanupの最後の実行が失敗しました"
+        labels:
+          service: cleanup
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: min(cleanup_result{service_name="cleanup"})
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+      # デッドマンスイッチ: 「成功した」という知らせが一定時間来なければ鳴らす。
+      # cron・コンテナの停止、crontabの書き誤り、前の回が固まって毎回飛ばされている、などはどれも記録が残らないので、
+      # 記録が「来ない」ことを見張るしかない
+      - uid: day11-cleanup-not-running
+        title: "cleanup: 3分以上成功していない"
+        condition: C
+        for: 0s
+        # cleanup が止まると、5分後にPrometheusが値を「もう無い」とみなし、式の結果が空（NoData）になる。
+        # day6のルールのように NoData を OK にすると、止まってから5分後にアラートが消えてしまうので、ここだけ Alerting にする
+        noDataState: Alerting
+        execErrState: Error
+        annotations:
+          summary: "cleanupが{{ humanizeDuration $values.B.Value }}成功していません"
+        labels:
+          service: cleanup
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: time() - max(cleanup_last_success_seconds{service_name="cleanup"})
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [180] }
