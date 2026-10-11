@@ -70,7 +70,7 @@ func main() {
 			slog.Error("不明なサブコマンドです（使えるのは cleanup のみ）", "arg", os.Args[1])
 			os.Exit(2)
 		}
-		os.Exit(runCleanup())
+		os.Exit(runCleanup(stdout))
 	}
 
 	port := os.Getenv("PORT")

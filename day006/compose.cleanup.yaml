@@ -15,6 +15,11 @@ x-cleanup: &cleanup
   init: true
   environment:
     DATABASE_URL: postgres://app:app@db:5432/shortener
+    # 結果のメトリクスとログの送り先（day11 ステップ7）。compose.otel.yaml も重ねて起動する時だけ、
+    #   CLEANUP_OTLP_ENDPOINT=http://collector:4318 docker compose -f compose.yaml -f compose.otel.yaml -f compose.cleanup.yaml --profile cron up -d --build
+    # のように渡す。未設定（空）ならOTelは無効になり、送ろうとして失敗し続けることもない
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${CLEANUP_OTLP_ENDPOINT:-}
+    OTEL_SERVICE_NAME: cleanup
   depends_on:
     db:
       condition: service_healthy
