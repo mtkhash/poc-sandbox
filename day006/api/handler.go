@@ -218,7 +218,7 @@ var errSentryTest = errors.New("テスト用の元のエラー")
 
 // ERRORのログ（"err" 付き）がIssueになるかを見る。%w で包んだエラーは、Sentryで元のエラーと2段に分かれて表示される
 func handleSentryTestError(w http.ResponseWriter, r *http.Request) {
-	err := fmt.Errorf("Sentryテスト: APIのエラー: %w", errSentryTest)
+	err := fmt.Errorf("わざと起こしたAPIのエラー（Sentryテスト）: %w", errSentryTest)
 	slog.ErrorContext(r.Context(), "Sentryテストのエラーです", "err", err)
 	writeError(w, http.StatusInternalServerError, "Sentryテストのエラーです")
 }

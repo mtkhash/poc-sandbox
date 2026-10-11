@@ -122,7 +122,7 @@ Composeで本番ビルド（nginx）を立ち上げ、`http://localhost:8080/?se
 
 ### 届いたもの
 
-- **エラー**: `*fmt.wrapError: Sentryテスト: APIのエラー: テスト用の元のエラー` と、その下に `*errors.errorString: テスト用の元のエラー`。`%w` で包んだエラーは段になって出る（Goのエラーにはスタックトレースがないので、一番外側のエラーにだけ、呼んだ時点のスタックが付く）
+- **エラー**: `*fmt.wrapError: Sentryテスト: APIのエラー: テスト用の元のエラー` と、その下に `*errors.errorString: テスト用の元のエラー`。`%w` で包んだエラーは段になって出る（Goのエラーにはスタックトレースがないので、一番外側のエラーにだけ、呼んだ時点のスタックが付く）。このメッセージは後で、CIのgolangci-lint（staticcheckのST1005: エラーの文字列を大文字で始めない）に引っかかり、`わざと起こしたAPIのエラー（Sentryテスト）: ...` に変えた（手元にgolangci-lintを入れていなかったので、PRで気づいた）
 - **panic**: nginxは502を返す（apiが接続を切る）。apiのログには `http: panic serving ...` が出るが、これはnet/httpが標準の `log` パッケージで出すもので、slogの `SetDefault` 経由で**INFO**になる。panicすると1リクエスト1行のログ（`request`）も出ない。**「ERRORのログを数える」アラート（day10のLGTM）ではpanicが見えない**が、Sentryには届く
 - **依存**: モジュールが102 → 106個（`go list -m all`）。`govulncheck` は「No vulnerabilities found」
 - `api cleanup`（day11のバッチ）にはまだ入れていない（ステップ6〜8で、SentryのCronモニターと合わせて考える）
