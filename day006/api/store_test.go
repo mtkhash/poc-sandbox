@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -163,33 +164,36 @@ func TestPostgresStore(t *testing.T) {
 		unlock3()
 	})
 
-	t.Run("DeleteExpired removes only expired links", func(t *testing.T) {
-		ctx := context.Background()
-		if _, err := pool.Exec(ctx, `TRUNCATE links`); err != nil {
-			t.Fatal(err)
-		}
-		s := NewPostgresStore(pool)
-		past := time.Now().Add(-time.Minute)
-		future := time.Now().Add(time.Hour)
-		for code, exp := range map[string]*time.Time{"expired1": &past, "expired2": &past, "future": &future, "forever": nil} {
-			if _, err := s.Create(ctx, code, "https://example.com/"+code, exp); err != nil {
+	// 区切らない（0）・1件ずつ・まとめて1回で終わる大きさ、のどれでも同じ結果になること
+	for _, batchSize := range []int{0, 1, 1000} {
+		t.Run(fmt.Sprintf("DeleteExpired removes only expired links (batch %d)", batchSize), func(t *testing.T) {
+			ctx := context.Background()
+			if _, err := pool.Exec(ctx, `TRUNCATE links`); err != nil {
 				t.Fatal(err)
 			}
-		}
-		n, err := s.DeleteExpired(ctx)
-		if err != nil || n != 2 {
-			t.Fatalf("DeleteExpired = %d, %v, want 2", n, err)
-		}
-		// 2回目は消すものがない（冪等）
-		if n, err := s.DeleteExpired(ctx); err != nil || n != 0 {
-			t.Errorf("second DeleteExpired = %d, %v, want 0", n, err)
-		}
-		links, err := s.List(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(links) != 2 {
-			t.Errorf("links = %+v, want future and forever", links)
-		}
-	})
+			s := NewPostgresStore(pool)
+			past := time.Now().Add(-time.Minute)
+			future := time.Now().Add(time.Hour)
+			for code, exp := range map[string]*time.Time{"expired1": &past, "expired2": &past, "expired3": &past, "future": &future, "forever": nil} {
+				if _, err := s.Create(ctx, code, "https://example.com/"+code, exp); err != nil {
+					t.Fatal(err)
+				}
+			}
+			n, err := s.DeleteExpired(ctx, batchSize)
+			if err != nil || n != 3 {
+				t.Fatalf("DeleteExpired = %d, %v, want 3", n, err)
+			}
+			// 2回目は消すものがない（冪等）
+			if n, err := s.DeleteExpired(ctx, batchSize); err != nil || n != 0 {
+				t.Errorf("second DeleteExpired = %d, %v, want 0", n, err)
+			}
+			links, err := s.List(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(links) != 2 {
+				t.Errorf("links = %+v, want future and forever", links)
+			}
+		})
+	}
 }

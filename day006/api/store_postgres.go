@@ -79,11 +79,32 @@ func (s *PostgresStore) Resolve(ctx context.Context, code string) (string, error
 
 // 期限切れの行を消し、消した件数を返す（api cleanup から呼ぶ。day11）。
 // 期限の判定はDBの時計（now()）で行う。Resolveと同じ時計なので、「リダイレクトはされないのに消えない」ずれが起きない。
-// 何度実行しても結果は同じ（冪等）
-func (s *PostgresStore) DeleteExpired(ctx context.Context) (int64, error) {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM links WHERE expires_at <= now()`)
-	if err != nil {
-		return 0, err
+// 何度実行しても結果は同じ（冪等）。
+//
+// batchSize 件ずつ区切って消し、区切りごとに確定する（day11 ステップ6-2）。1文でまとめて消すと、
+// 途中で時間切れになった時に全部が巻き戻り、次の回も同じだけかかってまた巻き戻る（いつまでも消えない）。
+// 区切れば、時間切れでもそれまでに消した分は残り、次の回は続きから消せる。
+// エラーの時も、それまでに確定した件数を返す。batchSize が0以下なら区切らない（1文で消す）
+func (s *PostgresStore) DeleteExpired(ctx context.Context, batchSize int) (int64, error) {
+	if batchSize <= 0 {
+		tag, err := s.pool.Exec(ctx, `DELETE FROM links WHERE expires_at <= now()`)
+		if err != nil {
+			return 0, err
+		}
+		return tag.RowsAffected(), nil
 	}
-	return tag.RowsAffected(), nil
+	var deleted int64
+	for {
+		// DELETE に LIMIT は書けないので、消す行のidを副問い合わせで選ぶ（links_expires_at_idx を使う）。
+		// 同時に2つ動くことはadvisory lock（cleanup.go）で防いでいるので、FOR UPDATE SKIP LOCKED は付けない
+		tag, err := s.pool.Exec(ctx,
+			`DELETE FROM links WHERE id IN (SELECT id FROM links WHERE expires_at <= now() LIMIT $1)`, batchSize)
+		if err != nil {
+			return deleted, err
+		}
+		deleted += tag.RowsAffected()
+		if tag.RowsAffected() < int64(batchSize) {
+			return deleted, nil
+		}
+	}
 }
