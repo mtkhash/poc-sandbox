@@ -86,7 +86,8 @@ func tryAdvisoryLock(ctx context.Context, pool *pgxpool.Pool, key int64) (locked
 		if _, err := conn.Exec(unlockCtx, `SELECT pg_advisory_unlock($1)`, key); err != nil {
 			// 解放に失敗しても、接続を閉じればDBが解放する。プールに戻さず閉じる
 			slog.Warn("cleanup: ロックの解放に失敗しました（接続を閉じて解放します）", "err", err)
-			conn.Conn().Close(unlockCtx)
+			// 閉じるのにも失敗した時は、もうできることがない（プロセスが終われば接続は切れる）ので、結果は捨てる
+			_ = conn.Conn().Close(unlockCtx)
 		}
 		conn.Release()
 	}, nil
