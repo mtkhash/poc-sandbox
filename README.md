@@ -33,9 +33,12 @@
 
 実施済みの案は各dayに移したので、ここには未着手の案だけを残す。
 
+開発者向けのWebサービス・ツール（Postman・OpenAPI・ngrok など）は単独の題材にせず、各案の「合わせて使う」として、その案を進める時に一緒に試す。
+
 ### アプリの題材
 
 - **簡易メモ/掲示板API**: CRUD（作成・一覧・削除）の練習になる汎用的な構成。どのフレームワーク学習にも使い回しやすい
+  - 合わせて使う: **OpenAPI（Swagger）** で先に仕様を書き、Swagger UI / Redocでドキュメントにする。**Postman**（比較対象: ファイルでリポジトリに置ける Bruno、VS CodeのREST Client の `.http` ファイル）で叩きながら作り、環境（ローカル / Compose）の切り替え・レスポンスのテスト・モックサーバーを試す。Postmanはコレクションや環境変数（トークン）がクラウドに同期されるので、何を置いてよいかを決めてから使う
 
 ### day1の進捗トラッカーの発展
 
@@ -43,6 +46,7 @@
 
 - **DB化**: 自前サーバー+APIは大掛かりなので、Supabase/Firebaseなど無料枠のBaaSでサーバーレスにDB化する
 - **GitHub連携**: privateリポジトリのスクレイピングは厳しいので、GitHub APIをトークン認証で叩いて連携する
+  - 合わせて使う: 実装の前に **Postman** でトークン認証のリクエストを試し、レスポンスの形とレート制限（ヘッダー）を確かめる。pushなどをWebhookで受けるなら、**webhook.site** で届く中身を見てから、**ngrok / Cloudflare Tunnel** で手元のサーバーに届けて試す
 - **Reactへの書き換え**: 素のJS（`renderGrid`で`innerHTML`を毎回作り直し、イベントも貼り直す方式）をReactに置き換え、仮想DOMの恩恵を体感する。DB化やGitHub連携で複雑さが増した後にやると効果を実感しやすい
 
 ### コンテナ
@@ -74,7 +78,33 @@
 ### CI
 
 - **GitHub Actions以外のCIツール**: GitLab CI/CD、CircleCI、クラウド標準（GCP Cloud Build、AWS CodeBuild/CodePipeline）、セルフホストの定番Jenkinsなどで、day4と同じパイプライン（lint/test → build → レジストリへpush）を組んで比較する。設定ファイルの書き方、実行環境（ホスト型ランナー/セルフホストランナー）、キャッシュ、シークレット管理、クラウドへの認証（GitHub ActionsのOIDC連携との比較）、料金・無料枠の違いを表にまとめる
+  - 合わせて使う: **Postman** のコレクションを、CLI（Newman / Postman CLI）でパイプラインに入れる（APIのテスト）。day8のE2E（ブラウザ越し）と、APIだけのテストの役割の違いも整理する
 
 ### ドキュメントサイト
 
 - **Docusaurus**: Markdown（MDX）からドキュメントサイトを生成するReact製の静的サイトジェネレーター。各dayの `README.md` をまとめて閲覧できるサイトにする題材が手頃で、サイドバー・バージョン管理・全文検索・ブログ機能を試し、GitHub Actionsでビルドして GitHub Pages / Cloudflare Pages などに公開するところまでやる。比較対象として MkDocs（Material for MkDocs）・VitePress・Astro Starlight も候補
+  - 合わせて使う: day6のAPIの **OpenAPI** の仕様から、APIのリファレンスのページを生成する（Redoc・Docusaurusのプラグイン）
+
+### Webスタックの変遷（レガシー → モダン）
+
+同じ小さなアプリ（簡易メモ/掲示板など）を、時代ごとの定番のスタックで作り直し、何が楽になり、何が新しく難しくなったかを追う。1つのスタックを1日にして、気になったものから選ぶ。
+
+| 時代 | スタック | 見どころ |
+|---|---|---|
+| 1990年代後半〜 | CGI（Perl） | リクエストのたびにプロセスを起動する。HTTPとHTMLを手で組み立てる原点 |
+| 2000年代 | **LAMP**（Linux + Apache + MySQL + PHP） | 共有のレンタルサーバーで動く。WordPressの土台（下の「ブログ・メディア運営」と合わせて使う） |
+| 2000年代後半〜 | **LEMP**（Apacheの代わりに nginx + PHP-FPM） | 同時接続に強いnginxへの置き換え。day3・day6のnginxとつながる |
+| 2000年代後半〜 | MVCフレームワーク（Ruby on Rails・Django・Laravel） | 規約で書く量を減らす。仕事のC# MVC（ASP.NET）と同じ考え方なので、違いだけを見る |
+| 2010年代 | **MEAN / MERN**（MongoDB + Express + Angular/React + Node.js） | フロントからDBまでJavaScriptで書く。SPAとJSON API、スキーマのないDB |
+| 2010年代後半〜 | **Jamstack**（JavaScript + API + 事前に生成したHTML） | サーバーを持たず、静的ファイルをCDNから配る。ドキュメントサイト（Docusaurus）の案と合わせて使う |
+| 2020年代 | サーバーレス・エッジ + BaaS（Next.js / Remix on Vercel・Cloudflare + Supabase/Firebase） | サーバーの運用をサービスに任せる。day13以降のday1トラッカーのDB化（Supabase）とつながる |
+| 2020年代 | フルスタックTypeScript（T3 Stack: Next.js + tRPC + Prisma + Tailwind など） | フロントとサーバーで型を共有し、APIの定義を書かずに呼ぶ |
+
+- 比べる観点: 1リクエストの流れ（プロセス・スレッド・イベントループ）、どこで描画するか（サーバー / ブラウザ / ビルド時）、デプロイの単位と置き場所、状態（セッション・DB）の持ち方、今も残っている理由（LAMPはレンタルサーバーとWordPressで今も多い）
+
+### ブログ・メディア運営
+
+- **WordPress（LAMPスタック）**: WordPressを、アプリ単体ではなく **LAMP（Linux + Apache + MySQL/MariaDB + PHP）** のスタックとして組む。Docker Composeで各層を別コンテナにする形と、1台のLinux（day9のUbuntuコンテナやVM）に `apt` で積み上げる形の両方を試し、Apacheの設定（VirtualHost・`.htaccess`・mod_rewrite）、PHPの実行方式（mod_php / PHP-FPM。nginx + PHP-FPMのLEMPとの比較）、MySQLのユーザーと権限を押さえる。運用の論点（本体・プラグインの更新、管理画面への総当たり攻撃、バックアップ、キャッシュ）を、day6のGo + React + PostgreSQLの構成と比べる。公開するなら、レンタルサーバーやマネージドWordPressとの違い（費用・更新の手間）も見る
+- **はてなブログ**: SaaS型のブログ。サーバーの運用がない代わりに、できること（独自ドメイン・広告の非表示はProプラン、デザインの自由度）が決まっている。はてなブログAPI（AtomPub）で、Markdownの記事をリポジトリから投稿する仕組みを作ると、エンジニア向けの題材になる。WordPress・静的サイト（Docusaurusなど）との比較表を作る
+- **アフィリエイト**: ASP（A8.net・もしもアフィリエイト・Amazonアソシエイトなど）の仕組み（クリック → 成果 → 報酬の計測。リンクに付くパラメーターやCookie）を、自分のサイトで計測して確かめる。2023年10月からのステマ規制（景品表示法。広告であることの表示が必要）など、規約と法律の決まりも整理する
+- **オウンドメディア**: 自社（自分）で持つメディアを、集客の仕組みとして設計する。記事の設計（キーワード・検索の意図）、SEO（Google Search Console）、計測（GA4。計測・監視のアイデアとつながる）、更新を続ける仕組みを、上のどれか（WordPress・はてなブログ・静的サイト）の上で試す。実際にアクセスがある公開URLが必要なので、GA4の題材とまとめてやると良さそう
