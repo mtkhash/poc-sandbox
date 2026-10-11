@@ -60,6 +60,9 @@ services:
       args:
         # day12: SentryのDSN（ビルド時に埋め込む）。値は同じフォルダの .env から。なければ空（Sentryに送らない）
         VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
+      # day12: ソースマップのアップロード用の認証トークン（秘密）。ビルド引数ではなくシークレットで渡す（web/Dockerfile）
+      secrets:
+        - sentry_auth_token
     logging: *logging
     ports:
       - "8080:80"
@@ -69,3 +72,8 @@ services:
 
 volumes:
   db-data:
+
+secrets:
+  # .env（かシェル）の SENTRY_AUTH_TOKEN を、ビルド用のシークレットとして渡す
+  sentry_auth_token:
+    environment: SENTRY_AUTH_TOKEN

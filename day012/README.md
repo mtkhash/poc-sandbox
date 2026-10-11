@@ -19,7 +19,7 @@ day6のURL短縮サービスのフロント（React）とAPI（Go）にSentryの
 
 1. **準備**: sentry.ioでプロジェクトを2つ作る（React用とGo用）。DSNは環境変数で渡す（Goは実行時、ReactはViteのビルド時に `VITE_` 付きの変数で埋め込む）
 2. **フロント（React）**: `@sentry/react` を入れ、わざと例外を投げるボタン（開発時だけ表示）で送信を確認する。エラーバウンダリで画面が真っ白になるのを防ぐ。breadcrumbs（直前のクリック・画面遷移・`fetch`）が自動で付くことを見る
-3. **ソースマップ**: ビルド後のminifyされたJSのままだと、スタックトレースが読めないことをまず確認する。次にソースマップをアップロードして元のTypeScriptの行に対応付ける。アップロードはGitHub Actions（day6のCI）に組み込み、ソースマップ自体はnginxで公開しない（ビルド成果物から消す）
+3. **ソースマップ**: ビルド後のminifyされたJSのままだと、スタックトレースが読めないことをまず確認する。次にソースマップをアップロードして元のTypeScriptの行に対応付ける。ソースマップ自体はnginxで公開しない（ビルド成果物から消す）。アップロードは当初GitHub Actionsでやる案だったが、実際に配るイメージをビルドするDockerのビルドの中でやることにした（ステップ3）
 4. **API（Go）**: `sentry-go` とHTTPミドルウェアを入れ、panicと、`slog.ErrorContext` で出しているエラー（day9で整理したもの）をSentryに送る。day9のrequest_idをタグとして載せ、ログとSentryのIssueを行き来できるようにする
 5. **リリースと環境**: コミットSHAをリリース名にして、「どのリリースから出始めたエラーか」「直したリリースで再発していないか」を追う。`environment`（`development` / `production`）で分ける
 6. **通知とノイズ**: アラートのルールを作り、メール（か、Slackなど）に通知させる。同じエラーが1件のIssueにまとまること（グルーピング）、無視・解決済みにした後の再発時の挙動を見る。day9の「DB停止」を起こし、同じ原因が大量のIssueやメールにならないかを確認する
@@ -71,6 +71,34 @@ DSNの形は `https://<公開鍵>@o<organizationのID>.ingest.us.sentry.io/<プ�
 - `dataCollection: { userInfo: false }` にすると、SDKは `infer_ip: "never"` と伝え、**IPアドレスは消えた**
 - **地域（`user.geo`。国・都市）は残った**。Sentryのサーバーが通信元のIPから推定して付けるもので、SDKの設定でも、プロジェクトの設定の「Prevent Storing of IP Addresses」（IPを保存しない。オンのままにした）でも消えなかった。サーバー側で付くので、SDKの `beforeSend` でも消せない。1人で使う学習用なので許容する。本番で消すなら、プロジェクトの設定の Advanced Data Scrubbing のルールで消せるかを試す（未確認）
 - SDKの設定は「送らない」、サーバーの設定は「届いても保存しない」で、守る場所が違う。SDKの設定を外し忘れた古いバージョンが送ってきても、サーバーの設定があれば保存されない
+
+## ステップ3: ソースマップ（2026-10-11）
+
+### ソースマップがない時
+
+Composeで本番ビルド（nginx）を立ち上げ、`http://localhost:8080/?sentry-test` でボタンを押した。
+
+- スタックトレースは `at Wl (/assets/index-c_5bK1z_.js:23:52842)` のように、minify後のファイルの位置と短い関数名（`SentryTest` → `Wl`、`App` → `Kl`）になった。`onClick` だけは、JSXの属性名（オブジェクトのプロパティ名）なのでminifyされずに残る。Vite 8のminifyは改行を少し残す（22行目・23行目）が、1行が数万文字あるので読めない
+- 開発サーバーの時と**別のIssueになった**。Sentryはアプリのコードのフレームの関数名とファイルでIssueをまとめるので、minifyで名前が変わると別の問題になる（`environment` が違うからではない）
+
+### ソースマップを入れる
+
+`@sentry/vite-plugin` 5.4.1（devDependencies）を入れた（`web/vite.config.ts`）。
+
+- **仕組み（Debug ID）**: プラグインは、ビルド後のJSとソースマップに同じDebug IDを埋め込み、ソースマップをSentryにアップロードする。JSには `_sentryDebugIds[...] = "<ID>"` というコードが入り、SDKは例外のイベントにこのIDを付けて送る。Sentryは、そのIDでアップロード済みのソースマップを探す。リリース名でソースマップを探す古い方式と違い、リリースがなくても対応付けられる
+- **ソースマップを公開しない**: `build.sourcemap: 'hidden'`（`.map` は作るが、JSの末尾に `//# sourceMappingURL=...` を書かない）と、`sourcemaps.filesToDeleteAfterUpload: ['./dist/**/*.map']`（アップロードしたら消す）。消さないと `dist/` ごとnginxのイメージに入り、元のソースが誰でも読める。イメージに `.map` がなく、`/assets/index-*.js.map` が404になることを確かめた
+- **認証トークンがない時は何もしない**: `disable: !SENTRY_AUTH_TOKEN`、`sourcemap` も `false`。CIと手元の `npm run build` は、プラグインを入れる前と同じJS（ファイル名のハッシュも同じ）になった
+- **既定で止めたもの**: `telemetry: false`（既定では、プラグイン自身のエラーや所要時間をSentry社に送る）、`release: { create: false, inject: false }`（既定ではgitからリリース名を推測して作る。リリースはステップ5）
+- **トークン**: Organization Token（Settings → Developer Settings → Organization Tokens）を作り、`day006/.env` の `SENTRY_AUTH_TOKEN` に置いた。Personal Tokenと違い、ソースマップのアップロードとリリースの作成しかできないので、漏れた時の被害が小さい
+- **トークンの渡し方は、ビルド用のシークレット**: `compose.yaml` の `secrets`（`environment: SENTRY_AUTH_TOKEN`）→ `web/Dockerfile` の `RUN --mount=type=secret,id=sentry_auth_token`。シークレットはそのRUNの間だけ `/run/secrets/sentry_auth_token` に見え、ARG・ENVと違ってイメージのレイヤーや履歴に残らない（`docker image history` にトークンが出ないことを確かめた）。`--mount=type=secret,env=SENTRY_AUTH_TOKEN` で直接環境変数にする書き方は、Dockerに最初から入っているDockerfileの構文では `unexpected key 'env'` で失敗した（新しい構文を `# syntax=...` で指定すれば使えるが、イメージを1つ余計に取ってくることになる）ので、ファイルを `cat` で読む
+- **アップロードはDockerのビルドの中でやる**（当初の案のGitHub Actionsではなく）: ソースマップはDebug IDでJSと対応付くので、実際に配るものをビルドした場所でアップロードしないと合わない。CIのビルドはDSNが空で、手元のイメージとJSの中身が違う。`sentry-cli`（プラグインの中で使う）はLinuxのコンテナでも動いた（Linux用のバイナリは `package-lock.json` の optionalDependencies に入っている）
+
+### ソースマップを入れた後
+
+- スタックトレースが `at SentryTest (SentryTest.tsx:9:15)`・`at <object>.children.onClick (SentryTest.tsx:20:21)` になった。行は元のファイルと合う（開発サーバーの時の、Viteが変換した後の行よりも正確）。`react-dom-client.production.js` やSentry自身の `errorboundary.js` も元のファイルに戻る。最後の `sentryWrapped` は、SDKがイベントリスナーを包んで例外を拾っている部分
+- **イベントハンドラの例外は、開発サーバーの時のIssueにまとまった**。Sentryはフレームの関数名とファイル（モジュール）でまとめ、行番号は使わないようだ（コードを少し直すだけで変わるため）。`environment` が違っても1つのIssueになる（`environment` は絞り込みに使うもの）
+- **描画中の例外は新しいIssueになった**。先頭の「React ErrorBoundary Error」（コンポーネントスタック）に、開発の時にはなかった `App`・`ErrorBoundary` のフレームが入っていたためと思われる（推測）
+- **ソースマップがないうちに届いたイベントは、後からアップロードしても解析し直されない**。minifyされたままのIssueは取り残される。ソースマップは、配る前（ビルドの時）にアップロードしておく
 
 ## 確かめたいこと
 

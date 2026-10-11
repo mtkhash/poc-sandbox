@@ -10,7 +10,12 @@ COPY . .
 # day12: SentryのDSN。Viteはビルド時に VITE_ で始まる環境変数をJSに埋め込む（compose.yaml の build.args から渡す）。
 # 空ならSentryを初期化しない。ARGはこのステージの RUN の間だけ環境変数になり、実行用のイメージには残らない
 ARG VITE_SENTRY_DSN=""
-RUN npm run build
+# day12: ソースマップのアップロード（vite.config.ts の sentryVitePlugin）に使う認証トークンは、ビルド用のシークレットで渡す。
+# シークレットはこのRUNの間だけ /run/secrets/sentry_auth_token に見え、ARG・ENVと違ってイメージのレイヤーや履歴に残らない。
+# （env=SENTRY_AUTH_TOKEN で直接環境変数にする書き方は、新しいDockerfileの構文（# syntax=...）が要るので使わない）
+# シークレットがない時（CI）はファイルがなく、空になる → ソースマップを作らない
+RUN --mount=type=secret,id=sentry_auth_token \
+    SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token 2>/dev/null)" npm run build
 
 # ===== ステージ2: 実行用（nginxで静的ファイルを配信するだけ。Node.jsは入らない） =====
 # -otel 付きの公式イメージには、OpenTelemetryのモジュール（ngx_otel_module）が入っている（無印には入っていない）。
