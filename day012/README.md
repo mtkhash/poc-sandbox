@@ -192,6 +192,22 @@ Sentry任せだと、同じ障害でIssueが何件（メールが何通）にな
 - Opsgenieの `alias`（文字列が完全に一致したら1件にまとめる）を、送る側で決めるのと同じ考え方。Sentryは既定で構造（スタックトレース・例外の型）でまとめ、合わない時だけfingerprintで上書きする
 - テスト（`TestSentryFingerprint`）は、つながらない宛先に `pgconn.Connect` して本物の `*pgconn.ConnectError` を作り、fingerprintが固定されること・ほかのエラーは既定のまま（nil）であることを見る
 
+### api停止（day9）: 今の作りではSentryのどこにも出ない → フロントから送る
+
+`docker compose stop api` で止めると、nginxが502を返す。画面には「APIエラー（502）」が出るが、**javascript-react にもGoにも何も届かなかった**（apiは止まっていて送れない。フロントはエラーを受け止めて画面に出すだけで、例外にならない）。「押したのに失敗した」は、捕まえて自分で送らない限りSentryには残らない。
+
+`web/src/api.ts` で、apiが応答できない失敗だけを `Sentry.captureException` で送るようにした。
+
+| 失敗 | 送るか | 理由 |
+|---|---|---|
+| 通信自体の失敗（`fetch` が例外を投げる）、502・503・504 | 送る | nginxがapiにつなげない・待ちきれない。apiのSentryには届かない |
+| 500 | 送らない | apiが自分でSentryに送っている。送ると同じ失敗が2件になる |
+| 4xx | 送らない | 利用者側の誤り |
+
+- fingerprintは `['api-unavailable', <種類>]`（`network`・`502` など）。一覧（GET）と作成（POST）の失敗が、**1件のIssue・メール1通**にまとまった。タグは `api.method`・`api.path`（短縮コードは `{code}` に置き換え、タグの値が増えすぎないようにする）・`request_id`
+- **nginxの `X-Request-ID` をレスポンスにも付けた**（`web/nginx.conf` の `add_header ... always`。`always` がないとnginx自身が返す502には付かない。apiも同じ値を返すので `proxy_hide_header` で二重にならないようにした）。Sentryのタグの `request_id` で、nginxのアクセスログ（`"status":502` の行）が見つかることを確かめた
+- `handled: yes`（自分で `captureException` したもの。捕まえていない例外は `no`）
+
 ## 確かめたいこと
 
 - day9の3パターン（DB停止・DBが固まる・api停止）が、Sentryにどう出るか。特にapi停止（nginxが502を返し、apiには届かない）は、フロントのSentryでしか拾えないはず
