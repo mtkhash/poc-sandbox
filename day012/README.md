@@ -167,6 +167,31 @@ Composeで本番ビルド（nginx）を立ち上げ、`http://localhost:8080/?se
 
 - 連携すると、SentryのGitHub Appに、このprivateリポジトリのコードとコミットを読む権限を渡すことになる。許可するリポジトリは絞れる
 
+## ステップ6: 通知とノイズ（2026-10-11）
+
+### 通知
+
+- 新しいIssueができるたびにメールが来た（Issue 2件で2通、1件で1通）。アラートのルールの画面は見当たらなかった（プロジェクトを作った時の既定の通知が効いている。画面の場所は確かめていない）
+- 再発（Regressed）も通知の対象（ステップ5）
+
+### DB停止（day9）で、同じ原因が何件のIssueになるか
+
+`docker compose stop db` で止め、一覧（GET）を10回と、作成・削除・リダイレクトを1回ずつ呼んだ（エラーは `lookup db on 127.0.0.11:53: no such host`。DBのコンテナが止まると、Composeのネットワークで名前を引けなくなる）。
+
+- **予想は4件（ハンドラーごと）、実際は2件**: 一覧・作成・削除が1件（13イベント。開いていたブラウザのタブからの一覧1回を含む）、リダイレクトだけが別の1件。メールは2通
+- **Event Grouping Information**: 作成のイベントのハッシュは、スタックトレースの `handleCreate` を含めて計算されていて、一覧とは別のハッシュだった。それでも一覧のIssueに入ったので、ハッシュとは別に、似た既存のIssueにまとめる仕組み（スタックトレースの似ている度合いを見るもの）が働いたと考えられる（画面には書かれていないので推測）。リダイレクトがまとめられなかった理由は、外からは分からない
+- まとめ方の材料: アプリのコードのフレーム（関数名とモジュール。行番号は使わない）と、スタックトレースを持たない内側のエラー（`*net.DNSError` など）の型とメッセージ。メッセージは `lookup db on <ip>:<int>: no such host` のように、変わりやすい値を置き換えてから使う
+- `request_id` のタグで検索すると、どのリクエストのエラーがどのIssueに入ったかを追える（Issuesの検索欄に `request_id:<ID>`。解決済みも探すなら `is:unresolved` を消す）
+
+### fingerprintで、まとめ方を自分で決める
+
+Sentry任せだと、同じ障害でIssueが何件（メールが何通）になるかが決まらない。`api/sentry.go` の `fingerprintFor` で、エラーの中に `*pgconn.ConnectError`（DBにつなげない。`%w` で包まれていても `errors.As` で見つける）があれば、fingerprintを `database-unavailable` に固定した。
+
+- DBを止めて4つのハンドラーで6回エラーを起こすと、**1件のIssue（6イベント）、メール1通**になった。Event Grouping Informationは「Grouped by: custom client fingerprint」
+- fingerprintが変わると、既存のIssueには入らず新しいIssueになる（前の2件は増えない）
+- Opsgenieの `alias`（文字列が完全に一致したら1件にまとめる）を、送る側で決めるのと同じ考え方。Sentryは既定で構造（スタックトレース・例外の型）でまとめ、合わない時だけfingerprintで上書きする
+- テスト（`TestSentryFingerprint`）は、つながらない宛先に `pgconn.Connect` して本物の `*pgconn.ConnectError` を作り、fingerprintが固定されること・ほかのエラーは既定のまま（nil）であることを見る
+
 ## 確かめたいこと
 
 - day9の3パターン（DB停止・DBが固まる・api停止）が、Sentryにどう出るか。特にapi停止（nginxが502を返し、apiには届かない）は、フロントのSentryでしか拾えないはず
