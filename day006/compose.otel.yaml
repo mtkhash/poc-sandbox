@@ -13,7 +13,7 @@
 services:
   lgtm:
     # latest だと中身（Grafana・Tempoなどのバージョン）が知らないうちに変わるので固定する
-    image: grafana/otel-lgtm:0.34.0
+    image: grafana/otel-lgtm:0.35.0
     # YAMLのアンカー（compose.yaml の *logging）はファイルをまたいで参照できない
     # （ファイルごとに解析してからマージされる）ので、同じ設定をここにも書く
     logging:
