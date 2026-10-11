@@ -2,15 +2,21 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// cleanup全体（接続を含む）にかける時間の上限。DBが固まっていても、次の実行まで居座らないようにする
-const cleanupTimeout = time.Minute
+// cleanup全体（接続を含む）にかける時間の上限の既定値。DBが固まっていても、次の実行まで居座らないようにする。
+// 環境変数 CLEANUP_TIMEOUT（例: 30s、2m）で変えられる
+const defaultCleanupTimeout = time.Minute
+
+// 1回の DELETE で消す件数の既定値（day11 ステップ6-2）。環境変数 CLEANUP_BATCH_SIZE で変えられ、0なら区切らない
+const defaultCleanupBatchSize = 1000
 
 // 多重起動を防ぐadvisory lockの鍵（day11 ステップ6-1）。同じDBにつなぐ cleanup どうしで同じ値を使う。
 // 値そのものに意味はなく、他の用途のadvisory lockと重ならなければよい
@@ -27,7 +33,13 @@ func runCleanup() int {
 		return 1
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
+	timeout, batchSize, err := cleanupConfig()
+	if err != nil {
+		slog.Error("cleanup: 設定が正しくありません", "err", err)
+		return 1
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	start := time.Now()
@@ -52,15 +64,41 @@ func runCleanup() int {
 		return 0
 	}
 	defer unlock()
+	// ここまで（接続・接続の確認・ロックの取得）にかかった時間。削除に使える時間は、上限からこれを引いた残り
+	setup := time.Since(start)
 
-	deleted, err := NewPostgresStore(pool).DeleteExpired(ctx)
+	deleted, err := NewPostgresStore(pool).DeleteExpired(ctx, batchSize)
 	if err != nil {
-		slog.Error("cleanup: 期限切れのリンクの削除に失敗しました", "err", err, "duration_ms", time.Since(start).Milliseconds())
+		// 区切って消している時は、失敗する前に確定した分（deleted）は消えている。次の回はその続きから消す
+		slog.Error("cleanup: 期限切れのリンクの削除に失敗しました", "err", err, "deleted", deleted,
+			"batch_size", batchSize, "setup_ms", setup.Milliseconds(), "duration_ms", time.Since(start).Milliseconds())
 		return 1
 	}
 	// 0件でも1行出す。「走ったが消すものがなかった」と「走らなかった」をログで区別できるように
-	slog.Info("cleanup: 期限切れのリンクを削除しました", "deleted", deleted, "duration_ms", time.Since(start).Milliseconds())
+	slog.Info("cleanup: 期限切れのリンクを削除しました", "deleted", deleted,
+		"batch_size", batchSize, "setup_ms", setup.Milliseconds(), "duration_ms", time.Since(start).Milliseconds())
 	return 0
+}
+
+// 環境変数から、時間の上限（CLEANUP_TIMEOUT）と1回に消す件数（CLEANUP_BATCH_SIZE）を読む。未設定なら既定値
+func cleanupConfig() (time.Duration, int, error) {
+	timeout := defaultCleanupTimeout
+	if v := os.Getenv("CLEANUP_TIMEOUT"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return 0, 0, fmt.Errorf("CLEANUP_TIMEOUT は 30s・2m のような正の時間にしてください: %q", v)
+		}
+		timeout = d
+	}
+	batchSize := defaultCleanupBatchSize
+	if v := os.Getenv("CLEANUP_BATCH_SIZE"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return 0, 0, fmt.Errorf("CLEANUP_BATCH_SIZE は0以上の整数にしてください（0で区切らない）: %q", v)
+		}
+		batchSize = n
+	}
+	return timeout, batchSize, nil
 }
 
 // PostgreSQLのadvisory lock（セッション単位）を、待たずに取りにいく。取れたら locked=true と、解放する関数を返す。
