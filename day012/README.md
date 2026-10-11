@@ -127,6 +127,12 @@ Composeで本番ビルド（nginx）を立ち上げ、`http://localhost:8080/?se
 - **依存**: モジュールが102 → 106個（`go list -m all`）。`govulncheck` は「No vulnerabilities found」
 - `api cleanup`（day11のバッチ）にはまだ入れていない（ステップ6〜8で、SentryのCronモニターと合わせて考える）
 
+## ステップ5: リリースと環境（2026-10-11）
+
+コミットSHA（`git rev-parse HEAD`）をリリース名にして、フロントとapiの両方に付けた。`SENTRY_RELEASE=$(git rev-parse HEAD) docker compose up -d --build` で起動する。
+
+（記録の続きは実験の後に書く）
+
 ## 確かめたいこと
 
 - day9の3パターン（DB停止・DBが固まる・api停止）が、Sentryにどう出るか。特にapi停止（nginxが502を返し、apiには届かない）は、フロントのSentryでしか拾えないはず
