@@ -12,8 +12,10 @@ RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /api .
 FROM ubuntu:26.04
 # cron: 今回の主役。rsyslog: cronの実行記録（CRON[...]: (user) CMD (...)）を /var/log/syslog にも書き出す
 # postgresql-client: DBの状態をコンテナの中から確かめる用
+# tzdata: タイムゾーンのデータ（/usr/share/zoneinfo）。Dockerのubuntuイメージには入っていないので、
+#         入れないと systemd-analyze calendar で "America/New_York" などを解釈できない（ステップ6-3）
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      systemd systemd-sysv cron rsyslog postgresql-client less sudo \
+      systemd systemd-sysv cron rsyslog postgresql-client tzdata less sudo \
     && rm -rf /var/lib/apt/lists/*
 
 # /usr/local/bin は対話シェルのPATHには入っているが、cronの既定のPATH（/usr/bin:/bin）には入っていない
