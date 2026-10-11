@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { deleteLink, listLinks, type Link } from './api'
 import { LinkList } from './LinkList'
+import { showSentryTest } from './sentry'
+import { SentryTest } from './SentryTest'
 import { ShortenForm } from './ShortenForm'
 import './App.css'
 
@@ -70,6 +72,8 @@ function App() {
           <LinkList links={links} highlightCode={highlightCode} onDelete={handleDelete} />
         )}
       </section>
+
+      {showSentryTest && <SentryTest />}
     </main>
   )
 }

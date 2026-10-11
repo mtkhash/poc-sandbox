@@ -55,7 +55,11 @@ services:
         condition: service_healthy
 
   web:
-    build: ./web
+    build:
+      context: ./web
+      args:
+        # day12: SentryのDSN（ビルド時に埋め込む）。値は同じフォルダの .env から。なければ空（Sentryに送らない）
+        VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
     logging: *logging
     ports:
       - "8080:80"
