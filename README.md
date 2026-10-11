@@ -33,9 +33,12 @@
 
 実施済みの案は各dayに移したので、ここには未着手の案だけを残す。
 
+開発者向けのWebサービス・ツール（Postman・OpenAPI・ngrok など）は単独の題材にせず、各案の「合わせて使う」として、その案を進める時に一緒に試す。
+
 ### アプリの題材
 
 - **簡易メモ/掲示板API**: CRUD（作成・一覧・削除）の練習になる汎用的な構成。どのフレームワーク学習にも使い回しやすい
+  - 合わせて使う: **OpenAPI（Swagger）** で先に仕様を書き、Swagger UI / Redocでドキュメントにする。**Postman**（比較対象: ファイルでリポジトリに置ける Bruno、VS CodeのREST Client の `.http` ファイル）で叩きながら作り、環境（ローカル / Compose）の切り替え・レスポンスのテスト・モックサーバーを試す。Postmanはコレクションや環境変数（トークン）がクラウドに同期されるので、何を置いてよいかを決めてから使う
 
 ### day1の進捗トラッカーの発展
 
@@ -43,6 +46,7 @@
 
 - **DB化**: 自前サーバー+APIは大掛かりなので、Supabase/Firebaseなど無料枠のBaaSでサーバーレスにDB化する
 - **GitHub連携**: privateリポジトリのスクレイピングは厳しいので、GitHub APIをトークン認証で叩いて連携する
+  - 合わせて使う: 実装の前に **Postman** でトークン認証のリクエストを試し、レスポンスの形とレート制限（ヘッダー）を確かめる。pushなどをWebhookで受けるなら、**webhook.site** で届く中身を見てから、**ngrok / Cloudflare Tunnel** で手元のサーバーに届けて試す
 - **Reactへの書き換え**: 素のJS（`renderGrid`で`innerHTML`を毎回作り直し、イベントも貼り直す方式）をReactに置き換え、仮想DOMの恩恵を体感する。DB化やGitHub連携で複雑さが増した後にやると効果を実感しやすい
 
 ### コンテナ
@@ -74,10 +78,12 @@
 ### CI
 
 - **GitHub Actions以外のCIツール**: GitLab CI/CD、CircleCI、クラウド標準（GCP Cloud Build、AWS CodeBuild/CodePipeline）、セルフホストの定番Jenkinsなどで、day4と同じパイプライン（lint/test → build → レジストリへpush）を組んで比較する。設定ファイルの書き方、実行環境（ホスト型ランナー/セルフホストランナー）、キャッシュ、シークレット管理、クラウドへの認証（GitHub ActionsのOIDC連携との比較）、料金・無料枠の違いを表にまとめる
+  - 合わせて使う: **Postman** のコレクションを、CLI（Newman / Postman CLI）でパイプラインに入れる（APIのテスト）。day8のE2E（ブラウザ越し）と、APIだけのテストの役割の違いも整理する
 
 ### ドキュメントサイト
 
 - **Docusaurus**: Markdown（MDX）からドキュメントサイトを生成するReact製の静的サイトジェネレーター。各dayの `README.md` をまとめて閲覧できるサイトにする題材が手頃で、サイドバー・バージョン管理・全文検索・ブログ機能を試し、GitHub Actionsでビルドして GitHub Pages / Cloudflare Pages などに公開するところまでやる。比較対象として MkDocs（Material for MkDocs）・VitePress・Astro Starlight も候補
+  - 合わせて使う: day6のAPIの **OpenAPI** の仕様から、APIのリファレンスのページを生成する（Redoc・Docusaurusのプラグイン）
 
 ### ブログ・メディア運営
 
