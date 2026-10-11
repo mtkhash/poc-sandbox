@@ -85,6 +85,23 @@
 - **Docusaurus**: Markdown（MDX）からドキュメントサイトを生成するReact製の静的サイトジェネレーター。各dayの `README.md` をまとめて閲覧できるサイトにする題材が手頃で、サイドバー・バージョン管理・全文検索・ブログ機能を試し、GitHub Actionsでビルドして GitHub Pages / Cloudflare Pages などに公開するところまでやる。比較対象として MkDocs（Material for MkDocs）・VitePress・Astro Starlight も候補
   - 合わせて使う: day6のAPIの **OpenAPI** の仕様から、APIのリファレンスのページを生成する（Redoc・Docusaurusのプラグイン）
 
+### Webスタックの変遷（レガシー → モダン）
+
+同じ小さなアプリ（簡易メモ/掲示板など）を、時代ごとの定番のスタックで作り直し、何が楽になり、何が新しく難しくなったかを追う。1つのスタックを1日にして、気になったものから選ぶ。
+
+| 時代 | スタック | 見どころ |
+|---|---|---|
+| 1990年代後半〜 | CGI（Perl） | リクエストのたびにプロセスを起動する。HTTPとHTMLを手で組み立てる原点 |
+| 2000年代 | **LAMP**（Linux + Apache + MySQL + PHP） | 共有のレンタルサーバーで動く。WordPressの土台（下の「ブログ・メディア運営」と合わせて使う） |
+| 2000年代後半〜 | **LEMP**（Apacheの代わりに nginx + PHP-FPM） | 同時接続に強いnginxへの置き換え。day3・day6のnginxとつながる |
+| 2000年代後半〜 | MVCフレームワーク（Ruby on Rails・Django・Laravel） | 規約で書く量を減らす。仕事のC# MVC（ASP.NET）と同じ考え方なので、違いだけを見る |
+| 2010年代 | **MEAN / MERN**（MongoDB + Express + Angular/React + Node.js） | フロントからDBまでJavaScriptで書く。SPAとJSON API、スキーマのないDB |
+| 2010年代後半〜 | **Jamstack**（JavaScript + API + 事前に生成したHTML） | サーバーを持たず、静的ファイルをCDNから配る。ドキュメントサイト（Docusaurus）の案と合わせて使う |
+| 2020年代 | サーバーレス・エッジ + BaaS（Next.js / Remix on Vercel・Cloudflare + Supabase/Firebase） | サーバーの運用をサービスに任せる。day13以降のday1トラッカーのDB化（Supabase）とつながる |
+| 2020年代 | フルスタックTypeScript（T3 Stack: Next.js + tRPC + Prisma + Tailwind など） | フロントとサーバーで型を共有し、APIの定義を書かずに呼ぶ |
+
+- 比べる観点: 1リクエストの流れ（プロセス・スレッド・イベントループ）、どこで描画するか（サーバー / ブラウザ / ビルド時）、デプロイの単位と置き場所、状態（セッション・DB）の持ち方、今も残っている理由（LAMPはレンタルサーバーとWordPressで今も多い）
+
 ### ブログ・メディア運営
 
 - **WordPress（LAMPスタック）**: WordPressを、アプリ単体ではなく **LAMP（Linux + Apache + MySQL/MariaDB + PHP）** のスタックとして組む。Docker Composeで各層を別コンテナにする形と、1台のLinux（day9のUbuntuコンテナやVM）に `apt` で積み上げる形の両方を試し、Apacheの設定（VirtualHost・`.htaccess`・mod_rewrite）、PHPの実行方式（mod_php / PHP-FPM。nginx + PHP-FPMのLEMPとの比較）、MySQLのユーザーと権限を押さえる。運用の論点（本体・プラグインの更新、管理画面への総当たり攻撃、バックアップ、キャッシュ）を、day6のGo + React + PostgreSQLの構成と比べる。公開するなら、レンタルサーバーやマネージドWordPressとの違い（費用・更新の手間）も見る
