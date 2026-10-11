@@ -16,6 +16,10 @@ FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /api /api
 ENV PORT=8080
+# day12: Sentryのリリース名（コミットSHA）。sentry-goは環境変数 SENTRY_RELEASE を読む。
+# 実行時ではなくビルド時に焼き込み、イメージの中のコードとリリース名が食い違わないようにする（SHAは秘密ではない）
+ARG SENTRY_RELEASE=""
+ENV SENTRY_RELEASE=$SENTRY_RELEASE
 EXPOSE 8080
 USER 65534
 ENTRYPOINT ["/api"]

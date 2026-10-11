@@ -24,8 +24,15 @@ export default defineConfig({
         // アップロードしたら消す。消さないと dist/ ごとnginxのイメージに入り、元のソースが誰でも読める
         filesToDeleteAfterUpload: ['./dist/**/*.map'],
       },
-      // リリース（コミットSHA）はステップ5で扱う。既定ではgitからリリース名を推測して作るので、今は止める
-      release: { create: false, inject: false },
+      // リリース（ステップ5）: ビルド引数の SENTRY_RELEASE（コミットSHA）をリリース名にして、Sentryにリリースを作り、
+      // JSにも埋め込む（SDKはそれを読んでイベントに release を付ける）。名前を明示するのは、既定ではgitから推測するが、
+      // Dockerのビルド（コンテキストは web/）には .git がないため。
+      // setCommits（コミットの紐付け）は、SentryのGitHub連携が要るので止める。deploy（デプロイの記録）も使わない
+      release: {
+        name: process.env.SENTRY_RELEASE || undefined,
+        setCommits: false,
+        deploy: false,
+      },
       // 既定では、プラグイン自身のエラーや所要時間をSentry社に送る
       telemetry: false,
     }),

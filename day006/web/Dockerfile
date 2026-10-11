@@ -14,6 +14,8 @@ ARG VITE_SENTRY_DSN=""
 # シークレットはこのRUNの間だけ /run/secrets/sentry_auth_token に見え、ARG・ENVと違ってイメージのレイヤーや履歴に残らない。
 # （env=SENTRY_AUTH_TOKEN で直接環境変数にする書き方は、新しいDockerfileの構文（# syntax=...）が要るので使わない）
 # シークレットがない時（CI）はファイルがなく、空になる → ソースマップを作らない
+# day12: リリース名（コミットSHA）。vite.config.ts の sentryVitePlugin がSentryにリリースを作り、JSに埋め込む
+ARG SENTRY_RELEASE=""
 RUN --mount=type=secret,id=sentry_auth_token \
     SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token 2>/dev/null)" npm run build
 
