@@ -40,6 +40,11 @@ Supabaseでorganizationとプロジェクトを1つ作った。リージョン�
   - **Enable automatic RLS: オン**: RLSの有効化を書き忘れた時の安全網（public スキーマの新しいテーブルで、イベントトリガーが自動で有効にする）
   - Supabaseの守りは2段ある。**`GRANT`（テーブル単位: どのロールが触れるか）** と **RLS（行単位: どの行が見えるか）**。上の設定で、どちらも自動では緩くならない
 - **キーは新しい形式**（`sb_publishable_...` / `sb_secret_...`）。古い形式は `anon` / `service_role` のJWT。ブラウザに配るのは publishable キーだけで、secret キー（RLSを無視できる）はブラウザ・リポジトリには置かない
+- **GitHubのOAuth App**（`101projects-tracker (Supabase)`）を作り、Client IDとClient SecretをSupabaseの Authentication → Sign In / Providers → GitHub に入れた。Client Secretはチャットにもリポジトリにも出さず、Supabaseの画面に直接入れた。Supabaseの Site URL（ログイン後に戻る先）は `http://localhost:8000`
+  - 画面の項目名が変わっていた。以前の「Authorization callback URL」は「**Redirect URI**」になっている（GitHubで認可した後に戻す先。値はSupabaseの `https://<project-ref>.supabase.co/auth/v1/callback`）
+  - **Allow wildcard matching: オフ**: 戻し先の範囲が広がるほど、認可の結果が意図しないURLに渡る余地が増える。戻し先は1つに決まっている
+  - **Enable Device Flow: オフ**: ブラウザのない機器（CLIなど）向けのログイン方式で、使わない
+  - **Expire user access tokens: オン**: GitHubがSupabaseに渡すトークンに有効期限（8時間）を付ける。Supabaseはログインの時にこのトークンでユーザーを1回確かめるだけだが、トークンは `provider_token` としてブラウザのセッションにも渡ってくるので、漏れた時の被害を短くする。ログインの後にGitHubのAPIを使わないので困らない（将来のGitHub連携では、リフレッシュトークンでの更新が論点になる）
 - プロジェクトのURLと publishable キーは `day013/config.js`（gitの対象外。見本は `config.example.js`）に置く。秘密ではないが、day12のDSNと同じく、知っていれば誰でもAPIを叩けるのでリポジトリには置かない
 
 ## 確かめたいこと
