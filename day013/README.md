@@ -47,6 +47,46 @@ Supabaseでorganizationとプロジェクトを1つ作った。リージョン�
   - **Expire user access tokens: オン**: GitHubがSupabaseに渡すトークンに有効期限（8時間）を付ける。Supabaseはログインの時にこのトークンでユーザーを1回確かめるだけだが、トークンは `provider_token` としてブラウザのセッションにも渡ってくるので、漏れた時の被害を短くする。ログインの後にGitHubのAPIを使わないので困らない（将来のGitHub連携では、リフレッシュトークンでの更新が論点になる）
 - プロジェクトのURLと publishable キーは `day013/config.js`（gitの対象外。見本は `config.example.js`）に置く。秘密ではないが、day12のDSNと同じく、知っていれば誰でもAPIを叩けるのでリポジトリには置かない
 
+## ステップ2: テーブルとRLS（2026-10-12）
+
+`supabase/migrations/` のSQLを、ダッシュボードの SQL Editor で流した（Supabase CLI・`psql` は手元に入れていない）。SQL Editorは、複数のクエリを実行しても最後のクエリの結果しか表示しないので、確認のクエリは1つずつ流す。
+
+### テーブル（`20261012000000_create_days.sql`）
+
+- `days`: 主キーは `(user_id, day)`。`day` は1〜101、`status` は4つの値だけをCHECK制約で受け付ける。APIサーバーがないので、入力の検証はDBに置く
+- `user_id` の既定値は `auth.uid()`（クライアントが自分のIDを送らなくてよい）。`updated_at` はトリガーでDBが付ける
+- `GRANT`: `authenticated` に `select` / `insert` / `update` だけ。101行は固定なので `delete` は許さない。`anon` には何も許さない
+- RLS: 自分の行だけを読む・作る・変える3つのポリシー。`update` の `with check` で、`user_id` を他人のIDに書き換えることも防ぐ
+
+### anon・authenticated・service_role
+
+day6では、Go APIがDBに1つのユーザーで接続し、「誰が何をできるか」はGoのコードで判定していた。SupabaseのData API（PostgREST）は、権限のほとんどない `authenticator` ロールで接続しておき、**リクエストごとに付いてきたキー・トークンを見て、DBのロールを切り替えてから**SQLを実行する。
+
+| リクエストに付いているもの | ロール |
+|---|---|
+| publishable キーだけ | `anon`（ログインしていない人） |
+| publishable キー + ログインしたユーザーのJWT | `authenticated`。`auth.uid()` はJWTの `sub`（ユーザーID）を読む |
+| secret キー | `service_role`（RLSを無視できる） |
+
+publishable キーで入れるのは `anon` まで。`anon` は、ログインしなくても見せたいデータ（ブログの記事など）に使う。トラッカーにはないので何も許さない（ポートフォリオ向けに「タイトルとステータスだけ公開」するなら、ここを設計する）。
+
+### ログインなしで叩く（curl、publishable キーだけ）
+
+| 試したこと | 結果 |
+|---|---|
+| `GET /rest/v1/days` | HTTP 401、`42501 permission denied for table days` |
+| `POST /rest/v1/days` | HTTP 401、`42501 permission denied for table days` |
+
+止めたのは1段目の `GRANT`。RLSで止まった場合は、読み取りはエラーではなく空の配列 `[]`（見える行が0件）になるはず。エラーの `hint` は `GRANT SELECT ON public.days TO anon;` を勧めてくるが、エラーを消す方法を機械的に示しているだけで、従うと1段目が開く。RLSが間違っていればデータが見えてしまう、BaaSの事故の入口
+
+### 「Automatically expose new tables: オフ」で外れるのは4つだけ
+
+`information_schema.role_table_grants` で `days` の権限を見ると、`anon`・`authenticated`・`service_role` に `TRUNCATE`・`REFERENCES`・`TRIGGER` が残っていた。オフで外れるのは、Data APIで使う `SELECT` / `INSERT` / `UPDATE` / `DELETE` だけだった（Supabaseは public スキーマの新しいテーブルに、3つのロールへ全部の権限を付ける既定を持っていて、そこから4つを外していると思われる。推測）。
+
+- `TRUNCATE`（全行を一度に消す）には**RLSが効かない**。Data APIには `TRUNCATE` に当たる操作がなく、3つのロールはDBに直接ログインもできないので、今すぐ外から使える穴ではないはずだが、使わない権限は残さない（`20261012000100_revoke_unused_privileges.sql`）
+- 外した後は `authenticated` の `SELECT` / `INSERT` / `UPDATE` と、テーブルの持ち主の `postgres` だけになった
+- `service_role`（secret キー）にも `days` の権限がないので、RLSを無視できるロールでも `GRANT` の段で止まる。ステップ7でsecret キーを使うなら、`service_role` への `GRANT` を明示的に書く
+
 ## 確かめたいこと
 
 - RLS / Security Rules を書き忘れた・間違えた時に、何がどこまで見えてしまうか（BaaSで一番怖いところ）
