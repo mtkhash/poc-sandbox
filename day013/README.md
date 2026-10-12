@@ -87,6 +87,71 @@ publishable キーで入れるのは `anon` まで。`anon` は、ログイン�
 - 外した後は `authenticated` の `SELECT` / `INSERT` / `UPDATE` と、テーブルの持ち主の `postgres` だけになった
 - `service_role`（secret キー）にも `days` の権限がないので、RLSを無視できるロールでも `GRANT` の段で止まる。ステップ7でsecret キーを使うなら、`service_role` への `GRANT` を明示的に書く
 
+## ステップ3: ログインと読み書き、RLSの実験（2026-10-12）
+
+### 組み込み方
+
+- `supabase-js` 2.117.3 を、ビルドなしでCDN（jsDelivr）のESMから版を固定して読む（`app.js` を `<script type="module">` にした）
+- **読み込み**: ログイン中はSupabaseの `days` を読み、行がない日は初期値（未着手）で埋める。ログインしていない時はサンプルデータを見るだけ（セルを押すと「ログインしてください」）。day1の localStorage と `101projects-progress.json` を読む処理は外した
+- **保存**: `upsert`（`(user_id, day)` が既にあれば更新）。`user_id` は送らず、DBの既定値（`auth.uid()`）に任せる。insert と update の両方のポリシーが要る
+- **JSONインポート**: 101件をまとめてDBに `upsert` する形にした（ステップ4のデータ移行で使う）
+- **PKCE**（`flowType: "pkce"`）: ログイン後のリダイレクトに、トークンではなく一度きりのコード（`?code=`）を載せ、ログインを始めたブラウザにしかない `code_verifier` と一緒に送ってトークンと交換する。既定の implicit では、トークンそのものがURLのフラグメントに載る。`supabase-js` は交換した直後に `history.replaceState` でコードをURLから消すので、アドレスバーでは見えなかった（Networkタブの Preserve log で見られるはずだが、未確認）
+- **HTMLのエスケープ**: DBの値（タイトル）を `innerHTML` に入れる所をエスケープした。ログインのセッション（トークン）が localStorage にあるので、XSSがあればそれを読まれる。GitHubのトークン（`provider_token`）がセッションに入っているかは未確認
+
+ログイン → 1日分を編集して保存 → リロードしても残る、Table Editorに `user_id`・`updated_at` が入った1行がある、まで確かめた。
+
+### クエリは「全件」で、絞っているのはDB
+
+アプリの読み込みは `supabase.from("days").select(...).order("day")`（`GET /rest/v1/days?select=...&order=day`）で、`user_id` での絞り込みを書いていない。RLSが有効なテーブルでは、PostgreSQLがポリシーの条件（`where auth.uid() = user_id`）をクエリに足して実行する。`auth.uid()` は、リクエストの `Authorization: Bearer <JWT>` の `sub` で、Supabaseが署名を確かめてから渡すので、ブラウザの側で他人を名乗れない。
+
+- **クライアントの絞り込みは守りにならない**: アプリに `.eq("user_id", 自分のid)` と書いても「頼み方」にすぎず、条件を外したリクエストをcurlで送れる。守りになるのは、DBの側で必ず足される条件だけ
+- **day6との違い**: day6では、Goのハンドラーの `WHERE` がサーバーの責任で、ブラウザは変えられなかった。Supabaseでは、ブラウザがクエリ（列・条件・順）をかなり自由に組み立てられる代わりに、「どの行が見えるか」の最後の線をDBが引く
+
+### RLSの実験
+
+テスト用のユーザー（`test@example.com`）を作り、その人の行（Day 50、「中断」）を1つ入れて、自分（GitHubでログイン）のアプリから見えるかを比べた。SQLは `supabase/experiments/step3_rls.sql`。SQL Editorの Role の切り替えで `authenticated` とユーザーを選ぶと、そのユーザーとしてSQLを実行できる（テストユーザーとして `user_id` を書かずに insert し、返ってきた `user_id` がテストユーザーのIDと一致した）。
+
+| 実験 | ログインなし（curl） | 自分のアプリ（Day 50） |
+|---|---|---|
+| 普段（RLS有効、ポリシーが正しい） | 401 `permission denied` | 未着手（見えない） |
+| 1: RLSを無効にする | 401 `permission denied`（`GRANT` で止まる） | **中断（テストユーザーの行が、自分のデータとして混ざる）** |
+| 2: 読むポリシーを `auth.uid() is not null`（ログインしていれば誰でも）にする | （試していない） | **中断（「RLS enabled」のままでも見える）** |
+
+- 2段の守りは独立している。ログインなしで確かめて止まっても、それは1段目（`GRANT`）を見ただけで、RLSの穴には気づけない。**ログインした別のユーザーから見る**必要がある
+- 実験1の状態では、`UPDATE` も通るので、curlで `PATCH /rest/v1/days?day=eq.50` を送れば他人の行を書き換えられる（試していない）
+- 「RLSが有効か」だけでは安全かどうか分からない。確かめるのはポリシーの中身（`pg_policies` の `qual`・`with_check`）と、別のユーザーから何が見えるか。ポリシーは操作（`SELECT` / `INSERT` / `UPDATE`）ごとに別なので、操作ごとに確かめる
+
+**実験3: UPDATEの `using` と `with check`**（Role: `authenticated`・自分）
+
+| 試したこと | 結果 |
+|---|---|
+| 自分の行の `user_id` をテストユーザーのIDに書き換える | `ERROR: 42501: new row violates row-level security policy for table "days"` |
+| テストユーザーの Day 50 のタイトルを書き換える | `Success. No rows returned`（エラーではなく0行） |
+
+- `using` は「変える前にどの行を変えられるか」、`with check` は「変えた後の行が満たすべき条件」。`using` だけだと、自分の行を他人の持ち物にできる（他人のデータに行を押し込める）
+- 他人の行は `using` で「最初から見えない行」になるので、**「存在しない」と「権限がない」が区別できない**（存在しない日を指定した時と同じ0行）。他人の行があるかを外から探れないのは守りとして良いが、アプリから見ると「保存したつもりで何も変わっていない」に気づけない。`update` を使うなら、返ってきた行数を確かめる（今の `upsert` は、行がなければ作るので困らない）
+
+実験の後、ポリシーの中身（3件とも `( SELECT auth.uid() AS uid) = user_id`）が元どおりなのを `pg_policies` で確かめた。テストユーザーと Day 50 の行は、RLSの目印として残す（自分の画面に Day 50 の赤が出たらおかしい）。
+
+### 誰がログインできるか（Emailプロバイダーと新規登録を止める）
+
+テストユーザーのパスワードは緩い。SupabaseはメールとパスワードでのログインとサインアップがEmailプロバイダーとして既定で有効なので、publishable キーだけで、外からテストユーザーとしてログインできてしまう。RLSが正しい間は Day 50 しか見えないが、実験2のようにポリシーを間違えた瞬間に、テストユーザーが外の人の踏み台になる。
+
+- **Emailプロバイダーを無効にした**: このアプリのログインはGitHubだけ。curlで確かめると、パスワードログインは HTTP 422 `email_provider_disabled`（Email logins are disabled）、サインアップは HTTP 400（Email signups are disabled）。パスワードを確かめる前に断るので、パスワードが合っているかも外から分からない。SQL Editorの Role の切り替えはパスワードを使わないので、実験には使える
+- **新しいユーザーの登録を止めた**（Allow new users to sign up: オフ）: GitHubログインは、初めてのGitHubアカウントでもその場でユーザーが作られる。誰でも `authenticated` になって自分の行を書ける（無料枠のDBを使われる）ので止めた。自分以外のGitHubアカウントは手元にないので、知らない人が入れないことは未確認
+
+### RLSは新しい技術ではない
+
+| DB | 機能 | いつから |
+|---|---|---|
+| Oracle | VPD（Virtual Private Database。パッケージ名は `DBMS_RLS`） | Oracle 8i（1999年ごろ） |
+| SQL Server | Row-Level Security（`CREATE SECURITY POLICY`。FILTER述語 ≒ `using`、BLOCK述語 ≒ `with check`） | SQL Server 2016 |
+| PostgreSQL | Row Level Security（`CREATE POLICY`） | 9.5（2016年） |
+
+「今のユーザー」は、SQL Serverでは `SESSION_CONTEXT`、Oracleでは `SYS_CONTEXT`（アプリケーションコンテキスト）でアプリがDBに渡す。Supabaseの `auth.uid()` はJWTから来る。
+
+業務システムで見かけないのは、アプリのサーバーが1つのDBアカウント（接続プール）でつなぎ、権限をアプリのコードの `WHERE` で判定するから（day6と同じ形）。DBは「どのエンドユーザーのためのクエリか」を知らないので、RLSを使うにはアプリが毎回ユーザーを渡す必要があり、手間の割に得が小さい。Supabaseでは、ブラウザが間にコードを挟まずにDBへクエリを投げるので、最後の線をDBにしか引けない。ほかには、マルチテナントのSaaSで、テナント間の漏れを防ぐ保険として使われる。
+
 ## 確かめたいこと
 
 - RLS / Security Rules を書き忘れた・間違えた時に、何がどこまで見えてしまうか（BaaSで一番怖いところ）
