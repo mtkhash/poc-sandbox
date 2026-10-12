@@ -29,6 +29,19 @@ day1の進捗トラッカー（素のHTML/CSS/JS。データは localStorage と
 7. **Claudeに編集してもらう運用**: day1では「Claudeに `101projects-progress.json` を書き換えてもらう」運用だった。DBになると、Claudeは何で書き換えるか（Supabase CLI・`psql`・管理用のキー）と、その権限をどう絞るかを決める
 8. **まとめ**: Supabase / Firebase / day6の自前API の比較表（データモデル・権限の書き方・テストのしやすさ・無料枠・ロックイン）と、普段使いをどうするか
 
+## ステップ1: 準備（Supabase）（2026-10-12）
+
+Supabaseでorganizationとプロジェクトを1つ作った。リージョンは Northeast Asia (Tokyo)（`ap-northeast-1`。中身はAWS）。
+
+- **無料枠**（まとめ記事で確認した値。料金のページでも確かめる）: プロジェクトは2つまで、DBは500MB、APIのリクエスト数は無制限。**1週間使わないとプロジェクトが一時停止する**（データは残るが、ダッシュボードから戻すまでアプリが動かない）。毎日使うトラッカーなら止まらないはずだが、普段使いにするかの論点になる
+- **作成画面の Security の設定**:
+  - **Enable Data API: オン**: `supabase-js` はこのAPI（PostgREST）を通してDBを読み書きする
+  - **Automatically expose new tables: オフ**: オンだと、作ったテーブルに `anon`（ログインしていない人）・`authenticated` の権限が自動で付く。オフにして、ステップ2のSQLで `GRANT` を自分で書く
+  - **Enable automatic RLS: オン**: RLSの有効化を書き忘れた時の安全網（public スキーマの新しいテーブルで、イベントトリガーが自動で有効にする）
+  - Supabaseの守りは2段ある。**`GRANT`（テーブル単位: どのロールが触れるか）** と **RLS（行単位: どの行が見えるか）**。上の設定で、どちらも自動では緩くならない
+- **キーは新しい形式**（`sb_publishable_...` / `sb_secret_...`）。古い形式は `anon` / `service_role` のJWT。ブラウザに配るのは publishable キーだけで、secret キー（RLSを無視できる）はブラウザ・リポジトリには置かない
+- プロジェクトのURLと publishable キーは `day013/config.js`（gitの対象外。見本は `config.example.js`）に置く。秘密ではないが、day12のDSNと同じく、知っていれば誰でもAPIを叩けるのでリポジトリには置かない
+
 ## 確かめたいこと
 
 - RLS / Security Rules を書き忘れた・間違えた時に、何がどこまで見えてしまうか（BaaSで一番怖いところ）
