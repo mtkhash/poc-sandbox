@@ -171,6 +171,41 @@ day1のデータには `date` があり、day1だけ 2026-09-20 で、期間の�
 
 SQL Editor（Role: postgres）でユーザーごとに数えると、自分（GitHub）は101行・完了12、テストユーザーは1行（Day 50）だけで、day1のJSONと一致した。
 
+## ステップ5: Firebase（Firestore + Security Rules）（2026-10-12）
+
+### 準備
+
+- **プロジェクト**: Sparkプラン（無料）のまま。プロジェクトIDは `projects-tracker-905db`（名前の頭の数字 `101` は外れた。IDは英小文字で始める決まり）。Gemini in Firebase・Googleアナリティクスはオフ
+- **無料枠**（Firebaseの料金のページ）: Firestoreは保存1GiB、読み取り1日5万件、書き込み1日2万件、削除1日2万件。Sparkプランでは超えても課金されず、その日は止まるだけ（Blazeにすると超えた分を請求される）
+- **Firestoreのデータベース**: Cloud Firestore（Realtime Databaseは、1つのJSONの木で持つ古い方の別のDB）。エディションは Standard、ロケーションは `asia-northeast1`（東京。後から変えられない）
+- **セキュリティルールは本番環境モード**（`allow read, write: if false;` = 全部拒否）で始めた。テストモードは「30日間、誰でも読み書きできる」ルールで始まり、Supabaseの実験1（RLSを無効にする）と同じ状態を最初から作ることになる
+- **GitHubのOAuth App**: Supabase用とは別に作った（Client Secretを別にしておけば、片方をやめる時にもう片方に影響しない）。Redirect URIはFirebaseの `https://<project-id>.firebaseapp.com/__/auth/handler`。3つのチェックボックスはSupabase用と同じ（wildcard: オフ・Device Flow: オフ・Expire user access tokens: オン）
+- **Webアプリの登録**: Firebase Hostingはオフ、SDKは `<script>` タグ（gstaticのESM、13.0.0）を選んだ。`firebaseConfig`（`apiKey` など）はブラウザに配る値で秘密ではない。Supabaseと同じく `config.js`（gitの対象外）に置いた
+
+### 守りの段の違い
+
+| | Supabase | Firebase（Firestore） |
+|---|---|---|
+| 守りの段 | `GRANT`（テーブル）と RLS（行）の2段 | ルールの1段だけ。ロールや `GRANT` に当たるものがない |
+| 書く場所 | SQL（DBの中） | 専用のルールの言語（DBの外の設定） |
+| 何も書かないと | 今の設定では誰も触れない | 本番環境モードなら誰も触れない |
+| 持ち主の表し方 | `user_id` の列 | パス（`users/{uid}/days/{day}`） |
+| 管理用の鍵 | `service_role` はRLSを無視する | 管理用のSDK（サービスアカウント）はルールを無視する |
+
+### 組み込み方
+
+- 画面（`app.js`）は1つのまま、DBとログインを `backend-supabase.js` と `backend-firebase.js` に分け、URLの `?backend=firebase` で切り替える。2つのファイルは同じ形の関数（`onUserChange`・`login`・`logout`・`loadDays`・`saveDays`）を出すので、差分がそのままSupabaseとFirebaseの違いになる
+- **データ**: `users/{uid}/days/{day}` のドキュメント（`title`・`status`・`notes`・`updatedAt`）。ドキュメントIDが `day`
+- **ログインはポップアップ**（`signInWithPopup`）。リダイレクト方式は、authDomain（`firebaseapp.com`）とアプリのドメイン（`localhost`）が違うと、ブラウザのサードパーティのストレージの制限で失敗することがある
+- **ルール**（`firebase/firestore.rules`。コンソールのルールのタブに貼って公開した）: Supabaseで `GRANT`・RLS・CHECK制約・トリガーに分けて書いていたことを、ルール1つで書く
+  - `isOwner`: ログインしていて、パスの `{uid}` が自分（RLSの `auth.uid() = user_id`）
+  - `isValidDay`: ドキュメントIDが `"1"`〜`"101"`（`day` のCHECK制約）
+  - `isValidData`: フィールドは4つだけ（スキーマがないので、ほかのフィールドを足せないこともここで確かめる）、`status` は4つの値のどれか（CHECK制約）、`updatedAt` は `request.time`（クライアントの時計ではなくサーバーの時刻。トリガーの代わり）
+  - `delete` は書かない（101件は固定）
+- **書き込み**: 101件のインポートは `writeBatch` で1回にまとめる（1回に500件まで）。1件でもルールに引っかかると、バッチ全体が失敗する
+
+ログイン（ポップアップ）→ JSONインポートで101件 → 完了12件、Firestoreのコンソールで `users/(uid)/days/1` に4つのフィールドが入っていることを確かめた。
+
 ## 確かめたいこと
 
 - RLS / Security Rules を書き忘れた・間違えた時に、何がどこまで見えてしまうか（BaaSで一番怖いところ）

@@ -1,0 +1,36 @@
+rules_version = '2';
+
+// Supabaseの GRANT・RLS・CHECK制約・updated_at のトリガーでしていたことを、このルールだけで表す。
+// どの match にも当たらないパスは拒否される（本番環境モードの「全部拒否」から、必要な所だけを開ける）。
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ログインしていて、パスの {uid} が自分（Supabaseの auth.uid() = user_id に当たる）
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // ドキュメントIDは "1"〜"101"（Supabaseの day の CHECK制約に当たる）
+    function isValidDay(day) {
+      return day.matches('^[1-9][0-9]{0,2}$') && int(day) <= 101;
+    }
+
+    // 書いた後のドキュメントの中身（Supabaseの列の型・status の CHECK制約に当たる）。
+    // Firestoreにはスキーマがないので、決めたフィールド以外を足せないことも、ここで確かめる。
+    // updatedAt はクライアントの時計ではなく、サーバーの時刻（serverTimestamp()）であることを確かめる。
+    function isValidData(d) {
+      return d.keys().hasAll(['title', 'status', 'notes', 'updatedAt'])
+        && d.keys().hasOnly(['title', 'status', 'notes', 'updatedAt'])
+        && d.title is string
+        && d.notes is string
+        && d.status in ['not_started', 'in_progress', 'done', 'paused']
+        && d.updatedAt == request.time;
+    }
+
+    match /users/{uid}/days/{day} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && isValidDay(day) && isValidData(request.resource.data);
+      // delete は書かない（101件は固定。Supabaseで delete を GRANT しなかったのと同じ）
+    }
+  }
+}
