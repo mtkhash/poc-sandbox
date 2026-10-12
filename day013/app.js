@@ -1,5 +1,7 @@
-const STORAGE_KEY = "101projects-progress-v1";
-const REAL_DATA_FILE = "101projects-progress.json";
+// supabase-js はビルドなしで使うため、CDNのESMを版を固定して読む。
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/+esm";
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
+
 const EXAMPLE_DATA_FILE = "example.101projects-progress.json";
 const START_DATE = "2026-09-21";
 const TOTAL_DAYS = 101;
@@ -11,9 +13,16 @@ const STATUS_LABELS = {
   paused: "中断",
 };
 
+// flowType: "pkce" で、ログイン後のリダイレクトにトークンではなく一度きりのコード（?code=）を載せる。
+// 既定の implicit だと、アクセストークンがURLのフラグメント（#access_token=）に載って戻ってくる。
+const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: { flowType: "pkce" },
+});
+
 let data = defaultData();
 let editingDay = null;
-let dataSource = "default"; // REAL_DATA_FILE | "localStorage" | EXAMPLE_DATA_FILE | "default"
+let session = null;
+let dataSource = "default"; // "supabase" | EXAMPLE_DATA_FILE | "default"
 
 function dateForDay(day) {
   const start = new Date(START_DATE + "T00:00:00");
@@ -24,19 +33,20 @@ function dateForDay(day) {
 function defaultData() {
   const days = [];
   for (let day = 1; day <= TOTAL_DAYS; day++) {
-    days.push({
-      day,
-      date: dateForDay(day),
-      title: day === 1 ? "101projects 進捗トラッカー" : "",
-      status: day === 1 ? "done" : "not_started",
-      notes: "",
-    });
+    days.push({ day, date: dateForDay(day), title: "", status: "not_started", notes: "" });
   }
   return days;
 }
 
 function isValidShape(parsed) {
   return Array.isArray(parsed) && parsed.length === TOTAL_DAYS;
+}
+
+// DBの値を innerHTML に入れるので、HTMLとして解釈されないようにする。
+// day1は自分で書いたJSONだけだったが、今はログインのセッション（トークン）が localStorage にあり、
+// XSSがあればそれを読まれる。
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
 async function fetchJSON(path) {
@@ -46,35 +56,23 @@ async function fetchJSON(path) {
   return isValidShape(parsed) ? parsed : null;
 }
 
-// 読み込み優先順位:
-//   1. REAL_DATA_FILE（実データ。.gitignore対象。Claudeに直接編集してもらう想定）
-//   2. localStorage（ブラウザ内でUI編集した分）
-//   3. EXAMPLE_DATA_FILE（サンプルデータ。リポジトリにコミットして公開する用）
-//   4. コード内蔵の初期値
-// fetchは file:// だとCORSでブロックされるため、ローカルサーバー経由
-// （http://localhost/...）で開く必要がある。
+// 読み込み:
+//   ログインしている → Supabaseの days（自分の行だけ。RLSで絞られる）。行がない日は初期値で埋める
+//   ログインしていない → サンプルデータ（見るだけ）
 async function loadData() {
-  try {
-    const real = await fetchJSON(REAL_DATA_FILE);
-    if (real) {
-      dataSource = REAL_DATA_FILE;
-      return real;
+  if (session) {
+    const { data: rows, error } = await supabase
+      .from("days")
+      .select("day, title, status, notes, updated_at")
+      .order("day");
+    if (error) {
+      showToast(`読み込みに失敗しました（${error.message}）`);
+      dataSource = "default";
+      return defaultData();
     }
-  } catch {
-    // REAL_DATA_FILE が無い/file://で開いている等。次のフォールバックへ。
-  }
-
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (isValidShape(parsed)) {
-        dataSource = "localStorage";
-        return parsed;
-      }
-    }
-  } catch {
-    // 壊れたJSON等。次のフォールバックへ。
+    const byDay = new Map(rows.map((r) => [r.day, r]));
+    dataSource = "supabase";
+    return defaultData().map((d) => ({ ...d, ...byDay.get(d.day) }));
   }
 
   try {
@@ -84,19 +82,18 @@ async function loadData() {
       return example;
     }
   } catch {
-    // EXAMPLE_DATA_FILE も無い。デフォルトにフォールバックする。
+    // サンプルデータも無い。デフォルトにフォールバックする。
   }
-
   dataSource = "default";
   return defaultData();
 }
 
-function saveData() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    showToast("保存に失敗しました（ブラウザのストレージ設定を確認してください）");
-  }
+// 1日分〜複数日分を書く。user_id は送らず、DBの既定値（auth.uid()）に任せる。
+// (user_id, day) が既にあれば更新（upsert）なので、INSERT と UPDATE の両方のポリシーが要る。
+async function saveDays(entries) {
+  const rows = entries.map(({ day, title, status, notes }) => ({ day, title, status, notes }));
+  const { error } = await supabase.from("days").upsert(rows, { onConflict: "user_id,day" });
+  return error;
 }
 
 function computeStats() {
@@ -138,7 +135,7 @@ function renderGrid() {
   grid.innerHTML = data
     .map((d) => {
       const label = d.title ? `Day ${d.day}: ${d.title}` : `Day ${d.day}`;
-      return `<div class="day-cell status-${d.status}" data-day="${d.day}" title="${label} (${d.date}) - ${STATUS_LABELS[d.status]}">${d.day}</div>`;
+      return `<div class="day-cell status-${escapeHtml(d.status)}" data-day="${d.day}" title="${escapeHtml(label)} (${d.date}) - ${STATUS_LABELS[d.status]}">${d.day}</div>`;
     })
     .join("");
 
@@ -148,10 +145,9 @@ function renderGrid() {
 }
 
 const DATA_SOURCE_LABELS = {
-  [REAL_DATA_FILE]: `${REAL_DATA_FILE} から読み込み`,
-  localStorage: "ブラウザ保存分から読み込み",
-  [EXAMPLE_DATA_FILE]: `${EXAMPLE_DATA_FILE} から読み込み（サンプルデータ）`,
-  default: "初期データを表示中（データファイル・保存データなし）",
+  supabase: "Supabaseから読み込み",
+  [EXAMPLE_DATA_FILE]: `${EXAMPLE_DATA_FILE} から読み込み（サンプルデータ。ログインすると自分のデータになります）`,
+  default: "初期データを表示中",
 };
 
 function renderSourceBadge() {
@@ -159,13 +155,27 @@ function renderSourceBadge() {
   if (el) el.textContent = DATA_SOURCE_LABELS[dataSource] ?? "";
 }
 
+function renderAuth() {
+  const user = session?.user;
+  document.getElementById("authStatus").textContent = user
+    ? `${user.user_metadata?.user_name ?? user.email ?? user.id} でログイン中`
+    : "ログインしていません";
+  document.getElementById("loginBtn").classList.toggle("hidden", Boolean(user));
+  document.getElementById("logoutBtn").classList.toggle("hidden", !user);
+}
+
 function render() {
+  renderAuth();
   renderStats();
   renderGrid();
   renderSourceBadge();
 }
 
 function openEditor(day) {
+  if (!session) {
+    showToast("編集するにはログインしてください");
+    return;
+  }
   editingDay = day;
   const entry = data[day - 1];
   document.getElementById("modalDayTitle").textContent = `Day ${day}`;
@@ -181,25 +191,29 @@ function closeEditor() {
   document.getElementById("editModal").classList.add("hidden");
 }
 
-function saveEditor() {
+async function saveEditor() {
   if (editingDay === null) return;
-  const entry = data[editingDay - 1];
-  entry.title = document.getElementById("titleInput").value.trim();
-  entry.status = document.getElementById("statusSelect").value;
-  entry.notes = document.getElementById("notesInput").value.trim();
-  saveData();
+  const updated = {
+    ...data[editingDay - 1],
+    title: document.getElementById("titleInput").value.trim(),
+    status: document.getElementById("statusSelect").value,
+    notes: document.getElementById("notesInput").value.trim(),
+  };
+  const error = await saveDays([updated]);
+  if (error) {
+    showToast(`保存に失敗しました（${error.message}）`);
+    return;
+  }
+  data[editingDay - 1] = updated;
   render();
   closeEditor();
-  if (dataSource === REAL_DATA_FILE || dataSource === EXAMPLE_DATA_FILE) {
-    showToast(`保存しました（${dataSource}がある間は次回読み込み時に上書きされます）`);
-  }
 }
 
 function showToast(msg) {
   const toast = document.getElementById("toast");
   toast.textContent = msg;
   toast.classList.remove("hidden");
-  setTimeout(() => toast.classList.add("hidden"), 2500);
+  setTimeout(() => toast.classList.add("hidden"), 4000);
 }
 
 function exportJSON() {
@@ -212,21 +226,30 @@ function exportJSON() {
   URL.revokeObjectURL(url);
 }
 
+// day1の 101projects-progress.json をDBに入れる（ステップ4のデータ移行）。
 function importJSON(file) {
+  if (!session) {
+    showToast("インポートするにはログインしてください");
+    return;
+  }
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
+    let parsed;
     try {
-      const parsed = JSON.parse(reader.result);
-      if (!Array.isArray(parsed) || parsed.length !== TOTAL_DAYS) {
-        throw new Error("invalid shape");
-      }
-      data = parsed;
-      saveData();
-      render();
-      showToast("インポートしました");
+      parsed = JSON.parse(reader.result);
+      if (!isValidShape(parsed)) throw new Error("invalid shape");
     } catch {
       showToast("インポートに失敗しました（JSON形式を確認してください）");
+      return;
     }
+    const error = await saveDays(parsed);
+    if (error) {
+      showToast(`インポートに失敗しました（${error.message}）`);
+      return;
+    }
+    data = await loadData();
+    render();
+    showToast("インポートしました");
   };
   reader.readAsText(file);
 }
@@ -244,6 +267,19 @@ function exportMarkdown() {
     .catch(() => showToast("コピーに失敗しました"));
 }
 
+async function login() {
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: "github",
+    // 戻る先。SupabaseのURL Configuration（Site URL / Redirect URLs）に入っていないと、Site URLに戻される。
+    options: { redirectTo: location.origin + location.pathname },
+  });
+  if (error) showToast(`ログインに失敗しました（${error.message}）`);
+}
+
+async function logout() {
+  await supabase.auth.signOut();
+}
+
 document.getElementById("saveBtn").addEventListener("click", saveEditor);
 document.getElementById("cancelBtn").addEventListener("click", closeEditor);
 document.getElementById("editModal").addEventListener("click", (e) => {
@@ -256,8 +292,19 @@ document.getElementById("importJsonInput").addEventListener("change", (e) => {
   if (file) importJSON(file);
   e.target.value = "";
 });
+document.getElementById("loginBtn").addEventListener("click", login);
+document.getElementById("logoutBtn").addEventListener("click", logout);
 
-(async () => {
-  data = await loadData();
-  render();
-})();
+// ログイン・ログアウト・トークンの更新のたびに呼ばれる。最初の1回（INITIAL_SESSION）で、
+// PKCEの ?code= をセッションに交換した結果も届く。
+// コールバックの中で supabase の他の関数を await すると詰まることがあるので、setTimeout で外に出す。
+supabase.auth.onAuthStateChange((event, newSession) => {
+  const changedUser = session?.user?.id !== newSession?.user?.id;
+  session = newSession;
+  if (event === "INITIAL_SESSION" || changedUser) {
+    setTimeout(async () => {
+      data = await loadData();
+      render();
+    }, 0);
+  }
+});

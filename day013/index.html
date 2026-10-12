@@ -10,6 +10,11 @@
   <header>
     <h1>101projects 進捗トラッカー</h1>
     <p class="subtitle">2026-09-21 〜 2026-12-30・101日間の記録</p>
+    <p class="auth">
+      <span id="authStatus"></span>
+      <button id="loginBtn" class="hidden">GitHubでログイン</button>
+      <button id="logoutBtn" class="hidden">ログアウト</button>
+    </p>
   </header>
 
   <section class="stats" id="stats"></section>
@@ -54,6 +59,6 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
