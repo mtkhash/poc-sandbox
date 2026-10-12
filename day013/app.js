@@ -24,16 +24,10 @@ let editingDay = null;
 let session = null;
 let dataSource = "default"; // "supabase" | EXAMPLE_DATA_FILE | "default"
 
-function dateForDay(day) {
-  const start = new Date(START_DATE + "T00:00:00");
-  start.setDate(start.getDate() + (day - 1));
-  return start.toISOString().slice(0, 10);
-}
-
 function defaultData() {
   const days = [];
   for (let day = 1; day <= TOTAL_DAYS; day++) {
-    days.push({ day, date: dateForDay(day), title: "", status: "not_started", notes: "" });
+    days.push({ day, title: "", status: "not_started", notes: "" });
   }
   return days;
 }
@@ -135,7 +129,7 @@ function renderGrid() {
   grid.innerHTML = data
     .map((d) => {
       const label = d.title ? `Day ${d.day}: ${d.title}` : `Day ${d.day}`;
-      return `<div class="day-cell status-${escapeHtml(d.status)}" data-day="${d.day}" title="${escapeHtml(label)} (${d.date}) - ${STATUS_LABELS[d.status]}">${d.day}</div>`;
+      return `<div class="day-cell status-${escapeHtml(d.status)}" data-day="${d.day}" title="${escapeHtml(label)} - ${STATUS_LABELS[d.status]}">${d.day}</div>`;
     })
     .join("");
 
@@ -179,7 +173,6 @@ function openEditor(day) {
   editingDay = day;
   const entry = data[day - 1];
   document.getElementById("modalDayTitle").textContent = `Day ${day}`;
-  document.getElementById("modalDate").textContent = entry.date;
   document.getElementById("titleInput").value = entry.title;
   document.getElementById("statusSelect").value = entry.status;
   document.getElementById("notesInput").value = entry.notes;

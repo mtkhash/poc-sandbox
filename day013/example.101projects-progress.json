@@ -1,707 +1,606 @@
 [
   {
     "day": 1,
-    "date": "2026-09-20",
     "title": "101projects 進捗トラッカー",
     "status": "done",
     "notes": "localStorage + data.json対応のトラッカーを作成"
   },
   {
     "day": 2,
-    "date": "2026-09-21",
     "title": "CLI ToDoアプリ",
     "status": "done",
     "notes": ""
   },
   {
     "day": 3,
-    "date": "2026-09-22",
     "title": "ポモドーロタイマー",
     "status": "in_progress",
     "notes": "通知機能を実装中"
   },
   {
     "day": 4,
-    "date": "2026-09-23",
     "title": "天気アプリ",
     "status": "paused",
     "notes": "APIキー取得待ち"
   },
   {
     "day": 5,
-    "date": "2026-09-24",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 6,
-    "date": "2026-09-25",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 7,
-    "date": "2026-09-26",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 8,
-    "date": "2026-09-27",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 9,
-    "date": "2026-09-28",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 10,
-    "date": "2026-09-29",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 11,
-    "date": "2026-09-30",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 12,
-    "date": "2026-10-01",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 13,
-    "date": "2026-10-02",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 14,
-    "date": "2026-10-03",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 15,
-    "date": "2026-10-04",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 16,
-    "date": "2026-10-05",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 17,
-    "date": "2026-10-06",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 18,
-    "date": "2026-10-07",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 19,
-    "date": "2026-10-08",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 20,
-    "date": "2026-10-09",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 21,
-    "date": "2026-10-10",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 22,
-    "date": "2026-10-11",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 23,
-    "date": "2026-10-12",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 24,
-    "date": "2026-10-13",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 25,
-    "date": "2026-10-14",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 26,
-    "date": "2026-10-15",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 27,
-    "date": "2026-10-16",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 28,
-    "date": "2026-10-17",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 29,
-    "date": "2026-10-18",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 30,
-    "date": "2026-10-19",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 31,
-    "date": "2026-10-20",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 32,
-    "date": "2026-10-21",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 33,
-    "date": "2026-10-22",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 34,
-    "date": "2026-10-23",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 35,
-    "date": "2026-10-24",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 36,
-    "date": "2026-10-25",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 37,
-    "date": "2026-10-26",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 38,
-    "date": "2026-10-27",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 39,
-    "date": "2026-10-28",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 40,
-    "date": "2026-10-29",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 41,
-    "date": "2026-10-30",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 42,
-    "date": "2026-10-31",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 43,
-    "date": "2026-11-01",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 44,
-    "date": "2026-11-02",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 45,
-    "date": "2026-11-03",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 46,
-    "date": "2026-11-04",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 47,
-    "date": "2026-11-05",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 48,
-    "date": "2026-11-06",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 49,
-    "date": "2026-11-07",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 50,
-    "date": "2026-11-08",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 51,
-    "date": "2026-11-09",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 52,
-    "date": "2026-11-10",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 53,
-    "date": "2026-11-11",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 54,
-    "date": "2026-11-12",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 55,
-    "date": "2026-11-13",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 56,
-    "date": "2026-11-14",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 57,
-    "date": "2026-11-15",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 58,
-    "date": "2026-11-16",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 59,
-    "date": "2026-11-17",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 60,
-    "date": "2026-11-18",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 61,
-    "date": "2026-11-19",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 62,
-    "date": "2026-11-20",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 63,
-    "date": "2026-11-21",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 64,
-    "date": "2026-11-22",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 65,
-    "date": "2026-11-23",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 66,
-    "date": "2026-11-24",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 67,
-    "date": "2026-11-25",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 68,
-    "date": "2026-11-26",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 69,
-    "date": "2026-11-27",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 70,
-    "date": "2026-11-28",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 71,
-    "date": "2026-11-29",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 72,
-    "date": "2026-11-30",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 73,
-    "date": "2026-12-01",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 74,
-    "date": "2026-12-02",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 75,
-    "date": "2026-12-03",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 76,
-    "date": "2026-12-04",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 77,
-    "date": "2026-12-05",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 78,
-    "date": "2026-12-06",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 79,
-    "date": "2026-12-07",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 80,
-    "date": "2026-12-08",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 81,
-    "date": "2026-12-09",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 82,
-    "date": "2026-12-10",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 83,
-    "date": "2026-12-11",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 84,
-    "date": "2026-12-12",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 85,
-    "date": "2026-12-13",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 86,
-    "date": "2026-12-14",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 87,
-    "date": "2026-12-15",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 88,
-    "date": "2026-12-16",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 89,
-    "date": "2026-12-17",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 90,
-    "date": "2026-12-18",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 91,
-    "date": "2026-12-19",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 92,
-    "date": "2026-12-20",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 93,
-    "date": "2026-12-21",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 94,
-    "date": "2026-12-22",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 95,
-    "date": "2026-12-23",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 96,
-    "date": "2026-12-24",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 97,
-    "date": "2026-12-25",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 98,
-    "date": "2026-12-26",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 99,
-    "date": "2026-12-27",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 100,
-    "date": "2026-12-28",
     "title": "",
     "status": "not_started",
     "notes": ""
   },
   {
     "day": 101,
-    "date": "2026-12-29",
     "title": "",
     "status": "not_started",
     "notes": ""
