@@ -2,3 +2,5 @@
 **/101projects-progress.json
 # day12: SentryのDSNなど、手元の環境ごとの値（見本は .env.example）
 .env
+# day13: SupabaseのURLとpublishableキー（見本は config.example.js）
+day013/config.js

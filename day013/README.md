@@ -29,6 +29,148 @@ day1の進捗トラッカー（素のHTML/CSS/JS。データは localStorage と
 7. **Claudeに編集してもらう運用**: day1では「Claudeに `101projects-progress.json` を書き換えてもらう」運用だった。DBになると、Claudeは何で書き換えるか（Supabase CLI・`psql`・管理用のキー）と、その権限をどう絞るかを決める
 8. **まとめ**: Supabase / Firebase / day6の自前API の比較表（データモデル・権限の書き方・テストのしやすさ・無料枠・ロックイン）と、普段使いをどうするか
 
+## ステップ1: 準備（Supabase）（2026-10-12）
+
+Supabaseでorganizationとプロジェクトを1つ作った。リージョンは Northeast Asia (Tokyo)（`ap-northeast-1`。中身はAWS）。
+
+- **無料枠**（まとめ記事で確認した値。料金のページでも確かめる）: プロジェクトは2つまで、DBは500MB、APIのリクエスト数は無制限。**1週間使わないとプロジェクトが一時停止する**（データは残るが、ダッシュボードから戻すまでアプリが動かない）。毎日使うトラッカーなら止まらないはずだが、普段使いにするかの論点になる
+- **作成画面の Security の設定**:
+  - **Enable Data API: オン**: `supabase-js` はこのAPI（PostgREST）を通してDBを読み書きする
+  - **Automatically expose new tables: オフ**: オンだと、作ったテーブルに `anon`（ログインしていない人）・`authenticated` の権限が自動で付く。オフにして、ステップ2のSQLで `GRANT` を自分で書く
+  - **Enable automatic RLS: オン**: RLSの有効化を書き忘れた時の安全網（public スキーマの新しいテーブルで、イベントトリガーが自動で有効にする）
+  - Supabaseの守りは2段ある。**`GRANT`（テーブル単位: どのロールが触れるか）** と **RLS（行単位: どの行が見えるか）**。上の設定で、どちらも自動では緩くならない
+- **キーは新しい形式**（`sb_publishable_...` / `sb_secret_...`）。古い形式は `anon` / `service_role` のJWT。ブラウザに配るのは publishable キーだけで、secret キー（RLSを無視できる）はブラウザ・リポジトリには置かない
+- **GitHubのOAuth App**（`101projects-tracker (Supabase)`）を作り、Client IDとClient SecretをSupabaseの Authentication → Sign In / Providers → GitHub に入れた。Client Secretはチャットにもリポジトリにも出さず、Supabaseの画面に直接入れた。Supabaseの Site URL（ログイン後に戻る先）は `http://localhost:8000`
+  - 画面の項目名が変わっていた。以前の「Authorization callback URL」は「**Redirect URI**」になっている（GitHubで認可した後に戻す先。値はSupabaseの `https://<project-ref>.supabase.co/auth/v1/callback`）
+  - **Allow wildcard matching: オフ**: 戻し先の範囲が広がるほど、認可の結果が意図しないURLに渡る余地が増える。戻し先は1つに決まっている
+  - **Enable Device Flow: オフ**: ブラウザのない機器（CLIなど）向けのログイン方式で、使わない
+  - **Expire user access tokens: オン**: GitHubがSupabaseに渡すトークンに有効期限（8時間）を付ける。Supabaseはログインの時にこのトークンでユーザーを1回確かめるだけだが、トークンは `provider_token` としてブラウザのセッションにも渡ってくるので、漏れた時の被害を短くする。ログインの後にGitHubのAPIを使わないので困らない（将来のGitHub連携では、リフレッシュトークンでの更新が論点になる）
+- プロジェクトのURLと publishable キーは `day013/config.js`（gitの対象外。見本は `config.example.js`）に置く。秘密ではないが、day12のDSNと同じく、知っていれば誰でもAPIを叩けるのでリポジトリには置かない
+
+## ステップ2: テーブルとRLS（2026-10-12）
+
+`supabase/migrations/` のSQLを、ダッシュボードの SQL Editor で流した（Supabase CLI・`psql` は手元に入れていない）。SQL Editorは、複数のクエリを実行しても最後のクエリの結果しか表示しないので、確認のクエリは1つずつ流す。
+
+### テーブル（`20261012000000_create_days.sql`）
+
+- `days`: 主キーは `(user_id, day)`。`day` は1〜101、`status` は4つの値だけをCHECK制約で受け付ける。APIサーバーがないので、入力の検証はDBに置く
+- `user_id` の既定値は `auth.uid()`（クライアントが自分のIDを送らなくてよい）。`updated_at` はトリガーでDBが付ける
+- `GRANT`: `authenticated` に `select` / `insert` / `update` だけ。101行は固定なので `delete` は許さない。`anon` には何も許さない
+- RLS: 自分の行だけを読む・作る・変える3つのポリシー。`update` の `with check` で、`user_id` を他人のIDに書き換えることも防ぐ
+
+### anon・authenticated・service_role
+
+day6では、Go APIがDBに1つのユーザーで接続し、「誰が何をできるか」はGoのコードで判定していた。SupabaseのData API（PostgREST）は、権限のほとんどない `authenticator` ロールで接続しておき、**リクエストごとに付いてきたキー・トークンを見て、DBのロールを切り替えてから**SQLを実行する。
+
+| リクエストに付いているもの | ロール |
+|---|---|
+| publishable キーだけ | `anon`（ログインしていない人） |
+| publishable キー + ログインしたユーザーのJWT | `authenticated`。`auth.uid()` はJWTの `sub`（ユーザーID）を読む |
+| secret キー | `service_role`（RLSを無視できる） |
+
+publishable キーで入れるのは `anon` まで。`anon` は、ログインしなくても見せたいデータ（ブログの記事など）に使う。トラッカーにはないので何も許さない（ポートフォリオ向けに「タイトルとステータスだけ公開」するなら、ここを設計する）。
+
+### ログインなしで叩く（curl、publishable キーだけ）
+
+| 試したこと | 結果 |
+|---|---|
+| `GET /rest/v1/days` | HTTP 401、`42501 permission denied for table days` |
+| `POST /rest/v1/days` | HTTP 401、`42501 permission denied for table days` |
+
+止めたのは1段目の `GRANT`。RLSで止まった場合は、読み取りはエラーではなく空の配列 `[]`（見える行が0件）になるはず。エラーの `hint` は `GRANT SELECT ON public.days TO anon;` を勧めてくるが、エラーを消す方法を機械的に示しているだけで、従うと1段目が開く。RLSが間違っていればデータが見えてしまう、BaaSの事故の入口
+
+### 「Automatically expose new tables: オフ」で外れるのは4つだけ
+
+`information_schema.role_table_grants` で `days` の権限を見ると、`anon`・`authenticated`・`service_role` に `TRUNCATE`・`REFERENCES`・`TRIGGER` が残っていた。オフで外れるのは、Data APIで使う `SELECT` / `INSERT` / `UPDATE` / `DELETE` だけだった（Supabaseは public スキーマの新しいテーブルに、3つのロールへ全部の権限を付ける既定を持っていて、そこから4つを外していると思われる。推測）。
+
+- `TRUNCATE`（全行を一度に消す）には**RLSが効かない**。Data APIには `TRUNCATE` に当たる操作がなく、3つのロールはDBに直接ログインもできないので、今すぐ外から使える穴ではないはずだが、使わない権限は残さない（`20261012000100_revoke_unused_privileges.sql`）
+- 外した後は `authenticated` の `SELECT` / `INSERT` / `UPDATE` と、テーブルの持ち主の `postgres` だけになった
+- `service_role`（secret キー）にも `days` の権限がないので、RLSを無視できるロールでも `GRANT` の段で止まる。ステップ7でsecret キーを使うなら、`service_role` への `GRANT` を明示的に書く
+
+## ステップ3: ログインと読み書き、RLSの実験（2026-10-12）
+
+### 組み込み方
+
+- `supabase-js` 2.117.3 を、ビルドなしでCDN（jsDelivr）のESMから版を固定して読む（`app.js` を `<script type="module">` にした）
+- **読み込み**: ログイン中はSupabaseの `days` を読み、行がない日は初期値（未着手）で埋める。ログインしていない時はサンプルデータを見るだけ（セルを押すと「ログインしてください」）。day1の localStorage と `101projects-progress.json` を読む処理は外した
+- **保存**: `upsert`（`(user_id, day)` が既にあれば更新）。`user_id` は送らず、DBの既定値（`auth.uid()`）に任せる。insert と update の両方のポリシーが要る
+- **JSONインポート**: 101件をまとめてDBに `upsert` する形にした（ステップ4のデータ移行で使う）
+- **PKCE**（`flowType: "pkce"`）: ログイン後のリダイレクトに、トークンではなく一度きりのコード（`?code=`）を載せ、ログインを始めたブラウザにしかない `code_verifier` と一緒に送ってトークンと交換する。既定の implicit では、トークンそのものがURLのフラグメントに載る。`supabase-js` は交換した直後に `history.replaceState` でコードをURLから消すので、アドレスバーでは見えなかった（Networkタブの Preserve log で見られるはずだが、未確認）
+- **HTMLのエスケープ**: DBの値（タイトル）を `innerHTML` に入れる所をエスケープした。ログインのセッション（トークン）が localStorage にあるので、XSSがあればそれを読まれる。GitHubのトークン（`provider_token`）がセッションに入っているかは未確認
+
+ログイン → 1日分を編集して保存 → リロードしても残る、Table Editorに `user_id`・`updated_at` が入った1行がある、まで確かめた。
+
+### クエリは「全件」で、絞っているのはDB
+
+アプリの読み込みは `supabase.from("days").select(...).order("day")`（`GET /rest/v1/days?select=...&order=day`）で、`user_id` での絞り込みを書いていない。RLSが有効なテーブルでは、PostgreSQLがポリシーの条件（`where auth.uid() = user_id`）をクエリに足して実行する。`auth.uid()` は、リクエストの `Authorization: Bearer <JWT>` の `sub` で、Supabaseが署名を確かめてから渡すので、ブラウザの側で他人を名乗れない。
+
+- **クライアントの絞り込みは守りにならない**: アプリに `.eq("user_id", 自分のid)` と書いても「頼み方」にすぎず、条件を外したリクエストをcurlで送れる。守りになるのは、DBの側で必ず足される条件だけ
+- **day6との違い**: day6では、Goのハンドラーの `WHERE` がサーバーの責任で、ブラウザは変えられなかった。Supabaseでは、ブラウザがクエリ（列・条件・順）をかなり自由に組み立てられる代わりに、「どの行が見えるか」の最後の線をDBが引く
+
+### RLSの実験
+
+テスト用のユーザー（`test@example.com`）を作り、その人の行（Day 50、「中断」）を1つ入れて、自分（GitHubでログイン）のアプリから見えるかを比べた。SQLは `supabase/experiments/step3_rls.sql`。SQL Editorの Role の切り替えで `authenticated` とユーザーを選ぶと、そのユーザーとしてSQLを実行できる（テストユーザーとして `user_id` を書かずに insert し、返ってきた `user_id` がテストユーザーのIDと一致した）。
+
+| 実験 | ログインなし（curl） | 自分のアプリ（Day 50） |
+|---|---|---|
+| 普段（RLS有効、ポリシーが正しい） | 401 `permission denied` | 未着手（見えない） |
+| 1: RLSを無効にする | 401 `permission denied`（`GRANT` で止まる） | **中断（テストユーザーの行が、自分のデータとして混ざる）** |
+| 2: 読むポリシーを `auth.uid() is not null`（ログインしていれば誰でも）にする | （試していない） | **中断（「RLS enabled」のままでも見える）** |
+
+- 2段の守りは独立している。ログインなしで確かめて止まっても、それは1段目（`GRANT`）を見ただけで、RLSの穴には気づけない。**ログインした別のユーザーから見る**必要がある
+- 実験1の状態では、`UPDATE` も通るので、curlで `PATCH /rest/v1/days?day=eq.50` を送れば他人の行を書き換えられる（試していない）
+- 「RLSが有効か」だけでは安全かどうか分からない。確かめるのはポリシーの中身（`pg_policies` の `qual`・`with_check`）と、別のユーザーから何が見えるか。ポリシーは操作（`SELECT` / `INSERT` / `UPDATE`）ごとに別なので、操作ごとに確かめる
+
+**実験3: UPDATEの `using` と `with check`**（Role: `authenticated`・自分）
+
+| 試したこと | 結果 |
+|---|---|
+| 自分の行の `user_id` をテストユーザーのIDに書き換える | `ERROR: 42501: new row violates row-level security policy for table "days"` |
+| テストユーザーの Day 50 のタイトルを書き換える | `Success. No rows returned`（エラーではなく0行） |
+
+- `using` は「変える前にどの行を変えられるか」、`with check` は「変えた後の行が満たすべき条件」。`using` だけだと、自分の行を他人の持ち物にできる（他人のデータに行を押し込める）
+- 他人の行は `using` で「最初から見えない行」になるので、**「存在しない」と「権限がない」が区別できない**（存在しない日を指定した時と同じ0行）。他人の行があるかを外から探れないのは守りとして良いが、アプリから見ると「保存したつもりで何も変わっていない」に気づけない。`update` を使うなら、返ってきた行数を確かめる（今の `upsert` は、行がなければ作るので困らない）
+
+実験の後、ポリシーの中身（3件とも `( SELECT auth.uid() AS uid) = user_id`）が元どおりなのを `pg_policies` で確かめた。テストユーザーと Day 50 の行は、RLSの目印として残す（自分の画面に Day 50 の赤が出たらおかしい）。
+
+### 誰がログインできるか（Emailプロバイダーと新規登録を止める）
+
+テストユーザーのパスワードは緩い。SupabaseはメールとパスワードでのログインとサインアップがEmailプロバイダーとして既定で有効なので、publishable キーだけで、外からテストユーザーとしてログインできてしまう。RLSが正しい間は Day 50 しか見えないが、実験2のようにポリシーを間違えた瞬間に、テストユーザーが外の人の踏み台になる。
+
+- **Emailプロバイダーを無効にした**: このアプリのログインはGitHubだけ。curlで確かめると、パスワードログインは HTTP 422 `email_provider_disabled`（Email logins are disabled）、サインアップは HTTP 400（Email signups are disabled）。パスワードを確かめる前に断るので、パスワードが合っているかも外から分からない。SQL Editorの Role の切り替えはパスワードを使わないので、実験には使える
+- **新しいユーザーの登録を止めた**（Allow new users to sign up: オフ）: GitHubログインは、初めてのGitHubアカウントでもその場でユーザーが作られる。誰でも `authenticated` になって自分の行を書ける（無料枠のDBを使われる）ので止めた。自分以外のGitHubアカウントは手元にないので、知らない人が入れないことは未確認
+
+登録を止めた後も、登録済みの自分はログアウト → GitHubでログインし直して入れることを確かめた。
+
+### RLSは新しい技術ではない
+
+| DB | 機能 | いつから |
+|---|---|---|
+| Oracle | VPD（Virtual Private Database。パッケージ名は `DBMS_RLS`） | Oracle 8i（1999年ごろ） |
+| SQL Server | Row-Level Security（`CREATE SECURITY POLICY`。FILTER述語 ≒ `using`、BLOCK述語 ≒ `with check`） | SQL Server 2016 |
+| PostgreSQL | Row Level Security（`CREATE POLICY`） | 9.5（2016年） |
+
+「今のユーザー」は、SQL Serverでは `SESSION_CONTEXT`、Oracleでは `SYS_CONTEXT`（アプリケーションコンテキスト）でアプリがDBに渡す。Supabaseの `auth.uid()` はJWTから来る。
+
+業務システムで見かけないのは、アプリのサーバーが1つのDBアカウント（接続プール）でつなぎ、権限をアプリのコードの `WHERE` で判定するから（day6と同じ形）。DBは「どのエンドユーザーのためのクエリか」を知らないので、RLSを使うにはアプリが毎回ユーザーを渡す必要があり、手間の割に得が小さい。Supabaseでは、ブラウザが間にコードを挟まずにDBへクエリを投げるので、最後の線をDBにしか引けない。ほかには、マルチテナントのSaaSで、テナント間の漏れを防ぐ保険として使われる。
+
+## ステップ4: データ移行（2026-10-12）
+
+### 日付は持たない
+
+day1のデータには `date` があり、day1だけ 2026-09-20 で、期間の開始（09-21）とずれていた。調べると、ずれの原因と、値の意味の混ざりが見つかった。
+
+- **day1のコードのタイムゾーンのバグ**: `new Date("2026-09-21T00:00:00")` は日本時間の0時で、`toISOString()` でUTCに直すと前日の15時になる。日本時間で動かすと、計算した日付が全部1日前になっていた（UTCで動かすと 09-21）
+- **「予定の日」と「実際の日」が1つの列に混ざっていた**: 未着手の日はバグで1日前の予定の日、day8・10〜12 などは、実際にやった日に書き換えた値（day11・12はどちらも10-11）。day13は予定では10-03だが、実際は10-12に始めている
+
+予定の日も実際に完了した日も使っていないので、**日付は持たないことにした**。DBの `days` には最初から `date` の列を作っていない。アプリからは `dateForDay`（バグのあった関数）と、編集画面・ツールチップの日付の表示を外し、`example.101projects-progress.json` からも `date` を消した。上の「経過日数 ◯ / 101」は、各データではなく期間全体（09-21開始）から計算する集計なので残した。
+
+### 実データを入れる
+
+ログインした状態で、アプリの「JSONインポート」から `day001/101projects-progress.json` を入れた。インポートは `day`・`title`・`status`・`notes` だけを `upsert` するので、JSONに残っている `date` は無視される。ステップ3で試しに保存した1日分は、JSONの内容で上書きされた。
+
+SQL Editor（Role: postgres）でユーザーごとに数えると、自分（GitHub）は101行・完了12、テストユーザーは1行（Day 50）だけで、day1のJSONと一致した。
+
 ## 確かめたいこと
 
 - RLS / Security Rules を書き忘れた・間違えた時に、何がどこまで見えてしまうか（BaaSで一番怖いところ）
