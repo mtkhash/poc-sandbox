@@ -29,7 +29,7 @@
 | [day11](day011/README.md) | cron / バッチ処理（day6の期限切れリンクを定期削除: cron・systemdタイマー・コンテナ・Cloud Run Jobs / ECSの比較、多重起動の防止・区切った削除、デッドマンスイッチ） | 完了 |
 | [day12](day012/README.md) | Sentry（day6のReact・Goにエラー監視: ソースマップ・リリースと再発・fingerprintでのまとめ方・api停止をフロントから拾う・トレース、LGTM・Elasticとの比較） | 完了 |
 | [day13](day013/README.md) | day1トラッカーのDB化（Supabase / Firebase + GitHubログイン: GRANTとRLS・Firestoreのルール、書き間違えた時に見えるもの、Claude用の最小限のDBロール） | 完了 |
-| [day14](day014/README.md) | 掲示板API + OpenAPI（仕様が先: Go + oapi-codegen、Postman、PostgreSQL） | 進行中 |
+| [day14](day014/README.md) | 掲示板API + OpenAPI（仕様が先: OpenAPI 3.1 → oapi-codegen・kin-openapiの検証・Postmanのモックとテスト・oasdiff、Go + PostgreSQL。仕様を変えた時にどこで気づけるか） | 完了 |
 
 ## 今後のアイデアメモ
 
@@ -83,7 +83,7 @@ day14の掲示板APIは認証を入れず、誰でも他人の投稿を編集・
 ### CI
 
 - **GitHub Actions以外のCIツール**: GitLab CI/CD、CircleCI、クラウド標準（GCP Cloud Build、AWS CodeBuild/CodePipeline）、セルフホストの定番Jenkinsなどで、day4と同じパイプライン（lint/test → build → レジストリへpush）を組んで比較する。設定ファイルの書き方、実行環境（ホスト型ランナー/セルフホストランナー）、キャッシュ、シークレット管理、クラウドへの認証（GitHub ActionsのOIDC連携との比較）、料金・無料枠の違いを表にまとめる
-  - 合わせて使う: **Postman** のコレクションを、CLI（Newman / Postman CLI）でパイプラインに入れる（APIのテスト）。day8のE2E（ブラウザ越し）と、APIだけのテストの役割の違いも整理する
+  - 合わせて使う: **Postman** のコレクション（day14の掲示板APIのテスト11件。書き出していないので、その時にExportする）を、CLI（Newman / Postman CLI）でパイプラインに入れる（APIのテスト）。day8のE2E（ブラウザ越し）と、APIだけのテストの役割の違いも整理する
 
 ### ドキュメントサイト
 

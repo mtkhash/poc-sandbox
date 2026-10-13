@@ -1,0 +1,474 @@
+openapi: 3.1.0
+info:
+  title: 掲示板API
+  version: 0.2.0
+  description: |
+    day14の学習用の簡易掲示板API。投稿と、投稿へのコメントを扱う。
+
+    - 認証はない。誰でも他人の投稿を編集・削除できる（本番なら認証・認可が要る）
+    - 日時はRFC 3339（UTC）。IDはUUIDv7（時刻順に並ぶ）
+    - 一覧はカーソル方式のページング。`nextCursor` を次の `cursor` に渡す。`null` なら最後のページ
+    - エラーはRFC 9457 Problem Details（`application/problem+json`）
+  license:
+    name: MIT
+    identifier: MIT
+# 認証はない（意図して空にする。lint の security-defined は「書き忘れ」と「意図して無し」を区別するため）
+security: []
+servers:
+  - url: http://localhost:8080
+    description: 手元（Docker Compose）
+tags:
+  - name: posts
+    description: 投稿
+  - name: comments
+    description: 投稿へのコメント
+
+paths:
+  /posts:
+    get:
+      tags: [posts]
+      operationId: listPosts
+      summary: 投稿の一覧（新しい順）
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 投稿の一覧
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostList'
+              # レスポンスの例。モックサーバーはこれを返す（書かないと、スキーマの決まりを満たすだけの値を作る）。
+              # example の値はそのままの値として扱われ、中に $ref を書いても参照にならない
+              example:
+                items:
+                  - id: 019a1b2d-0000-7a00-8000-000000000002
+                    title: 2つ目の投稿
+                    body: 新しい順に並びます。
+                    authorName: mtkhash
+                    commentCount: 0
+                    createdAt: '2026-10-13T04:00:00Z'
+                    updatedAt: '2026-10-13T04:00:00Z'
+                  - id: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
+                    title: はじめての投稿
+                    body: day14でOpenAPIを書いています。
+                    authorName: mtkhash
+                    commentCount: 1
+                    createdAt: '2026-10-13T03:00:00Z'
+                    updatedAt: '2026-10-13T03:00:00Z'
+                nextCursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    post:
+      tags: [posts]
+      operationId: createPost
+      summary: 投稿を作る
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostCreate'
+            # 本文の例。スキーマの中の examples（JSON Schemaのキーワード）は、Postmanの取り込みでは使われなかった
+            example:
+              title: はじめての投稿
+              body: day14でOpenAPIを書いています。
+              authorName: mtkhash
+      responses:
+        '201':
+          description: 作った投稿
+          headers:
+            Location:
+              description: 作った投稿のURL（`/posts/{postId}`）
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+              example:
+                id: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
+                title: はじめての投稿
+                body: day14でOpenAPIを書いています。
+                authorName: mtkhash
+                commentCount: 0
+                createdAt: '2026-10-13T03:00:00Z'
+                updatedAt: '2026-10-13T03:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /posts/{postId}:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+    get:
+      tags: [posts]
+      operationId: getPost
+      summary: 投稿を1件
+      responses:
+        '200':
+          description: 投稿
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+              example:
+                id: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
+                title: はじめての投稿
+                body: day14でOpenAPIを書いています。
+                authorName: mtkhash
+                commentCount: 0
+                createdAt: '2026-10-13T03:00:00Z'
+                updatedAt: '2026-10-13T03:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [posts]
+      operationId: updatePost
+      summary: 投稿を部分的に更新する（送ったフィールドだけを変える）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostUpdate'
+            example:
+              title: タイトルを直しました
+      responses:
+        '200':
+          description: 更新した後の投稿
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+              example:
+                id: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
+                title: タイトルを直しました
+                body: day14でOpenAPIを書いています。
+                authorName: mtkhash
+                commentCount: 0
+                createdAt: '2026-10-13T03:00:00Z'
+                updatedAt: '2026-10-13T05:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [posts]
+      operationId: deletePost
+      summary: 投稿を消す（コメントも一緒に消える）
+      responses:
+        '204':
+          description: 消した
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /posts/{postId}/comments:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+    get:
+      tags: [comments]
+      operationId: listComments
+      summary: 投稿へのコメントの一覧（古い順）
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: コメントの一覧
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentList'
+              example:
+                items:
+                  - id: 019a1b2e-0000-7b00-8000-000000000001
+                    postId: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
+                    body: いいですね
+                    authorName: mtkhash
+                    createdAt: '2026-10-13T03:30:00Z'
+                nextCursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [comments]
+      operationId: createComment
+      summary: 投稿にコメントする
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentCreate'
+            example:
+              body: いいですね
+              authorName: mtkhash
+      responses:
+        '201':
+          description: 作ったコメント
+          headers:
+            Location:
+              description: 作ったコメントのURL（`/posts/{postId}/comments/{commentId}`）
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+              example:
+                id: 019a1b2e-0000-7b00-8000-000000000001
+                postId: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
+                body: いいですね
+                authorName: mtkhash
+                createdAt: '2026-10-13T03:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /posts/{postId}/comments/{commentId}:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+      - $ref: '#/components/parameters/CommentId'
+    delete:
+      tags: [comments]
+      operationId: deleteComment
+      summary: コメントを消す
+      responses:
+        '204':
+          description: 消した
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  parameters:
+    PostId:
+      name: postId
+      in: path
+      required: true
+      description: 投稿のID
+      schema:
+        $ref: '#/components/schemas/Id'
+    CommentId:
+      name: commentId
+      in: path
+      required: true
+      description: コメントのID
+      schema:
+        $ref: '#/components/schemas/Id'
+    Limit:
+      name: limit
+      in: query
+      description: 1ページの件数
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      description: 前のページの `nextCursor`。最初のページでは付けない
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: リクエストが仕様に合わない（必須がない・文字数・形式・知らないフィールドなど）
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: リクエストが仕様に合いません
+            errors:
+              - field: title
+                message: 100文字以内にしてください
+    NotFound:
+      description: 投稿・コメントが見つからない
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Not Found
+            status: 404
+            detail: 投稿が見つかりません
+
+  schemas:
+    Id:
+      type: string
+      format: uuid
+      description: UUIDv7（時刻順に並ぶ）
+      examples: ['019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b']
+
+    # 文字列の決まり。空白だけは不可（pattern の \S = 空白以外の文字が1つ以上ある）
+    Title:
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: '\S'
+      examples: ['はじめての投稿']
+    PostBody:
+      type: string
+      minLength: 1
+      maxLength: 2000
+      pattern: '\S'
+      examples: ['day14でOpenAPIを書いています。']
+    CommentBody:
+      type: string
+      minLength: 1
+      maxLength: 500
+      pattern: '\S'
+      examples: ['いいですね']
+    AuthorName:
+      type: string
+      minLength: 1
+      maxLength: 30
+      pattern: '\S'
+      examples: ['mtkhash']
+
+    Post:
+      type: object
+      required: [id, title, body, authorName, commentCount, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        title:
+          $ref: '#/components/schemas/Title'
+        body:
+          $ref: '#/components/schemas/PostBody'
+        authorName:
+          $ref: '#/components/schemas/AuthorName'
+        commentCount:
+          type: integer
+          minimum: 0
+          description: コメントの数
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    # 知らないフィールドは受け付けない（additionalProperties: false。day13のFirestoreの hasOnly と同じ役割）
+    PostCreate:
+      type: object
+      additionalProperties: false
+      required: [title, body, authorName]
+      properties:
+        title:
+          $ref: '#/components/schemas/Title'
+        body:
+          $ref: '#/components/schemas/PostBody'
+        authorName:
+          $ref: '#/components/schemas/AuthorName'
+    PostUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 送ったフィールドだけを変える。1つ以上は必要
+      properties:
+        title:
+          $ref: '#/components/schemas/Title'
+        body:
+          $ref: '#/components/schemas/PostBody'
+        authorName:
+          $ref: '#/components/schemas/AuthorName'
+    PostList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Post'
+        nextCursor:
+          type: [string, 'null']
+          description: 次のページの `cursor`。`null` なら最後のページ
+
+    Comment:
+      type: object
+      required: [id, postId, body, authorName, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        postId:
+          $ref: '#/components/schemas/Id'
+        body:
+          $ref: '#/components/schemas/CommentBody'
+        authorName:
+          $ref: '#/components/schemas/AuthorName'
+        createdAt:
+          type: string
+          format: date-time
+    CommentCreate:
+      type: object
+      additionalProperties: false
+      required: [body, authorName]
+      properties:
+        body:
+          $ref: '#/components/schemas/CommentBody'
+        authorName:
+          $ref: '#/components/schemas/AuthorName'
+    CommentList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Comment'
+        nextCursor:
+          type: [string, 'null']
+          description: 次のページの `cursor`。`null` なら最後のページ
+
+    # RFC 9457 Problem Details。errors は検証のエラーの時だけ、フィールドごとの理由を入れる（拡張メンバー）
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          description: 問題の種類を表すURI。特に種類を分けない時は `about:blank`
+          examples: ['about:blank']
+        title:
+          type: string
+          examples: ['Bad Request']
+        status:
+          type: integer
+          examples: [400]
+        detail:
+          type: string
+          examples: ['title: 100文字以内にしてください']
+        instance:
+          type: string
+          format: uri-reference
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+    # 名前を付けたスキーマにしないと、oapi-codegen は名前のない構造体（*[]struct{...}）を作り、Goから使いにくい
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          description: どのフィールドか（本文は `title` など、パラメーターは `limit` など）
+          examples: ['title']
+        message:
+          type: string
+          examples: ['100文字以内にしてください']
