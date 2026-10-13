@@ -1,6 +1,7 @@
-// supabase-js はビルドなしで使うため、CDNのESMを版を固定して読む。
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/+esm";
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
+// DBとログインは backend-*.js に分け、URLの ?backend=firebase で切り替える（既定は Supabase）。
+// 2つのファイルは同じ形の関数（onUserChange・login・logout・loadDays・saveDays）を出す。
+const backendName = new URLSearchParams(location.search).get("backend") === "firebase" ? "firebase" : "supabase";
+const backend = await import(`./backend-${backendName}.js`);
 
 const EXAMPLE_DATA_FILE = "example.101projects-progress.json";
 const START_DATE = "2026-09-21";
@@ -13,16 +14,10 @@ const STATUS_LABELS = {
   paused: "中断",
 };
 
-// flowType: "pkce" で、ログイン後のリダイレクトにトークンではなく一度きりのコード（?code=）を載せる。
-// 既定の implicit だと、アクセストークンがURLのフラグメント（#access_token=）に載って戻ってくる。
-const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-  auth: { flowType: "pkce" },
-});
-
 let data = defaultData();
 let editingDay = null;
-let session = null;
-let dataSource = "default"; // "supabase" | EXAMPLE_DATA_FILE | "default"
+let user = null; // { id, label } | null
+let dataSource = "default"; // "backend" | EXAMPLE_DATA_FILE | "default"
 
 function defaultData() {
   const days = [];
@@ -38,7 +33,7 @@ function isValidShape(parsed) {
 
 // DBの値を innerHTML に入れるので、HTMLとして解釈されないようにする。
 // day1は自分で書いたJSONだけだったが、今はログインのセッション（トークン）が localStorage にあり、
-// XSSがあればそれを読まれる。
+// XSSがあればそれを読まれる（Firebaseは IndexedDB に置く）。
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
@@ -51,22 +46,25 @@ async function fetchJSON(path) {
 }
 
 // 読み込み:
-//   ログインしている → Supabaseの days（自分の行だけ。RLSで絞られる）。行がない日は初期値で埋める
+//   ログインしている → DBの自分の分（Supabase: RLSで絞られる / Firebase: 自分のパスだけ読む）。
+//                      ない日は初期値で埋める
 //   ログインしていない → サンプルデータ（見るだけ）
 async function loadData() {
-  if (session) {
-    const { data: rows, error } = await supabase
-      .from("days")
-      .select("day, title, status, notes, updated_at")
-      .order("day");
-    if (error) {
-      showToast(`読み込みに失敗しました（${error.message}）`);
+  if (user) {
+    let rows;
+    try {
+      rows = await backend.loadDays();
+    } catch (e) {
+      showToast(`読み込みに失敗しました（${e.message}）`);
       dataSource = "default";
       return defaultData();
     }
     const byDay = new Map(rows.map((r) => [r.day, r]));
-    dataSource = "supabase";
-    return defaultData().map((d) => ({ ...d, ...byDay.get(d.day) }));
+    dataSource = "backend";
+    return defaultData().map((d) => {
+      const r = byDay.get(d.day);
+      return r ? { ...d, title: r.title, status: r.status, notes: r.notes } : d;
+    });
   }
 
   try {
@@ -80,14 +78,6 @@ async function loadData() {
   }
   dataSource = "default";
   return defaultData();
-}
-
-// 1日分〜複数日分を書く。user_id は送らず、DBの既定値（auth.uid()）に任せる。
-// (user_id, day) が既にあれば更新（upsert）なので、INSERT と UPDATE の両方のポリシーが要る。
-async function saveDays(entries) {
-  const rows = entries.map(({ day, title, status, notes }) => ({ day, title, status, notes }));
-  const { error } = await supabase.from("days").upsert(rows, { onConflict: "user_id,day" });
-  return error;
 }
 
 function computeStats() {
@@ -139,7 +129,7 @@ function renderGrid() {
 }
 
 const DATA_SOURCE_LABELS = {
-  supabase: "Supabaseから読み込み",
+  backend: `${backend.name}から読み込み`,
   [EXAMPLE_DATA_FILE]: `${EXAMPLE_DATA_FILE} から読み込み（サンプルデータ。ログインすると自分のデータになります）`,
   default: "初期データを表示中",
 };
@@ -150,10 +140,9 @@ function renderSourceBadge() {
 }
 
 function renderAuth() {
-  const user = session?.user;
   document.getElementById("authStatus").textContent = user
-    ? `${user.user_metadata?.user_name ?? user.email ?? user.id} でログイン中`
-    : "ログインしていません";
+    ? `${backend.name}: ${user.label} でログイン中`
+    : `${backend.name}: ログインしていません`;
   document.getElementById("loginBtn").classList.toggle("hidden", Boolean(user));
   document.getElementById("logoutBtn").classList.toggle("hidden", !user);
 }
@@ -166,7 +155,7 @@ function render() {
 }
 
 function openEditor(day) {
-  if (!session) {
+  if (!user) {
     showToast("編集するにはログインしてください");
     return;
   }
@@ -192,9 +181,10 @@ async function saveEditor() {
     status: document.getElementById("statusSelect").value,
     notes: document.getElementById("notesInput").value.trim(),
   };
-  const error = await saveDays([updated]);
-  if (error) {
-    showToast(`保存に失敗しました（${error.message}）`);
+  try {
+    await backend.saveDays([updated]);
+  } catch (e) {
+    showToast(`保存に失敗しました（${e.message}）`);
     return;
   }
   data[editingDay - 1] = updated;
@@ -221,7 +211,7 @@ function exportJSON() {
 
 // day1の 101projects-progress.json をDBに入れる（ステップ4のデータ移行）。
 function importJSON(file) {
-  if (!session) {
+  if (!user) {
     showToast("インポートするにはログインしてください");
     return;
   }
@@ -235,9 +225,10 @@ function importJSON(file) {
       showToast("インポートに失敗しました（JSON形式を確認してください）");
       return;
     }
-    const error = await saveDays(parsed);
-    if (error) {
-      showToast(`インポートに失敗しました（${error.message}）`);
+    try {
+      await backend.saveDays(parsed);
+    } catch (e) {
+      showToast(`インポートに失敗しました（${e.message}）`);
       return;
     }
     data = await loadData();
@@ -261,16 +252,11 @@ function exportMarkdown() {
 }
 
 async function login() {
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: "github",
-    // 戻る先。SupabaseのURL Configuration（Site URL / Redirect URLs）に入っていないと、Site URLに戻される。
-    options: { redirectTo: location.origin + location.pathname },
-  });
-  if (error) showToast(`ログインに失敗しました（${error.message}）`);
-}
-
-async function logout() {
-  await supabase.auth.signOut();
+  try {
+    await backend.login();
+  } catch (e) {
+    showToast(`ログインに失敗しました（${e.message}）`);
+  }
 }
 
 document.getElementById("saveBtn").addEventListener("click", saveEditor);
@@ -286,18 +272,10 @@ document.getElementById("importJsonInput").addEventListener("change", (e) => {
   e.target.value = "";
 });
 document.getElementById("loginBtn").addEventListener("click", login);
-document.getElementById("logoutBtn").addEventListener("click", logout);
+document.getElementById("logoutBtn").addEventListener("click", () => backend.logout());
 
-// ログイン・ログアウト・トークンの更新のたびに呼ばれる。最初の1回（INITIAL_SESSION）で、
-// PKCEの ?code= をセッションに交換した結果も届く。
-// コールバックの中で supabase の他の関数を await すると詰まることがあるので、setTimeout で外に出す。
-supabase.auth.onAuthStateChange((event, newSession) => {
-  const changedUser = session?.user?.id !== newSession?.user?.id;
-  session = newSession;
-  if (event === "INITIAL_SESSION" || changedUser) {
-    setTimeout(async () => {
-      data = await loadData();
-      render();
-    }, 0);
-  }
+backend.onUserChange(async (newUser) => {
+  user = newUser;
+  data = await loadData();
+  render();
 });
