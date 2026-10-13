@@ -183,6 +183,67 @@ curlで一通り（作成201と `Location`・新しい順の一覧・1件・PATC
 - 別の投稿のURLで、他の投稿のコメントを消せない
 - PATCHで送っていないフィールドは変わらず、`updatedAt` だけが進む
 
+## ステップ6: Postmanでテスト（2026-10-13）
+
+### 本物のAPIに向ける
+
+- Postmanの仕様を最新の `openapi.yaml`（`FieldError` を切り出した後）に置き換えて、コレクションを同期した
+- **環境** `local` を作り、`baseUrl` を `http://localhost:8080` にした。Postmanの環境変数には「初期値」（クラウドに同期され、ワークスペースを共有した相手にも見える）と「現在の値」（手元だけ）がある。`localhost` は秘密ではないのでどちらでもよいが、トークンなどの秘密は現在の値だけに入れる。コレクションの変数 `baseUrl`（モックのURL）は消した
+- **最初の `GET /posts` は400**（`cursor` が不正）になった。Postmanは、仕様を取り込む時に、省略できるクエリパラメーター（`limit`・`cursor`）も値を入れて有効にしてリクエストを作る。`cursor` には例がないので、**仕様の説明文（「前のページの `nextCursor`。最初のページでは付けない」）がそのまま値として入っていた**。チェックを外すと200になった。「最初のページでは付けない」という使い方は説明文にしか書いていないので、Postmanには伝わらない（ステップ3のモックの「UUIDv7」「新しい順」と同じ）。APIの側は、仕様どおりに400で `field: cursor` を返していた
+
+### テストとリクエストのつなぎ方
+
+各リクエストの Scripts → Post-response にテストを書き、作った投稿・コメントのIDをコレクションの変数に入れて、後のリクエストのパス変数（Params → Path Variables の `postId` = `{{postId}}`、`commentId` = `{{commentId}}`）で使う。テストは合わせて11件。
+
+```js
+// 投稿を作る（POST /posts）
+pm.test("201で作れる", () => {
+  pm.response.to.have.status(201);
+});
+const post = pm.response.json();
+pm.test("Location が作った投稿のURL", () => {
+  pm.expect(pm.response.headers.get("Location")).to.eql(`/posts/${post.id}`);
+});
+pm.test("IDがUUIDv7（版の桁が7）", () => {
+  pm.expect(post.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+pm.collectionVariables.set("postId", post.id);
+
+// 投稿を1件（GET /posts/:postId）
+pm.test("200で取れる", () => pm.response.to.have.status(200));
+pm.test("作った投稿", () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get("postId")));
+
+// 投稿を部分的に更新（PATCH /posts/:postId、本文は例の {"title": "タイトルを直しました"}）
+pm.test("200で更新できる", () => pm.response.to.have.status(200));
+const p = pm.response.json();
+pm.test("title だけが変わる", () => pm.expect(p.title).to.eql("タイトルを直しました"));
+pm.test("updatedAt が createdAt より後", () => pm.expect(new Date(p.updatedAt) > new Date(p.createdAt)).to.be.true);
+
+// 投稿にコメントする（POST /posts/:postId/comments）
+pm.test("201で作れる", () => pm.response.to.have.status(201));
+pm.collectionVariables.set("commentId", pm.response.json().id);
+
+// コメントを消す（DELETE /posts/:postId/comments/:commentId）
+pm.test("204で消せる", () => pm.response.to.have.status(204));
+
+// 投稿を消す（DELETE /posts/:postId）
+pm.test("204で消せる", () => pm.response.to.have.status(204));
+```
+
+- 1つずつSendして全部通った後、**Collection Runner** でまとめて流した（作成 → 1件 → 更新 → コメント → コメント削除 → 投稿削除 → 一覧の7つ。状態コードは201・200・200・201・204・204・200、11件すべて通った）。Runnerは**保存した内容**で動くので、各タブで保存してから流す
+- **順番が大事**: コレクションの並び（`posts` のフォルダ → `comments` のフォルダ）のまま流すと、「投稿を消す」が先に動いて、コメントのテストが落ちる。Runnerの画面で、必要なものだけにチェックを入れて並べ替えた。Goのテスト（`api_test.go`）はテストごとにDBを作るので順番に左右されないが、Postmanのテストは同じAPI・同じデータを順に使うので、前のリクエストの結果に頼る
+- 無料プランのRunnerの実行回数の上限は、画面には表示されなかった
+- Runnerの結果画面はコピーできず、記録しにくい
+
+### リポジトリにどう残すか
+
+コレクションは書き出さず（Exportしない）、手で足したスクリプトだけを上に書き写した。
+
+- コレクションの本体（リクエスト・パス・本文の例）は `openapi.yaml` から作り直せる。作り直せないのは、テストのスクリプトとパス変数の設定だけ
+- 同じことは `api_test.go` が、より細かく確かめている。Postmanのテストは「Postmanでテストを書くとどうなるか」の体験で、守りの本体ではない
+- Collection v2.1 のJSONは、スクリプトが1行ずつの文字列の配列になり、IDなども大量に入って、差分を追いにくい
+- PostmanをCIで流す（Postman CLI / Newman）なら、その時に書き出す（ルートのREADMEのアイデアメモの「CI」の案）
+
 ## 確かめたいこと
 
 - 仕様が先だと、仕様と実装のずれ（ドキュメントが古い、など）は本当に防げるか。防げないずれは何か
