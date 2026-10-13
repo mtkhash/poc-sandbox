@@ -29,17 +29,13 @@
 | [day11](day011/README.md) | cron / バッチ処理（day6の期限切れリンクを定期削除: cron・systemdタイマー・コンテナ・Cloud Run Jobs / ECSの比較、多重起動の防止・区切った削除、デッドマンスイッチ） | 完了 |
 | [day12](day012/README.md) | Sentry（day6のReact・Goにエラー監視: ソースマップ・リリースと再発・fingerprintでのまとめ方・api停止をフロントから拾う・トレース、LGTM・Elasticとの比較） | 完了 |
 | [day13](day013/README.md) | day1トラッカーのDB化（Supabase / Firebase + GitHubログイン: GRANTとRLS・Firestoreのルール、書き間違えた時に見えるもの、Claude用の最小限のDBロール） | 完了 |
+| [day14](day014/README.md) | 掲示板API + OpenAPI（仕様が先: Go + oapi-codegen、Postman、PostgreSQL） | 進行中 |
 
 ## 今後のアイデアメモ
 
 実施済みの案は各dayに移したので、ここには未着手の案だけを残す。
 
 開発者向けのWebサービス・ツール（Postman・OpenAPI・ngrok など）は単独の題材にせず、各案の「合わせて使う」として、その案を進める時に一緒に試す。
-
-### アプリの題材
-
-- **簡易メモ/掲示板API**: CRUD（作成・一覧・削除）の練習になる汎用的な構成。どのフレームワーク学習にも使い回しやすい
-  - 合わせて使う: **OpenAPI（Swagger）** で先に仕様を書き、Swagger UI / Redocでドキュメントにする。**Postman**（比較対象: ファイルでリポジトリに置ける Bruno、VS CodeのREST Client の `.http` ファイル）で叩きながら作り、環境（ローカル / Compose）の切り替え・レスポンスのテスト・モックサーバーを試す。Postmanはコレクションや環境変数（トークン）がクラウドに同期されるので、何を置いてよいかを決めてから使う
 
 ### day1の進捗トラッカーの発展
 
@@ -75,6 +71,15 @@
   - **分散DB**: CockroachDB・YugabyteDB・TiDB（手元でも動かせる）や、Spanner・Aurora DSQL（マネージド）で、複数のノードにデータを分けた時の一貫性・トランザクション・レイテンシを、PostgreSQL 1台と比べる
   - **分散ロック**: DBが複数ある時の多重起動の防止（etcd・Redisのロックと、その注意点）
 
+### 認証・認可（day13・day14の続き）
+
+day14の掲示板APIは認証を入れず、誰でも他人の投稿を編集・削除できる。day13では、ログイン（GitHub）をBaaSに任せ、権限をDB（RLS・Firestoreのルール）に書いた。自前のAPIに、「誰か」を確かめる仕組み（認証）と、「その人が何をできるか」を決める仕組み（認可）を自分で入れる。
+
+- **認証の方式を比べる**: セッション（Cookie。CSRF対策が要る）と、トークン（`Authorization: Bearer` のJWT。保存場所とXSSが論点。day13ではSupabaseのセッションが localStorage にあった）。ログインは自前（パスワードのハッシュ化）にするか、外部のIdP（GitHubのOAuth・OIDC、Auth0 / Cognito / Supabase Auth・Firebase AuthのJWTをGoで検証する）に任せるか
+- **認可**: 自分の投稿だけを編集・削除できる（持ち主の確認）、管理者は全部消せる（ロール）。チェックをGoのハンドラーに書くか、DBのRLSに書くか（day13との比較）。他人の投稿は403か404か（存在を隠すか）
+- **アクセストークンとリフレッシュトークン**: 有効期限・更新・失効（ログアウトしたトークンを無効にする方法）。day13で見送ったGitHubのトークンの期限（Expire user access tokens）ともつながる
+- 合わせて使う: **OpenAPI** の `securitySchemes` で認証を仕様に書き、生成したコードとドキュメントにどう出るかを見る。**Postman** の認証（Bearer・OAuth 2.0のフロー）。トークンは環境変数の「現在の値」（ローカルだけでクラウドに同期されない）か Postman Vault に置き、共有される「初期値」には入れない
+
 ### CI
 
 - **GitHub Actions以外のCIツール**: GitLab CI/CD、CircleCI、クラウド標準（GCP Cloud Build、AWS CodeBuild/CodePipeline）、セルフホストの定番Jenkinsなどで、day4と同じパイプライン（lint/test → build → レジストリへpush）を組んで比較する。設定ファイルの書き方、実行環境（ホスト型ランナー/セルフホストランナー）、キャッシュ、シークレット管理、クラウドへの認証（GitHub ActionsのOIDC連携との比較）、料金・無料枠の違いを表にまとめる
@@ -105,7 +110,7 @@
 
 ### Webスタックの変遷（レガシー → モダン）
 
-同じ小さなアプリ（簡易メモ/掲示板など）を、時代ごとの定番のスタックで作り直し、何が楽になり、何が新しく難しくなったかを追う。1つのスタックを1日にして、気になったものから選ぶ。
+同じ小さなアプリ（day14の掲示板APIなど）を、時代ごとの定番のスタックで作り直し、何が楽になり、何が新しく難しくなったかを追う。1つのスタックを1日にして、気になったものから選ぶ。
 
 | 時代 | スタック | 見どころ |
 |---|---|---|
