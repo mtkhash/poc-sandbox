@@ -1,0 +1,40 @@
+# docker compose up -d --build で db → api の順に起動し、http://localhost:8080 で叩く
+# （day6 の web もホストの 8080 を使うので、同時には動かさない）
+name: day14
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      # ローカル学習用の固定値
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: board
+    volumes:
+      # PostgreSQL 18 からデータの置き場所が /var/lib/postgresql/18/docker なので、親ディレクトリにマウントする（day6と同じ）
+      - db-data:/var/lib/postgresql
+      # 空のボリュームの初回起動時だけ、名前順に流れる
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    ports:
+      # ホストから go test でつなぐ用。day6 の db（5432）とぶつからないように 5433。127.0.0.1 に限定する
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      # -h 127.0.0.1 でTCP経由で確かめる（初回の migrations を流している間の一時サーバーはUnixソケットだけで待つため。day6と同じ）
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "board"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build:
+      context: ./api
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/board
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:

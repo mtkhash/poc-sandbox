@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,16 +12,26 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/jackc/pgx/v5/pgxpool"
 	middleware "github.com/oapi-codegen/nethttp-middleware"
 )
 
 func main() {
-	handler, err := newHandler(newServer())
+	ctx := context.Background()
+	// 例: postgres://app:app@db:5432/board（compose.yaml）
+	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		slog.Error("DBの設定が読めません", "err", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	handler, err := newHandler(&server{store: &store{pool: pool}})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)
 		os.Exit(1)
 	}
-	addr := ":8080"
+	addr := ":" + cmp.Or(os.Getenv("PORT"), "8080")
 	slog.Info("listening", "addr", addr)
 	if err := http.ListenAndServe(addr, handler); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("サーバーが止まりました", "err", err)

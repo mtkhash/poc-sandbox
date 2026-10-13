@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -10,9 +12,9 @@ import (
 )
 
 // 仕様（openapi.yaml）に合わないリクエストが、ハンドラーに届く前に、Problem Details の400・404・405になるか。
-// ハンドラーの中身（DB）には関係しないので、仮の server で確かめる。
+// ハンドラーの中身（DB）には関係しないので、必ずエラーを返す failingServer で確かめる。
 func TestValidation(t *testing.T) {
-	h, err := newHandler(newServer())
+	h, err := newHandler(failingServer{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +37,7 @@ func TestValidation(t *testing.T) {
 		{"limitが数でない", "GET", "/posts?limit=abc", "", 400, []string{"limit"}},
 		{"仕様にないパス", "GET", "/users", "", 404, nil},
 		{"仕様にないメソッド", "PUT", "/posts", "", 405, nil},
-		// ここから下は検証を通り、仮の server が返すエラーで500になる（= 検証で弾かれていない）
+		// ここから下は検証を通り、failingServer が返すエラーで500になる（= 検証で弾かれていない）
 		{"100文字は通る", "POST", "/posts", `{"title":"` + strings.Repeat("あ", 100) + `","body":"b","authorName":"a"}`, 500, nil},
 		{"UUIDv7は通る", "GET", "/posts/" + v7, "", 500, nil},
 		{"limitの上限は通る", "GET", "/posts?limit=100", "", 500, nil},
@@ -73,4 +75,41 @@ func TestValidation(t *testing.T) {
 			}
 		})
 	}
+}
+
+var errNotImplemented = errors.New("not implemented")
+
+// failingServer は、どの操作もエラー（= 500）を返す。検証を通ったかどうかだけを見るため。
+type failingServer struct{}
+
+func (failingServer) ListPosts(context.Context, oapi.ListPostsRequestObject) (oapi.ListPostsResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (failingServer) CreatePost(context.Context, oapi.CreatePostRequestObject) (oapi.CreatePostResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (failingServer) GetPost(context.Context, oapi.GetPostRequestObject) (oapi.GetPostResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (failingServer) UpdatePost(context.Context, oapi.UpdatePostRequestObject) (oapi.UpdatePostResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (failingServer) DeletePost(context.Context, oapi.DeletePostRequestObject) (oapi.DeletePostResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (failingServer) ListComments(context.Context, oapi.ListCommentsRequestObject) (oapi.ListCommentsResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (failingServer) CreateComment(context.Context, oapi.CreateCommentRequestObject) (oapi.CreateCommentResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (failingServer) DeleteComment(context.Context, oapi.DeleteCommentRequestObject) (oapi.DeleteCommentResponseObject, error) {
+	return nil, errNotImplemented
 }
