@@ -71,6 +71,15 @@
   - **分散DB**: CockroachDB・YugabyteDB・TiDB（手元でも動かせる）や、Spanner・Aurora DSQL（マネージド）で、複数のノードにデータを分けた時の一貫性・トランザクション・レイテンシを、PostgreSQL 1台と比べる
   - **分散ロック**: DBが複数ある時の多重起動の防止（etcd・Redisのロックと、その注意点）
 
+### 認証・認可（day13・day14の続き）
+
+day14の掲示板APIは認証を入れず、誰でも他人の投稿を編集・削除できる。day13では、ログイン（GitHub）をBaaSに任せ、権限をDB（RLS・Firestoreのルール）に書いた。自前のAPIに、「誰か」を確かめる仕組み（認証）と、「その人が何をできるか」を決める仕組み（認可）を自分で入れる。
+
+- **認証の方式を比べる**: セッション（Cookie。CSRF対策が要る）と、トークン（`Authorization: Bearer` のJWT。保存場所とXSSが論点。day13ではSupabaseのセッションが localStorage にあった）。ログインは自前（パスワードのハッシュ化）にするか、外部のIdP（GitHubのOAuth・OIDC、Auth0 / Cognito / Supabase Auth・Firebase AuthのJWTをGoで検証する）に任せるか
+- **認可**: 自分の投稿だけを編集・削除できる（持ち主の確認）、管理者は全部消せる（ロール）。チェックをGoのハンドラーに書くか、DBのRLSに書くか（day13との比較）。他人の投稿は403か404か（存在を隠すか）
+- **アクセストークンとリフレッシュトークン**: 有効期限・更新・失効（ログアウトしたトークンを無効にする方法）。day13で見送ったGitHubのトークンの期限（Expire user access tokens）ともつながる
+- 合わせて使う: **OpenAPI** の `securitySchemes` で認証を仕様に書き、生成したコードとドキュメントにどう出るかを見る。**Postman** の認証（Bearer・OAuth 2.0のフロー）。トークンは環境変数の「現在の値」（ローカルだけでクラウドに同期されない）か Postman Vault に置き、共有される「初期値」には入れない
+
 ### CI
 
 - **GitHub Actions以外のCIツール**: GitLab CI/CD、CircleCI、クラウド標準（GCP Cloud Build、AWS CodeBuild/CodePipeline）、セルフホストの定番Jenkinsなどで、day4と同じパイプライン（lint/test → build → レジストリへpush）を組んで比較する。設定ファイルの書き方、実行環境（ホスト型ランナー/セルフホストランナー）、キャッシュ、シークレット管理、クラウドへの認証（GitHub ActionsのOIDC連携との比較）、料金・無料枠の違いを表にまとめる
