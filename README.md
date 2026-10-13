@@ -28,6 +28,7 @@
 | [day10](day010/README.md) | OpenTelemetry + LGTMスタック（day6のトレース・ログ・メトリクス、ダッシュボードとアラート、OTel Collector） | 完了 |
 | [day11](day011/README.md) | cron / バッチ処理（day6の期限切れリンクを定期削除: cron・systemdタイマー・コンテナ・Cloud Run Jobs / ECSの比較、多重起動の防止・区切った削除、デッドマンスイッチ） | 完了 |
 | [day12](day012/README.md) | Sentry（day6のReact・Goにエラー監視: ソースマップ・リリースと再発・fingerprintでのまとめ方・api停止をフロントから拾う・トレース、LGTM・Elasticとの比較） | 完了 |
+| [day13](day013/README.md) | day1トラッカーのDB化（Supabase / Firebase、GitHubログイン） | 進行中 |
 
 ## 今後のアイデアメモ
 
@@ -44,7 +45,6 @@
 
 節目の日にやると良さそう。
 
-- **DB化**: 自前サーバー+APIは大掛かりなので、Supabase/Firebaseなど無料枠のBaaSでサーバーレスにDB化する
 - **GitHub連携**: privateリポジトリのスクレイピングは厳しいので、GitHub APIをトークン認証で叩いて連携する
   - 合わせて使う: 実装の前に **Postman** でトークン認証のリクエストを試し、レスポンスの形とレート制限（ヘッダー）を確かめる。pushなどをWebhookで受けるなら、**webhook.site** で届く中身を見てから、**ngrok / Cloudflare Tunnel** で手元のサーバーに届けて試す
 - **Reactへの書き換え**: 素のJS（`renderGrid`で`innerHTML`を毎回作り直し、イベントも貼り直す方式）をReactに置き換え、仮想DOMの恩恵を体感する。DB化やGitHub連携で複雑さが増した後にやると効果を実感しやすい
@@ -115,7 +115,7 @@
 | 2000年代後半〜 | MVCフレームワーク（Ruby on Rails・Django・Laravel） | 規約で書く量を減らす。仕事のC# MVC（ASP.NET）と同じ考え方なので、違いだけを見る |
 | 2010年代 | **MEAN / MERN**（MongoDB + Express + Angular/React + Node.js） | フロントからDBまでJavaScriptで書く。SPAとJSON API、スキーマのないDB |
 | 2010年代後半〜 | **Jamstack**（JavaScript + API + 事前に生成したHTML） | サーバーを持たず、静的ファイルをCDNから配る。ドキュメントサイト（Docusaurus）の案と合わせて使う |
-| 2020年代 | サーバーレス・エッジ + BaaS（Next.js / Remix on Vercel・Cloudflare + Supabase/Firebase） | サーバーの運用をサービスに任せる。day13以降のday1トラッカーのDB化（Supabase）とつながる |
+| 2020年代 | サーバーレス・エッジ + BaaS（Next.js / Remix on Vercel・Cloudflare + Supabase/Firebase） | サーバーの運用をサービスに任せる。day13（day1トラッカーのDB化）とつながる |
 | 2020年代 | フルスタックTypeScript（T3 Stack: Next.js + tRPC + Prisma + Tailwind など） | フロントとサーバーで型を共有し、APIの定義を書かずに呼ぶ |
 
 - 比べる観点: 1リクエストの流れ（プロセス・スレッド・イベントループ）、どこで描画するか（サーバー / ブラウザ / ビルド時）、デプロイの単位と置き場所、状態（セッション・DB）の持ち方、今も残っている理由（LAMPはレンタルサーバーとWordPressで今も多い）
