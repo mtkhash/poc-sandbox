@@ -22,11 +22,15 @@ type store struct {
 	pool *pgxpool.Pool
 }
 
-const postColumns = `id, title, body, author_name, created_at, updated_at`
+// commentCount はコメントの数。SELECT・INSERT・UPDATE の RETURNING のどれでも、posts の行ごとに数える
+// （仕様に足しただけでは、生成した型に CommentCount が増えるだけで、埋めなければ0のまま。コンパイルも通る）
+const postColumns = `id, title, body, author_name,
+	(SELECT count(*) FROM comments WHERE comments.post_id = posts.id) AS comment_count,
+	created_at, updated_at`
 
 func scanPost(row pgx.Row) (oapi.Post, error) {
 	var p oapi.Post
-	err := row.Scan(&p.Id, &p.Title, &p.Body, &p.AuthorName, &p.CreatedAt, &p.UpdatedAt)
+	err := row.Scan(&p.Id, &p.Title, &p.Body, &p.AuthorName, &p.CommentCount, &p.CreatedAt, &p.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return oapi.Post{}, errNotFound
 	}

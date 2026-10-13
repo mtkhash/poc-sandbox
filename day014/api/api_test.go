@@ -181,3 +181,22 @@ func TestUpdatePostPartial(t *testing.T) {
 		t.Errorf("updatedAt だけが進むはず: before=%+v after=%+v", p, got)
 	}
 }
+
+// ステップ7: 仕様に commentCount を足しただけでは、コンパイルもほかのテストも通り、0が返っていた
+func TestCommentCount(t *testing.T) {
+	h := testHandler(t)
+	p := createPost(t, h, "コメント数")
+	for i := 0; i < 2; i++ {
+		do(t, h, "POST", "/posts/"+p.Id.String()+"/comments", `{"body":"コメント","authorName":"test"}`, nil)
+	}
+	var got oapi.Post
+	do(t, h, "GET", "/posts/"+p.Id.String(), "", &got)
+	if got.CommentCount != 2 {
+		t.Errorf("commentCount = %d, want 2", got.CommentCount)
+	}
+	var list oapi.PostList
+	do(t, h, "GET", "/posts", "", &list)
+	if len(list.Items) != 1 || list.Items[0].CommentCount != 2 {
+		t.Errorf("一覧の commentCount = %+v, want 2", list.Items)
+	}
+}
