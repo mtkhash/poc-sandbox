@@ -28,7 +28,7 @@
 | [day10](day010/README.md) | OpenTelemetry + LGTMスタック（day6のトレース・ログ・メトリクス、ダッシュボードとアラート、OTel Collector） | 完了 |
 | [day11](day011/README.md) | cron / バッチ処理（day6の期限切れリンクを定期削除: cron・systemdタイマー・コンテナ・Cloud Run Jobs / ECSの比較、多重起動の防止・区切った削除、デッドマンスイッチ） | 完了 |
 | [day12](day012/README.md) | Sentry（day6のReact・Goにエラー監視: ソースマップ・リリースと再発・fingerprintでのまとめ方・api停止をフロントから拾う・トレース、LGTM・Elasticとの比較） | 完了 |
-| [day13](day013/README.md) | day1トラッカーのDB化（Supabase / Firebase、GitHubログイン） | 進行中 |
+| [day13](day013/README.md) | day1トラッカーのDB化（Supabase / Firebase + GitHubログイン: GRANTとRLS・Firestoreのルール、書き間違えた時に見えるもの、Claude用の最小限のDBロール） | 完了 |
 
 ## 今後のアイデアメモ
 
