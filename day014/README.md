@@ -115,6 +115,42 @@ DELETE /posts/{postId}/comments/{commentId} コメントを消す（コメント
 
 モックは「レスポンスの形」を先に決めて、フロントが画面を作り始めるための道具で、「正しいリクエストか」を確かめる道具ではない。
 
+## ステップ4: コード生成とリクエストの検証（2026-10-13）
+
+### 生成
+
+`day014/api/`（モジュール名 `board-api`、day6の `url-shortener` と同じく短い名前）に、`oapi-codegen` v2.8.0 を、Go 1.24からの `tool` の仕組み（`go get -tool`）でモジュールの道具として版を固定して入れた。`oapi/config.yaml` で、型（models）・標準の `net/http` のルーティング（std-http-server）・strict server・仕様の埋め込み（embedded-spec）を生成し、`go generate ./...` で `oapi/oapi.gen.go` を作る。OpenAPI 3.1 のまま生成できた（約1500行）。生成したコードはコミットする（道具を入れなくてもビルドできるように）。
+
+生成されたもの:
+
+- **8つのメソッドの `StrictServerInterface`**。リクエストは型付きで渡され、レスポンスは状態コードごとに別の型（`CreatePost201JSONResponse`・`CreatePost400ApplicationProblemPlusJSONResponse` …）。**仕様にない状態コード（409など）は、返す型がないのでコンパイルの段階で返せない**。`var _ oapi.StrictServerInterface = (*server)(nil)` で、仕様の操作をすべて実装しているかもコンパイルで確かめる
+- PATCHの本文（`PostUpdate`）は全部ポインター。「送られなかった」（`nil`）と「送られた」を区別できる
+- `nextCursor`（`type: [string, 'null']`）は `*string` で `omitempty` なし。`nil` は `null` として出る
+- **生成されたコードがしないこと**: 文字数・`pattern`・知らないフィールドの拒否・`limit` の既定値（20）。型には `minLength` などの情報が入らない
+- Problemの `errors` が、名前のない構造体のスライス（`*[]struct{...}`）になった。仕様の中で名前を付けずに書いたため。仕様で `FieldError` という名前のスキーマに切り出すと、`[]FieldError` になった。**仕様の書き方が、生成されるコードの使いやすさに直結する**
+
+### リクエストの検証
+
+生成されたコードの前に、仕様を読んで検証するミドルウェア（`nethttp-middleware` v1.2.0、中身は `kin-openapi`）を置いた。`kin-openapi` は、最初に入った v0.142.0 から、3.1への対応を確かめた v0.149.0 に上げた。ハンドラーは、DBにつなぐ前の仮のもの（どれもエラーを返して500）にして、**仕様だけでどこまで検証できるか**を見た（`validation_test.go` に12のケース）。
+
+| 送ったもの | 最初の結果 | 直した後 |
+|---|---|---|
+| `title` 空・必須なし・`isAdmin` | 400。`MultiError: true` で悪い所を5つまとめて返す | （そのまま） |
+| 空白だけ・101文字の `title` | 400。日本語も「文字」で数える（100文字は通る） | （そのまま） |
+| PATCHが空（`{}`） | 400（`minProperties: 1`） | （そのまま） |
+| `postId` がUUIDでない | **400だが、Problem Detailsではなくただの文字列** | Problem Detailsの400（`field: postId`） |
+| `limit=0` | 400だが `field` が空 | `field: limit` |
+| 仕様にないメソッド（`PUT /posts`） | 404 | 405 |
+| **正しいUUIDv7**（`/posts/019a…-7f00-…`） | （UUIDの検証を入れた直後）**400** | 通る |
+
+- **`format: uuid` は、既定では誰も確かめていなかった**: 検証のミドルウェアは素通りし、生成されたコードがパスのパラメーターをGoのUUID型に変換する所で弾いたので、エラーの形も生成されたコードの既定（ただの文字列）になった。`openapi3.DefineStringFormatValidator("uuid", ...)` で、検証のミドルウェアで確かめるようにした。**仕様に書いた `format` を誰が確かめるかは、道具の設定しだい**
+- **ライブラリのUUIDの正規表現は、UUIDv7を弾く**: `kin-openapi` の `FormatOfStringForUUIDOfRFC4122` は版の桁が `[1-5]`。2005年のRFC 4122の時点の版で、v6〜v8は2024年のRFC 9562で追加された。版の桁を1〜8にした正規表現を自分で書いた。仮のハンドラーの段階でテストに入れていなかったら、実装した後に「自分で発行したIDで取得すると400」になっていた
+- 生成されたコードがパラメーターを変換できない時（`ErrorHandlerFunc`）と、strictハンドラーが本文を読めない時・ハンドラーがエラーを返した時も、Problem Detailsにそろえた（`problem.go`）。ハンドラーのエラーの中身は外に出さず、ログにだけ残す
+- エラーを辿るのに `errors.As` を使うと、`RequestError` の中の `MultiError` を先に見つけて、パラメーターの名前（`limit`）を落とした。外側から1段ずつ型で見るようにした
+- 3.1のパラメーターの検証はJSON Schemaのライブラリが行い、理由の先頭に内部の文言（`jsonschema validation failed with 'https://example.com/schema.json#'`）が付くので取り除いた
+- **まだ残っていること**: メッセージは英語（`kin-openapi` の文言）。日本語にするなら、自分で言い換える。知らないフィールド（`isAdmin`）と、PATCHが空のエラーは、`field` が空になる
+- `gofmt` が、コメントの中の `''`（シングルクォート2つ）を `”` に変えた（Goのドキュメントコメントの書式で、閉じ引用符として扱われる）。コメントの書き方を変えて避けた。golangci-lint v2.14.0 は0件
+
 ## 確かめたいこと
 
 - 仕様が先だと、仕様と実装のずれ（ドキュメントが古い、など）は本当に防げるか。防げないずれは何か

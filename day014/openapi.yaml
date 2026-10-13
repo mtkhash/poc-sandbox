@@ -450,12 +450,16 @@ components:
         errors:
           type: array
           items:
-            type: object
-            required: [field, message]
-            properties:
-              field:
-                type: string
-                examples: ['title']
-              message:
-                type: string
-                examples: ['100文字以内にしてください']
+            $ref: '#/components/schemas/FieldError'
+    # 名前を付けたスキーマにしないと、oapi-codegen は名前のない構造体（*[]struct{...}）を作り、Goから使いにくい
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          description: どのフィールドか（本文は `title` など、パラメーターは `limit` など）
+          examples: ['title']
+        message:
+          type: string
+          examples: ['100文字以内にしてください']
