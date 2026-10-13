@@ -327,7 +327,7 @@ day1では「Claudeに `101projects-progress.json` を書き換えてもらう�
 
 - **普段使い**: day13のアプリ（Supabase）で使える状態。day1（`day001/`）の `101projects-progress.json` は、そのまま残している。どちらを普段使いにするかは決めていない
 - **Supabase**: プロジェクトは残す（無料。1週間使わないと一時停止する）。テストユーザーと、その Day 50 の行は、RLSの目印として残す
-- **Firebase**: プロジェクトとデータは残している。普段使いにしないなら、AuthenticationでGitHubを無効にするか、プロジェクトごと消す（新しいユーザーの登録を止めていないため）。GitHubのFirebase用のOAuth Appも、その時に消す
+- **Firebase**: 普段使いにしないので、プロジェクト（`projects-tracker-905db`）ごと削除した（新しいユーザーの登録を止めていなかったため。裏のGoogle Cloudのプロジェクトは30日ほど復元できる期間を経て消える。IDは再利用できない）。GitHubのFirebase用のOAuth Appも削除し、手元の `config.js` からFirebaseの設定値を消した。`backend-firebase.js` と `firebase/firestore.rules` は比較の記録として残す（`?backend=firebase` では動かない）
 - **未確認**: PKCEの `?code=` をNetworkタブで見ること、`provider_token` がセッションに入っているか、知らないGitHubアカウントがSupabaseに入れないこと
 - 手元の `python3 -m http.server`（`localhost:8000`）は止めた
 
