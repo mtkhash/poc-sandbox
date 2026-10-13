@@ -204,7 +204,30 @@ SQL Editor（Role: postgres）でユーザーごとに数えると、自分（Gi
   - `delete` は書かない（101件は固定）
 - **書き込み**: 101件のインポートは `writeBatch` で1回にまとめる（1回に500件まで）。1件でもルールに引っかかると、バッチ全体が失敗する
 
-ログイン（ポップアップ）→ JSONインポートで101件 → 完了12件、Firestoreのコンソールで `users/(uid)/days/1` に4つのフィールドが入っていることを確かめた。
+ログイン（ポップアップ）→ JSONインポートで101件 → 完了12件、Firestoreのコンソールで `users/(uid)/days/1` に4つのフィールドが入っていることを確かめた。`backend-supabase.js` に移した後のSupabase側（`?backend=` なし）も、ログイン・Day 50が見えない・保存できる、を確かめ直した。
+
+### ルールの実験（2026-10-13）
+
+**ログインなしで叩く**（Firestore のREST API、`apiKey` だけ）
+
+| 試したこと | Firebase | Supabase（ステップ2） |
+|---|---|---|
+| 自分の Day 1 を読む・一覧を読む・書き換える | 3つとも 403 `PERMISSION_DENIED`「Missing or insufficient permissions.」 | 401 `permission denied for table days` |
+
+Supabaseはテーブル名と「`GRANT SELECT ... TO anon` を実行すれば？」というヒントまで返したが、Firestoreは「権限がない」だけで、どのルールで落ちたかも、ドキュメントがあるかも返さない。外から探られにくい代わりに、開発の時に原因が分かりにくい。それを補うのが、コンソールの**ルールのプレイグラウンド**（シミュレーター）。
+
+**プレイグラウンド**: 「このユーザー（UID・プロバイダー）が、このパスを、get / create / update…できるか」を、**公開していない書きかけのルールで**試せる。Supabaseでは本番のポリシーを実際に壊してから戻したが、Firestoreは本番を壊さずに試せる。結果の「詳細情報」には、`request`（パス・`auth.token` = IDトークン（JWT）の中身）と、条件を1つずつ評価した値（トレース）が出るので、どの条件で落ちたかまで分かる。
+
+| 実験 | 結果 | トレースで分かったこと |
+|---|---|---|
+| 1: 別のユーザー（UID `someone-else`）が自分の Day 1 を get | 拒否 | `request.auth != null` は true、`request.auth.uid == uid` が false |
+| 2: 読むルールを `request.auth != null`（ログインしていれば誰でも）に書き換えて（公開せずに）同じことをする | **許可** | Supabaseの実験2と同じ。FirebaseもGitHubログインで誰でもユーザーになれ、uidは秘密ではないので、パスを組み立てれば読める。書き換えは戻し、拒否に戻ることを確かめた |
+| 3: 自分として、`isAdmin: true` を足して create | 拒否 | `hasAll` は true、`hasOnly` が false。`&&` は false が出た所で止まるので、後ろの条件は評価されない |
+| 3の続き: フィールドは4つにし、`updatedAt` に自分で選んだ時刻を入れて create | 拒否 | `hasOnly`・型・`status` は true、最後の `updatedAt == request.time` だけが false（02:30:00 と 02:28:35.176）。通るのはサーバーが書き込みの瞬間の時刻で埋める `serverTimestamp()` だけ |
+
+- **スキーマがないDBでは、中身の検証もルールの仕事**: Supabaseは表にない列をDBがエラーにする（何も書かなくても）。Firestoreは `hasOnly` を書かなければ、知らないフィールド（後で別の機能が読むかもしれない `isAdmin` など）もそのまま保存される
+- `updatedAt` は、Supabaseではトリガーが `now()` で上書きした。Firestoreでは「その値しか受け付けない」というルールで同じ役割を果たす
+- **プレイグラウンドは一覧性が悪い**: フィールドを1つずつ手で入れ、トレースも1つずつ開く必要がある。`update` のシミュレーションは「不明なエラー」で動かなかった（書き換える前のドキュメントを読む部分だと推測。`create` では動いた）。SupabaseのSQL Editorは、クエリを流せば結果がそのまま出て、なりすましも Role の切り替えでできた。ルールを何度も変えて確かめるなら、Firebase Emulator（手元のFirestore）と `@firebase/rules-unit-testing` でテストをコードにするのが定番（今回は見送り）
 
 ## 確かめたいこと
 
