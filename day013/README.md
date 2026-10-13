@@ -229,6 +229,52 @@ Supabaseはテーブル名と「`GRANT SELECT ... TO anon` を実行すれば？
 - `updatedAt` は、Supabaseではトリガーが `now()` で上書きした。Firestoreでは「その値しか受け付けない」というルールで同じ役割を果たす
 - **プレイグラウンドは一覧性が悪い**: フィールドを1つずつ手で入れ、トレースも1つずつ開く必要がある。`update` のシミュレーションは「不明なエラー」で動かなかった（書き換える前のドキュメントを読む部分だと推測。`create` では動いた）。SupabaseのSQL Editorは、クエリを流せば結果がそのまま出て、なりすましも Role の切り替えでできた。ルールを何度も変えて確かめるなら、Firebase Emulator（手元のFirestore）と `@firebase/rules-unit-testing` でテストをコードにするのが定番（今回は見送り）
 
+## ステップ6: 比べる実験（見送り）
+
+同時編集・リアルタイムの反映・オフラインは、トラッカーを1つの画面で使うことがほとんどなので、試さずに概念だけを整理した。
+
+- **リアルタイムの反映**: Firestoreは、別のタブ・端末で書き換えると、もう片方の画面がすぐ変わる仕組み（`onSnapshot`）が標準。SupabaseはRealtimeを別に有効にする（テーブルの変更を購読する。RLSも効く）
+- **同時編集**: どちらも、後から書いた方が勝つ（今の作りでは、1日分を丸ごと上書きする）
+- **オフライン**: Firestoreは手元にキャッシュし、つながった時に送る仕組みを持つ。Supabaseはただのリクエストなので失敗する
+- **集計**（完了数・連続達成日数）: 101件なので、どちらもクライアントで計算する
+
+Firebaseの検証も、ルールの実験で確かめたかったこと（ルール1つで書く・書き間違えると見える・スキーマがない分の検証）が押さえられたので、Emulatorでのテストと、新しいユーザーの登録の制限は深追いしない。Firebaseを普段使いにしないなら、ステップ8でGitHubログインを無効にするか、プロジェクトごと消す。
+
+## ステップ7: Claudeに編集してもらう運用（2026-10-13）
+
+day1では「Claudeに `101projects-progress.json` を書き換えてもらう」運用だった。DBになると、Claudeはブラウザのログインを使えないので、何かの鍵をClaudeが読める場所に置くことになる。その鍵でできることが、Claudeに（間違いや、読んだ文章に紛れた指示で）できてしまうことの上限になる。
+
+| | 方法 | Claudeにできること |
+|---|---|---|
+| A | secret キー（`service_role`）でRESTを叩く | RLSを無視して全テーブル。ユーザーの作成・削除などの管理用API（`/auth/v1/admin`）も |
+| B | `postgres` のパスワードで `psql` | DBのほぼ全部（テーブルの削除、RLSを外す…） |
+| C | SupabaseのMCPサーバー | 個人のアクセストークンで、SQLの実行・マイグレーションなどプロジェクトの管理（読み取り専用のモードもある） |
+| **D** | **専用のDBロール（`tracker_editor`）** | **`days` の自分の行を読む・変えるだけ** |
+| E | 今までどおりJSONを介す（Claudeが書き換え、自分がインポート） | DBには触れない。手順が1つ増える |
+
+**Dにした**。ステップ2・3の `GRANT` とRLSを、「人ではなくClaudeに、必要な分だけ権限を渡す」ことに使う。Firebaseには、DBのロールに当たるものがない。管理用の鍵（サービスアカウント）はルールを無視してプロジェクト全体に届き、IAMで絞っても「`users/自分/days` だけ」のような細かさにはできない。**最小限の権限の鍵を作りやすいのはSupabase**。
+
+### 組み込み方
+
+- `supabase/migrations/20261013000000_create_tracker_editor.sql`: `tracker_editor`（ログインできる、同時接続2本まで）。1段目の `GRANT` は `days` の `select`・`update` だけ（101行は既にあるので、作る・消すは不要）。2段目のRLSは、`tracker_editor` がJWTなしで直接つなぐので `auth.uid()` がなく、自分のユーザーIDを書いて絞る（IDは秘密ではない）
+- パスワードはClaudeが乱数で作り、`day013/.env`（gitの対象外、権限 `600`）に直接書いた（画面には出さない）。SQL Editorで `alter role tracker_editor password '...'` を別に流した（パスワードがマイグレーションのファイルに残らないように）。`.env` の書き換えはClaude Codeの権限の設定で止められたので、ホストは手で入れてもらった
+- 接続は **Session pooler**（`aws-0-ap-northeast-1.pooler.supabase.com:5432`、ユーザー名は `tracker_editor.<project-ref>`）。Direct connection（`db.<ref>.supabase.co`）は無料プランではIPv6だけ。Transaction pooler（6543）は短い接続を大量にさばく用
+- `psql` は `brew install libpq` で入れた（PATHに入らない形なので `/opt/homebrew/opt/libpq/bin/psql` で使う）。`.env` の `PG*` の環境変数を読んでつなぐ
+
+### できること・できないこと（`psql`。書き込みはトランザクションの中で試して rollback）
+
+| 試したこと | 結果 |
+|---|---|
+| 読む | `tracker_editor` として、自分の101行・完了12だけ |
+| Day 50 を読む | 自分の Day 50（空）だけ。テストユーザーの行は見えない |
+| 自分の Day 1 を変える | 1行。`updated_at` のトリガーも動く |
+| テストユーザーの行を変える | 0行 |
+| `user_id` を書き換える | `new row violates row-level security policy` |
+| 行を作る・消す・`TRUNCATE` | `permission denied for table days` |
+| RLSを外す | `must be owner of table days` |
+| `auth.users` を読む | `permission denied for schema auth` |
+| テーブルを作る | `permission denied for schema public` |
+
 ## 確かめたいこと
 
 - RLS / Security Rules を書き忘れた・間違えた時に、何がどこまで見えてしまうか（BaaSで一番怖いところ）
