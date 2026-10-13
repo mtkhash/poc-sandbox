@@ -1,0 +1,2 @@
+# npx @redocly/cli build-docs openapi.yaml -o docs/index.html で作る（仕様から作り直せるのでコミットしない）
+docs/

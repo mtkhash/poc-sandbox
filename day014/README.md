@@ -24,6 +24,46 @@
 7. **仕様を変える**: フィールドを足す（互換あり）・名前を変える（互換なし）変更をして、生成・実装・テストのどこで気づけるかを見る。破壊的な変更を検出する道具（oasdiff など）を試す
 8. **まとめ**: 仕様が先 / コードが先（day6）/ APIを書かない（day13）の比較
 
+## ステップ1: 設計（2026-10-13）
+
+リソースは**投稿とコメント**（親子）。投稿だけより、親がない時の404・親を消した時の子の扱い・URLの入れ子まで設計できる。
+
+```
+GET    /posts                               投稿の一覧（新しい順）
+POST   /posts                               投稿を作る
+GET    /posts/{postId}                      投稿を1件
+PATCH  /posts/{postId}                      投稿を部分的に更新（送ったフィールドだけ変える）
+DELETE /posts/{postId}                      投稿を消す（コメントも一緒に消える）
+GET    /posts/{postId}/comments             コメントの一覧（古い順）
+POST   /posts/{postId}/comments             コメントを作る
+DELETE /posts/{postId}/comments/{commentId} コメントを消す（コメントの更新はなし）
+```
+
+| 論点 | 決めたこと | 理由 |
+|---|---|---|
+| IDの形 | UUIDv7 | 連番だと件数や他人の投稿のIDを推測できる。v7は時刻順に並ぶので、ページングにそのまま使える。PostgreSQL 18 に `uuidv7()` がある |
+| 日時 | RFC 3339（UTC） | OpenAPIの `format: date-time`。day13のタイムゾーンのバグの教訓 |
+| JSONの名前 | camelCase（`authorName`） | JavaScriptから使いやすい |
+| ページング | カーソル方式（`?limit=20&cursor=...` → `{ items, nextCursor }`） | オフセット方式（`?page=3`）は、途中で投稿が増えるとずれて、同じ投稿が2回出る。カーソルは「最後に見たID」で、UUIDv7なら順番どおり |
+| エラーの形 | RFC 9457 Problem Details（`application/problem+json`） | 標準の形。検証のエラーでは、拡張メンバーの `errors` にフィールドごとの理由を入れる |
+| 状態コード | 作成 201（`Location` 付き）、削除 204、検証の失敗 400、見つからない 404 | |
+| パスのバージョン（`/v1`） | 最初は付けない | ステップ7（互換のない変更）で考える |
+| 認証 | 入れない | 学習用で手元だけで動かす。**誰でも他人の投稿を編集・削除できる**。本番なら認証・認可が要る（ルートのREADMEのアイデアメモに「認証・認可」として追加した） |
+
+## ステップ2: 仕様を書く（2026-10-13）
+
+`openapi.yaml` を手で書いた。Go のAPIからもPostmanからも使う、唯一の正しい情報源として、`day014/` の一番上に置く。
+
+- **OpenAPI 3.1.0** にした。3.1は JSON Schema とそろえた新しい版（`nullable: true` の代わりに `type: [string, 'null']`、`example` の代わりに `examples` など）。コード生成の `oapi-codegen` v2.8.0 も、リクエストの検証に使う `kin-openapi` v0.149.0 も3.1に対応している（`oapi-codegen` は「初期の対応」なので、生成でつまずいたら3.0.3に下げる）
+- **共通の部品**（`components`）: パラメーター（`PostId`・`CommentId`・`Limit`・`Cursor`）、レスポンス（`BadRequest`・`NotFound`）、文字列の決まり（`Title` 1〜100文字・`PostBody` 1〜2000文字・`CommentBody` 1〜500文字・`AuthorName` 1〜30文字）を1か所に書き、`$ref` で使い回す
+- **空白だけの文字列は不可**: `pattern: '\S'`（空白以外の文字が1つ以上ある）
+- **知らないフィールドは受け付けない**: リクエストの本文に `additionalProperties: false`。day13のFirestoreのルールの `hasOnly` と同じ役割を、仕様で表す
+- **PATCHは1つ以上のフィールドが必要**: `minProperties: 1`
+- **lint**（Redocly CLI 2.62.1、`recommended` のルール）: 最初はエラーが8件・警告が1件
+  - エラーはすべて `security-defined`（「どの操作にも認証が定義されていない」）。認証は入れないと決めたので、エラーを消すために無効にするのではなく、仕様のルートに `security: []`（意図して認証なし）を書いた。lintは「書き忘れ」と「意図して無し」を区別させるためにある
+  - 警告は `no-server-example.com`（`servers` が `localhost`）。手元だけで動かすAPIなので、`redocly.yaml` でこのルールを外した
+- **ドキュメント**: `npx @redocly/cli build-docs openapi.yaml -o docs/index.html` で、1つのHTML（123KiB）にした。仕様から作り直せるのでコミットしない（`day014/.gitignore`）
+
 ## 確かめたいこと
 
 - 仕様が先だと、仕様と実装のずれ（ドキュメントが古い、など）は本当に防げるか。防げないずれは何か
