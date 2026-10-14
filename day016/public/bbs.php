@@ -85,7 +85,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-$posts = db()->query('SELECT id, name, body, created_at FROM posts ORDER BY id DESC')->fetchAll();
+// 20件ずつ表示する。?before=ID なら、そのIDより古い投稿から（キーセットページング。ステップ6）。
+// OFFSET で「何件目から」と数えると、深いページほど読み飛ばす分が増えて遅くなる
+const PER_PAGE = 20;
+$before = filter_input(INPUT_GET, 'before', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+$st = db()->prepare(
+    'SELECT id, name, body, created_at FROM posts'
+    . ($before ? ' WHERE id < :before' : '')
+    . ' ORDER BY id DESC LIMIT ' . (PER_PAGE + 1)     // 1件多く読み、次のページがあるかを知る
+);
+$st->execute($before ? ['before' => $before] : []);
+$posts = $st->fetchAll();
+$has_next = count($posts) > PER_PAGE;
+$posts = array_slice($posts, 0, PER_PAGE);
 
 // created_at はUTCで入っている（ステップ2）。表示する時に日本時間にする
 function jst(string $utc): string
@@ -106,7 +118,7 @@ function jst(string $utc): string
   <p>削除キー <input name="delete_key" type="password" maxlength="16"> <button type="submit">投稿する</button></p>
 </form>
 <hr>
-<p><?= count($posts) ?>件</p>
+<p>新しい順に<?= PER_PAGE ?>件ずつ表示<?= $before ? h("（No.{$before} より前）") : '' ?>　<a href="bbs.php">最新へ</a></p>
 <?php foreach ($posts as $p): ?>
 <div id="post-<?= h((string) $p['id']) ?>">
 <p><b><?= h($p['name']) ?></b>　<?= h(jst($p['created_at'])) ?>　No.<?= h((string) $p['id']) ?></p>
@@ -114,6 +126,9 @@ function jst(string $utc): string
 </div>
 <hr>
 <?php endforeach; ?>
+<?php if ($has_next): ?>
+<p><a href="bbs.php?before=<?= h((string) end($posts)['id']) ?>">古い投稿へ</a></p>
+<?php endif; ?>
 <form method="post" action="bbs.php">
   <input type="hidden" name="action" value="delete">
   <p>記事No. <input name="id" size="5"> 削除キー <input name="delete_key" type="password" maxlength="16"> <button type="submit">削除する</button></p>
