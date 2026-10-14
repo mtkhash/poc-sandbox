@@ -5,3 +5,5 @@ FROM httpd:2.4-alpine
 RUN sed -i 's|^\s*#LoadModule cgid_module|LoadModule cgid_module|' /usr/local/apache2/conf/httpd.conf
 # 掲示板のデータの置き場所。CGIはApacheの実行ユーザー（www-data）で動くので、書けるようにする
 RUN mkdir -p /usr/local/apache2/data && chown www-data:www-data /usr/local/apache2/data
+# ステップ6: 当時の定番の CGI.pm（Perl 5.22 から標準の配布物に入らなくなった）。比べるために入れる
+RUN apk add --no-cache perl-cgi

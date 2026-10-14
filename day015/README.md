@@ -133,6 +133,23 @@ macOSの `ab`（ApacheBench 2.3）で、2000回のリクエストを10本ずつ�
 - **GoのAPIは、DBに問い合わせているのに、Apacheの静的ファイルとほぼ同じ速さで、掲示板のCGIの約14倍**。差のほとんどは、プロセスの起動と準備を毎回やるか、最初の1回だけにするか。Goのサーバーは起動したまま待ち受け、DBの接続も使い回す
 - **当時はそれで足りた**: 秒間328件でも、1日に直すと約2,800万リクエスト。個人の掲示板には十分すぎた。困ったのはアクセスが集中する人気のサイトで、「プロセスを起動したままにする」工夫が出てきた: **FastCGI**（スクリプトのプロセスを起動したままにして、Webサーバーとソケットでやり取りする）、**mod_perl**（Apacheの中にPerlを組み込み、一度読み込んだスクリプトを使い回す）。これが次のLAMPの `mod_php`、LEMPのPHP-FPMにつながる
 
+## ステップ6: CGI.pm と比べる（2026-10-14）
+
+`CGI.pm`（Perl 5.22から標準の配布物に入らなくなった）をAlpineのパッケージ（`perl-cgi` 4.72）で入れ、`bbs.cgi` を写した `bbs_cgipm.cgi` で、**リクエストを読む・エスケープする・ヘッダーを書く**部分だけを置き換えた。ファイル・ロック・ID・削除キー・入力の確かめは `bbs.cgi` のまま。
+
+| 自分で書いていたもの | CGI.pm |
+|---|---|
+| `parse_form`（`&`・`=` で分ける、`+` と `%XX` を戻す、UTF-8の文字にする） | `CGI->new` と `$q->param`（`use CGI qw(-utf8)` で文字を返す） |
+| 読む前に `CONTENT_LENGTH` を確かめる | `$CGI::POST_MAX` を超えると本文を読まず、`$q->cgi_error` に理由を入れる |
+| `escape_html` | `CGI::escapeHTML`（`'` も `&#39;` にする） |
+| `Status:`・`Content-Type:`・`Location:` を `print` | `$q->header(-status => ..., -charset => ...)`・`$q->redirect(-uri => ..., -status => '303 See Other')` |
+| `$ENV{HTTP_ORIGIN}` | `$q->http('Origin')` |
+
+- 243行 → 215行（56行が消え、28行を足した）。投稿・エスケープ・400・413・別のオリジンの403・削除の403 / 303は、`bbs.cgi` と同じ結果になった
+- **CGI.pmが引き受けないもの**: ファイルの形・ロック・IDの振り方・削除キー・入力の確かめ・CSRF。CGI.pmは「リクエストとレスポンスの読み書き」までで、アプリの中身には関わらない
+- **遅くなった**: 1リクエストあたり30.5 ms → **54.3 ms**、読み込むだけで11.0 ms → 20.3 ms（`ab -n 2000 -c 10`）。CGI.pm自体を毎回読み込むので、CGIでは便利なモジュールを使うほど毎回の準備が重くなる。モジュールを使うなら、プロセスを起動したままにする（mod_perlなど）ことが前提
+- CGI.pm自身の説明書き（CPANの `CGI.pod`。Alpineのパッケージでは説明書きが取り除かれている）に、「CGI.pm is no longer considered good practice for developing web applications, **including** quick prototyping and small web scripts」とある。代わりは `CGI::Alternatives` にまとめてあり、Plack（PSGI）の上のフレームワーク（Mojolicious・Dancer）を勧めている
+
 ## 確かめたいこと
 
 - CGIでは、HTTPのどこまで（状態コード・ヘッダー・リダイレクト・文字コード）を自分で書くことになるか
