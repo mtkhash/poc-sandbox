@@ -7,3 +7,5 @@ RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
 # MySQL専用の mysqli（ステップ8で、当時の書き方の mysqli_real_escape_string を試す）。
 # 公式イメージは、拡張をソースからビルドして有効にする docker-php-ext-install を用意している
 RUN docker-php-ext-install pdo_mysql mysqli
+# ステップ5: APCu（PHPの値を、子プロセスの間で共有するメモリに置く拡張）。リクエストをまたいで何が残るかを比べる
+RUN pecl install apcu && docker-php-ext-enable apcu
