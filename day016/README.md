@@ -41,6 +41,9 @@ Webスタックの変遷の2つ目（2000年代）。day15のCGIと同じ1ペー
 8. **壊す・守る**:
    - **SQLインジェクション**: SQLを文字列のつなぎ合わせで作った版を用意し、削除キーの確認をすり抜ける・ほかの投稿を全部消す・`UNION` でほかのテーブルを読む、を試す。`mysqli_real_escape_string`（エスケープ）と、プリペアドステートメント（値をSQLと別に送る）で直す。当時のPHPで多かった理由（`mysql_query` と `magic_quotes` の歴史）を調べる
    - **XSS**: `htmlspecialchars` を1か所忘れるとどうなるか（day15と同じ）。テンプレートの中に直接書く形で、忘れやすさは変わったか
+     - **`h()` を付けていても防げないXSS**: 投稿に「ホームページのURL」を足し、`javascript:alert(1)` を入れる。HTMLエスケープでは形が変わらないので、`<a href>` に入れるとクリックで動くことを確かめ、`http:`・`https:` だけを許す確認で直す。エスケープは場所（HTMLの本文・属性・URL・JavaScript・CSS）ごとに違う
+     - **CSP（最後の守り）**: エスケープを1か所わざと外したまま、`Content-Security-Policy` のヘッダーを付けて、スクリプトが動かなくなるかを確かめる
+     - 安全な既定（Blade・Twig・ReactのJSXは、何もしなければエスケープする）に慣れると、抜け道（`dangerouslySetInnerHTML`・`{!! !!}`）やURLの属性で気づけなくなる。後のMVCフレームワーク・Reactの日に、同じ攻撃を試して比べる
    - **CSRF**: day15では状態を持てず、Originヘッダーで断った。今回は `$_SESSION` にCSRFトークンを入れ、フォームに埋めて確かめる。セッションIDのCookie（`PHPSESSID`）と、サーバー側のセッションファイルの中身を見る。Cookieの属性（`HttpOnly`・`SameSite`）とセッション固定化（`session_regenerate_id`）
    - **削除キー**: `password_hash` / `password_verify`。day15では、DESの `crypt` を避けてSHA-512の `crypt` を自分で選んだ。言語の標準に正しいやり方が入っていると何が変わるか
    - **同時に投稿する**: day15と同じ100件の同時投稿で、ロックを書かなくてもIDが重ならないことを確かめる
