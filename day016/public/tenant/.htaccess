@@ -1,0 +1,4 @@
+# 問4の実験用: 借りている1人が、自分のフォルダーの .htaccess で、サーバー全体の制限を外す
+php_value memory_limit -1
+php_value max_execution_time 0
+php_value post_max_size 1G

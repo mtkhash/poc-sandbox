@@ -1,0 +1,2 @@
+# このディレクトリだけ、出力をPHPの中に4096バイトまで溜める（php.ini-production と同じ値）
+php_value output_buffering 4096
