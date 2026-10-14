@@ -8,7 +8,7 @@ Webスタックの変遷の2つ目（2000年代）。day15のCGIと同じ1ペー
 
 ## 位置づけ
 
-- **PHPはApacheのプロセスの中で動かす**（`mod_php`。Apache 2.0 Handler）。day15の `mod_cgid` が1リクエストごとにPerlを起動していたのに対し、PHPのインタープリターはApacheのプロセスに読み込まれたまま残る。そのため、ApacheのMPMは prefork（1プロセス1リクエスト）になる。nginx + PHP-FPM（プロセスを分ける形）は次のLEMPに回す
+- **PHPはApacheのプロセスの中で動かす**（`mod_php`）。day15では、Apacheがリクエストのたびに別のプログラム（Perl）を起動していた。今回は、PHPを実行する部品をApacheの中に組み込み、Apacheのプロセスがそのまま実行する。そのため、Apacheが同時に来たリクエストをさばく方式（MPM）は prefork（1つのプロセスが1度に1つのリクエストだけを受け持つ）にする。用語と仕組みはステップ1に書いた。PHPをApacheから切り離して別のプロセスで動かす形（nginx + PHP-FPM）は、次のLEMPに回す
 - **保存先はMySQL**。day15のテキストファイルで自分で書いた、IDの発行・同時の書き込み・削除を、DBに任せる。day14のPostgreSQLとの違い（文字コードの `utf8` と `utf8mb4`、照合順序、`AUTO_INCREMENT`）も見る
 - **書き方は当時の素のPHP**（フレームワークなし）。HTMLの中に `<?php ... ?>` を埋め込む形で作り、その書き方の楽さと危うさを見る。古い書き方（`mysql_*` 関数・`magic_quotes`）は今のPHPから消えているので、動かせないものは「なぜ消えたか」を調べるだけにする
 - **画面は day15 と同じ**: サーバーで組み立てたHTMLを返す。削除キーも残す。day15の `ab` の数字（CGI 30.5 ms・Go 2.1 ms）とそのまま比べられるようにする
@@ -62,49 +62,114 @@ Webスタックの変遷の2つ目（2000年代）。day15のCGIと同じ1ペー
 
 ## ステップ1: 準備（PHPの動き方）（2026-10-14）
 
-`php/Dockerfile`: 公式の `php:8.5-apache`（PHP 8.5.11・Apache 2.4.68、Debian trixie）。`compose.yaml` で `public/` をドキュメントルート（`/var/www/html`）にマウントし、`http://localhost:8081/` で開く（day15のCGIは8080のまま残し、ステップ10で並べる）。
+`php/Dockerfile`: 公式の `php:8.5-apache` イメージ（PHP 8.5.11・Apache 2.4.68。OSはDebian 13 trixie）。`compose.yaml` で手元の `public/` を、Apacheがファイルを配るフォルダー（ドキュメントルート `/var/www/html`）にマウントし、`http://localhost:8081/` で開く。day15のCGIは8080のまま残し、ステップ10で並べて比べる。
+
+### 用語
+
+ステップ1から出てくる言葉を、先にまとめておく。
+
+| 用語 | 意味 |
+|---|---|
+| プロセス | 動いているプログラム1つ分。それぞれに番号（PID）と、自分専用のメモリがある。別のプロセスのメモリは見えない |
+| スレッド | 1つのプロセスの中で、同時に進む処理の流れ。同じプロセスのスレッド同士は、メモリを共有する |
+| fork | 動いているプロセスが、自分のコピーを作ってプロセスを増やすこと。元を「親」、コピーを「子」と呼ぶ |
+| MPM（Multi-Processing Module） | Apacheが、同時に来た複数のリクエストを、プロセスとスレッドでどう手分けするかを決める部品。どれか1つを選んで使う。主なものは下の3つ |
+| prefork | MPMの1つ。子プロセスを前もって（pre）forkしておき、1つの子が1度に1つのリクエストだけを受け持つ。スレッドを使わない。一番古い方式 |
+| worker / event | MPMの残りの2つ。1つの子プロセスの中に、スレッドをたくさん（既定で25）立て、スレッド1つが1つのリクエストを受け持つ。eventはworkerの改良版で、今のApacheの標準 |
+| mod_php | PHPを実行する部品（`libphp.so`）を、Apacheに組み込む形。Apacheのプロセスが、自分の中でPHPを実行する |
+| SAPI（Server API） | PHPと、PHPを呼び出す側（Apache・コマンドライン・PHP-FPM など）をつなぐ部分。どこから呼ばれたかで、PHPの動きや効く設定が少し変わる |
+| php.ini | PHPの設定ファイル。エラーの出し方・メモリの上限・受け取れる本文の大きさなどを決める |
+
+**なぜpreforkなのか**: 今回のPHPは、スレッドで同時に動かすことを考えていない作り（NTS = Non Thread Safe。`php -v` の最後に出る）。1つのプロセスの中で複数のスレッドが同時にPHPを動かすと、メモリを取り合って壊れる恐れがある。そのため、mod_phpで動かす時は、スレッドを使わないpreforkを選ぶ。
+
+**day15との違い**: day15のApache（`httpd:2.4-alpine`）は、標準のeventで動いていた。スレッドからPerlを直接動かすのではなく、CGIを起動するための専用のプロセス（mod_cgidのデーモン）に頼んで、リクエストごとにPerlのプロセスをforkしていた。
+
+```
+day15（CGI）                             day16（mod_php）
+Apacheの親 ─ 子（スレッド25本） …        Apacheの親（root）
+          └ CGI用のデーモン                ├ 子1（www-data）← PHPが中にいる。1度に1リクエスト
+               ├ perl bbs.cgi（1回で終了）  ├ 子2
+               ├ perl bbs.cgi（1回で終了）  ├ …
+               └ …リクエストのたびに増える  └ 子5   ← 終わらずに次のリクエストを待つ
+```
 
 ### PHPはApacheのプロセスの中にいる
 
-- `info.php`（`phpinfo()`）: **Server API は `Apache 2.0 Handler`**（mod_php）。`apache2ctl -V` の **MPMは `prefork`**
-- `.php` をPHPに渡しているのは2か所。`mods-enabled/php.load` の `LoadModule php_module .../libphp.so`（PHPのインタープリターそのものを、Apacheの中に共有ライブラリとして読み込む）と、`conf-enabled/docker-php.conf` の `<FilesMatch \.php$> SetHandler application/x-httpd-php`（`.php` で終わるファイルは、送り返さずにPHPに実行させる）。day15の `ScriptAlias`（このディレクトリのファイルは、別のプロセスとして起動する）と比べると、「起動する」のではなく「自分の中で実行する」
-- 同じ `docker-php.conf` に `AllowOverride All` があり、`.htaccess` で何でも上書きできる設定になっている（ステップ11）
+- `info.php`（`phpinfo()`。PHPの設定を全部表示する関数。公開するサーバーには置かない）の **Server API は `Apache 2.0 Handler`**。PHPがApacheの中から呼ばれている、という意味（コマンドラインから動かすと `cli` になる）
+- `apache2ctl -V`（Apacheの作られ方を表示する）の **Server MPM は `prefork`**
+- Apacheの設定で、`.php` をPHPに渡しているのは次の2か所:
+  - `mods-enabled/php.load` の `LoadModule php_module /usr/lib/apache2/modules/libphp.so`: PHPを実行する部品（共有ライブラリ）を、Apacheの中に読み込む
+  - `conf-enabled/docker-php.conf` の `<FilesMatch \.php$> SetHandler application/x-httpd-php </FilesMatch>`: 名前が `.php` で終わるファイルは、中身をそのまま送り返さず、PHPに実行させる。それ以外のファイル（`.html`・画像）は、そのまま送る
+- day15では `ScriptAlias /cgi-bin/` で「このフォルダーのファイルは、別のプログラムとして起動する」と設定していた。今回は「起動する」のではなく「Apacheが自分の中で実行する」
+- 同じ `docker-php.conf` に `AllowOverride All` があり、各フォルダーに置いた `.htaccess` で、設定を何でも上書きできる状態になっている（下の `header()` の実験で使った。詳しくはステップ11）
 
 ### リクエストは、あらかじめ分けて渡される
 
-`env.php`（day15の `env.cgi` と同じことをPHPで）に、`?q=%E3%81%93%E3%82%93&a[]=1&a[]=2` と本文 `name=太郎&body=hello+world&x=%26` をPOSTした。
+`env.php`（day15の `env.cgi` と同じことをPHPでやる）に、URLの後ろに `?q=%E3%81%93%E3%82%93&a[]=1&a[]=2`、本文に `name=太郎&body=hello+world&x=%26` を付けてPOSTした。
 
-- `$_GET['q']` は `こん`、`$_POST['body']` は `hello world`、`$_POST['x']` は `&`。**`&` と `=` で分ける・`+` を空白に・`%XX` を戻す**、というday15の `parse_form` がやっていたことは、スクリプトが動く前にPHPが済ませている。`a[]=1&a[]=2` は配列になる（PHP独自の決まり）
-- 元の本文は `php://input` で読める。`$_SERVER` にはday15と同じCGIのメタ変数（`GATEWAY_INTERFACE=CGI/1.1`・`CONTENT_LENGTH`・`HTTP_USER_AGENT` など）が並ぶ。PHPは、CGIの時代の名前をそのまま受け継いでいる
+| 受け取った場所 | 中身 | 意味 |
+|---|---|---|
+| `$_GET['q']` | `こん` | `%E3%81%93…`（パーセントエンコーディング）が、元の文字に戻っている |
+| `$_GET['a']` | `[1, 2]`（配列） | 名前に `[]` を付けると配列になる。PHP独自の決まり |
+| `$_POST['body']` | `hello world` | `+` が空白に戻っている |
+| `$_POST['x']` | `&` | `%26` が `&` に戻っている（区切りの `&` とは区別されている） |
+| `php://input` | `name=太郎&body=hello+world&x=%26` | 本文の元の形。必要なら自分で読める |
+| `$_SERVER` | `CONTENT_LENGTH=34`・`GATEWAY_INTERFACE=CGI/1.1`・`HTTP_USER_AGENT=…` など | day15で環境変数として受け取っていたものと同じ名前 |
+
+- day15では、自分で書いた `parse_form` が「`&` と `=` で分ける・`+` を空白に戻す・`%XX` を元のバイトに戻す・UTF-8の文字にする」をやっていた。PHPでは、**スクリプトの1行目が動く前に、PHPがここまで済ませて `$_GET`・`$_POST` に入れている**
+- `$_SERVER` に並ぶ名前（`GATEWAY_INTERFACE=CGI/1.1` など）は、CGIの決まり（RFC 3875）の名前そのまま。PHPはCGIの時代に生まれ、その形を受け継いでいる
 
 ### プロセスは使い回される
 
-- `env.php` を30回叩くと、**PID 17〜21 の5つが、6回ずつ**受けた。day15では叩くたびにPIDが増えた（95 → 96 → 97）
-- `ps`: PID 1 が `root` の親（`apache2 -DFOREGROUND`）、17〜21 が `www-data` の子。子は起動したまま、次のリクエストを待っている。1つの子のメモリ（RSS）は約17 MB
-- preforkの設定（`mods-enabled/mpm_prefork.conf`）:
+- `env.php` は最初の行に、リクエストを処理したプロセスの番号（PID）を出す。30回続けて叩くと、**PID 17〜21 の5つが、ちょうど6回ずつ受けた**
+- day15では、叩くたびにPIDが 95 → 96 → 97 と増えた。リクエストのたびに新しいプロセスを起動して、終わったら消えていたため。今回は、同じ5つのプロセスが、リクエストが終わっても消えずに次を待つ
+- `ps`（動いているプロセスの一覧）で見た親子関係:
+
+| PID | 親のPID | ユーザー | 役目 |
+|---|---|---|---|
+| 1 | 0 | root | Apacheの親。設定を読み、80番ポートを開き、子を作って見張る。自分ではリクエストを処理しない |
+| 17〜21 | 1 | www-data | Apacheの子。リクエストを受けてPHPを実行する。1つあたりのメモリは約17 MB |
+
+  親が `root`（管理者）なのは、80番のような1024番より小さいポートを開くのに管理者の権限が要るため。開いた後で、実際にリクエストを処理する子は、権限の小さい `www-data` に切り替えて動く（PHPのコードに穴があっても、管理者の権限は取られないように）
+
+- 子の数は、preforkの設定（`mods-enabled/mpm_prefork.conf`）で決まる:
 
 | 設定 | 値 | 意味 |
 |---|---|---|
-| `StartServers` | 5 | 起動した時に作る子の数。30回が5つに分かれたのはこのため |
-| `MinSpareServers` / `MaxSpareServers` | 5 / 10 | 暇な子をこの範囲に保つ。足りなければ増やし、多すぎれば減らす |
-| `MaxRequestWorkers` | 150 | 子の数の上限 = 同時に処理できるリクエストの上限（1つの子は1度に1リクエスト）。超えた分は待たされる |
-| `MaxConnectionsPerChild` | 0 | 1つの子が何接続を受けたら作り直すか。0は無制限（ステップ5で小さくする） |
+| `StartServers` | 5 | Apacheが起動した時に作る子の数。30回が5つに分かれたのはこのため |
+| `MinSpareServers` | 5 | 手が空いている子が、これより少なくなったら増やす |
+| `MaxSpareServers` | 10 | 手が空いている子が、これより多くなったら減らす |
+| `MaxRequestWorkers` | 150 | 子の数の上限。1つの子は1度に1つのリクエストしか受け持たないので、同時に処理できるリクエストの上限でもある |
+| `MaxConnectionsPerChild` | 0 | 1つの子が、何回の接続を受け持ったら作り直すか。0は「作り直さない」（ステップ5で小さくして試す） |
 
-### php.ini がない
+### php.ini が置かれていない
 
-- `php --ini` は `Loaded Configuration File: (none)`。公式イメージは、`php.ini-development` と `php.ini-production` を置いているだけで、どちらも使っていない。**何も置かないと、PHPに組み込みの既定値で動く**（`display_errors` はオン、`log_errors` はオフ、`output_buffering` は0）
-- 2つのファイルの違いは、エラーの見せ方（`display_errors`・`display_startup_errors`・`error_reporting`・例外のトレースに引数を出すか `zend.exception_ignore_args`）と、`zend.assertions` くらい。`output_buffering = 4096`・`max_execution_time = 30`・`memory_limit = 128M`・`post_max_size = 8M`・`upload_max_filesize = 2M` は両方で同じ
-- `expose_php = On`（両方とも）なので、レスポンスに `X-Powered-By: PHP/8.5.11` が付く。`Server: Apache/2.4.68 (Debian)` と合わせて、使っているものの版が外から分かる（ステップ8）
-- `max_execution_time` は、`php -r` で見ると0、Apacheの中では30。コマンドライン（CLI）では時間の制限をかけない決まりになっている。**同じPHPでも、どこから動かすか（SAPI）で効く値が違う**
-- OPcacheは、PHP 8.5 から常に組み込みになり、何もしなくても有効（`opcache.enable = 1`）。子プロセスが違っても `cached scripts` は同じ数で、コンパイルしたコードを子の間で共有している（ステップ5・10）
-- Dockerfileで `php.ini-development` を `php.ini` にコピーし、開発中はこれを使うことにした（ステップ8で production にする）
+- `php --ini`（どの設定ファイルを読んだかを表示する）の結果が `Loaded Configuration File: (none)` だった。公式イメージは、設定ファイルのひな形として `php.ini-development`（開発用）と `php.ini-production`（本番用）を置いているだけで、どちらも使っていない
+- **設定ファイルがないと、PHPは、PHP自身に組み込まれた既定値で動く**。たとえば、エラーを画面に出す（`display_errors` がオン）、エラーをログに残さない（`log_errors` がオフ）、出力を溜めない（`output_buffering` が0。下の `header()` の実験）
+- 開発用と本番用のひな形の違いは、ほぼ**エラーの見せ方だけ**だった:
+
+| 設定 | 開発用 | 本番用 | 意味 |
+|---|---|---|---|
+| `display_errors` | On | Off | エラーの内容を、ブラウザに返す画面に出すか |
+| `display_startup_errors` | On | Off | PHPが起動する時のエラーを画面に出すか |
+| `error_reporting` | `E_ALL` | `E_ALL & ~E_DEPRECATED` | どの種類のエラーを報告するか。本番では「将来なくなる書き方」の警告を出さない |
+| `zend.exception_ignore_args` | Off | On | エラーの時の呼び出し履歴に、関数に渡した値（パスワードなどが混ざりうる）を含めるか |
+| `zend.assertions` | 1 | -1 | `assert()`（開発中だけの確認）を実行するか |
+
+- 次の値は、開発用と本番用で同じ: `output_buffering = 4096`（出力を4096バイトまで溜める）、`max_execution_time = 30`（1つのリクエストを30秒で打ち切る）、`memory_limit = 128M`（1つのリクエストが使えるメモリの上限）、`post_max_size = 8M`（受け取る本文の上限）、`upload_max_filesize = 2M`（アップロードできるファイル1つの上限）
+- `expose_php = On`（両方とも）なので、レスポンスのヘッダーに `X-Powered-By: PHP/8.5.11` が付く。Apacheの `Server: Apache/2.4.68 (Debian)` と合わせて、使っているソフトとその版が外から分かる。古い版の弱点を狙う攻撃の手がかりになる（ステップ8で消す）
+- `max_execution_time` は、コマンドラインの `php -r` で見ると0（制限なし）、Apacheの中から見ると30だった。PHPは、コマンドラインで動かす時は時間の制限をかけない決まりになっている。**同じPHPでも、どこから呼ばれたか（SAPI）で効く値が変わる**
+- OPcache（PHPのファイルを実行できる形に変換した結果を、メモリに取っておいて使い回す仕組み）は、PHP 8.5 から常に組み込みになり、何もしなくても有効だった。違うPIDの子から見ても、取っておいたファイルの数（`cached scripts`）は同じで、変換した結果を子の間で共有している（ステップ5・10）
+- 何が効いているか分かるように、Dockerfileで `php.ini-development` を `php.ini` にコピーし、開発中はこれを使うことにした（ステップ8で本番用にする）
 
 ### 出力の後の `header()`
 
-`headers.php`: 本文を1行 `echo` した後に `header('X-Day16: late')` を呼ぶ。
+`headers.php`: 本文を1行 `echo`（出力）した後に、`header('X-Day16: late')` でヘッダーを足そうとする。
 
-- `php.ini` がない時（`output_buffering = 0`）: ヘッダーは付かず、本文の中に `Warning: Cannot modify header information - headers already sent by (output started at /var/www/html/headers.php:3)` が出た。HTTPのレスポンスは「ヘッダー → 空行 → 本文」の順なので、本文を1バイトでもApacheに渡した時点で、ヘッダーはもう送られている（day15で `print` の順番を自分で守っていたのと同じ）。**警告に、サーバーの中のファイルのパスが出ている**（`display_errors` がオンのため）
-- `output_buffering = 4096`（`public/buffered/.htaccess` の `php_value` で、そのディレクトリだけ変えた。php.ini-development / production の値）: 同じコードで `X-Day16: late` が付いた。PHPは、4096バイトまで本文を自分の中に溜めてから送るので、その間はヘッダーを足せる。**書いたコードは同じでも、設定で動きが変わる**。溜める量を超える大きなページでは、また失敗する
+- **HTTPのレスポンスは「ヘッダー → 空行 → 本文」の順に送る**。本文を送り始めたら、もうヘッダーは足せない（day15では `print` の順番を自分で守っていた）
+- **出力を溜めない時**（`php.ini` なし、`output_buffering = 0`）: `echo` した瞬間に、PHPはヘッダーと本文をApacheに渡してしまう。そのため `X-Day16` は付かず、本文の中に `Warning: Cannot modify header information - headers already sent by (output started at /var/www/html/headers.php:3)`（ヘッダーはもう送った。出力は3行目で始まった）が出た。**この警告に、サーバーの中のファイルの場所（`/var/www/html/headers.php`）が出ている**。`display_errors` がオンだと、こうした内部の情報が、見に来た人にそのまま見える
+- **出力を溜める時**（`output_buffering = 4096`。`public/buffered/.htaccess` に `php_value output_buffering 4096` と書き、そのフォルダーだけ変えた）: 同じコードで `X-Day16: late` が付いた。PHPは、本文を4096バイトになるまで自分の中に溜めておき、まだApacheに渡していないので、その間はヘッダーを足せる
+- つまり、**書いたコードが同じでも、設定によって動いたり動かなかったりする**。溜める量（4096バイト）を超える大きなページでは、同じコードがまた失敗する。開発中に動いたのに本番で動かない、という事故のもとになる
 
 ## 確かめたいこと（着手前に書いたもの）
 
