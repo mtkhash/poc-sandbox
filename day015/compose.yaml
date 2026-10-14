@@ -9,5 +9,10 @@ services:
       # スクリプトはマウントするだけ。CGIはリクエストのたびにファイルを読んで起動するので、
       # 書き換えたらコンテナを作り直さなくてもすぐ反映される
       - ./cgi-bin:/usr/local/apache2/cgi-bin:ro
+      # 掲示板のデータ（bbs.tsv）。コンテナを作り直しても残る
+      - bbs-data:/usr/local/apache2/data
     ports:
       - "127.0.0.1:8080:80"
+
+volumes:
+  bbs-data:
