@@ -138,6 +138,15 @@ sub error_page {
 my $MAX_BODY_BYTES = 10_000;
 
 if (($ENV{REQUEST_METHOD} // 'GET') eq 'POST') {
+    # CSRF: 別のサイトのページから、利用者のブラウザを使って送らせる攻撃。ブラウザはPOSTに、送ったページの
+    # オリジン（http://localhost:8080 など）を Origin ヘッダーで付けるので、自分のサイト以外からなら断る。
+    # Origin がない時（curl・古いブラウザ）は通す。当時の定番はフォームに埋めるトークンだが、
+    # トークンを覚えておく場所（セッション）が要り、リクエストごとに終わるCGIにはない
+    my $self_origin = ($ENV{REQUEST_SCHEME} // 'http') . '://' . ($ENV{HTTP_HOST} // '');
+    if (defined $ENV{HTTP_ORIGIN} && $ENV{HTTP_ORIGIN} ne $self_origin) {
+        error_page('403 Forbidden', '受け付けられません', 'ほかのサイトからの送信は受け付けません');
+    }
+
     # 読む前に大きさを確かめる（CONTENT_LENGTH を信じて読むと、大きな本文でメモリを使い切れる）
     my $length = $ENV{CONTENT_LENGTH} // 0;
     error_page('413 Content Too Large', '投稿できませんでした', '本文が大きすぎます') if $length > $MAX_BODY_BYTES;
