@@ -1,5 +1,6 @@
 # docker compose up -d --build で起動し、http://localhost:8081/ を開く
 # （day15 のCGIは 8080 のままにしておき、ステップ10で並べて比べる）
+# パスワードは手元だけで使う練習用。公開する環境では、ファイルに書かず秘密の置き場所から渡す
 name: day16
 
 services:
@@ -11,3 +12,31 @@ services:
       - ./public:/var/www/html:ro
     ports:
       - "127.0.0.1:8081:80"
+    environment:
+      # アプリは root ではなく、必要な権限だけを持つユーザーでつなぐ（db/init/01_schema.sql）
+      DB_HOST: db
+      DB_NAME: bbs
+      DB_USER: bbs_app
+      DB_PASSWORD: app-pass
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mysql:9.7
+    environment:
+      MYSQL_ROOT_PASSWORD: root-pass
+    volumes:
+      # 初めて起動した時（データが空の時）だけ、ここの .sql を名前の順に root で実行する
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - db-data:/var/lib/mysql
+    ports:
+      # 手元の mysql コマンドや、ステップ11の phpMyAdmin から見る用
+      - "127.0.0.1:3307:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot-pass"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  db-data:
