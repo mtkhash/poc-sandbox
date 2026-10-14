@@ -1,0 +1,2 @@
+# 出力を溜めない（php.ini がない時の既定と同じ）
+php_value output_buffering 0
