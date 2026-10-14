@@ -1,6 +1,89 @@
 <?php
-// LAMPの掲示板。上半分でデータを用意し、下半分のHTMLに埋め込む
+// LAMPの掲示板。上半分でリクエストを処理してデータを用意し、下半分のHTMLに埋め込む
 require __DIR__ . '/db.php';
+
+const MAX_BODY_BYTES = 10_000;
+
+// エラーの画面を返して終わる。状態コードは http_response_code で決める（day15では Status: ヘッダーを自分で書いた）
+function error_page(int $status, string $title, array $messages): never
+{
+    http_response_code($status);
+    ?>
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><title>エラー</title></head><body>
+<h1><?= h($title) ?></h1>
+<ul>
+<?php foreach ($messages as $m): ?>
+<li><?= h($m) ?></li>
+<?php endforeach; ?>
+</ul>
+<p><a href="bbs.php">戻る</a></p>
+</body></html>
+<?php
+    exit;
+}
+
+// フォームの値を文字列として受け取る。name[]=x のように送られると配列になるので、文字列でなければ空にする
+function form_string(string $key): string
+{
+    $v = $_POST[$key] ?? '';
+    return is_string($v) ? $v : '';
+}
+
+// 前後の空白を取る。/u を付けると \s が全角の空白（U+3000）にも当たる。PHPの trim() は全角の空白を取らない
+function strip(string $s): string
+{
+    return preg_replace('/\A\s+|\s+\z/u', '', $s) ?? $s;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // 大きさを確かめる。PHPは本文をもう読み終えている（ステップ1の問2）が、post_max_size（8M）より
+    // ずっと小さい掲示板の上限で断る。post_max_size を超えた時は $_POST が空になるので、ここで413にできる
+    if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > MAX_BODY_BYTES) {
+        error_page(413, '投稿できませんでした', ['本文が大きすぎます']);
+    }
+
+    if (form_string('action') === 'delete') {
+        error_page(501, '削除はまだ作っていません', ['ステップ8で作ります']);
+    }
+
+    $name       = strip(form_string('name'));
+    $body       = strip(form_string('body'));
+    $delete_key = form_string('delete_key');
+    if ($name === '') {
+        $name = '名無しさん';                       // 当時の掲示板の定番（day15と同じ）
+    }
+    $body = str_replace(["\r\n", "\r"], "\n", $body); // textarea の改行（CRLF）を LF にそろえる
+
+    $errors = [];
+    if (!mb_check_encoding($name . $body . $delete_key, 'UTF-8')) {
+        $errors[] = '文字コードが正しくありません'; // PHPは届いたバイトをそのまま $_POST に入れる。UTF-8として正しいかは確かめない
+    }
+    if ($body === '') {
+        $errors[] = '本文を入れてください';
+    }
+    if (mb_strlen($body) > 500) {                   // mb_strlen は文字で数える。strlen はバイトで数える
+        $errors[] = '本文は500文字以内にしてください';
+    }
+    if (mb_strlen($name) > 30) {
+        $errors[] = '名前は30文字以内にしてください';
+    }
+    if ($errors) {
+        error_page(400, '投稿できませんでした', $errors);
+    }
+
+    // 削除キーはハッシュにして保存する。空なら消せない投稿（day15と同じ）。詳しくはステップ8
+    $hash = $delete_key === '' ? '' : password_hash($delete_key, PASSWORD_DEFAULT);
+
+    $pdo = db();
+    $st = $pdo->prepare('INSERT INTO posts (name, body, delete_key_hash) VALUES (?, ?, ?)');
+    $st->execute([$name, $body, $hash]);
+    $id = $pdo->lastInsertId();                     // MySQLが AUTO_INCREMENT で振ったID（この接続で最後に入れた行）
+
+    // Post/Redirect/Get: HTMLを返さずに、一覧へリダイレクトする（リロードで二重に投稿されないように）
+    header("Location: bbs.php#post-$id", true, 303);
+    exit;
+}
 
 $posts = db()->query('SELECT id, name, body, created_at FROM posts ORDER BY id DESC')->fetchAll();
 
