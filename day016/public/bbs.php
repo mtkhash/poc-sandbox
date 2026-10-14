@@ -4,6 +4,13 @@ require __DIR__ . '/db.php';
 
 const MAX_BODY_BYTES = 10_000;
 
+// セッションを始める（Cookie の PHPSESSID と、サーバー側のファイル。ステップ5・8）。
+// CSRFトークンを、このブラウザのセッションに1つ持つ。フォームに埋め、POSTの時に突き合わせる
+session_start();
+if (empty($_SESSION['csrf'])) {
+    $_SESSION['csrf'] = bin2hex(random_bytes(32));
+}
+
 // エラーの画面を返して終わる。状態コードは http_response_code で決める（day15では Status: ヘッダーを自分で書いた）
 function error_page(int $status, string $title, array $messages): never
 {
@@ -43,8 +50,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         error_page(413, '投稿できませんでした', ['本文が大きすぎます']);
     }
 
+    // CSRF: フォームに埋めたトークンと、セッションのトークンが一致しなければ断る。
+    // 別のサイトのページからは、このセッションのトークンを読めないので、正しい値を送れない。
+    // hash_equals は、一致した文字数で時間が変わらない比べ方（day5の署名の実験と同じ）
+    if (!hash_equals($_SESSION['csrf'], form_string('csrf'))) {
+        error_page(403, '受け付けられません', ['フォームの有効期限が切れたか、別のサイトからの送信です。戻って入れ直してください']);
+    }
+
     if (form_string('action') === 'delete') {
-        error_page(501, '削除はまだ作っていません', ['ステップ8で作ります']);
+        $id = filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!$id) {
+            error_page(400, '削除できませんでした', ['記事No.を数字で入れてください']);
+        }
+        $pdo = db();
+        $st = $pdo->prepare('SELECT delete_key_hash FROM posts WHERE id = ?');
+        $st->execute([$id]);
+        $hash = $st->fetchColumn();
+        // 「投稿がない」と「削除キーが違う」は言い分けない（存在を探られないように）。
+        // 削除キーが空の投稿（hash が ''）は、password_verify が必ず false になり、消せない
+        if ($hash === false || !password_verify(form_string('delete_key'), $hash)) {
+            error_page(403, '削除できませんでした', ['記事No.か削除キーが違います']);
+        }
+        $pdo->prepare('DELETE FROM posts WHERE id = ?')->execute([$id]);
+        header('Location: bbs.php', true, 303);
+        exit;
     }
 
     $name       = strip(form_string('name'));
@@ -113,6 +142,7 @@ function jst(string $utc): string
 <body>
 <h1>LAMP掲示板</h1>
 <form method="post" action="bbs.php">
+  <input type="hidden" name="csrf" value="<?= h($_SESSION['csrf']) ?>">
   <p>名前 <input name="name" maxlength="30"></p>
   <p><textarea name="body" rows="4" cols="60" maxlength="500"></textarea></p>
   <p>削除キー <input name="delete_key" type="password" maxlength="16"> <button type="submit">投稿する</button></p>
@@ -130,6 +160,7 @@ function jst(string $utc): string
 <p><a href="bbs.php?before=<?= h((string) end($posts)['id']) ?>">古い投稿へ</a></p>
 <?php endif; ?>
 <form method="post" action="bbs.php">
+  <input type="hidden" name="csrf" value="<?= h($_SESSION['csrf']) ?>">
   <input type="hidden" name="action" value="delete">
   <p>記事No. <input name="id" size="5"> 削除キー <input name="delete_key" type="password" maxlength="16"> <button type="submit">削除する</button></p>
 </form>
