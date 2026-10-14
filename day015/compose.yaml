@@ -1,0 +1,18 @@
+# docker compose up -d --build で起動し、http://localhost:8080/cgi-bin/... を開く
+# （day14 の api もホストの 8080 を使うので、同時には動かさない）
+name: day15
+
+services:
+  web:
+    build: ./apache
+    volumes:
+      # スクリプトはマウントするだけ。CGIはリクエストのたびにファイルを読んで起動するので、
+      # 書き換えたらコンテナを作り直さなくてもすぐ反映される
+      - ./cgi-bin:/usr/local/apache2/cgi-bin:ro
+      # 掲示板のデータ（bbs.tsv）。コンテナを作り直しても残る
+      - bbs-data:/usr/local/apache2/data
+    ports:
+      - "127.0.0.1:8080:80"
+
+volumes:
+  bbs-data:
