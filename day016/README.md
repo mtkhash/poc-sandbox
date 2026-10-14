@@ -35,8 +35,11 @@ Webスタックの変遷の2つ目（2000年代）。day15のCGIと同じ1ペー
    - **ほかのスタックと並べる**: day15のCGIは3つの層が全部リクエストごと。day14のGoは、起動時に1回だけ準備し（`init`・`main` で接続プールを作る）、リクエストはゴルーチンで処理し、グローバル変数をすべてのリクエストで共有する（だから同時に書くとデータ競合が起きる。PHPでは起きない）。表にまとめる
    - 読むもの: `ps` で見た親子のプロセスの木とユーザー、Apacheの `mpm_prefork` の設定を1つずつ、`register_shutdown_function` が呼ばれる順番、APCuの設定（`apc.shm_size`・`apc.enable_cli`）
 6. **ページングとインデックス**: day15は、表示のたびにファイルを全部読んでいた。投稿を10万件入れ、`LIMIT`/`OFFSET` でページを分ける。`EXPLAIN` で、インデックスがない時（全件を読んで並べ替える）とある時（インデックスを順にたどる）の違いを見て、スロークエリのログに何が残るかを確かめる。深いページ（`OFFSET 99990`）が遅い理由と、「前のページの最後のID」から続きを読む方法（キーセットページング）も比べる
+   - **統計情報とオプティマイザ**（ステップ6の途中で足した）: MySQLは、表の行の数や値の種類の数を、見本を取って見積もり（統計情報）、それを元に読み方を選ぶ。統計が古い・値が偏っている時に、見積もりがどれだけずれ、読み方がどう変わるかを確かめる。ヒストグラム（値の分布の統計）を作ると変わるか、`optimizer_trace` でMySQLが読み方を選んだ理由を読む
    - 読むもの: `EXPLAIN` の各列（`type`・`key`・`rows`・`Extra` の `Using filesort`）、インデックスの作り方と、InnoDBが主キーの順にデータを並べていること（クラスタインデックス）、スロークエリのログの設定（`slow_query_log`・`long_query_time`・`log_queries_not_using_indexes`）
 7. **ストレージエンジンとトランザクション**: MySQL 5.5（2010年）より前の既定のエンジンはMyISAMで、トランザクションも行のロックもなかった。削除を「削除の記録のテーブルに書く → 投稿を消す」の2つの操作にし、間で失敗させる。InnoDBでは `ROLLBACK` で両方なかったことになるが、MyISAMでは片方だけ残ることを確かめる。長い読み取りの間に投稿すると、MyISAMはテーブル全体のロックで待たされることも見る。当時のLAMPのDBが、day14のPostgreSQLと比べてどこまでDBの役目を果たしていたかを考える
+   - **ロック**（足した）: 2つの接続で、`SELECT … FOR UPDATE`（読んだ行を、終わるまで書き換えさせない）、MySQL特有のすき間のロック（REPEATABLE READで範囲を読むと、その範囲への `INSERT` まで待たされる）、デッドロック（2人が互いを待ち、MySQLが片方を取り消す）を再現する
+   - **テーブルの変更中に全部が止まる**（足した）: 長いトランザクションが残っている時に `ALTER TABLE` をすると、メタデータのロックを待ち、その後に来た**すべての `SELECT` まで**待たされる。`ALGORITHM=INSTANT`（一瞬で終わる変更）・`INPLACE`・`COPY` の違いと、`lock_wait_timeout` を見る
    - 読むもの: `SHOW ENGINES`、`SHOW TABLE STATUS`、`autocommit` の既定値と、PDOの `beginTransaction`・`commit`・`rollBack`、分離レベル（`transaction_isolation`。MySQLの既定はREPEATABLE READ、PostgreSQLはREAD COMMITTED）
 8. **壊す・守る**:
    - **SQLインジェクション**: SQLを文字列のつなぎ合わせで作った版を用意し、削除キーの確認をすり抜ける・ほかの投稿を全部消す・`UNION` でほかのテーブルを読む、を試す。`mysqli_real_escape_string`（エスケープ）と、プリペアドステートメント（値をSQLと別に送る）で直す。当時のPHPで多かった理由（`mysql_query` と `magic_quotes` の歴史）を調べる
@@ -52,12 +55,14 @@ Webスタックの変遷の2つ目（2000年代）。day15のCGIと同じ1ペー
 9. **ファイルのアップロード**: 投稿に画像を1枚付けられるようにする。拡張子だけで判定すると、画像のふりをした `.php` を上げられ、そのURLを開くとサーバーでコードが動く（Webシェル。LAMPの代表的な事故のもう1つ）ことを確かめる。中身で判定する（`finfo`）・ファイル名をサーバーで付け直す・置き場所をドキュメントルートの外にするか、置き場所ではPHPを動かさない設定にする、で直す。大きなファイル・多くのファイルを送った時に、どの設定で止まるかも見る
    - 読むもの: `$_FILES` の中身と、一時ファイルがいつ消えるか（リクエストの終わり。ステップ5）、`move_uploaded_file` が普通の `rename` と違う点、`upload_max_filesize`・`post_max_size`・`max_file_uploads`・`LimitRequestBody` の関係、マルチパート（`multipart/form-data`）の本文の形（day15のフォームの本文と比べる）
 10. **速さ**: day15と同じ `ab` で、静的ファイル・`mod_php` の最小のページ・掲示板・day15のCGI・day14のGoを比べる。OPcache（コンパイル済みのコードの使い回し）のオン・オフ、DBに毎回つなぎ直す時と持続的な接続（ステップ5）の時で、どれだけ変わるか。preforkのプロセス数（`MaxRequestWorkers`）とメモリを見て、同時接続が増えると何が足りなくなるか（次のLEMPにつながる）
+    - **バッファプール**（足した）: InnoDBが、データとインデックスをメモリに置いておく場所（`innodb_buffer_pool_size`）。MySQLを再起動した直後（メモリに何もない）と2回目で、同じSQLの速さがどれだけ違うか、メモリから読めた割合を見る
     - 読むもの: OPcacheの設定（`opcache.enable`・`opcache.memory_consumption`・`opcache.validate_timestamps`・`opcache.revalidate_freq`。ファイルを書き換えても反映されない時がある理由）、MySQLの `max_connections` と、持続的な接続でプロセスの数だけ接続が残ること、`ab` の出力の読み方（day15の復習）
 11. **レンタルサーバーの世界**: 当時のLAMPが広まった理由を、仕組みとして確かめる
     - `.htaccess`（ディレクトリごとに置ける設定。管理者でなくても書ける）と `mod_rewrite`（`bbs.php?id=3` を `/posts/3` にする）
     - ファイルを置けばすぐ動く（ビルドもデプロイもない。FTPでアップロードしていた時代）
     - 1台のApacheに大勢が同居する時の分け方（`open_basedir`・suEXEC）と、その危うさ
     - DBの管理（phpMyAdmin）とバックアップ（`mysqldump`）
+    - **時点を指定した復旧（PITR）**（足した）: `mysqldump` のバックアップの後に、誤って投稿を全部消す。バックアップと、変更の記録（バイナリログ）を使って、「消す直前」まで戻す
     - 読むもの: `.htaccess` を効かせる `AllowOverride` と、その値が速さと安全に与える影響（リクエストのたびに、すべての親ディレクトリの `.htaccess` を探して読む。ステップ5の3つの層のどこにあたるか）、`RewriteRule` の書き方と、`RewriteCond` で既存のファイルを除く定番の形
 12. **Linuxに積み上げる**: Ubuntuのコンテナ（またはVM）に、`apt` でApache・MySQL・PHPを1つずつ入れ、Composeで層ごとに別のコンテナにした形と比べる。設定ファイルの置き場所（`/etc/apache2/sites-available`・`a2enmod`）、サービスの起動（day9のsystemd・journald）、パッケージの更新で何が一緒に上がるか
     - 読むもの: Ubuntuの設定ファイルの分け方（`apache2.conf`・`conf-available`・`mods-available`・`sites-available` と、`a2enmod`・`a2ensite` が作るシンボリックリンク）、Ubuntuの `php.ini` が Apache用とCLI用で別にある理由、`mysql_secure_installation` が何を変えるか
