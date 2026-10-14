@@ -402,6 +402,21 @@ $posts = db()->query('SELECT id, name, body, created_at FROM posts ORDER BY id D
 - **パスワードは `Object(SensitiveParameterValue)` と伏せられていた**。PHP 8.2 から、関数の引数に「秘密」の印（`#[\SensitiveParameter]`）を付けられるようになり、PDOのパスワードには最初から付いている。それより前のPHPでは、ここにパスワードがそのまま出ていた
 - 本番の設定でどうなるかは、ステップ8で確かめる
 
+### 寄り道: JavaScriptの中に値を入れる時のエスケープ
+
+`public/lab/js_context.php`: 名前 `'); alert(1); //` を、`<button onclick="greet('…')">` の中に入れた。ブラウザは、まず属性をHTMLとして読み（`&apos;` などの文字参照を元の文字に戻し）、その結果をJavaScriptとして動かす。
+
+| 入れ方 | 出力 | ブラウザが動かすJavaScript | 結果 |
+|---|---|---|---|
+| 1. `h()` だけ | `greet('&apos;); alert(1); //')` | `greet(''); alert(1); //')` | **XSS**。HTMLとして読む時に `&apos;` が `'` に戻り、JavaScriptの文字列を閉じてしまう |
+| 2. `json_encode` だけ | `greet("\u0027); …")` | `greet(` | 壊れる。`json_encode` が付ける外側の `"` が、`onclick="…"` の属性を閉じる |
+| 3. `json_encode` してから `h()` | `greet(&quot;\u0027); …&quot;)` | `greet("\u0027); alert(1); \/\/")` | 安全。名前は、ただの文字列として `greet` に渡る |
+| 4. `<script>` の中に `json_encode` | `const name = "\u0027); alert(1); \/\/";` | 同じ | 安全。`<script>` の中では文字参照は戻らないので、`h()` は重ねない |
+
+- **HTMLとJavaScriptを1回でまとめてエスケープする方法はない**。値が入る場所が「HTMLの属性の中の、JavaScriptの文字列の中」なら、内側（JavaScript）のエスケープをしてから、外側（HTML）のエスケープを重ねる。場所が変われば、重ね方も変わる
+- `json_encode` に `JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT` を付けると、`<`・`>`・`&`・`'`・`"` を `\u003C` のような形にする。`<script>` の中に `</script>` を入れられて、スクリプトの終わりにされるのを防ぐ
+- 実際の開発では、**JavaScriptのコードの中に値を埋め込まない**ようにする。値は `data-name="<?= h($name) ?>"`（HTMLの属性。`h()` だけで済む）や、`<script type="application/json">`（JSONとして置いておく）に入れ、JavaScriptからは `element.dataset.name`・`JSON.parse(element.textContent)` で読む。表示は `textContent`（文字として入れる）を使い、`innerHTML`（HTMLとして入れる）は使わない。ReactやGoの `html/template` は、値が入る場所を見て、エスケープの仕方を自動で選ぶ
+
 ### 問いと答え合わせ
 
 `public/step3/` に実験用のページを置いた。
