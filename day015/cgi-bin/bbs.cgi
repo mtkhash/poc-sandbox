@@ -5,10 +5,22 @@ use warnings;
 use utf8;                                   # このファイルの中の日本語を文字として扱う
 use POSIX qw(strftime);
 use Encode qw(decode);
+use Fcntl qw(:flock);
 
 binmode STDOUT, ':encoding(UTF-8)';         # 出力は UTF-8 のバイト列にする
 
 my $DATA_FILE = '/usr/local/apache2/data/bbs.tsv';
+my $LOCK_FILE = '/usr/local/apache2/data/bbs.lock';
+
+# ファイルのロック。CGIはリクエストごとに別のプロセスなので、同じファイルを同時に読み書きしうる。
+# 書く時は LOCK_EX（ほかの誰も読み書きできない）、読む時は LOCK_SH（読む人同士は同時でよいが、書く人は待つ）。
+# ロックはファイルを閉じる（プロセスが終わる）と外れる。データとは別のファイルをロックの目印にする
+sub lock {
+    my ($mode) = @_;
+    open(my $lock, '>>', $LOCK_FILE) or die "ロックのファイルを開けません: $!";
+    flock($lock, $mode) or die "ロックできません: $!";
+    return $lock;
+}
 
 # 日時は日本時間で表示する（コンテナはUTC。Apacheは環境変数を絞って渡すので、スクリプトの中で決める）
 $ENV{TZ} = 'JST-9';
@@ -22,7 +34,7 @@ sub unescape_field {
     return $s;
 }
 
-# HTMLとして解釈されないようにする。DBの値をそのまま出すと、投稿に書かれた <script> が動く（XSS）
+# HTMLとして解釈されないようにする。ファイルの値をそのまま出すと、投稿に書かれた <script> が動く（XSS）
 sub escape_html {
     my ($s) = @_;
     $s =~ s/&/&amp;/g;
@@ -107,13 +119,16 @@ if (($ENV{REQUEST_METHOD} // 'GET') eq 'POST') {
     push @errors, '名前は30文字以内にしてください'  if length $name > 30;
     error_page('400 Bad Request', @errors) if @errors;
 
-    # IDは最後の投稿のIDに1を足す。ステップ3ではわざとロックしない（同時に投稿すると、同じIDや壊れた行ができるはず。ステップ4）
+    # IDは最後の投稿のIDに1を足す。「最後のIDを読む」から「追記する」までを、1つのプロセスずつにする
+    # （ロックしないと、2つのプロセスが同じ最後のIDを読み、同じIDで追記する。ステップ4で100件中1件起きた）
+    my $lock = lock(LOCK_EX);
     my @all = read_posts();                          # 新しい順
     my $id = @all ? $all[0]{id} + 1 : 1;
     open(my $fh, '>>:encoding(UTF-8)', $DATA_FILE) or die "書き込めません: $!";
     # 削除キーは、ステップ3ではわざと平文のまま保存する（ステップ4でハッシュにする）
     print $fh join("\t", $id, time, escape_field($name), escape_field($body), escape_field($delete_key)), "\n";
     close $fh;
+    close $lock;                                     # ここでロックを外す
 
     # Post/Redirect/Get: HTMLを返さずに、一覧へリダイレクトする（リロードで二重に投稿されないように）
     print "Status: 303 See Other\r\n";
@@ -121,7 +136,9 @@ if (($ENV{REQUEST_METHOD} // 'GET') eq 'POST') {
     exit;
 }
 
+my $read_lock = lock(LOCK_SH);
 my @posts = read_posts();
+close $read_lock;
 
 print "Content-Type: text/html; charset=UTF-8\r\n";
 print "\r\n";
