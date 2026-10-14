@@ -28,6 +28,20 @@ Webスタックの変遷の1つ目（1990年代後半〜）。Apacheが、リク
 6. **`CGI.pm` と比べる**: 自分で書いたリクエストの読み方・エスケープを、モジュールに置き換えると何が減るか
 7. **まとめ**: day14（仕様が先のGo API）と比べて、道具が引き受けていたものの一覧
 
+## ステップ1: 準備（2026-10-14）
+
+`apache/Dockerfile`: 公式の `httpd:2.4-alpine`（Apache 2.4.69）に、`mod_cgid` を有効にする1行だけを足した（既定では無効。`ScriptAlias /cgi-bin/` は最初から書いてある）。Perlは公式のalpineのイメージにもともと入っていた。`compose.yaml` で `cgi-bin/` をマウントし、`http://localhost:8080/cgi-bin/...` で開く。スクリプトはリクエストのたびに読まれて起動するので、書き換えるとコンテナを作り直さなくてもすぐ反映される。
+
+`cgi-bin/env.cgi`（環境変数と標準入力をそのまま返す）で見たこと:
+
+- **リクエストは環境変数で渡される**（RFC 3875 のメタ変数。`GATEWAY_INTERFACE=CGI/1.1`）: `REQUEST_METHOD`、`?` の後ろは `QUERY_STRING`（パーセントエンコーディングのまま。日本語は `%E3%81%93…`）、ブラウザのヘッダーは `HTTP_` を付けた名前（`HTTP_USER_AGENT` など）、`REMOTE_ADDR`、`SCRIPT_NAME` など
+- **POSTの本文は標準入力**に来る。長さは `CONTENT_LENGTH`、形式は `CONTENT_TYPE`（フォームなら `application/x-www-form-urlencoded`。空白は `+`）。`CONTENT_LENGTH` の分だけ読む
+- **レスポンスは「ヘッダー → 空行 → 本文」を標準出力に書くだけ**。`Status:` を書かなければ200
+- **1リクエストごとに新しいプロセス**: 3回叩くとPIDが95 → 96 → 97と変わる。プロセスの中に何かを覚えておくことはできない（次のリクエストは別のプロセス）
+- **ヘッダーを書かずに本文を書くと500**: Apacheは標準出力の最初の行をヘッダーとして読み、`malformed header from script 'broken.cgi': Bad header: <h1>…` とエラーログに残す
+
+HTTPを話しているのはApacheで、スクリプトはHTTPを知らない。環境変数と標準入力を読み、標準出力に書くだけ。
+
 ## 確かめたいこと
 
 - CGIでは、HTTPのどこまで（状態コード・ヘッダー・リダイレクト・文字コード）を自分で書くことになるか

@@ -1,0 +1,5 @@
+# Apache 2.4（公式イメージ）でCGIを動かす。Perlは公式のalpineのイメージにもともと入っている
+FROM httpd:2.4-alpine
+# mod_cgid（CGIのスクリプトを、別のデーモンから fork して起動する。マルチスレッドのMPMで使う方）を有効にする。
+# ScriptAlias /cgi-bin/ → /usr/local/apache2/cgi-bin/ は、既定の設定に最初から書いてある
+RUN sed -i 's|^\s*#LoadModule cgid_module|LoadModule cgid_module|' /usr/local/apache2/conf/httpd.conf
