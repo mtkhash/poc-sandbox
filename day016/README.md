@@ -297,6 +297,18 @@ Apacheの親 ─ 子（スレッド25本） …        Apacheの親（root）
 - `mysql.user`（root で見た）: パスワードは `caching_sha2_password`（SHA-256を元にした方式。MySQL 8.0 からの既定）のハッシュで保存されている。`Select_priv` などの列はサーバー全体への権限で、`bbs_app` は全部 `N`（データベースごとの権限は `mysql.db` に別にある）
 - `root` が `localhost` と `%`（どこからでも）の2つある。公式イメージは、コンテナの外からつなげるように root を `%` で作る。`compose.yaml` でポートを `127.0.0.1:3307` に限っているので手元からしか届かないが、ポートを外に開くと root にどこからでもつなげてしまう
 
+### 寄り道: CSVエンジンで、外部への連携用のCSVを書き出せるか
+
+ストレージエンジンをテーブルごとに選べるなら、CSVエンジンのテーブルに書けば、そのまま連携用のCSVになるのでは、と試した（実験用のデータベース `lab` で。終わったら消した）。
+
+- テーブルのファイル（`/var/lib/mysql/lab/export.CSV`）に、`1,"ハハ","改行\nと\"引用符\"と,カンマ"` と書かれた。ただし、改行と `"` は `\n`・`\"` で書かれる。CSVの一般的な決まり（RFC 4180。`"` は `""` と2つ重ね、改行はそのまま入れる）と違うので、Excelなどでそのまま読むと崩れる
+- NULLを許す列は作れない（`doesn't support nullable columns`）。インデックスも作れない（`max 0 keys allowed`）
+- 同じトランザクションの中で、InnoDBのテーブルとCSVのテーブルに書こうとすると、MySQLが断った（`Statement violates GTID consistency`）。CSVエンジンはトランザクションがなく、`ROLLBACK` しても取り消せないので、両方をそろえて書くことはできない（今のMySQLは、複製の仕組み（GTID）のために、混ぜること自体を止める）
+- ファイルを外から書き足すと、`FLUSH TABLES` するまでMySQLは気づかなかった。書き足しの時のシェルの書き間違いで、MySQLの知らないファイル（`export*.CSV`）がデータのフォルダーに残ると、`DROP DATABASE` してもフォルダーが消えず、同じ名前で作り直せなくなった（手で消して直した）。**DBのファイルを外から触ると、MySQLの管理と食い違って壊れる**
+- ファイルはDBのサーバーの中（`/var/lib/mysql`）にできる。AWSのRDSやGoogleのCloud SQLなどのマネージドのDBでは、サーバーのファイルに触れないので、取り出せない
+- 結論: 連携用のCSVには向かない。アプリでCSVを作る（PHPの `fputcsv`）、`SELECT ... INTO OUTFILE`（`FILE` の権限が要り、書ける場所は `secure_file_priv`（`/var/lib/mysql-files/`）に限られる）、`mysql --batch`（タブ区切り）を使う。変更を次々に外へ流したいなら、MySQLの変更の記録（バイナリログ）を読む仕組み（CDC。Debeziumなど）を使う
+- CSVエンジンが実際に使われている所: MySQL自身の `mysql.general_log`（届いたSQLを全部残すログ）と `mysql.slow_log`（遅いSQLのログ）は、ログをテーブルに出す設定にした時、CSVエンジンのテーブルになる（ステップ6・8で使う）
+
 ### 問いと答え合わせ
 
 **問1. `01_schema.sql` を書き換えて `docker compose up` し直すと、テーブルは変わるか**
