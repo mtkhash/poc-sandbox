@@ -332,6 +332,73 @@ Apacheの親 ─ 子（スレッド25本） …        Apacheの親（root）
 - そのため、今回はPHPのコードで守る: 削除キーのハッシュを読み、`password_verify` で確かめてから `DELETE` する（ステップ8）。PHPのコードに穴があれば、`bbs_app` の `DELETE` の権限で何でも消せる
 - DBで守る方法もある。`bbs_app` に `DELETE` を渡さず、「IDと削除キーを受け取り、合っていれば消す」ストアドプロシージャ（DBの中に置く関数）を作って、その実行（`EXECUTE`）だけを許す。こうすると、PHPに穴があっても、削除キーを知らずには消せない。ただし、MySQLには `password_hash` と同じbcryptがないので、ハッシュの方式を合わせる工夫が要る
 
+## ステップ3: 読む（2026-10-14）
+
+`public/bbs.php` で、投稿を新しい順に表示する。画面（投稿フォーム・件数・一覧・削除フォーム）はday15の `bbs.cgi` と同じにした。フォームはまだ動かない（ステップ4）。DBにつなぐ処理とエスケープは、ほかのページでも使うので `public/db.php` に分けた。確かめるために、root で3件入れた（改行あり・`<script>` あり・絵文字と𠮷）。
+
+### ファイルの形: 上でデータを用意し、下のHTMLに埋め込む
+
+```php
+<?php
+require __DIR__ . '/db.php';
+$posts = db()->query('SELECT id, name, body, created_at FROM posts ORDER BY id DESC')->fetchAll();
+?>
+<!DOCTYPE html>
+…
+<p><?= count($posts) ?>件</p>
+<?php foreach ($posts as $p): ?>
+<p><b><?= h($p['name']) ?></b> …</p>
+<p><?= nl2br(h($p['body'])) ?></p>
+<?php endforeach; ?>
+```
+
+- PHPのファイルは、**`<?php` と `?>` の間だけがPHPのコードで、外側はそのまま出力される文字**。ファイル全体が「HTMLの中に、ところどころコードが埋まっている」形になる。day15では、HTMLを全部 `print` の文字列として書いていたのと逆
+- `<?= 式 ?>` は `<?php echo 式; ?>` の短い書き方。値を1つ出す時に使う
+- `foreach (...):` と `endforeach;` は、`{` `}` の代わりの書き方。HTMLの間に挟んだ時に、どの `}` がどの `{` か分かりにくくなるのを避ける
+- `?>` の直後の改行1つは、PHPが食べて出力しない（`?>` で終わる行の後ろに、余計な空行が出ないように）
+- `db.php` は、最後の `?>` を書いていない。`?>` の後ろに空白や改行が1つでも残ると、それが出力になり、`require` したページで、その後の `header()` が失敗する（ステップ1の `headers.php` と同じこと）。PHPだけのファイルは `?>` を書かないのが決まりになっている
+
+### day15の `bbs.cgi` と比べて、消えたもの
+
+| day15で自分で書いたもの | day16では |
+|---|---|
+| ファイルを開いて1行ずつ読み、タブで分ける（`read_posts`） | `SELECT` 1行。行は `['id' => 1, 'name' => …]` の形で返ってくる |
+| `\n`・`\t` を元に戻す（`unescape_field`） | 要らない。DBは改行もタブもそのまま持てる |
+| 読む間のロック（`flock` の `LOCK_SH`） | 要らない。InnoDBが、書いている途中の行を見せない |
+| 古い順に追記したものを逆にする（`reverse`） | `ORDER BY id DESC` |
+| `escape_html`（5つの文字を置き換える9行） | `htmlspecialchars`（`db.php` の `h()`） |
+| 改行を `<br>` にする（`s/\n/<br>\n/g`） | `nl2br` |
+| タイムゾーン（`TZ=JST-9`。Alpineにタイムゾーンのデータがなかった） | `DateTimeZone('Asia/Tokyo')`。PHPは自分の中にタイムゾーンのデータを持っているので、OSに頼らない |
+| `Content-Type` と `charset` のヘッダーを書く | 書かなくても、PHPが `Content-Type: text/html; charset=UTF-8` を付ける（`php.ini` の `default_charset` が UTF-8） |
+
+### PDOの設定（`db.php`）
+
+| 設定 | 意味 |
+|---|---|
+| DSN の `charset=utf8mb4` | 接続の文字コード（ステップ2）。書かないと、接続の既定に任せることになり、文字化けしうる |
+| `PDO::ATTR_ERRMODE => ERRMODE_EXCEPTION` | SQLが失敗したら、例外を投げて処理を止める。PHP 8.0 からの既定。それより前は、黙って `false` を返すだけだったので、確かめ忘れると、失敗したまま先へ進んだ |
+| `PDO::ATTR_DEFAULT_FETCH_MODE => FETCH_ASSOC` | 行を、列の名前をキーにした配列で受け取る。既定（`FETCH_BOTH`）は、`$p['name']` と `$p[1]` の両方が入った配列になり、2倍の大きさになる |
+| `PDO::ATTR_EMULATE_PREPARES => false` | プリペアドステートメント（SQLと値を分けて送る）を、PHPの中でまねず、MySQLに任せる。MySQL用のPDOは、既定ではPHPの中でまねる（ステップ8で、MySQLのログで違いを見る） |
+
+### `htmlspecialchars` の引数
+
+`h()` は `htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8')`。それぞれの意味を、コマンドラインで確かめた。
+
+- **`ENT_QUOTES`（`'` もエスケープする）**: PHP 8.0 までの既定は `ENT_COMPAT` で、`"` だけをエスケープし、`'` はそのままだった。`x' onmouseover='alert(1)` を入れると、`ENT_COMPAT` では `'` が残り、`<input value='…'>` のように `'` で囲んだ属性に入れると、属性を閉じて `onmouseover` を差し込まれる。8.1 からは、引数なしでも `&#039;` にする。**古いPHPのコードや記事をそのまま真似ると、ここが抜ける**
+- **`ENT_SUBSTITUTE`（正しくないUTF-8を置き換える）**: UTF-8として正しくないバイト（`abc\xff`）を渡すと、`ENT_QUOTES` だけでは**空の文字列**が返ってきた（投稿が消えたように見える）。`ENT_SUBSTITUTE` を付けると、正しくない所だけ `�` に置き換えて `abc�` になる
+- **`ENT_HTML5`**: `'` を `&#039;` ではなく `&apos;` にするなど、HTML5の書き方にする
+- **`'UTF-8'`**: 入力の文字コード。PHP 5.4 から既定がUTF-8になった。それより前は ISO-8859-1 で、Shift_JISなどの日本語の一部のバイトを、記号と間違えて壊すことがあった
+- **エスケープと `nl2br` の順番**: `nl2br(h($body))` は、エスケープしてから改行を `<br />` にする。逆の `h(nl2br($body))` では、PHPが入れた `<br />` までエスケープされて `&lt;br /&gt;` と表示された。day15で `escape_html` の後に `<br>` にしたのと同じ理由
+
+### DBが止まっていると、何が見えるか
+
+`docker compose stop db` で止めて `bbs.php` を開いた。
+
+- 状態コードは**200**のまま、画面に `Fatal error: Uncaught PDOException: … getaddrinfo for db failed` と、呼び出しの履歴（スタックトレース）が出た
+- 履歴には、DBのホスト名（`mysql:host=db;d...`）・ユーザー名（`bbs_app`）・サーバーの中のファイルの場所（`/var/www/html/db.php`）が出ていた。開発用の設定（`display_errors = On`・`zend.exception_ignore_args = Off`）のため
+- **パスワードは `Object(SensitiveParameterValue)` と伏せられていた**。PHP 8.2 から、関数の引数に「秘密」の印（`#[\SensitiveParameter]`）を付けられるようになり、PDOのパスワードには最初から付いている。それより前のPHPでは、ここにパスワードがそのまま出ていた
+- 本番の設定でどうなるかは、ステップ8で確かめる
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |
