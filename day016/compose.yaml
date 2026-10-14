@@ -1,0 +1,13 @@
+# docker compose up -d --build で起動し、http://localhost:8081/ を開く
+# （day15 のCGIは 8080 のままにしておき、ステップ10で並べて比べる）
+name: day16
+
+services:
+  web:
+    build: ./php
+    volumes:
+      # ドキュメントルート（/var/www/html）。PHPはリクエストのたびにファイルを確かめて読むので、
+      # 書き換えたらコンテナを作り直さなくても反映される（OPcacheを入れたら変わる。ステップ10）
+      - ./public:/var/www/html:ro
+    ports:
+      - "127.0.0.1:8081:80"
