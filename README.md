@@ -31,6 +31,7 @@
 | [day13](day013/README.md) | day1トラッカーのDB化（Supabase / Firebase + GitHubログイン: GRANTとRLS・Firestoreのルール、書き間違えた時に見えるもの、Claude用の最小限のDBロール） | 完了 |
 | [day14](day014/README.md) | 掲示板API + OpenAPI（仕様が先: OpenAPI 3.1 → oapi-codegen・kin-openapiの検証・Postmanのモックとテスト・oasdiff、Go + PostgreSQL。仕様を変えた時にどこで気づけるか） | 完了 |
 | [day15](day015/README.md) | CGI（Perl）の掲示板（Webスタックの変遷 1: Apache + mod_cgid、テキストファイル。リクエストを自分で読む・flock・削除キーのハッシュ・XSS・CSRF・1リクエスト1プロセスの遅さ・CGI.pm） | 完了 |
+| [day16](day016/README.md) | LAMPの掲示板（Webスタックの変遷 2: Apache + mod_php + MySQL。day15のCGIと同じ掲示板を作り直し、SQLインジェクション・セッションとCSRFトークン・MySQLの文字コードと権限・mod_phpとOPcacheの速さ・.htaccessとレンタルサーバー・aptでLinuxに積み上げる） | 進行中 |
 
 ## 今後のアイデアメモ
 
