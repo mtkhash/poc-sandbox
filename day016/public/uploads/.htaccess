@@ -1,0 +1,5 @@
+# アップロード先では PHP を実行しない。.php などへのアクセスを断る（ステップ9。画像を置くだけ）。
+# php_admin_flag engine off は .htaccess では使えない（php_admin_flag not allowed here で500）
+<FilesMatch "\.(php[0-9]?|phtml|phar)$">
+    Require all denied
+</FilesMatch>

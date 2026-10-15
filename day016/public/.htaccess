@@ -1,0 +1,7 @@
+# レンタルサーバーの定番: ディレクトリに置くだけで設定を上書きできる（AllowOverride All のため）
+RewriteEngine On
+# 実在するファイル・ディレクトリは、書き換えずにそのまま返す（画像・CSSなど）
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+# /posts/123 を bbs.php?before=123 に内部で書き換える（URLは /posts/123 のまま）
+RewriteRule ^posts/([0-9]+)$ bbs.php?before=$1 [L,QSA]

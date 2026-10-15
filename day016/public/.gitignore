@@ -1,0 +1,4 @@
+# アップロードされたファイルはコミットしない（.htaccess と .gitkeep だけ残す）
+uploads/*
+!uploads/.htaccess
+!uploads/.gitkeep
