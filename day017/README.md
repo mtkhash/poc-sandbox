@@ -98,6 +98,61 @@ Composeを3つのコンテナにした（`compose.yaml`）。`web`は公式の`n
 - PHP-FPMの既定は「子に環境変数を渡さない」。Dockerは設定を環境変数で渡すのが普通なので、公式イメージは`clear_env = no`にしている
 - **PHP-FPMでは、渡した環境変数が`$_SERVER`にも入る**（day16のmod_phpでは`getenv()`でしか見えなかった）。`$_SERVER`を丸ごと表示するデバッグ画面やエラーページ（フレームワークの開発用のエラー画面によくある）を本番に残すと、DBのパスワードが画面に出る。`env[...]`で必要なものだけに絞っても、絞ったもの自体は`$_SERVER`に出る。守りは「そういう画面を公開しない」ことと、`phpinfo()`を置かないこと（`public/envcheck.php`で確かめた）
 
+## ステップ2: プロセスの形（nginxのイベントループと、PHP-FPMのプール）
+
+`php/Dockerfile`に`ps`（procps）を足し、day16の`slow.php`（1秒かけて返す）・`static.html`をコピーした。
+
+### プロセスの木
+
+| | 親 | 子 | 1つのメモリ（RSS） | 子1つが同時に持つもの |
+|---|---|---|---|---|
+| nginx | master（root） | worker 8つ（nginx。`worker_processes auto`＝CPUの数） | 約2.8 MB | **多くの接続**（既定で1024まで） |
+| PHP-FPM | master（root） | 子 2〜5（www-data） | 約10〜14 MB | 1リクエスト |
+| （day16）Apache prefork | 親（root） | 子 5〜150（www-data、PHP入り） | 約17 MB（大半は親と共有） | 1接続 |
+
+nginxのworkerとPHP-FPMの子は別々のコンテナの別々のプロセスで、親子ではない。workerはFastCGIでPHP-FPMに頼むだけ。
+
+### 設定の対応（day16のpreforkとPHP-FPMの既定値）
+
+`php-fpm -tt`で、実際に効いている値を出せる。
+
+| 意味 | Apache prefork | PHP-FPM（`pm = dynamic`） |
+|---|---|---|
+| 起動時の子の数 | `StartServers 5` | `pm.start_servers = 2` |
+| 空いている子を最低いくつ置くか | `MinSpareServers 5` | `pm.min_spare_servers = 1` |
+| 空いている子をいくつまで残すか | `MaxSpareServers 10` | `pm.max_spare_servers = 3` |
+| **子の上限（＝同時に処理できる数）** | `MaxRequestWorkers 150` | **`pm.max_children = 5`** |
+| 1つの子が何回処理したら作り直すか | `MaxConnectionsPerChild 0`（しない） | `pm.max_requests = 0`（しない） |
+| 1秒に増やせる子の数 | 倍々で32まで | `pm.max_spawn_rate = 32` |
+
+`pm`には、`static`（いつも`max_children`の数だけ置く）と`ondemand`（リクエストが来た時だけ作り、`pm.process_idle_timeout`の10秒使われなければ消す）もある。
+
+### 問い（実験で確かめた）
+
+- **1秒かかるページを20件同時に送ると**（各リクエストが終わった時刻を記録）:
+
+  | | 終わり方 | 全部が終わるまで |
+  |---|---|---|
+  | PHP-FPM `pm = dynamic`（子2から） | 最初の1秒は2件だけ。子は2→3→4→5と増え、5で止まる（ログに`server reached pm.max_children setting (5)`） | 約5.7秒 |
+  | PHP-FPM `pm = static`（子5で固定） | 1秒ごとにきっちり5件ずつ | 4.1秒 |
+  | （day16）Apache prefork | 最初は5件ずつ、子が5→11と増えて後半は速まる | 約3.9秒 |
+
+  PHPのページだけを見ると、nginx + PHP-FPMにしても速くならない。子の上限（公式イメージは5）が、同時に処理できる数をそのまま決める
+
+- **その負荷の最中に、ほかのリクエストを送ると**（2回測って同じ傾向）:
+
+  | | 負荷中の`static.html` | 負荷中の`env.php`（速いPHP） |
+  |---|---|---|
+  | （day16）Apache prefork | **2.7秒待つ** | 2.7秒待つ |
+  | nginx + PHP-FPM | **0.005秒** | 3.8秒待つ |
+
+  Apacheは、静的ファイルもPHPも同じ子の列に並ぶので、PHPが詰まると画像やCSSも待たされる。nginxは静的ファイルを自分で返すので、PHPが詰まっても静的ファイルは影響を受けない。PHPのリクエストは、PHP-FPMの列（子が空くのを待つ）に並ぶ
+
+- **nginxのworkerは、同時にいくつの接続を持てるか**: workerは子プロセスを持たず、1つのプロセスがイベントループ（OSの`epoll`に「どれかの接続にデータが来たら起こして」と頼み、来た接続から順に少しずつ処理する）で多くの接続を同時に持つ。上限は`worker_connections`（既定1024）で、全体では`worker_processes`×`worker_connections`（ここでは8×1024）。worker 1つ・`worker_connections 16`に絞って確かめた:
+  - **何もしない接続を20本**: 上限を超えても`static.html`は200で返った。`16 worker_connections are not enough, reusing connections`と出て、**まだ何も送ってこない接続から閉じて枠を空けた**（20本のうち8本が閉じられた）
+  - **`slow.php`を12件同時**: 7件だけ処理され、5件は**応答なしで切られた**（curlは`Empty reply from server`）。ログは`[alert] 16 worker_connections are not enough`だけで、**アクセスログには残らない**。PHPに渡すリクエストは、ブラウザとの接続1本＋PHP-FPMへの接続1本の**2本**を使うので、16本では7件ほどが限度
+  - 既定（8×1024）に戻して**何もしない接続を2000本**張ると、workerのメモリは8つの合計で約1.1 MB増えただけ（1本あたり1 KBに満たない）で、`static.html`は4 msで返った。開けるファイルの数の上限（`ulimit -n`）はコンテナの中で1048576
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |

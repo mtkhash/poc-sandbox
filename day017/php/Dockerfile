@@ -4,3 +4,5 @@ FROM php:8.5-fpm
 RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
 # day16 と同じ。MySQL につなぐ拡張
 RUN docker-php-ext-install pdo_mysql
+# ステップ2: プロセスを見る道具（ps）。公式イメージには入っていない
+RUN apt-get update && apt-get install -y --no-install-recommends procps && rm -rf /var/lib/apt/lists/*
