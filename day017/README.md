@@ -343,6 +343,36 @@ PHP-FPMのコンテナを`php`・`php2`の2台にし、nginxの`upstream`でラ�
 - **OPcacheはFPMでも効く**: Web（FPM）経由で`opcache_enabled=true`（共有メモリ8.8 MB使用）。コンパイル結果を子の間で共有するのはmod_php（day16）と同じ。CLIでは既定オフ（`opcache.enable_cli=0`）なので、確認はWeb経由で行う
 - **持続的なDB接続の頭打ち（day16の続き）**: day16では、mod_phpで持続的な接続を使うと「子150×接続150」で`max_connections`にすぐ届いた。PHP-FPMは`pm.max_children`が同時実行＝同時に開くDB接続の上限を直接決めるので、この数をDBの`max_connections`から逆算して設計できる（ステップ2・6・7の`pm.max_children`がそのまま効く）
 
+## ステップ11: 止めずに入れ替える（デプロイ）
+
+設定にバージョンの目印（`add_header X-Config`）を付け、処理中のリクエストがある最中に`nginx -s reload`した。
+
+### nginxの`reload`（設定の入れ替え）
+
+6秒かかるリクエストを走らせた最中に、設定をv1→v2にして`reload`した結果:
+
+| | どうなったか |
+|---|---|
+| 処理中だったリクエスト | **切られず最後まで返った**（6秒後に200・**v1**の設定のまま）。古いworker（PID 23）が`is shutting down`で生き残り、このリクエストを返しきってから終了 |
+| reload直後に来た新しいリクエスト | **v2**（新しい設定）。新しいworker（PID 43〜50）が受けた |
+| 遅いリクエストが終わった後 | 古いworkerは消え、新しいworker（43〜50）だけが残った |
+
+- `reload`は、masterが新しい設定で**新しいworkerを起動**し、**古いworkerは処理中のものを返しきってから終わる**（graceful）。だから**新しいリクエストは新しい設定、処理中のものは古い設定のまま最後まで**、と両立する。どちらのリクエストも落とさない。IISのオーバーラップリサイクル（新しい`w3wp`を立ててから古いのを落とす）と同じ考え方
+- PHP-FPMも同じで、`kill -USR2`（master）で、古い子が今のリクエストを終えてから新しい子に替わる
+
+### OPcacheと「古いコードが返り続ける」落とし穴
+
+本番でよく使う`opcache.validate_timestamps=0`（ファイルが変わったかを毎回見に行かない＝速い）にして、`ver.php`を書き換えた:
+
+| 設定 | ファイルを書き換えた直後 | 対処後 |
+|---|---|---|
+| `validate_timestamps=0`（本番向け・速い） | **古いまま**（`VERSION=1`） | `opcache_reset()`かFPMを`reload`で`VERSION=2`に |
+| `validate_timestamps=1`（開発の既定） | すぐ反映（`VERSION=3`） | — |
+
+- 速さのために「ファイルを見に行かない」設定にすると、**ファイルを置き換えてもOPcacheが古いコンパイル結果を使い続ける**。day16で見た「ファイルを置けば動く」（＝毎回ファイルを確かめる）が、速さのために崩れる。デプロイの最後に`opcache_reset()`かFPMの`reload`が要る
+- 本番の定番は、リリースごとにフォルダを作り`current`のシンボリックリンクを張り替える形（Capistrano/Deployer）。このときOPcacheやパスのキャッシュ（`realpath_cache`）が**古いフォルダを指したまま**になる落とし穴があり、`fastcgi_param SCRIPT_FILENAME`を`$document_root`ではなく`$realpath_root`（シンボリックリンクを解決した実体のパス）で渡して避ける
+- day16の「share-nothing（毎回まっさら）」のおかげで、PHPはアプリの状態の引き継ぎを気にせず入れ替えられる（ステップ8でセッションを外に出したのも効く）。入れ替えで気をつけるのは、状態ではなく**コードのキャッシュ（OPcache）**の方
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |
