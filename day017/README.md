@@ -373,6 +373,24 @@ PHP-FPMのコンテナを`php`・`php2`の2台にし、nginxの`upstream`でラ�
 - 本番の定番は、リリースごとにフォルダを作り`current`のシンボリックリンクを張り替える形（Capistrano/Deployer）。このときOPcacheやパスのキャッシュ（`realpath_cache`）が**古いフォルダを指したまま**になる落とし穴があり、`fastcgi_param SCRIPT_FILENAME`を`$document_root`ではなく`$realpath_root`（シンボリックリンクを解決した実体のパス）で渡して避ける
 - day16の「share-nothing（毎回まっさら）」のおかげで、PHPはアプリの状態の引き継ぎを気にせず入れ替えられる（ステップ8でセッションを外に出したのも効く）。入れ替えで気をつけるのは、状態ではなく**コードのキャッシュ（OPcache）**の方
 
+## ステップ12: WordPressを載せる
+
+WordPress（`wordpress:php8.4-fpm`＝WPコア＋PHP-FPM）を、このLEMPのnginxの後ろに置き、MySQLにWP用のDB・ユーザーを作ってインストールした（掲示板とは別構成。記録は`wordpress/`に）。
+
+### 分かったこと
+
+- **載る**: nginx → PHP-FPM(WP) → MySQLで、5分インストールが通り、既定の投稿3件が表示された。アプリがPHPなら、掲示板と同じ構成にそのまま乗る
+- **パーマリンク（きれいなURL）が404になる**: 設定を「投稿名」（`/%postname%/`）にすると、`/hello-world/`が**404**。WordPressはApache用に`.htaccess`を自動で書く（下記）が、**nginxは`.htaccess`を読まない**ので、実在しない`/hello-world/`をどこにも振れない（ステップ4で見たのと同じ）。`?p=1`の旧URLは動く（index.phpが直接受けるから）
+
+  ```apache
+  # WPが書く .htaccess（Apache用。nginxでは無視される）
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /index.php [L]
+  ```
+- **`try_files`で直る**: nginxに`location / { try_files $uri $uri/ /index.php?$args; }`を書くと、`/hello-world/`が200になり、記事名のページが出た。`.htaccess`の「実在するファイル/ディレクトリ以外はindex.phpへ」を、そのまま書き直したもの（ステップ4のきれいなURLと同じ）。**WordPressのnginx対応＝この1行**が要点。`.htaccess`頼みのプラグイン（キャッシュ・セキュリティ系）も同じく効かず、nginx側に書き直しが要る
+- **ログインの総当たりを`limit_req`で絞る**: `limit_req_zone ... rate=5r/m`（1分5回）＋`location = /wp-login.php { limit_req ... burst=2 nodelay; }`。`wp-login.php`を10連打すると、最初の3回（burst2＋1）は200で、4回目から**503**で絞られた。`wp-login.php`はWordPressへの総当たりの定番の入口なので、アプリに手を入れずnginxの前段で抑えられる（day16のApacheの総当たり対策の話の続き）
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |
