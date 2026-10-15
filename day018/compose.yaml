@@ -33,6 +33,34 @@ services:
       db:
         condition: service_healthy
 
+  # ステップ3: Rails。nginx（8085）→ Puma（3000番。外には出さない）
+  web-rails:
+    image: nginx:1.30-alpine
+    volumes:
+      - ./nginx/rails.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./rails/public:/var/www/rails/public:ro
+    ports:
+      - "127.0.0.1:8085:80"
+    depends_on:
+      - rails
+
+  rails:
+    build:
+      context: .
+      dockerfile: rails.Dockerfile
+    working_dir: /app
+    # Puma を起動する。-b 0.0.0.0 で、コンテナの外（web-rails）からの接続を受ける（既定は localhost だけ）
+    command: bin/rails server -b 0.0.0.0 -p 3000
+    volumes:
+      - ./rails:/app
+      - rails-bundle:/usr/local/bundle   # gem の置き場所（コンテナを作り直しても残す）
+    environment:
+      # database.yml より DATABASE_URL が勝つ（Laravel の .env と環境変数の関係と同じ）
+      DATABASE_URL: trilogy://bbs_app:app-pass@db/bbs_rails
+    depends_on:
+      db:
+        condition: service_healthy
+
   db:
     image: mysql:9.7
     environment:
@@ -49,3 +77,4 @@ services:
 
 volumes:
   db-data:
+  rails-bundle:

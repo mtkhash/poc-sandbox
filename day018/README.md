@@ -131,6 +131,38 @@ day17 の bbs.php 1つ（GET/POST と `action=delete` を if で分岐）を、`
 - **`select *` をやめた**: 一覧は `select(['id','name','body','created_at'])`。削除キーのハッシュを一覧の表示で読まない
 - **一括代入（`Post::create([...])`）は `$fillable` に書いた列だけ**。`$fillable` がないと `MassAssignmentException`（`Add [name] to fillable property`）。書いてあると、外の列（`id=999`・`created_at=2000-01-01` を混ぜた）は**黙って捨てる**（id は 54・日時は今）。day17 は「SQL に書いた列だけ入る」ので、この仕組み自体が要らなかった
 
+## ステップ3: Rails（一覧＋投稿の薄いスライス）
+
+**Ruby 4.0.7・Rails 8.1.4**。[rails.Dockerfile](rails.Dockerfile)（`ruby:4.0-slim` + build-essential・libyaml-dev・libssl-dev）で `rails new . --database=trilogy --skip-git --skip-docker --skip-kamal --skip-javascript …`。gem は名前付きボリュームに置き、`bundle install` は `docker compose run`。trilogy のビルドには openssl のヘッダー（`libssl-dev`）が要った。`--skip-git` だと `.gitignore` も作られないので手で置いた（`config/master.key` を入れないため）。同じ MySQL に `bbs_rails` を作り、ユーザーの分け方は Laravel と同じ（`DATABASE_URL` を migrate の時だけ `bbs_migrate` に差し替える）。
+
+```sh
+docker compose up -d rails web-rails        # nginx 8085 → Puma 3000（外には出さない）
+docker compose exec rails bin/rails generate model Post 'name:string{30}' 'body:string{500}'
+docker compose exec -e DATABASE_URL=trilogy://bbs_migrate:migrate-pass@db/bbs_rails rails bin/rails db:migrate
+```
+
+**つなぎ方**: nginx は FastCGI ではなく HTTP のまま `proxy_pass http://rails:3000`（[nginx/rails.conf](nginx/rails.conf)。day14 の Go の前に置いた形と同じ）。Puma は**1プロセス・3スレッド**（RSS 136MB）で、起動時に1回アプリを組み立てる。PHP-FPM のコンテナは 44MB。開発モードの表示は 16ms 前後（`X-Runtime` 14ms）。Rack の env には `GATEWAY_INTERFACE: "CGI/1.2"` が残っている（day15 の CGI の変数名）。
+
+書いたのは5ファイル（[routes.rb](rails/config/routes.rb)・[posts_controller.rb](rails/app/controllers/posts_controller.rb)・[post.rb](rails/app/models/post.rb)・[index.html.erb](rails/app/views/posts/index.html.erb)・マイグレーション）、コメントと空行を除いて64行。`generate` はテストとフィクスチャのファイルも作る。
+
+| | Laravel | Rails（実測） |
+|---|---|---|
+| マイグレーション前の 500 | `sessions` がない（全ページでセッションを読む） | `schema_migrations` を作ろうとして `CREATE command denied`（開発モードの、未実行のマイグレーションの確認） |
+| migrate でできるテーブル | 10（users・cache・jobs など） | 3（posts・schema_migrations・ar_internal_metadata）。`db/schema.rb` も書き出す |
+| id・日時・照合順序 | BIGINT UNSIGNED・`TIMESTAMP NULL`・unicode_ci | BIGINT（符号あり）・`DATETIME(6) NOT NULL`・サーバーの既定 0900_ai_ci |
+| セッション | DB | **暗号化した Cookie**（`_app_session`）。DB は使わない |
+| 前後の空白 | `TrimStrings`（全角も） | **既定ではない**。Ruby の `strip` は全角を取らないので、`normalizes` で `[[:space:]]` を取った |
+| 受け取る項目 | `$fillable`（外の列は黙って捨てる） | `params.expect(post: [:name, :body])`。`post` がないと **400**（`ParameterMissing`）。`post[name][]=x` は**黙って捨て**、名無しさんで保存（303） |
+| 検証エラー | 302 で戻し、次の表示で `$errors`・`old()` | **同じリクエストで描き直して 422**。`full_messages` は英語の列名を前に付ける（`Body を入れてください`） |
+| 不正な UTF-8 | 確かめない（MySQL の 1366 で 500） | **400**（`ActionController::BadRequest`） |
+| CSRF | 419。`Sec-Fetch-Site: same-origin` ならトークンなしで通る | **422**（`InvalidAuthenticityToken`）。`same-origin` でも通らない |
+| テンプレートのエスケープ | `{{ }}` → `e()`。外すのは `{!! !!}`・素の `<?= ?>` | `<%= %>` → `@output_buffer.append=`（エスケープ）。外すのは `<%== %>`（`safe_expr_append=`）・`raw`・`.html_safe` |
+
+- **`simple_format` はエスケープではなくサニタイズ（許可リスト）**: `<b>b</b> <script>s</script> <a href="javascript:…" onclick=…>` は `<b>b</b> s <a>a</a>` になる（`<b>` は残る）。day17 の `nl2br(h())` と同じにするには `safe_join(body.split("\n"), tag.br)`
+- **ERB のコメント `<%# … %>` の中に `%>` を書くと、そこでコメントが終わる**（残りが HTML に出た）。開発モードは HTML に `<!-- BEGIN app/views/posts/index.html.erb -->` とビューのパスを書く（`annotate_rendered_view_with_filenames`）
+- **規約で決まるもの**: `resources :posts, only: [:index, :create]` で `GET/POST /posts`。アクション名から `app/views/posts/index.html.erb`、それを `layouts/application.html.erb` に埋め込む（どちらも書いていない）。列はモデルに書かず、起動後にテーブル定義を読む
+- **`allow_browser versions: :modern`**（ApplicationController の既定）: 古い Chrome 80 の User-Agent は **406**。curl や Chrome 140 は 200
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |

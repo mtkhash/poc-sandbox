@@ -1,0 +1,11 @@
+# rails new --skip-git では作られないので、手で置く（rails new が作るものと同じ中身）
+/.bundle
+/log/*
+/tmp/*
+!/log/.keep
+!/tmp/.keep
+/storage/*
+!/storage/.keep
+/public/assets
+# 秘密の鍵（credentials.yml.enc を復号する）。コミットしない
+/config/master.key

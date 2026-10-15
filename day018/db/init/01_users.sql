@@ -11,3 +11,8 @@ GRANT ALL PRIVILEGES ON bbs.* TO 'bbs_migrate'@'%';
 -- Laravel の既定のセッション（sessions テーブルに保存し、毎回更新する）に要る
 CREATE USER 'bbs_app'@'%' IDENTIFIED BY 'app-pass';
 GRANT SELECT, INSERT, UPDATE, DELETE ON bbs.* TO 'bbs_app'@'%';
+
+-- ステップ3: Rails 用のデータベース（同じ MySQL に別の DB として置く）。権限の分け方は Laravel と同じ
+CREATE DATABASE bbs_rails;
+GRANT ALL PRIVILEGES ON bbs_rails.* TO 'bbs_migrate'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON bbs_rails.* TO 'bbs_app'@'%';

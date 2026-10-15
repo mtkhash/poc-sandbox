@@ -1,0 +1,27 @@
+<%# 規約で app/views/layouts/application.html.erb の中に埋め込まれる。出力のタグ（パーセントと等号）は既定でエスケープする（Blade の二重波かっこと同じ） %>
+<% content_for :title, "Rails掲示板" %>
+<h1>Rails掲示板</h1>
+<% if @post.errors.any? %>
+<ul>
+  <%# full_messages は先頭に英語の列名（Body など）を付けるので、message だけを出す %>
+  <% @post.errors.each do |e| %>
+  <li><%= e.message %></li>
+  <% end %>
+</ul>
+<% end %>
+<%# form_with は action・method・CSRF のトークン（authenticity_token）を足す。値は @post から再表示する %>
+<%= form_with model: @post do |f| %>
+  <p>名前 <%= f.text_field :name, maxlength: 30 %></p>
+  <p><%= f.text_area :body, rows: 4, cols: 60, maxlength: 500 %></p>
+  <p><%= f.submit "投稿する" %></p>
+<% end %>
+<hr>
+<% @posts.each do |p| %>
+<div id="post-<%= p.id %>">
+<%# created_at は ActiveSupport::TimeWithZone。保存はUTC、表示で日本時間にする %>
+<p><b><%= p.name %></b>　<%= p.created_at.in_time_zone("Asia/Tokyo").strftime("%Y-%m-%d %H:%M:%S") %>　No.<%= p.id %></p>
+<%# 行ごとにエスケープして <br> でつなぐ（nl2br(e()) に当たる） %>
+<p><%= safe_join(p.body.split("\n"), tag.br) %></p>
+</div>
+<hr>
+<% end %>
