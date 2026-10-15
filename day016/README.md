@@ -1014,6 +1014,50 @@ DBを止めて `bbs.php` を開き、`php.ini` の開発用・本番用で比べ
 
 DBとフレームワーク（PHPの標準関数）があることで、SQLインジェクションという新しい脅威が増えた一方、CSRF対策（セッション）と削除キーのハッシュ（`password_hash`）は、自分で仕組みを用意しなくてよくなった。
 
+## ステップ9: ファイルのアップロード（2026-10-15）
+
+掲示板本体には組み込まず、`public/step9/`（危ない版・安全版）と、書き込めるアップロード先（`public/uploads/`）で、仕組みと事故を確かめた。`public` は読み取り専用でマウントしているので、`uploads/` だけは書き込める別のマウントにした（`compose.yaml`）。最初は名前付きボリュームにしたが、リポジトリの `uploads/.htaccess` がコンテナから見えないので、`./public/uploads` をそのまま（`:ro` なしで）マウントする形にした。
+
+### Webシェル: 画像のふりをした `.php` でサーバーのコードが動く
+
+`step9/upload_vuln.php`（当時よくあった危ない版）は、**送られてきた `Content-Type`（`$_FILES['type']`）だけで画像かを判定し、元のファイル名のまま保存する**。この値はブラウザ（攻撃者）が決めるので、PHPのコードを書いた `cat.php` を `type=image/png` と偽って上げると通る。
+
+```
+$ curl -F 'image=@evil.php;filename=cat.php;type=image/png' .../upload_vuln.php
+保存した: /uploads/cat.php
+$ curl '.../uploads/cat.php?c=id'
+webshell active: uid=33(www-data) gid=33(www-data) ...
+$ curl '.../uploads/cat.php?c=cat /etc/passwd'
+webshell active: root:x:0:0:root:/root:/bin/bash ...
+```
+
+上げた `cat.php` を開くと、サーバーで任意のコマンドが動いた（`id`・`/etc/passwd` の中身）。**理由はステップ1の設定**: `docker-php.conf` の `<FilesMatch \.php$> SetHandler application/x-httpd-php` は、ドキュメントルートの下なら**どこの `.php` でも実行する**。アップロード先がその下にあり、`.php` を置けると、そのまま実行される。day15のXSS（投稿者のブラウザでスクリプトが動く）より深刻で、**サーバー自身でコードが動く**（day16のもう1つの代表的な事故）。
+
+### 守りを3枚重ねる（`step9/upload_safe.php`）
+
+| 守り | 内容 | 外すと |
+|---|---|---|
+| 1. 中身で判定する | `finfo` で先頭のバイト（マジックナンバー）を見て、画像の種類と拡張子を決める。`$_FILES['type']` もファイル名も使わない | `cat.php`（finfoでは `text/x-php`）が通る |
+| 2. ファイル名を付け直す | `bin2hex(random_bytes(8)) . '.png'`。元の名前（`cat.php`・`../` を含みうる）は捨てる | 元の名前・拡張子で保存され、`.php` や、`../` で別の場所に置かれる |
+| 3. 置き場所でPHPを動かさない | `uploads/.htaccess` で `.php` などへのアクセスを断つ | 1・2をすり抜けた `.php` が実行される |
+
+- 確かめた: 安全版に `cat.php`（`type=image/png` と偽装）を上げると「画像ではありません（中身は text/x-php）」で弾き、本物のPNGは中身で `image/png` と判定して、サーバーが付けた名前で保存し、`200 image/png` で画像として開けた
+- **3枚目は「先に上げてしまった後」の最後の守り**: 1・2を入れる前に上げた `cat.php` を、`.htaccess` を置いた後に開くと **403** になり、実行されなくなった
+- **`.htaccess` の書き方でつまずいた**: 最初に `php_admin_flag engine off`（PHPを止める一番強い指示）を書いたら、`.htaccess` では使えず（`php_admin_flag not allowed here`）**500**になった。`php_admin_*` はサーバーの設定にしか書けない。`<FilesMatch "\.(php[0-9]?|phtml|phar)$"> Require all denied` で、`.php`・`.phtml`・`.phar` へのアクセスそのものを断った
+- **`move_uploaded_file` を使う**: 普通の `rename` ではなく、これを使う。`move_uploaded_file` は、その一時ファイルが本当に今のリクエストでアップロードされたものかを確かめてから動かす（`is_uploaded_file` 相当）。`rename` だと、`tmp_name` にサーバーのパスを細工された時に、別のファイルを動かしうる
+- 本番では、置き場所をドキュメントルートの外にする（Webから直接開けない所に置き、画像を返す時はPHPを通す）方がより確実。今回は「ドキュメントルートの下に置いて、PHPを止める」形で確かめた
+
+### 大きい・多いファイルは、どの設定で止まるか
+
+| 送ったもの | 結果 |
+|---|---|
+| 3 MB（`upload_max_filesize = 2M` 超え） | `$_FILES['image']['error']` が **1**（`UPLOAD_ERR_INI_SIZE`）。リクエスト自体は届く |
+| ファイル21個（`max_file_uploads = 20` 超え） | 20個目まで（実測6個分しか `$_FILES` に入らず）、`Maximum number of allowable file uploads has been exceeded` の警告。`$_POST` も空になった |
+| 9 MB（`post_max_size = 8M` 超え） | `$_FILES` も `$_POST` も**空**（ステップ1の問2と同じ。本文全体が大きすぎると、PHPは分けるのをやめる） |
+
+- 大きさの制限は3段（1ファイル `upload_max_filesize` < 本文全体 `post_max_size`、個数 `max_file_uploads`）。どれを超えたかで、`error` の番号・警告・`$_FILES` が空、と出方が違う。アプリは `error` の番号を見て、利用者に理由を返す
+- Apacheにも `LimitRequestBody`（既定1 GB）があり、これを超えるとPHPに渡る前に413になる（ステップ1）
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |

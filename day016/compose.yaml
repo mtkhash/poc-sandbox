@@ -10,6 +10,9 @@ services:
       # ドキュメントルート（/var/www/html）。PHPはリクエストのたびにファイルを確かめて読むので、
       # 書き換えたらコンテナを作り直さなくても反映される（OPcacheを入れたら変わる。ステップ10）
       - ./public:/var/www/html:ro
+      # アップロード先（ステップ9）。書き込める（:ro を付けない）。public の下＝ドキュメントルートの下なので、
+      # uploads/.htaccess で PHP を止めないと、上げた .php が実行される（Webシェルの実験）
+      - ./public/uploads:/var/www/html/uploads
     ports:
       - "127.0.0.1:8081:80"
     environment:
