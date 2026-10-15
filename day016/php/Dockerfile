@@ -9,3 +9,5 @@ RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
 RUN docker-php-ext-install pdo_mysql mysqli
 # ステップ5: APCu（PHPの値を、子プロセスの間で共有するメモリに置く拡張）。リクエストをまたいで何が残るかを比べる
 RUN pecl install apcu && docker-php-ext-enable apcu
+# ステップ11: mod_rewrite（.htaccess の RewriteRule できれいなURLにする）
+RUN a2enmod rewrite

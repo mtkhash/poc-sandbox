@@ -25,6 +25,18 @@ services:
       db:
         condition: service_healthy
 
+  # ステップ11: phpMyAdmin（ブラウザからDBを見る定番の道具）。http://localhost:8082
+  phpmyadmin:
+    image: phpmyadmin:5
+    environment:
+      PMA_HOST: db
+    ports:
+      - "127.0.0.1:8082:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: [tools]   # 普段は起動しない。--profile tools の時だけ
+
   db:
     image: mysql:9.7
     environment:

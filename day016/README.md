@@ -1130,6 +1130,61 @@ day15のCGI（8080）を起動し直して並べ、`ab`（ApacheBench）で測�
 - 子1つの見かけのメモリ（RSS）は約20 MBだが、**自分だけが持っているのは約0.7 MB**で、残りは親と共有（ステップ5のコピーオンライト）。人数で割った `Pss` は約3 MB
 - 子の数の上限は `MaxRequestWorkers = 150`。同時150リクエストまでで、それを超えると待たされる（ステップ1）。**持続的なDBの接続を使うと、子150に対してMySQLの接続も150になり、`max_connections = 151` にすぐ届く**（ステップ5）。mod_php + preforkで同時接続を増やすには、子を増やす → メモリとDBの接続が要る、という形で頭打ちになる。これが、次のLEMP（nginx + PHP-FPM。処理のプロセスと接続を分けて持つ）につながる
 
+## ステップ11: レンタルサーバーの世界（2026-10-15）
+
+2000年代のLAMPが広まった仕組み（`.htaccess`・mod_rewrite・phpMyAdmin・バックアップ）を確かめた。
+
+### `.htaccess`: ディレクトリに置くだけで設定を上書きする
+
+- `.htaccess` は、Apacheの設定を、**そのディレクトリに置いたファイルで上書きする仕組み**。管理者でなくても、自分のフォルダに置くだけで動きを変えられる（ステップ9の `uploads/.htaccess`、ステップ1の `tenant/.htaccess` で見た）。レンタルサーバーで、借りた人が設定を変えられる入口
+- 効くかどうかは `AllowOverride` で決まる。`apache2.conf` は `<Directory /var/www/> AllowOverride None` だが、ステップ1で入った `docker-php.conf` が `AllowOverride All` で上書きしている（後の設定が勝つ）
+- **`AllowOverride All` は遅い**: `.htaccess` を効かせると、Apacheは**リクエストのたびに、目的のファイルに至るすべての親ディレクトリの `.htaccess` を探して読む**（ディスクにあるかを確かめる）。`hello.php` で比べると、`All` で3,380 req/s、`None`（`.htaccess` を一切読まない）で4,838 req/s。約1.4倍の差
+- 代わりに `None` にすると、rewrite も、ステップ9の `uploads/.htaccess` の守り（`.php` を断つ）も効かなくなる。速さと、借りた人の自由・安全のトレードオフ。本番で設定を自分で変えられるなら、`.htaccess` を使わず、サーバーの設定（`<Directory>`）に直接書く方が速い
+
+### mod_rewrite: きれいなURL
+
+`a2enmod rewrite` で有効にし、`public/.htaccess` に書いた。
+
+```apache
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f     # 実在するファイルは
+RewriteCond %{REQUEST_FILENAME} !-d     # 実在するディレクトリは、書き換えない
+RewriteRule ^posts/([0-9]+)$ bbs.php?before=$1 [L,QSA]
+```
+
+- `/posts/50000` を開くと、内部で `bbs.php?before=50000` になった（URLは `/posts/50000` のまま、`No.50000`・`No.49999`… が返る）。`index.php` を見せずにきれいなURLにする、当時のブログ（WordPressのパーマリンク）の定番
+- **`RewriteCond` で実在のファイルを除く**のが肝。これがないと、`static.html` や画像のリクエストまで `bbs.php` に飛ぶ。`!-f`（ファイルがない）`!-d`（ディレクトリがない）時だけ書き換える。確かめると、`/static.html` はそのまま200で返った
+- mod_rewrite は Dockerfile に `a2enmod rewrite` を足して残した（実験では手で有効にしただけ）
+
+### phpMyAdmin
+
+`compose.yaml` に `phpmyadmin:5` を足した（`--profile tools` の時だけ起動、`http://localhost:8082`、`root`/`root-pass`）。ブラウザからテーブル・行・SQLを見られる、レンタルサーバーの定番の道具。コマンドの `mysql` でやってきたことを画面でやる。記録として compose に残し、コンテナは止めた。
+
+### バックアップ（`mysqldump`）と、時点を指定した復旧（PITR）
+
+`mysqldump` のバックアップだけでは、「バックアップの後、事故の前」の変更が戻せない。バイナリログ（すべての変更の記録）と組み合わせて、事故の**直前**まで戻す（PITR = Point-In-Time Recovery）。バイナリログは既定で有効（`log_bin=1`、`ROW` 形式）。
+
+筋書き: バックアップ（10万件）→ 大事な投稿を1件足す（10万8件）→ **`WHERE` を忘れた `DELETE FROM posts` で全部消す（0件）**。
+
+```bash
+# 1. バックアップ（--source-data=2 で、この時点のバイナリログの位置も記録）
+mysqldump -uroot -p --source-data=2 --databases bbs > backup.sql   # 14 MB、位置 binlog.000007:198
+
+# 2. 事故の後、バックアップを戻す（この時点 = 10万件。大事な投稿も事故も含まない）
+grep -v GTID_PURGED backup.sql | mysql -uroot -p          # 同じサーバーに戻すので GTID_PURGED の行は外す
+
+# 3. バイナリログを、バックアップの位置から「事故の直前」まで再生する
+mysqlbinlog --skip-gtids --start-position=198 --stop-position=558 binlog.000007 | mysql -uroot -p bbs
+```
+
+- **結果: 10万8件に復旧**。バックアップ後の大事な投稿（No.131301）も戻り、事故の全件削除は含まれていない
+- **止める位置の見つけ方**: バイナリログのイベントを位置つきで見ると、大事な投稿は `Write_rows`（425）→ `Xid`（コミット。558で終わる）、その後に事故の `DELETE` が `Query`（BEGIN、638）→ `Delete_rows`（778〜）と続いていた。コミットの終わり（558）で止めれば、投稿は入り、削除は入らない。`ROW` 形式なので、`DELETE FROM posts` は、消した10万行が1行ずつ `Delete_rows` に記録されていた（バイナリログが12 MB）
+- **つまずき**:
+  - 同じサーバーに戻すと、バックアップの `SET @@GLOBAL.GTID_PURGED` が既存のGTIDと衝突して `GTID_PURGED cannot be changed` で失敗した。その行を外して戻した（本来は、新しいサーバーに戻すのが筋）。再生も `--skip-gtids` で、GTIDの重複チェックを外した
+  - `mysqlbinlog` は、`mysql:9.7` イメージの `PATH` になく（`command not found`）、`/usr/libexec/mysqlsh/mysqlbinlog` にあった
+  - バイナリログの時刻はサーバーのタイムゾーン（UTC）で、`--stop-datetime` に手元（JST）の時刻を渡すと9時間ずれる。位置（`--stop-position`）で止める方が確実だった
+- バックアップだけでは、最後のバックアップ以降の変更が丸ごと失われる。PITRは、バックアップ（土台）＋ バイナリログ（そこからの変更）で、任意の時点に戻せる。day11のバッチの「冪等・やり直し」とは別の、「消してしまったものを戻す」側の備え
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |
