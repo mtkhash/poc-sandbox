@@ -183,6 +183,33 @@ nginxのworkerとPHP-FPMの子は別々のコンテナの別々のプロセス�
 
   Unixソケットの方が約2割速い。TCPはループバック（同じマシンの中）でも、カーネルのネットワーク処理（TCPの手続き・ポートの管理など）を通る。Unixソケットはカーネル内のやりとりだけで、その分が要らない。ただし差が効くのはPHPがほぼ何もしない時だけで、DBにつなぐ`bbs.php`では、DBの往復に埋もれてほぼ見えないはず（ステップ8で確かめる）。TCPには「別のマシンのPHP-FPMにも渡せる」利点があり、これがステップ8のロードバランスにつながる
 
+## ステップ4: `.htaccess` からの書き直し
+
+day16で`uploads/.htaccess`に書いた守りや`mod_rewrite`を、nginxの設定（`nginx/default.conf`）に移した。`.htaccess`はコピーしてあるが、**nginxは読まない**。
+
+### 分かったこと
+
+- **守りは黙って外れる**: day16の`uploads/.htaccess`（`.php`を`Require all denied`）はファイルごとコピーされているのに、nginxに替えた時点で`/uploads/shell.php`が実行され、`id`が返った（Webシェル復活）。Apacheからnginxに替える時、`.htaccess`に書いた設定は1つも引き継がれない
+- **`location`の優先順位の落とし穴**: 素直に`location /uploads/ { deny all; }`と書くと、**逆のことが起きた**:
+
+  | | `/uploads/shell.php`（止めたい） | `/uploads/cat.jpg`（画像。返したい） |
+  |---|---|---|
+  | `location /uploads/`（素のprefix） | **通ってしまう**（実行された） | 403（止まる） |
+  | `location ~ ^/uploads/.*\.php$`（正規表現を前に） | 403 | 200 |
+
+  nginxは、正規表現の`location`（`~`）を、素のprefixの`location`より優先する。だから`\.php$`の規則が勝ち、`/uploads/`のdenyは`.php`に効かない。守りたい`.php`は通り、止める必要のない画像だけ止まる、という一番まずい形になる。正しくは、`.php`を止める正規表現を、一般の`\.php$`より**前に**書く（正規表現どうしは書いた順で、最初に当たったものが勝つ）
+- **`try_files $uri =404`で、存在しないパスを渡さない**: `.php`のlocationに`try_files $uri =404`を足すと、実在するファイルの時だけPHP-FPMに渡し、なければnginxが404を返す。これで`/uploads/cat.jpg/x.php`（存在しない）は**403**（uploadsの規則）/404になり、PHP-FPMに届かない。ステップ3で見た`cgi.fix_pathinfo`の事故の、nginx側からの止め方
+- **古典的なpathinfo攻撃の成立条件**（ステップ3の続き。当時の設定を再現して確かめた）:
+
+  | 設定 | `/uploads/cat.jpg/x.php` |
+  |---|---|
+  | 今の既定（`cgi.fix_pathinfo=0`・`limit_extensions=.php .phar`） | `Access denied`（PHP-FPMが拒否）/ `try_files`で404 |
+  | 当時（`cgi.fix_pathinfo=1`・`limit_extensions`空） | **`cat.jpg`が実行された**（`id`が返った） |
+
+  PHP自身の既定が2つとも安全側に変わり、さらにnginxの`try_files`で止める。1枚ではなく重ねる（day16ステップ9の「守りを3枚」と同じ考え方）
+- **きれいなURL**: day16の`mod_rewrite`の定番（`RewriteCond %{REQUEST_FILENAME} !-f`＝実在するファイルは書き換えない）は、nginxでは`try_files $uri $uri/ /index.php?$args`に当たる。`/posts/3`（実在しない）は`index.php`が受け、`$_SERVER['REQUEST_URI']`に`/posts/3`が入った。実在する`bbs.php`はそのまま実行される
+- **設定の反映は`reload`が要る**: `.htaccess`はリクエストのたびに読み直されていた（day16。ステップ1の3つの層でいう「リクエストごと」）。nginxの設定は起動時に1度読むだけで、変えたら`nginx -s reload`（または`nginx -t`で確認してから）が要る。ステップ11の「止めずに入れ替える」につながる
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |
