@@ -4,7 +4,7 @@ Webスタックの変遷の3つ目（2000年代後半〜）。day16のLAMPと同
 
 ## ステータス
 
-進行中（2026-10-15〜）。じっくり進めるので、2日以上に分けてもよい
+完了（2026-10-15）
 
 ## 位置づけ
 
@@ -413,18 +413,61 @@ day16ステップ12と同じsystemd入りUbuntu（26.04）に、`apt`で`nginx p
 - **接続先の環境変数は、プールに書く**: Composeでは`environment:`で渡したDBの接続先を、1台構成では`pool.d/www.conf`に`env[DB_HOST]=localhost`…と書いた（`clear_env=no`。ステップ1で見た`clear_env`がここで効く）。DBは同じ1台なので`localhost`、MariaDBユーザーも`'bbs_app'@'localhost'`
 - **イメージは545 MB**（day16のLAMP 1台は558 MB、Composeはweb 535＋db 954 MB）。`apt upgrade`でnginx・MariaDB・PHPがまとめて上がるのはLAMPと同じ。1台に全部（レンタルサーバー/VPSの形）か、層ごとにコンテナ（day5〜6）か、の違いもday16と同じ
 
-## 確かめたいこと（着手前に書いたもの）
+## ステップ14: まとめ
+
+### day15（CGI）→ day16（LAMP）→ day17（LEMP）で変わったこと
+
+| | day15 CGI | day16 LAMP（Apache+mod_php） | day17 LEMP（nginx+PHP-FPM） |
+|---|---|---|---|
+| PHPの居場所 | リクエストごとに起動 | Webサーバー（Apache）の中 | **独立したプロセス（FPM）** |
+| Webサーバーとアプリ | 一体 | 一体（mod_php） | **分離**（nginxはFastCGIで渡すだけ） |
+| 同時処理の単位 | プロセス（毎回起動） | 子プロセス（1接続1子・prefork） | **接続はnginxのイベントループ／実行はFPMの子** |
+| 掲示板の速さ | 29.9 ms | 4.7〜5.1 ms | 4.6〜5.4 ms（mod_phpとほぼ同じ） |
+| `.htaccess` | （Apache） | 効く | **効かない**（nginx設定に書き直す） |
+
+### LEMPで楽になったもの・新しい落とし穴
+
+| | 楽になった | 新しい落とし穴 |
+|---|---|---|
+| 同時接続・遅い客 | nginxのイベントループで安くさばく（遅い接続はFPMに届かない） | — |
+| 静的ファイル | PHPの枠を使わずnginxが返す | — |
+| スケール | FPMを別マシンにでき、ロードバランスできる | **セッション・アップロードが2台で共有できない**→外（Redis/オブジェクトストレージ）に出す |
+| 設定 | 役割が分かれて見通しがよい | **`.htaccess`の守りが黙って外れる**（Webシェル・pathinfo）。`location`の優先順位 |
+| 速さ | キャッシュ（`fastcgi_cache`）で桁違い | **Set-Cookieページを誤ってキャッシュすると、セッションが他人に配られる** |
+| 詰まり | 状態ページ・slowlogで見える | 502（つなげない）と504（遅い）の読み分けが要る |
+| 入れ替え | graceful reloadで無停止 | **OPcache `validate_timestamps=0`で古いコードが残る**（reset/reloadが要る） |
+
+### per-requestの速さはWebサーバーで決まらない
+
+nginx+FPM・Apache(event)+FPM・Apache+mod_phpの3つで、掲示板はほぼ同じ（約5 ms）だった。速さを決めるのは**PHPの実行とDBの往復**で、Webサーバーの選択ではない。CGIだけが29.9 msと遅いのは、リクエストごとのプロセス起動（FastCGIの常駐で消えた分）。
+
+### 今もApacheが残り、nginxが増えた理由
+
+- **Apacheが残る**: `.htaccess`でディレクトリごとに設定でき、レンタルサーバーで客に権限を渡しやすい。WordPressなど`.htaccess`前提の資産が膨大。mod_phpで十分な小〜中規模が多い
+- **nginxが増えた**: 2000年代後半、常時接続・モバイルで「開いているだけ・遅い」接続が増え、1接続1プロセスのpreforkが頭打ちに。nginxのイベントループが「同時接続は多いが1本は軽い」世界に合った。静的配信・リバースプロキシ・ロードバランサとしても使える（day3・day6で前段に置いたのと同じ役目）
+
+### 次の時代へ
+
+LEMPは「PHPをWebサーバーから切り離し、別プロセス（FPM）にした」段。この「アプリを独立した常駐プロセスにし、Webサーバーは前段に置く」形は、次のMVCフレームワーク（Rails・Django・Laravel）や、day14のGo・MEAN/MERNのNode.jsでも同じ（アプリが常駐し、nginxが前に立つ）。day17で切り分けた「nginx＝前段の振り分け／FPM＝アプリの実行」の分業が、以降のスタックの共通の土台になる。
+
+## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
 |---|---|
-| nginx + PHP-FPMは、Apache + mod_phpと比べて、1リクエストの速さは変わるのか。それとも同時接続が多い時にだけ差が出るのか | |
-| 速くなったとしたら、それはnginxのおかげか、PHPを別プロセスにしたおかげか（Apache + PHP-FPMとの比較） | |
-| 何もしない接続・遅いクライアントが多い時、preforkとnginxで、子の数・メモリ・ほかの人の待ち時間はどう違うか | |
-| FastCGIは、day15のCGIと何が同じで、何が違うのか | |
-| `.htaccess` がなくなると、day16の守りはどこで黙って外れるか。nginxの設定でどう書き直すか | |
-| PHP-FPMの子が全部埋まった時、利用者には何が見え、運用者はどこで気づけるか（502・504・状態ページ・slowlog） | |
-| プールを分けると、1台に同居するアプリをどこまで分けられるか | |
-| PHPを2台にすると、何が壊れるか（セッション・アップロードしたファイル）。どう直すのが筋がよいか | |
-| nginxのキャッシュはどれだけ速くなり、何をキャッシュすると漏れるか | |
-| リクエストを流したまま設定やコードを入れ替えると、失敗するリクエストは出るか。OPcacheを速くする設定で、何が起きるか | |
-| WordPressのような `.htaccess` 前提のアプリを、nginxに載せる時に何が要るか | |
+| nginx + PHP-FPMは、Apache + mod_phpと比べて、1リクエストの速さは変わるのか。それとも同時接続が多い時にだけ差が出るのか | per-requestはほぼ同じ（掲示板で約5 ms）。差は同時接続・遅いクライアントで出る（ステップ5・10） |
+| 速くなったとしたら、それはnginxのおかげか、PHPを別プロセスにしたおかげか（Apache + PHP-FPMとの比較） | どちらでもない。Apache(event)+FPMも同じで、per-requestはPHP実行＋DB往復で決まる（ステップ10） |
+| 何もしない接続・遅いクライアントが多い時、preforkとnginxで、子の数・メモリ・ほかの人の待ち時間はどう違うか | Apacheは子が埋まり通常リクエストが10秒タイムアウト。nginxはworker8・FPMの子2のまま数ms（遅い接続はFPMに届かない。ステップ5） |
+| FastCGIは、day15のCGIと何が同じで、何が違うのか | 同じ＝環境変数と本文を渡し出力を受け取る形。違う＝プロセスを常駐させ、ソケット越しに何度も頼める（ステップ3） |
+| `.htaccess` がなくなると、day16の守りはどこで黙って外れるか。nginxの設定でどう書き直すか | uploadsのPHP実行停止が外れてWebシェル復活。`location`の正規表現の順＋`try_files $uri =404`で書き直す（ステップ4） |
+| PHP-FPMの子が全部埋まった時、利用者には何が見え、運用者はどこで気づけるか（502・504・状態ページ・slowlog） | 遅いと504・つなげないと502。運用者は状態ページ（listen queue・max children reached）とslowlogで気づく（ステップ6） |
+| プールを分けると、1台に同居するアプリをどこまで分けられるか | 処理枠・ユーザー・open_basedir・1リクエストのメモリ上限は分離。CPU・ホストのRAM総量は分けられず、コンテナ(cgroups)の仕事（ステップ7） |
+| PHPを2台にすると、何が壊れるか（セッション・アップロードしたファイル）。どう直すのが筋がよいか | セッションが台ごとで毎回403。ip_hashか、Redisへ外出し（本筋）。アップロードも共有ストレージへ（ステップ8） |
+| nginxのキャッシュはどれだけ速くなり、何をキャッシュすると漏れるか | 重い一覧で約65倍。Set-Cookieページを誤ってキャッシュすると他人にセッションID・CSRFが配られる。Cookie持ち/POSTはbypass（ステップ9） |
+| リクエストを流したまま設定やコードを入れ替えると、失敗するリクエストは出るか。OPcacheを速くする設定で、何が起きるか | reloadは無停止（処理中は旧worker・新規は新設定）。`validate_timestamps=0`だと古いコードが残り、reset/reloadが要る（ステップ11） |
+| WordPressのような `.htaccess` 前提のアプリを、nginxに載せる時に何が要るか | パーマリンクが404→`try_files $uri $uri/ /index.php?$args`の1行。総当たりは`limit_req`で絞る（ステップ12） |
+
+## 後片付け
+
+- 手元のCompose（`day17`）は`docker compose stop`で止めた（データのボリュームは残す。消すなら`docker compose down -v`）。day16も止めた
+- 実験で使った別構成（ロードバランス2台・Redis・キャッシュ・Apache+FPM・1台積み上げ・WordPress）は、確認後すべて撤去した（コンテナ・ボリューム・WP用DB/ユーザー）
+- 記録として残したもの: `public/`の実験ページ（`info.php`・`env.php`・`envcheck.php`・`host.php`・`hello.php`・`list_slow.php`・`whoami.php`・`static.html`・`appB/`）、`nginx/default.conf`（ステップ4の守り入り）、`linux/Dockerfile`（ステップ13）、`wordpress/`（ステップ12のnginx設定とcompose）
