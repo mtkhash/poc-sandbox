@@ -79,6 +79,40 @@ docker compose exec php php artisan db:seed --class=PostSeeder
 - **自分で書いた量と、裏で動く量**: 一覧のために書いたのは5ファイル・80行（ルート7・コントローラ18・モデル11・Blade 18・マイグレーション26）。1回の表示で読み込まれるPHPファイルは **約550個**、ピークのメモリ 1.1MB、`LARAVEL_START` から表示まで初回 122ms・2回目以降 **8ms 前後**（OPcache が効いている）
 - **Cookieなしのリクエストは毎回セッションを作る**: Cookie を返さない curl で6回開くと sessions テーブルに6行（day16/17 の `session_start()` のファイルと同じ）。応答には `laravel-session` と `XSRF-TOKEN` の Cookie が付く
 
+## コードリーディング: GET / の1リクエストの通り道
+
+`vendor/laravel/framework/src/Illuminate/` の下を、コントローラで取ったスタックトレース（コントローラまで **40段以上**）を1本の線にして読んだ。順番はコードではなく**クラス名の配列**（`Foundation/Configuration/Middleware.php` の 451〜463行・485〜491行）に書いてあり、`Pipeline::then()` が `array_reduce(array_reverse(...))` で関数の入れ子（玉ねぎ）に組む。各ミドルウェアは `$next($request)` より前が行き・後が帰り。
+
+```
+public/index.php → Application::handleRequest → Http\Kernel::handle
+  ├ bootstrap(): .env → config → 例外 → ファサード → プロバイダ登録 → 起動（毎リクエスト）
+  ├ グローバル: TrustProxies → HandleCors → メンテ → ValidatePostSize → TrimStrings → ConvertEmptyStringsToNull
+  └ Router::dispatch → RouteCollection::match（上から順、最初に当たったもの）
+      └ web: EncryptCookies → StartSession → ShareErrors → PreventRequestForgery → SubstituteBindings
+          └ PostController::index → Eloquent → Blade → 帰りでセッション保存・Cookie
+```
+
+**1リクエストの段階ごと**（`index.php` に一時的に計測を入れた。2回目・別のPID）: autoload 57ファイル 0.5ms → bootstrap/app.php 96・1.0ms → bootstrappers 後 **383**・4.7ms → ルート決定 412・5.0ms → 送信後 572・10.5ms。`hasBeenBootstrapped()` で飛ばす作りだが、PHP-FPM は毎回状態を捨てるので**毎回組み立て直す**（.NET Framework の `Application_Start`・FastAPI の lifespan・Go の `main` は起動時に1回）。
+
+| 書いていないのに起きること | コードの場所 | 実測・day17 との対応 |
+|---|---|---|
+| 前後の空白を取る | `TrimStrings` → `Str::trim`（`Support/Str.php:1717`） | `/u` の `\s` で全角も取る（day17 の `strip()` と同じ） |
+| 空の入力が `null` になる | `ConvertEmptyStringsToNull` | day17 の `$name === ''` は当たらなくなる |
+| セッション（PHP の `session_start()` は使わない） | `StartSession.php:109-131`・`Session/Store.php` | 値は JSON で DB に。Cookie は `EncryptCookies` で暗号化（342文字。DB の ID は40文字）。期限切れの掃除は 2/100 のくじ |
+| CSRF のトークン | `Store.php:102`（なければ作る）・`PreventRequestForgery.php:168`（`hash_equals`） | day17 と同じ比べ方。不一致は **419** |
+| CSRF をヘッダーで通す（Laravel 13） | `PreventRequestForgery.php:143` `hasValidOrigin` | トークンなしでも `Sec-Fetch-Site: same-origin` なら 200、`cross-site`・`same-site` は 419 |
+| web ミドルウェアが付く | `ApplicationBuilder.php:261` `Route::middleware('web')->group($web)` | ファイル名ではなく `bootstrap/app.php` の `web:` で決まる |
+| 同じ URI のルートを2回書く | `RouteCollection.php:73-81`（メソッド＋URI が配列のキー） | **後の方が黙って勝つ**（Go の ServeMux は panic） |
+| `/p/{id}` の後に `/p/new` | `AbstractRouteCollection.php:83-92`（foreach で最初の一致） | `/p/new` は `{id}=new` に吸われる（day17 の nginx の正規表現 location と同じ） |
+| テーブル名 | `Eloquent/Model.php:2347` `Str::snake(Str::pluralStudly(クラス名))` | `Post` → `posts` |
+| `Post::orderByDesc()` が動く | `Model::__callStatic` → `__call` → `Eloquent\Builder::__call` → `Query\Builder` | Model にも Eloquent\Builder にもないメソッドを、マジックメソッドで2段転送 |
+| DB への接続は使う時 | `Connection.php:1311-1313`（`$pdo` が Closure なら呼ぶ） | クエリの前は Closure、`get()` の後に `Pdo\Mysql`。`EMULATE_PREPARES=false`（day17 の `db.php` と同じ） |
+| `select *` | `Query\Builder` の既定の列 | 一覧でも `delete_key_hash` まで読む（day17 は列を指定していた） |
+| 列がプロパティになる | `HasAttributes::getAttribute`（485行） | `property_exists($p,'name')` は false。**ない列 `$p->no_such_col` は黙って null** |
+| created_at を入れる・日時にする | `HasTimestamps::updateTimestamps`（87行）・`getDates`（`HasAttributes.php:1673`） | INSERT に `updated_at, created_at` が足される。読むと `Carbon` |
+| `view('posts.index')` のファイル | `FileViewFinder.php:147` `.` → `/` に変え、`blade.php`・`php`・`css`・`html` の順に探す | |
+| Blade の変換とキャッシュ | `Compiler.php:105-126`（元のファイルの更新日時 ≥ 変換後なら作り直す）・`BladeCompiler.php:44` `e(%s)` | 変換後は `storage/framework/views/<xxh128>.php`。2回目は作り直さず、`touch` すると作り直す。`extract($data)` して `require`（`Filesystem.php:114`） |
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |
