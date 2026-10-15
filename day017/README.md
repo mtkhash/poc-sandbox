@@ -228,6 +228,46 @@ day16で`uploads/.htaccess`に書いた守りや`mod_rewrite`を、nginxの設�
 - **本文のバッファリング**: nginxは、リクエストの本文を全部受け取ってからPHP-FPMに渡す（`fastcgi_buffering`、`client_body_buffer_size`）。だから、本文をだらだら送ってくる客がいても、PHP-FPMの子はその間ずっと待たされず、本文が揃った一瞬だけ働く。Apache + mod_phpは、受け取っている間ずっとPHP入りの子が付きっきりになる。「遅いクライアントを、Webサーバーの安い層で吸収し、高い層（PHPの実行）に伝えない」のがLEMPの要点
 - **なぜLEMPが広まったか**: 2000年代後半、常時接続やモバイルで「開いているだけ・遅い」接続が増えた。Apache preforkは1接続1プロセスでこれに弱く、nginxのイベントループが「同時接続は多いが、1本あたりは軽い」世界に合った。day3・day6で前段に置いたnginxも同じ役目（静的配信と、遅い接続の吸収）
 
+## ステップ6: 詰まった時（502・504とslowlog）
+
+子2つ（`pm = static`）・`fastcgi_read_timeout 3s`・`fastcgi_connect_timeout 2s`・`slowlog`（`request_slowlog_timeout 2s`）・状態ページ（`pm.status_path`）にして確かめた。
+
+### 502と504はどう違うか
+
+| 状況 | nginxから見ると | 返るもの | ログ |
+|---|---|---|---|
+| PHPの返事が遅い（`sleep10.php`、読み取り3秒超） | **つないだが、返事が来ない** | **504** Gateway Timeout（3秒で） | `upstream timed out ... while reading response header` |
+| 待ち受けポートに誰もいない（閉じたポートへ） | **そもそもつなげない**（接続拒否） | **502** Bad Gateway（即） | `connect() failed (111: Connection refused)` |
+| 相手のホストごと落ちている（コンテナ停止） | つなごうとして返事なし | **504**（`fastcgi_connect_timeout`で。拒否が返らないため） | `connect() failed (110: timed out)` |
+
+- **502＝つなげない、504＝つないだが遅い**、が基本。ただし「ホストごと落ちている」時は、接続拒否（即502）ではなく**無応答の接続タイムアウト（504）**になる。502を見たら「相手は生きているが門が閉じている（FPMだけ落ちた・ポート違い）」、504を見たら「相手が重い、または居ない」と当たりをつける
+- 利用者には、どちらも「エラーページ」にしか見えない。**切り分けはログでしかできない**。nginxのエラーログに出る`connect() failed`か`upstream timed out`かが、最初の手がかり
+
+### 子が足りない時（状態ページ）
+
+子2つを`sleep`で埋め、その最中に`pm.status_path`を見た:
+
+```
+active processes:     2      ← 2つとも働いている
+listen queue:         1      ← 空く子を待っている数（OSのソケットの待ち行列）
+max listen queue:     3      ← これまでの待ち行列の最大
+max children reached: N      ← 「子が上限に達して増やせなかった」回数（pm=dynamicで増える）
+```
+
+- 子が全部埋まると、次のリクエストは**listen queue**（OSが預かる待ち行列、既定`listen.backlog`大きめ）に並ぶ。空く前に`fastcgi_read_timeout`を超えれば504。つまり「504が出る」「`listen queue`が伸びる」「`max children reached`が増える」はワンセットで、**子の数が足りないサイン**。対処は`pm.max_children`を増やす（ただしメモリと相談。ステップ8）
+- 状態ページは監視の要（day10のPrometheusのexporterが読むのもこれ）
+
+### slowlog（遅いリクエストの中身）
+
+`request_slowlog_timeout 2s`で、2秒を超えたリクエストが記録された:
+
+```
+WARNING: [pool www] child 8, script '/var/www/html/sleep10.php' (request: "GET /sleep10.php") executing too slow (2.4 sec), logging
+```
+
+- **「どのスクリプトが、何秒で、まだ終わっていないか」**が、PHPのコードを変えずに分かる。設定を本格的にすると、止まっている関数のバックトレース（どの行で待っているか）まで出せる。「このページだけ時々遅い」を、当て推量でなく実物で追える。day16のMySQLのスロークエリログ（遅いSQL）の、PHP版にあたる
+- `request_terminate_timeout`を併せて設定すると、長すぎるリクエストを強制終了できる（暴走した1本が子を占め続けるのを防ぐ）
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |
