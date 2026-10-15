@@ -63,8 +63,6 @@ docker compose exec php php artisan db:seed --class=PostSeeder
   | `file`（day16/17 の PHP 既定と同じ） | **200** | 500 | 1→2→3（`storage/framework/sessions/` にファイル） |
   | `cookie` | — | — | 1→2→3（暗号化してブラウザ側に持つ） |
   | `array`（メモリ） | **200** | 500 | **1→1→1**（リクエストの終わりで消える） |
-
-  メモリに置けないのは、PHP-FPM がリクエストごとに変数を捨てる（day16/17 の per-request）から。既定が DB なのは、Redis などを別に立てずに、複数のプロセス・サーバーで共有できる置き場所だから（MySQL のエンジンを選べたのと同じく、`SESSION_DRIVER` で選ぶ）
 - **migrate で 10 テーブル**: posts のほかに users・sessions・cache・jobs など、既定の機能の分が一緒にできる
 - **できたテーブルは Laravel の既定**（day17 の手書きの SQL との違い）:
 
