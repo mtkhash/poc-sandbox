@@ -113,6 +113,30 @@ public/index.php → Application::handleRequest → Http\Kernel::handle
 | `view('posts.index')` のファイル | `FileViewFinder.php:147` `.` → `/` に変え、`blade.php`・`php`・`css`・`html` の順に探す | |
 | Blade の変換とキャッシュ | `Compiler.php:105-126`（元のファイルの更新日時 ≥ 変換後なら作り直す）・`BladeCompiler.php:44` `e(%s)` | 変換後は `storage/framework/views/<xxh128>.php`。2回目は作り直さず、`touch` すると作り直す。`extract($data)` して `require`（`Filesystem.php:114`） |
 
+## ステップ2: Laravel（投稿・削除・CSRF・ページング）
+
+day17 の bbs.php 1つ（GET/POST と `action=delete` を if で分岐）を、`GET /`・`POST /posts`・`DELETE /posts` の3ルートに分けた（[routes/web.php](laravel/routes/web.php)・[PostController.php](laravel/app/Http/Controllers/PostController.php)・[index.blade.php](laravel/resources/views/posts/index.blade.php)）。フォームは `@csrf`（`_token`）と `@method('DELETE')`（`_method`）を足すだけ。コメントと空行を除くと、day17 の bbs.php + db.php **153行 → 約128行**（5ファイル）。
+
+| day17 で書いていたもの | Laravel で | 実測 |
+|---|---|---|
+| `strip()`・空なら名無しさん | `TrimStrings` + `ConvertEmptyStringsToNull` → `$v['name'] ?? '名無しさん'` | 全角の空白だけの本文は「本文を入れてください」 |
+| `mb_strlen` の上限・必須 | `validate(['body' => ['required','string','max:500']])` | 500文字（全角）は通り、501文字は弾く |
+| `form_string()`（配列なら空） | `string` ルール | 弾くが、**再表示の `{{ old('name') }}` が配列を受けて TypeError → 500**。ビューで `is_string` を確かめた |
+| `mb_check_encoding` → 400 | **ない**。そのままだと MySQL の `1366 Incorrect string value` で 500 | `mb_check_encoding($request->all(), 'UTF-8')` を足して 400 |
+| `CONTENT_LENGTH > 10KB` → 413 | `ValidatePostSize` は `post_max_size`（8M）だけ | `abort_if(... > 10_000, 413)` を足した |
+| CSRF の照合 → 403 | `@csrf` と `PreventRequestForgery` | トークンなしは **419** |
+| `password_hash` / `password_verify` | `Hash::make` / `Hash::check` | どちらも `$2y$12$`（bcrypt・コスト12）。空のハッシュには両方 false（`BcryptHasher.php:84`） |
+| エラー画面（400/403） | `validate()` が**前のページへ 302**、エラーと入力をセッションに入れ、次の表示で `$errors`・`old()` | 状態コードが 4xx でなくなる。メッセージを書かない規則は英語の既定文（`The name field must be a string.`） |
+| PRG は 303 | `to_route(..., status: 303)` | 既定の `redirect()` は 302 |
+| `?before=ID` のキーセット | `cursorPaginate(20)` | SQL は同じ `where (id < ?) order by id desc limit 21`（1件多く読む） |
+
+### 分かったこと
+
+- **カーソルは署名なしの base64 JSON**（`?cursor=` → `{"id":33,"_pointsToNextItems":true}`）。書き換えても値はバインドされるので SQL インジェクションにはならない（`"1) or (1=1"` は0件）。JSON でなければ無視して最新が出るが、**`id` のない JSON だと `UnexpectedValueException`（`Pagination/Cursor.php:48`）で 500**。`cursorPaginate` に `null` を渡すとリクエストから読み直す（`BuildsQueries.php:481-484`）ので、おかしな値はリクエストから消して最新を出すようにした
+- **ROLLBACK しても AUTO_INCREMENT は戻らない**: コードリーディングの tinker で INSERT → ROLLBACK した分で id 4 が欠番になり、次の投稿は 5 から
+- **`select *` をやめた**: 一覧は `select(['id','name','body','created_at'])`。削除キーのハッシュを一覧の表示で読まない
+- **一括代入（`Post::create([...])`）は `$fillable` に書いた列だけ**。`$fillable` がないと `MassAssignmentException`（`Add [name] to fillable property`）。書いてあると、外の列（`id=999`・`created_at=2000-01-01` を混ぜた）は**黙って捨てる**（id は 54・日時は今）。day17 は「SQL に書いた列だけ入る」ので、この仕組み自体が要らなかった
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |
