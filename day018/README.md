@@ -52,8 +52,6 @@ docker compose exec php php artisan db:seed --class=PostSeeder
 
 `bbs_app` のまま migrate すると `CREATE command denied ... for table 'migrations'` で止まる。
 
-### 分かったこと
-
 - **DBを使わないページでも、マイグレーション前は 500**: 新規作成のままの welcome ページを開くと `Table 'bbs.sessions' doesn't exist`。既定の `SESSION_DRIVER=database` で、全ページのミドルウェアがセッションを読むため。`/up`（ヘルスチェック）はセッションを通らず 200。`APP_DEBUG=true` のエラー画面は **970KB**（SQL・ホスト名・ファイルパス入り）
 - **DBは必須ではない（接続は使う時まで張らない）**。既定が DB なのは `config/session.php` の `env('SESSION_DRIVER', 'database')`（cache・queue も `database`、DB本体は `sqlite`）。DB_HOST を存在しない名前にして、DBを使わないページ（一時的に足したルート）を開いた:
 
@@ -127,8 +125,6 @@ day17 の bbs.php 1つ（GET/POST と `action=delete` を if で分岐）を、`
 | エラー画面（400/403） | `validate()` が**前のページへ 302**、エラーと入力をセッションに入れ、次の表示で `$errors`・`old()` | 状態コードが 4xx でなくなる。メッセージを書かない規則は英語の既定文（`The name field must be a string.`） |
 | PRG は 303 | `to_route(..., status: 303)` | 既定の `redirect()` は 302 |
 | `?before=ID` のキーセット | `cursorPaginate(20)` | SQL は同じ `where (id < ?) order by id desc limit 21`（1件多く読む） |
-
-### 分かったこと
 
 - **カーソルは署名なしの base64 JSON**（`?cursor=` → `{"id":33,"_pointsToNextItems":true}`）。書き換えても値はバインドされるので SQL インジェクションにはならない（`"1) or (1=1"` は0件）。JSON でなければ無視して最新が出るが、**`id` のない JSON だと `UnexpectedValueException`（`Pagination/Cursor.php:48`）で 500**。`cursorPaginate` に `null` を渡すとリクエストから読み直す（`BuildsQueries.php:481-484`）ので、おかしな値はリクエストから消して最新を出すようにした
 - **ROLLBACK しても AUTO_INCREMENT は戻らない**: コードリーディングの tinker で INSERT → ROLLBACK した分で id 4 が欠番になり、次の投稿は 5 から
