@@ -391,6 +391,28 @@ WordPress（`wordpress:php8.4-fpm`＝WPコア＋PHP-FPM）を、このLEMPのngi
 - **`try_files`で直る**: nginxに`location / { try_files $uri $uri/ /index.php?$args; }`を書くと、`/hello-world/`が200になり、記事名のページが出た。`.htaccess`の「実在するファイル/ディレクトリ以外はindex.phpへ」を、そのまま書き直したもの（ステップ4のきれいなURLと同じ）。**WordPressのnginx対応＝この1行**が要点。`.htaccess`頼みのプラグイン（キャッシュ・セキュリティ系）も同じく効かず、nginx側に書き直しが要る
 - **ログインの総当たりを`limit_req`で絞る**: `limit_req_zone ... rate=5r/m`（1分5回）＋`location = /wp-login.php { limit_req ... burst=2 nodelay; }`。`wp-login.php`を10連打すると、最初の3回（burst2＋1）は200で、4回目から**503**で絞られた。`wp-login.php`はWordPressへの総当たりの定番の入口なので、アプリに手を入れずnginxの前段で抑えられる（day16のApacheの総当たり対策の話の続き）
 
+## ステップ13: Linuxに積み上げる（day16との差だけ）
+
+day16ステップ12と同じsystemd入りUbuntu（26.04）に、`apt`で`nginx php-fpm php-mysql mariadb-server`を入れた（`linux/Dockerfile`）。LAMPとの差だけを見る。
+
+### day16（LAMP 1台）との差
+
+| | day16（Apache + mod_php） | day17（nginx + PHP-FPM） |
+|---|---|---|
+| 入れるパッケージ | `apache2 libapache2-mod-php` | `nginx php-fpm`（PHPは独立サービス） |
+| PHPの動き方 | Apacheに組み込み（1プロセス） | **別のsystemdサービス**`php8.5-fpm.service`（`systemctl is-active`で`nginx php8.5-fpm mariadb`が3つともactive） |
+| つなぎ先 | （Apache内部） | **Unixソケット**`/run/php/php8.5-fpm.sock` |
+| `php.ini`の置き場所 | `apache2/`・`cli/`の2つ | **`fpm/`・`cli/`**の2つ（SAPIごと。ステップ1の公式イメージは1つだった） |
+| サイトの有効化 | `a2ensite`がシンボリックリンクを作る | **`a2ensite`に当たるコマンドはなく、`sites-available`→`sites-enabled`のシンボリックリンクを自分で張る** |
+
+### 分かったこと
+
+- **3つが別々のsystemdサービスとして同居**し、それぞれ独立に起動・再起動できる（day16はApacheの中にPHPがいたので2サービス＝apache2・mariadb）。「Webサーバーとアプリの実行を分ける」が、1台の中でもサービスの分かれ方に出る
+- **Ubuntuには、PHP用のnginx設定のひな形が用意されている**: `sites-available/default`にコメントアウトで`fastcgi_pass unix:/run/php/php*-fpm.sock`の例があり、`snippets/fastcgi-php.conf`に`try_files $fastcgi_script_name =404`・`fastcgi_split_path_info`・`SCRIPT_FILENAME`（`fastcgi.conf`経由）がまとまっている。**ステップ3・4で手で書いたものが、Ubuntuでは`include snippets/fastcgi-php.conf`の1行で揃う**（pathinfoの処理も入っている）
+- **`php-fpm`メタパッケージは最小限**: `mb_check_encoding`で落ちた（`php-mbstring`が入っていない）。公式の`php:8.5-fpm`イメージには入っていた拡張が、Ubuntuの`php-fpm`単体では付かず、`php-mysql`・`php-mbstring`のように要るものを足す。「イメージに最初から入っている」と「aptで1つずつ足す」の違い
+- **接続先の環境変数は、プールに書く**: Composeでは`environment:`で渡したDBの接続先を、1台構成では`pool.d/www.conf`に`env[DB_HOST]=localhost`…と書いた（`clear_env=no`。ステップ1で見た`clear_env`がここで効く）。DBは同じ1台なので`localhost`、MariaDBユーザーも`'bbs_app'@'localhost'`
+- **イメージは545 MB**（day16のLAMP 1台は558 MB、Composeはweb 535＋db 954 MB）。`apt upgrade`でnginx・MariaDB・PHPがまとめて上がるのはLAMPと同じ。1台に全部（レンタルサーバー/VPSの形）か、層ごとにコンテナ（day5〜6）か、の違いもday16と同じ
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |
