@@ -55,6 +55,16 @@ docker compose exec php php artisan db:seed --class=PostSeeder
 ### 分かったこと
 
 - **DBを使わないページでも、マイグレーション前は 500**: 新規作成のままの welcome ページを開くと `Table 'bbs.sessions' doesn't exist`。既定の `SESSION_DRIVER=database` で、全ページのミドルウェアがセッションを読むため。`/up`（ヘルスチェック）はセッションを通らず 200。`APP_DEBUG=true` のエラー画面は **970KB**（SQL・ホスト名・ファイルパス入り）
+- **DBは必須ではない（接続は使う時まで張らない）**。既定が DB なのは `config/session.php` の `env('SESSION_DRIVER', 'database')`（cache・queue も `database`、DB本体は `sqlite`）。DB_HOST を存在しない名前にして、DBを使わないページ（一時的に足したルート）を開いた:
+
+  | セッションの保存先 | DBを使わないページ | 一覧（DBを読む） | セッションの値（+1 を3回） |
+  |---|---|---|---|
+  | `database`（既定） | 500 | 500 | 1→2→3 |
+  | `file`（day16/17 の PHP 既定と同じ） | **200** | 500 | 1→2→3（`storage/framework/sessions/` にファイル） |
+  | `cookie` | — | — | 1→2→3（暗号化してブラウザ側に持つ） |
+  | `array`（メモリ） | **200** | 500 | **1→1→1**（リクエストの終わりで消える） |
+
+  メモリに置けないのは、PHP-FPM がリクエストごとに変数を捨てる（day16/17 の per-request）から。既定が DB なのは、Redis などを別に立てずに、複数のプロセス・サーバーで共有できる置き場所だから（MySQL のエンジンを選べたのと同じく、`SESSION_DRIVER` で選ぶ）
 - **migrate で 10 テーブル**: posts のほかに users・sessions・cache・jobs など、既定の機能の分が一緒にできる
 - **できたテーブルは Laravel の既定**（day17 の手書きの SQL との違い）:
 
@@ -65,7 +75,7 @@ docker compose exec php php artisan db:seed --class=PostSeeder
   | created_at | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | `TIMESTAMP NULL DEFAULT NULL`（DBは入れず、**Eloquent が保存の時に入れる**）＋ `updated_at` |
 
 - **規約で消えたもの（書いていないのに決まる）**: `class Post extends Model` だけで、テーブル `posts`・主キー `id`・`created_at/updated_at` の自動の記録が決まる。`$p->created_at` は文字列ではなく日時のオブジェクト（Carbon）で返り、day17 の `jst()` は `->timezone('Asia/Tokyo')` 1つになった。`route:list` には自分で書いていない `storage/{path}`（GET と **PUT**）・`up` のルートも出る
-- **テンプレートは既定でエスケープ**: `{{ }}` は htmlspecialchars を通す（day16/17 の `h()` が要らない）。`<script>` の投稿は `&lt;script&gt;` で出た。エスケープしないのは `{!! !!}` と明示した時だけ。`nl2br` は `{!! nl2br(e($p->body)) !!}` と、先に `e()` してから
+- **テンプレートは既定でエスケープ**: `{{ }}` は htmlspecialchars を通す（day16/17 の `h()` が要らない）。`<script>` の投稿は `&lt;script&gt;` で出た。エスケープしないのは `{!! !!}` と明示した時だけ。`nl2br` は `{!! nl2br(e($p->body)) !!}` と、先に `e()` してから。PHP の仕様を変えたのではなく、**Blade という別の書き方を PHP に変換している**。変換後（`storage/framework/views/`）は `{{ $x }}` → `<?php echo e($x); ?>`、`{!! $x !!}` → `<?php echo $x; ?>`。`e()` は `vendor/.../Support/helpers.php` の `htmlspecialchars(..., ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')`。同じ `.blade.php` の中でも、素の `<?= $x ?>` は**そのまま（エスケープされない）**。`Htmlable` を実装したオブジェクトも `e()` を素通りする
 - **自分で書いた量と、裏で動く量**: 一覧のために書いたのは5ファイル・80行（ルート7・コントローラ18・モデル11・Blade 18・マイグレーション26）。1回の表示で読み込まれるPHPファイルは **約550個**、ピークのメモリ 1.1MB、`LARAVEL_START` から表示まで初回 122ms・2回目以降 **8ms 前後**（OPcache が効いている）
 - **Cookieなしのリクエストは毎回セッションを作る**: Cookie を返さない curl で6回開くと sessions テーブルに6行（day16/17 の `session_start()` のファイルと同じ）。応答には `laravel-session` と `XSRF-TOKEN` の Cookie が付く
 
