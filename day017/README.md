@@ -53,6 +53,51 @@ Webスタックの変遷の3つ目（2000年代後半〜）。day16のLAMPと同
     - 読むもの: Ubuntuの `/etc/nginx/sites-available/default` の中のPHPの書き方（コメントアウトされた例）、`snippets/fastcgi-php.conf`
 14. **まとめ**: day15（CGI）・day16（LAMP）・day14（Go）と並べて、LEMPで楽になったもの・新しく増えた落とし穴の一覧。今もApacheが残っている理由（`.htaccess`・レンタルサーバー）と、nginxが増えた理由。次の時代（MVCフレームワーク）へのつながり
 
+## ステップ1: 準備（nginxとPHP-FPMを分けて動かす）
+
+Composeを3つのコンテナにした（`compose.yaml`）。`web`は公式の`nginx:1.30-alpine`（nginx 1.30.6）、`php`は公式の`php:8.5-fpm`（PHP 8.5.11。`php/Dockerfile`）、`db`はday16と同じ`mysql:9.7`。day16の`bbs.php`・`db.php`・`info.php`・`env.php`・`db/init/`をコピーした（`bbs.php`はタイトルだけ「LEMP掲示板」に変えた）。`http://localhost:8083/bbs.php`で開く。nginxの設定は`nginx/default.conf`の1つだけで、本体の`nginx.conf`（workerの数・ログの形）は公式イメージのものをそのまま使う。
+
+### 用語
+
+| 用語 | 意味 |
+|---|---|
+| FastCGI | Webサーバーと、アプリを実行するプロセスの間の決まり。CGIと同じく「環境変数（パラメーター）と本文を渡し、出力を受け取る」形だが、プロセスを常駐させたまま、ソケット越しに何度も頼める |
+| PHP-FPM | FastCGIで頼まれてPHPを実行するプロセスの集まり（FastCGI Process Manager）。親（master）が子（worker）のプールを管理する。Webサーバーは入っていない |
+| プール | 同じ設定（ユーザー・子の数・`php.ini`の上書き）で動く子の集まり。設定ファイルの`[www]`が1つのプール（ステップ7で分ける） |
+| `location` | nginxで「このURLならこう処理する」を書く単位。`location ~ \.php$`は「`.php`で終わるURL」（`~`は正規表現） |
+
+### 分かったこと
+
+- **掲示板はそのまま動く**: 投稿（303）・一覧・絵文字・削除キー違いの403・削除（303）・CSRFトークンなしの403が、day16と同じに返った。アプリのコードは1行も変えていない
+- **nginxからPHPに渡すのは3行**（`nginx/default.conf`）: `location ~ \.php$`の中に、`fastcgi_pass php:9000`（頼む相手。`php`はComposeのサービス名）、`fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name`（実行するファイルのパス）、`include fastcgi_params`（残りの環境変数）。`fastcgi_params`の中身は`QUERY_STRING`・`REQUEST_METHOD`・`REMOTE_ADDR`・`GATEWAY_INTERFACE CGI/1.1`など、**day15の`env.cgi`で見た名前がそのまま並ぶ**。公式イメージには`fastcgi.conf`もあり、違いは`SCRIPT_FILENAME`の1行が入っているかだけ（`fastcgi_params`を使う時は自分で書く）
+- **PHPから見るとFPM**: `phpinfo()`のServer APIは`FPM/FastCGI`（day16は`Apache 2.0 Handler`）。`php.ini`の場所はday16と同じ`/usr/local/etc/php/php.ini`
+- **`$_SERVER`には2か所から来た値が混ざる**: nginxが渡した値（`SERVER_SOFTWARE=nginx/1.30.6`、`SERVER_ADDR`=nginxのコンテナのIP、`REMOTE_ADDR`=nginxから見た接続元、`SCRIPT_FILENAME`）と、PHP-FPMのコンテナ自身の値（`HOSTNAME`=phpのコンテナ、`USER=www-data`、環境変数）。`REMOTE_ADDR`はnginxのIPではなく、nginxに接続してきた側のIP（nginxがFastCGIのパラメーターで渡すため）
+- **PIDは使い回される**: 20回叩くと、PID 7と8が10回ずつ受けた。公式イメージのプールは`pm = dynamic`・`pm.start_servers = 2`・**`pm.max_children = 5`**（同時に5リクエストまで。day16のpreforkの`MaxRequestWorkers 150`よりずっと少ない。ステップ2・6）
+- **静的ファイルはPHP-FPMに届かない**: `static.txt`はnginxのログにだけ残り、PHP-FPMのログには出なかった。`.php`は両方のログに残り、PHP-FPM側の接続元は`172.23.0.4`（nginx）。day16のApacheは静的ファイルも同じ子プロセス（PHP入り、1つ約17 MB）が返していた
+- **両方のコンテナに`public/`が要る理由**: 片方ずつ外して確かめた
+
+  | 外したもの | 静的ファイル | `.php` |
+  |---|---|---|
+  | phpのコンテナの`public/` | 200 | **404 `File not found.`**（PHP-FPMが、渡されたパスのファイルを開けない） |
+  | webのコンテナの`public/` | 404 | **200のまま動く** |
+
+  nginxは`.php`のファイルがあるかを確かめずに、パスだけをPHP-FPMに渡している。PHP-FPMは受け取ったパスを自分のコンテナで開く。nginxの側にPHPのファイルがなくても動くことは、ステップ4の`try_files`（ファイルがあるかをnginxで確かめる）と`cgi.fix_pathinfo`の話につながる
+- **待ち受けは`listen = 9000`**: PHP-FPMの元の既定は`127.0.0.1:9000`（同じマシンからだけ）。nginxが別のコンテナにいるので、公式イメージは全部のインターフェースで受ける`9000`に変えている（`php-fpm.d/docker.conf`）。だから9000番はComposeのネットワークの外に出さない（`ports`に書かない。ステップ3）
+
+### 環境変数と`clear_env`
+
+アプリは`getenv('DB_HOST')`などでDBの接続先を読む（day16と同じ）。PHP-FPMには、子に環境変数を渡すかどうかの設定`clear_env`がある。
+
+| 設定 | `getenv('DB_PASSWORD')` | `$_SERVER['DB_PASSWORD']` | `HOSTNAME`・`PATH` |
+|---|---|---|---|
+| `clear_env = yes`（PHP-FPMの既定） | 空 → **DBにつなげない**（`host=`が空でUnixソケットを探し`[2002] No such file or directory`） | なし | なし |
+| `clear_env = no`（**公式イメージ**） | `app-pass` | **`app-pass`** | あり |
+| `clear_env = yes` + `env[DB_PASSWORD] = $DB_PASSWORD` | `app-pass` | **`app-pass`** | なし |
+| （day16 mod_php） | `app-pass` | なし | `PATH`だけあり |
+
+- PHP-FPMの既定は「子に環境変数を渡さない」。Dockerは設定を環境変数で渡すのが普通なので、公式イメージは`clear_env = no`にしている
+- **PHP-FPMでは、渡した環境変数が`$_SERVER`にも入る**（day16のmod_phpでは`getenv()`でしか見えなかった）。`$_SERVER`を丸ごと表示するデバッグ画面やエラーページ（フレームワークの開発用のエラー画面によくある）を本番に残すと、DBのパスワードが画面に出る。`env[...]`で必要なものだけに絞っても、絞ったもの自体は`$_SERVER`に出る。守りは「そういう画面を公開しない」ことと、`phpinfo()`を置かないこと（`public/envcheck.php`で確かめた）
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |

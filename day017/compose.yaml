@@ -1,0 +1,52 @@
+# docker compose up -d --build で起動し、http://localhost:8083/bbs.php を開く
+# （day16 の LAMP は 8081・phpMyAdmin 8082・MySQL 3307 なので、重ならないようにずらした）
+# パスワードは手元だけで使う練習用。公開する環境では、ファイルに書かず秘密の置き場所から渡す
+name: day17
+
+services:
+  # Webサーバー。静的ファイルは自分で返し、.php は php（PHP-FPM）に FastCGI で渡す
+  web:
+    image: nginx:1.30-alpine
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      # nginx が静的ファイルを返すためのドキュメントルート
+      - ./public:/var/www/html:ro
+    ports:
+      - "127.0.0.1:8083:80"
+    depends_on:
+      - php
+
+  # PHP を実行するプロセス（PHP-FPM）。ポートは外に出さない（9000番は Compose のネットワークの中の web からだけ）
+  php:
+    build: ./php
+    volumes:
+      # nginx と同じ場所に同じファイルを置く。PHP-FPM は nginx から受け取ったパスのファイルを自分で開く
+      - ./public:/var/www/html:ro
+      - ./public/uploads:/var/www/html/uploads
+    environment:
+      # day16 と同じ。アプリは root ではなく、必要な権限だけを持つユーザーでつなぐ
+      DB_HOST: db
+      DB_NAME: bbs
+      DB_USER: bbs_app
+      DB_PASSWORD: app-pass
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mysql:9.7
+    environment:
+      MYSQL_ROOT_PASSWORD: root-pass
+    volumes:
+      # day16 と同じ初期化のSQL（データが空の時だけ動く）
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - db-data:/var/lib/mysql
+    ports:
+      - "127.0.0.1:3308:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot-pass"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  db-data:
