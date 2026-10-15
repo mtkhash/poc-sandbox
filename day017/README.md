@@ -321,6 +321,28 @@ PHP-FPMのコンテナを`php`・`php2`の2台にし、nginxの`upstream`でラ�
 - **正しい設定**: `Set-Cookie`は無視しない（既定の保護を残す）＋**セッションCookieを持つ人・POSTはキャッシュを読まない/作らない**（`fastcgi_cache_bypass`・`fastcgi_no_cache`に`$cookie_PHPSESSID`とメソッドを渡す）。こうすると、`bbs.php`はAとBで別のセッション・別のCSRFになり（漏れない）、Cookieを出さない`list_slow.php`はちゃんとHITする（速いまま）。**「みんなに同じでよいページだけキャッシュし、1人ひとり違うページは必ず素通しする」**が原則
 - ブラウザ向けのキャッシュ（静的ファイルの`Cache-Control`・`expires`）とは別物。こちらは**サーバー側（nginx）が1枚持って全員に配る**ので、「全員同じでよいか」の判断を誤ると全員に影響する
 
+## ステップ10: 速さ
+
+同じ`ab -n 2000 -c 10`で、3つのWebサーバー構成を並べた（day15のCGI・day14のGoは過去の記録から引用）。
+
+### 1リクエストあたりの速さ（mean）
+
+| ページ | nginx + PHP-FPM | Apache(event) + PHP-FPM | Apache + mod_php（day16） |
+|---|---|---|---|
+| 静的ファイル | 2.7 ms | （同系） | 2.7 ms |
+| 最小のPHP（`hello.php`） | 2.3 ms | 2.6 ms | 2.5 ms |
+| 掲示板（`bbs.php`。DB込み） | 4.8〜5.4 ms | 4.6〜4.8 ms | 4.7〜5.1 ms |
+
+- 参考（過去の記録）: day15 CGIの掲示板 **29.9 ms**、day14 Go + PostgreSQL **2.1 ms**
+
+### 分かったこと
+
+- **1リクエストの速さは、Webサーバーの選択でほぼ変わらない**。掲示板は3構成とも4.6〜5.4 msで、差は測定のばらつきの範囲。**nginxにしたから速い、ではない**
+- **「nginxのおかげか/PHPを別プロセスにしたおかげか」の切り分け**: Apache(event)+PHP-FPMを挟むと、nginx+PHP-FPMとも、Apache+mod_phpとも、ほぼ同じだった。つまり**per-requestの速さを決めているのはWebサーバーでもFastCGIの有無でもなく、PHPの実行とDBの往復**（掲示板の約5 msのうち、最小PHPの約2.3 msを引いた差がDB分）。day15のCGIだけが29.9 msと桁違いに遅いのは、リクエストごとのプロセス起動（これはステップ3で見たFastCGIの常駐で消えた）
+- **ではnginxにする意味は何か**: 速さではなく、**同時接続・遅いクライアントへの強さ（ステップ5）と、静的ファイルをPHPの枠を使わず返すこと（ステップ2）**。「1本をどれだけ速く返すか」ではなく「たくさんの・遅い接続をどれだけ安くさばくか」で効く。per-requestのベンチ（`ab -c 10`）では、その差はそもそも出ない
+- **OPcacheはFPMでも効く**: Web（FPM）経由で`opcache_enabled=true`（共有メモリ8.8 MB使用）。コンパイル結果を子の間で共有するのはmod_php（day16）と同じ。CLIでは既定オフ（`opcache.enable_cli=0`）なので、確認はWeb経由で行う
+- **持続的なDB接続の頭打ち（day16の続き）**: day16では、mod_phpで持続的な接続を使うと「子150×接続150」で`max_connections`にすぐ届いた。PHP-FPMは`pm.max_children`が同時実行＝同時に開くDB接続の上限を直接決めるので、この数をDBの`max_connections`から逆算して設計できる（ステップ2・6・7の`pm.max_children`がそのまま効く）
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |
