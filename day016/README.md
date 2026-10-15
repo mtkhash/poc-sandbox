@@ -1185,6 +1185,66 @@ mysqlbinlog --skip-gtids --start-position=198 --stop-position=558 binlog.000007 
   - バイナリログの時刻はサーバーのタイムゾーン（UTC）で、`--stop-datetime` に手元（JST）の時刻を渡すと9時間ずれる。位置（`--stop-position`）で止める方が確実だった
 - バックアップだけでは、最後のバックアップ以降の変更が丸ごと失われる。PITRは、バックアップ（土台）＋ バイナリログ（そこからの変更）で、任意の時点に戻せる。day11のバッチの「冪等・やり直し」とは別の、「消してしまったものを戻す」側の備え
 
+## ステップ12: Linuxに積み上げる（2026-10-15）
+
+Composeでは web（`php:apache`）と db（`mysql`）を別のコンテナにした。ここでは、day9・day11と同じ systemd 入りUbuntu（EC2/GCEの代わり）に、`apt` でApache・MariaDB・PHPを**1台に積み上げて**、昔ながらの「レンタルサーバー1台」の形と比べた（`linux/Dockerfile`）。
+
+```bash
+docker build -t day16-linux linux/
+docker run -d --name day16-linux --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw day16-linux
+```
+
+### 1つの `apt install` で、依存ごと入る
+
+```
+apt-get install apache2 mariadb-server php libapache2-mod-php php-mysql
+```
+
+- Apache 2.4.66・MariaDB 11.8・PHP 8.5 が、依存（PHPのモジュール、MariaDBのクライアントなど）ごとまとめて入った
+- **MySQLではなくMariaDB**: Ubuntuの `apt` の既定は MariaDB（MySQLの分家。ステップ2の「MySQLはOracleのものになり、それを嫌った人がMariaDBを作った」）。使い方はほぼ同じで、`mysql` コマンドは `mariadb` へのリンク
+- **ApacheでPHPを動かすのは `libapache2-mod-php`**: これが mod_php（ステップ1）。入れた時点で `mods-enabled/php8.5.load` が自動で有効になった
+
+### 1台に同居し、systemd が両方を管理する
+
+- `systemctl is-active apache2 mariadb` が両方 `active`。Composeでは別のコンテナ（別のプロセス空間）だったものが、1台のLinuxの中で、2つのサービスとして動く
+- サービスの起動・停止・自動起動は systemd（day9・day11）。Composeでは、コンテナの起動と `depends_on`・healthcheck が担っていた役割
+
+### Ubuntuの設定ファイルの分け方
+
+ステップ1の `php:8.5-apache`（Debianベース）と、置き場所や仕組みが少し違う。
+
+| | 中身 |
+|---|---|
+| `mods-available/` ↔ `mods-enabled/` | 使える設定と、有効な設定。`mods-enabled/php8.5.load` は `mods-available/` への**シンボリックリンク**で、`a2enmod`（リンクを作る）・`a2dismod`（消す）で切り替える |
+| `sites-available/` ↔ `sites-enabled/` | サイトの設定（`VirtualHost`）。既定は `000-default.conf`。`a2ensite`・`a2dissite` で切り替える。IISの「サイト」に当たる |
+| `conf-available/` ↔ `conf-enabled/` | その他の設定。`a2enconf`・`a2disconf` |
+| `/etc/php/8.5/apache2/php.ini` と `/etc/php/8.5/cli/php.ini` | **PHPの設定が、Apache用とコマンドライン用で別**。ステップ1の公式イメージは1つだったが、Ubuntuは、同じPHPでも動かし方（SAPI。ステップ1）ごとに `php.ini` を分ける |
+
+`a2enmod`・`a2ensite` は、`available` のファイルへのシンボリックリンクを `enabled` に作る・消すだけの仕組み。「設定の本体」と「有効にするかどうか」を分けている。
+
+### 1台で掲示板が通る
+
+MariaDBに掲示板のDB・ユーザー（`bbs_app`）・テーブルを作り（Composeの `db/init` と同じ内容）、`/var/www/html` にPHPを置いて、`localhost` のMariaDBにつないだ。ブラウザ（127.0.0.1）→ Apache → PHP → MariaDB で、投稿が返った。Composeとの違いは、**DBのホスト名が `db`（サービス名）ではなく `localhost`** になること（1台の中なので）。
+
+### まとめて動く・まとめて上がる
+
+- **1つのイメージ558 MB**（Ubuntu + Apache + MariaDB + PHP）。Composeは web 535 MB + db（`mysql:9.7`）954 MB の2つ。1台は、全部入って1つで済むが、Webだけ・DBだけを別のマシンに分ける・片方だけ増やす、ができない
+- **`apt upgrade` で、Apache・MariaDB・PHPがまとめて上がる**。1コマンドで全部新しくできる反面、「PHPだけ古いバージョンに留める」はやりにくい。Composeは、イメージのタグを**サービスごとに個別に**上げる（`php:8.5` → `8.6`、`mysql:9.7` は据え置き、のように分けられる。day7のDependabotも、イメージごとにPRを出した）
+- **`mariadb-secure-installation`**（`mysql_secure_installation` の MariaDB版）: rootのパスワード設定・匿名ユーザーの削除・テスト用DBの削除などを対話で行う。公式イメージは、これに当たる初期化を環境変数（`MYSQL_ROOT_PASSWORD`）で自動化している
+
+### 1台 vs Compose（層を分ける）
+
+| | 1台に積み上げる（apt） | Compose（層ごとに別コンテナ） |
+|---|---|---|
+| 入れ方 | `apt install` 1回で依存ごと | サービスごとにイメージを選ぶ |
+| サービスの管理 | systemd（`systemctl`） | Composeとコンテナの `depends_on`・healthcheck |
+| DBのホスト名 | `localhost`（同じ台の中） | `db`（サービス名で名前解決。day6） |
+| 更新 | `apt upgrade` でまとめて | イメージのタグをサービスごとに |
+| 分ける | できない（1台に全部） | Webだけ・DBだけを別のマシン・別のスケールに（day5・day6） |
+| 今の主流 | レンタルサーバー、小さな構成 | コンテナ、クラウド |
+
+レンタルサーバーやVPSの「1台に全部」は、`apt` で積み上げる形。day5〜day6で見たコンテナ・クラウドは、層を分けて、別々に動かし・増やす形。同じLAMPでも、どこで動かすかで組み立て方が変わる。
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |
