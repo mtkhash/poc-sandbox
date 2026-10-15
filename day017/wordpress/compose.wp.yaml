@@ -1,0 +1,28 @@
+name: day17wp
+services:
+  wpphp:
+    image: wordpress:php8.4-fpm
+    environment:
+      WORDPRESS_DB_HOST: day17-db-1
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_USER: wp_app
+      WORDPRESS_DB_PASSWORD: wp-pass
+    volumes:
+      - wpfiles:/var/www/html
+    networks: [default, day17]
+  wpweb:
+    image: nginx:1.30-alpine
+    volumes:
+      - ./nginx-wordpress.conf:/etc/nginx/conf.d/default.conf:ro
+      - wpfiles:/var/www/html:ro
+    ports:
+      - "127.0.0.1:8085:80"
+    networks: [default]
+    depends_on: [wpphp]
+networks:
+  default:
+  day17:
+    external: true
+    name: day17_default
+volumes:
+  wpfiles:

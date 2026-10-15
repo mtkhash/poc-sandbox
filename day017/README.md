@@ -1,70 +1,204 @@
 # day17: LEMP（Linux + nginx + MySQL + PHP-FPM）の掲示板
 
-Webスタックの変遷の3つ目（2000年代後半〜）。day16のLAMPと同じ掲示板（`bbs.php`）を、Webサーバーとの組み合わせだけ替えて動かす。**Apache + mod_php（PHPがWebサーバーのプロセスの中）** を、**nginx + PHP-FPM（Webサーバーと、PHPを実行するプロセスを分ける）** にする。アプリのコードとMySQLはそのままにして、Webサーバーと実行のしかたを替えると、何が速くなり、何が設定し直しになり、何が新しい落とし穴になるかを見る。
+Webスタックの変遷の3つ目（2000年代後半〜）。day16のLAMPと同じ掲示板（`bbs.php`）を、アプリのコードは変えずに、**Apache + mod_php（PHPがWebサーバーの中）→ nginx + PHP-FPM（WebサーバーとPHPの実行を分離）**に替えて、何が速くなり・設定し直しになり・新しい落とし穴になるかを見る。
 
 ## ステータス
 
-進行中（2026-10-15〜）。じっくり進めるので、2日以上に分けてもよい
+完了（2026-10-15）
 
 ## 位置づけ
 
-- **アプリは day16 の掲示板をそのまま使う**（`bbs.php`・`db.php`・MySQLのスキーマ・アプリ用ユーザー）。変えるのはWebサーバーとPHPの動かし方だけにして、違いがアプリの書き方ではなく、スタックから来ていることが分かるようにする
-- **nginxはPHPを実行しない**。`.php` のリクエストを FastCGI でPHP-FPMに渡し、返ってきた結果をブラウザに返すだけ。FastCGIは、day15のCGI（リクエストごとにプロセスを起動）を「プロセスを常駐させたまま、ソケット越しに何度も頼む」形にしたもの。day15・day16とのつながりとして見る
-- **`.htaccess` はない**。day16で `.htaccess` に書いた守り（アップロード先でPHPを止める）やきれいなURL（`mod_rewrite`）を、nginxの設定に書き直す。書き直すのを忘れると、守りが黙って外れる
-- **day16の数字とそのまま比べる**: `ab` の結果（静的ファイル 3.6 ms・mod_php の掲示板 4.4 ms・CGI 29.9 ms・Go 2.1 ms）と、preforkの子の数とメモリ、`max_connections` の頭打ち
-- **Apache + PHP-FPM も比べる**: 「nginxが速い」のか「PHPを別プロセスにしたのが効いた」のかを分けるため、Apacheを event MPM + `proxy_fcgi` にしてPHP-FPMにつなぐ形も試す（今のApacheはこの形もとれる）
-- Docker Composeで手元だけ（`127.0.0.1`）。ポートは day16（8081・8082・3307）と重ならないように、nginx を `8083`、MySQL を `3308` にする。1台のLinuxに `apt` で積み上げる形は、day16のステップ12と違う所だけを短く見る
-- **WordPressはステップ9で載せるだけ**にする。パーマリンク（`.htaccess` の `mod_rewrite` 頼み）をnginxの `try_files` に書き直すところが、LEMPならではの見どころなので。WordPressの運用（プラグイン・更新・バックアップ）は、アイデアメモの「ブログ・メディア運営」に残す
-- 各ステップに、コードリーディング・設定値の解説（「読むもの」）を入れ、問いを考えてから実験で確かめる（day16と同じ進め方）
+- アプリ（`bbs.php`・`db.php`・MySQLのスキーマ・`bbs_app`ユーザー）はday16そのまま。替えるのはWebサーバーと実行方式だけ
+- nginxはPHPを実行せず、`.php`をFastCGIでPHP-FPMに渡す。`.htaccess`は読まないので、day16の守りはnginx設定に書き直す
+- day16の数値（静的3.6ms・mod_php掲示板4.4ms・CGI29.9ms・Go2.1ms）と比べる。Apache + PHP-FPMも並べて「nginxのおかげ/PHPを分けたおかげ」を切り分ける
+- Docker Composeで手元だけ（`127.0.0.1`）。ポートは nginx 8083・MySQL 3308（day16と重ならないように）
 
-## 進め方（案）
+## 進め方
 
-14のステップに分ける。区切りのよいところ（ステップ5の後・ステップ9の後など）で日をまたいでよい。
+14ステップ。1=準備、2=プロセスの形、3=FastCGI、4=.htaccessの書き直し、5=遅いクライアント、6=502/504とslowlog、7=プール分割、8=ロードバランスとセッション、9=キャッシュ、10=速さ、11=無停止入れ替え、12=WordPress、13=aptで1台に積む、14=まとめ。
 
-1. **準備（nginxとPHP-FPMを分けて動かす）**: Composeを `web`（公式の `nginx`）・`php`（公式の `php:*-fpm`）・`db`（day16と同じ `mysql`）の3つにする。day16の `public/` と `db/init/` をコピーして、掲示板が同じように動くことを確かめる。nginxとPHP-FPMの**両方のコンテナに、同じ `public/` をマウントする**必要がある理由（nginxは静的ファイルを自分で返し、PHP-FPMはファイルのパスを受け取って自分で読む）を確かめる。`phpinfo()` の Server API が `FPM/FastCGI` になり、`$_SERVER` の中身（`SCRIPT_FILENAME`・`REMOTE_ADDR`）がnginxから渡されたものになることも見る
-   - 読むもの: nginxの設定（`server`・`location`・`root`・`index`、`location ~ \.php$` の中の `fastcgi_pass php:9000`・`fastcgi_param SCRIPT_FILENAME`・`include fastcgi_params`）、`fastcgi_params` の中身（day15の `env.cgi` で見た環境変数と同じ名前が並ぶ）、PHP-FPMの設定ファイルの置き場所（`php-fpm.conf` と プールの設定 `www.conf`）、`listen = 9000`
-2. **プロセスの形（nginxのイベントループと、PHP-FPMのプール）**: `ps` でプロセスの木を見る。nginxは親（root）＋少数のworker（`worker_processes auto` でCPUの数）で、1つのworkerが多くの接続をイベントループで同時に持つ。PHP-FPMは親（master）＋子のプールで、1つの子が1度に1リクエストを処理する（ここはmod_phpと同じ）。何回叩いてもPIDが使い回されること、静的ファイルのリクエストではPHP-FPMの子が1つも動かないことを確かめる
-   - 読むもの: nginxの `worker_processes`・`worker_connections`・`keepalive_timeout`、PHP-FPMのプールの設定（`pm = dynamic / static / ondemand`、`pm.max_children`・`pm.start_servers`・`pm.min_spare_servers`・`pm.max_spare_servers`・`pm.max_requests`）と、day16のpreforkの設定（`StartServers`・`MaxRequestWorkers`・`MaxConnectionsPerChild`）との対応表、`user` / `group`（nginxのworkerとPHP-FPMの子が、それぞれ誰で動くか）
-3. **FastCGIを覗く**: nginxを通さずに、`cgi-fcgi`（または小さなスクリプト）でPHP-FPMに直接頼み、FastCGIが「環境変数（パラメーター）と本文を送り、標準出力を受け取る」CGIと同じ形をしていることを確かめる。TCP（`php:9000`）とUnixドメインソケット（`/run/php/php-fpm.sock`）の違いと速さを比べる。PHP-FPMの状態ページ（`pm.status_path`）と `ping.path` で、いま何個の子が働いているかを見る
-   - 読むもの: FastCGIのレコードの種類（`BEGIN_REQUEST`・`PARAMS`・`STDIN`・`STDOUT`・`END_REQUEST`）、状態ページの各項目（`active processes`・`idle processes`・`listen queue`・`max children reached`・`slow requests`）、9000番ポートを外に公開してはいけない理由（誰でも任意のPHPファイルを実行させられる）
-4. **`.htaccess` からの書き直し**: day16で `.htaccess` に書いていたものを、nginxの設定に移す
-   - アップロード先でPHPを止める（day16ステップ9の守りの3枚目）: nginxで書き直さないと、`/uploads/x.php` がそのままPHP-FPMに渡って動くことを確かめてから、`location` で止める。`location` の選ばれ方（前方一致と正規表現の優先順位）で、書いたはずの守りが効かない書き方も試す
-   - パス名の落とし穴: `/uploads/cat.jpg/x.php` のようなURLで、PHP-FPMが `cat.jpg` を実行してしまう古い事故（`cgi.fix_pathinfo`）を再現し、`try_files $uri =404` と `security.limit_extensions` で止める
-   - きれいなURL: `mod_rewrite` の `RewriteCond %{REQUEST_FILENAME} !-f` を、`try_files $uri $uri/ /index.php?$args` に書き直す
-   - 設定を変えたら `nginx -t` と `nginx -s reload` が要る（day16の `.htaccess` はリクエストのたびに読まれていた。ステップ5の3つの層のどこにあたるか）
-   - 読むもの: `location` の種類（`=`・`^~`・`~`・`~*`・前方一致）と選ばれる順番、`try_files` の動き、`cgi.fix_pathinfo` と `security.limit_extensions` の既定値、day16の `uploads/.htaccess` と新しい `location` を並べて読む
-5. **同時接続と遅いクライアント（LEMPが広まった理由）**: Apache + prefork（day16）は、1つの接続が1つの子プロセスを占める。Keep-Aliveで何もしていない接続や、ゆっくり送ってくるクライアントも、その間ずっと子を1つ占める。同じことをnginxにすると、nginxは接続をイベントループで安く持ち、リクエストを全部受け取ってからPHP-FPMに渡す（バッファリング）ので、PHPの子は待たされない。手元だけで、何もしない接続を数百本張る・本文を少しずつ送る（slowloris風）を day16のApacheとnginxの両方に試し、子の数・メモリ・ほかの人のリクエストの待ち時間を比べる。**nginxのアクセスログに時間を出す**（`$request_time`＝クライアントとのやりとりも含めた全体、`$upstream_response_time`＝PHP-FPMにかかった時間）と、遅いクライアントの時は前者だけが長く、後者は短いままになるはず。本番で「遅い」と言われた時に、クライアント側・nginx・PHPのどこで時間がかかったかを最初に見る場所なので、ここで形を作っておき、以降のステップでも使う
-   - 読むもの: C10K問題（1台で1万の同時接続をさばく）と、スレッド・プロセスを接続ごとに持つ形とイベントループ（`epoll`）の違い、nginxの `client_body_buffer_size`・`fastcgi_buffering`・`client_body_timeout`・`send_timeout`、Apacheの `KeepAliveTimeout`・`RequestReadTimeout`、`log_format` の書き方と主な変数（`$request_time`・`$upstream_response_time`・`$upstream_connect_time`・`$upstream_addr`・`$status`）、クライアントが待ちきれずに切った時の **499**（nginx独自のステータス）
-6. **詰まった時（502・504とslowlog）**: PHP-FPMの子をすべて埋めると何が起きるかを確かめる。`pm.max_children` を小さくして重いページ（`sleep`）を同時に叩き、待ちの列（`listen queue`）が伸びる・`max children reached` が数えられる・nginxが **504**（PHPからの返事が遅い）を返すのを見る。PHP-FPMを止めると **502**（そもそもつながらない）になる違いも見る。PHP-FPMの slowlog で、遅いリクエストがどの関数で止まっていたか（スタックトレース）が残ることを確かめる。ステップ5のアクセスログでも、504の行の `$upstream_response_time` がタイムアウトの秒数で止まっているのを見る
-   - 読むもの: `request_terminate_timeout`・`request_slowlog_timeout`・`slowlog`、nginxの `fastcgi_read_timeout`・`fastcgi_connect_timeout`、502と504の違い、`pm.max_children` をメモリから決める計算（子1つのメモリ × 数 < 使えるメモリ）
-7. **プールを分ける（1台に複数のアプリ）**: PHP-FPMのプールを2つにして、掲示板と別のアプリを別のユーザー・別の `php.ini` の値（`php_admin_value`）・別の子の数で動かす。片方が詰まっても、もう片方は動き続けることを確かめる。day16で見たレンタルサーバーの「1台を大勢で使う」危うさを、プールでどこまで分けられるか。IISのアプリケーションプールとの対応もここで整理する
-   - 読むもの: プールの設定の `[www]` の書き方、`listen`・`user`・`php_admin_value` と `php_value` の違い（day16の `.htaccess` の `php_value` と比べる）、`open_basedir`
-8. **PHPを2台にして振り分ける（ロードバランスとセッション）**: PHP-FPMのコンテナを2つにして、nginxの `upstream` で順番に振り分ける。day16で「セッションは2台で共有できない」と書いたものを実際に起こす。セッションファイルが台ごとに別なので、フォームを表示した台と投稿を受けた台が違うと、CSRFトークンが合わずに投稿が断られるはず。直し方を比べる: 同じ人をいつも同じ台に送る（`ip_hash`・スティッキーセッション）か、セッションを共有の置き場所（Redis・MySQL）に移すか。片方の台を止めた時に、nginxがもう片方だけに送り続けるか（`max_fails`・`fail_timeout`）、アップロードした画像はどちらの台にあるか（ファイルも共有の問題になる）も見る。アクセスログの `$upstream_addr` で、どちらの台が受けたかを確かめる
-   - 読むもの: `upstream` の書き方と振り分け方（ラウンドロビン・`least_conn`・`ip_hash`・`weight`）、`session.save_handler`・`session.save_path`（ファイルからRedisへ）、ステートレスにする（状態をアプリのプロセスの外に出す）という考え方と、day14のGo・day13のBaaSの状態の持ち方との比較
-9. **nginxでキャッシュする（速くなる・漏れる）**: `fastcgi_cache` で、PHPの結果をnginxに1秒だけ持たせる（マイクロキャッシュ）。一覧ページの `ab` の数字が桁で変わるのを見る。続けて、**キャッシュしてはいけないものまでキャッシュする事故**を手元で起こす: セッションのCookieを持つページ（CSRFトークン入りのフォーム）をキャッシュすると、別の人に前の人のトークンや `Set-Cookie`（セッションID）が配られるはず。投稿の直後に自分の投稿が見えない（古い一覧が返る）ことも見る。Cookieがある時・POSTの時はキャッシュしない（`fastcgi_cache_bypass`・`fastcgi_no_cache`）、キーの決め方、で直す。ブラウザ向けのキャッシュ（静的ファイルの `Cache-Control`・`expires`）とは別物であることも整理する
-   - 読むもの: `fastcgi_cache_path`・`fastcgi_cache_key`・`fastcgi_cache_valid`・`fastcgi_cache_use_stale`・`fastcgi_cache_lock`、レスポンスに出す `X-Cache-Status`（`HIT`・`MISS`・`BYPASS`）、PHPのセッションが送る `Cache-Control: no-store`（`session.cache_limiter`）をnginxがどう扱うか
-10. **速さ**: day16と同じ `ab` で、静的ファイル（nginx）・最小のPHP（PHP-FPM）・掲示板を測り、day16（Apache + mod_php）・day15（CGI）・day14（Go）と並べる。同時接続数（`-c`）を増やしていった時の伸び方と、メモリの使い方も比べる。Apache event MPM + PHP-FPM の形も同じように測り、「nginxにしたから」と「PHPを分けたから」を分ける。持続的な接続で `max_connections` に届いた day16の問題が、`pm.max_children` で抑えられることも確かめる
-    - 読むもの: nginxの `sendfile`・`tcp_nopush`・`open_file_cache`、OPcacheがPHP-FPMの子の間で共有されること（day16のmod_phpと同じか）、`ab` の出力の読み方（day15・16の復習）
-11. **止めずに入れ替える（デプロイ）**: `ab` でリクエストを流し続けながら、`nginx -s reload` と PHP-FPMの reload（`kill -USR2`）をして、失敗するリクエストが出るかを確かめる（古いworkerは今のリクエストを終えてから終わる）。続けて、本番でよく使う形を試す: OPcacheの `opcache.validate_timestamps=0`（ファイルが変わったかを確かめに行かない。速い）にすると、PHPのファイルを書き換えても**古いコードが返り続ける**。リリースごとにフォルダを作り、`current` のシンボリックリンクを切り替える形（Capistrano・Deployerの形）と、その時にOPcacheとパスのキャッシュ（`realpath_cache`）が古いフォルダを指したままになる落とし穴、`$realpath_root` で直すことを確かめる。day16の「ファイルを置けば動く」が、速さのためにどう崩れるか
-    - 読むもの: nginxの `reload` で親・workerに何が起きるか（設定を読み直して新しいworkerを作る）、PHP-FPMの `USR2`（graceful reload）と `process_control_timeout`、`opcache.validate_timestamps`・`opcache.revalidate_freq`・`opcache_reset()`、`fastcgi_param SCRIPT_FILENAME` を `$document_root` ではなく `$realpath_root` で渡す理由
-12. **WordPressを載せる**: 公式のWordPressのファイルをこのLEMPに置き、MySQLにユーザーとDBを作って、インストールまで進める。パーマリンクを「投稿名」にすると、Apacheでは WordPress が自分で `.htaccess` を書いて動くが、nginxでは404になることを確かめ、`try_files` で直す。ログイン画面（`wp-login.php`）への総当たりを、nginxの `limit_req` で絞る
-    - 読むもの: WordPressが書き出す `.htaccess` の中身と、それに当たるnginxの設定、`limit_req_zone`・`limit_req` の書き方（`burst`・`nodelay`）、`.htaccess` 頼みのプラグイン（キャッシュ・セキュリティ系）がnginxでは効かないこと
-13. **Linuxに積み上げる（day16との差だけ）**: day16ステップ12と同じUbuntuに `apt` で `nginx php-fpm php-mysql mariadb-server` を入れる。違いだけを見る: PHP-FPMが独立したsystemdのサービス（`php8.x-fpm`）になる、つなぎ先が Unixソケット（`/run/php/php8.x-fpm.sock`）、`php.ini` が FPM用（`/etc/php/8.x/fpm/`）にもう1つ増える、nginxの `sites-available`・`sites-enabled`（`a2ensite` に当たるコマンドはなく、シンボリックリンクを自分で作る）
-    - 読むもの: Ubuntuの `/etc/nginx/sites-available/default` の中のPHPの書き方（コメントアウトされた例）、`snippets/fastcgi-php.conf`
-14. **まとめ**: day15（CGI）・day16（LAMP）・day14（Go）と並べて、LEMPで楽になったもの・新しく増えた落とし穴の一覧。今もApacheが残っている理由（`.htaccess`・レンタルサーバー）と、nginxが増えた理由。次の時代（MVCフレームワーク）へのつながり
+## ステップ1: 準備（nginxとPHP-FPMを分けて動かす）
 
-## 確かめたいこと（着手前に書いたもの）
+3コンテナ（`web`=nginx 1.30 / `php`=php:8.5-fpm / `db`=mysql:9.7）。day16の`public/`・`db/init/`をコピーし、`http://localhost:8083/bbs.php`で開く。投稿・削除・CSRFの403がday16と同じに動いた（コードは未変更）。
+
+- **nginx→PHPは3行**: `fastcgi_pass php:9000`・`fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name`・`include fastcgi_params`。渡す環境変数は day15 の `env.cgi` と同じ名前が並ぶ
+- **PHPから見るとFPM**: `phpinfo()`のServer APIが`FPM/FastCGI`。`$_SERVER`には、nginxが渡した値（`SERVER_SOFTWARE=nginx`・`REMOTE_ADDR`=接続元）とFPMコンテナ自身の値（`HOSTNAME`・環境変数）が混ざる
+- **静的ファイルはPHP-FPMに届かない**: `static.txt`はnginxのログだけ、`.php`は両方のログに残る。day16のApacheはPHP入りの子（1つ約17MB）が静的も返していた
+- **両コンテナに`public/`が要る**: php側から外すと`.php`が404（`File not found.`）、nginx側から外すと`.php`は動く＝nginxは`.php`の実在を確かめずパスだけ渡す（ステップ4のpathinfoの下地）
+- **環境変数と`clear_env`**: FPMの既定は子に環境変数を渡さない（`clear_env=yes`）が、公式イメージは`no`。**FPMでは渡した環境変数が`$_SERVER`にも入る**（mod_phpは`getenv()`のみ）。`$_SERVER`を丸ごと出すデバッグ画面を本番に残すとDBパスワードが漏れる
+
+## ステップ2: プロセスの形（nginxのイベントループと、PHP-FPMのプール）
+
+| | 親 | 子 | 1つ | 子が同時に持つもの |
+|---|---|---|---|---|
+| nginx | master(root) | worker 8（CPU数） | 約2.8MB | 多くの接続（既定1024） |
+| PHP-FPM | master(root) | 子2〜5（www-data） | 約10〜14MB | 1リクエスト |
+| （day16）Apache prefork | 親(root) | 子5〜150 | 約17MB | 1接続 |
+
+nginxのworkerとFPMの子は別コンテナの別プロセスで親子ではない。公式FPMは`pm=dynamic`・`max_children=5`（day16の`MaxRequestWorkers 150`よりずっと少ない）。
+
+- **1秒のページ20件同時**: FPM(子2から)約5.7秒／FPM(static5)4.1秒／Apache約3.9秒。PHPだけ見るとnginxでも速くならない（子の上限がそのまま同時処理数）
+- **負荷中のほかのリクエスト**: Apacheは静的も2.7秒待たされる（同じ子の列）／nginxは静的0.005秒・PHPは3.8秒待ち。nginxは静的を自分で返すので詰まりに巻き込まれない
+- **nginxのworkerは1スレッドで多接続**: worker1・接続16に絞ると、何もしない接続は閉じて再利用（`reusing connections`）、PHP詰めだと1件2本（ブラウザ＋FPM）で7件が限度。既定（8×1024）では2000本を合計1MB・4msで持てた
+
+## ステップ3: FastCGIを覗く
+
+`cgi-fcgi`でnginxを通さず9000番に直接頼み、FastCGIがCGIと同じ「環境変数＋本文を渡し出力を受け取る」形で、違いは常駐してソケット越しに何度も頼めることだと確かめた。
+
+- **`SCRIPT_FILENAME`は頼む側が決める**: 9000番に直接つなげば、ドキュメントルート外の`/opt/secret/admin.php`も実行でき、`DB_PASSWORD`まで返った。**だから9000番は公開しない**（レンタルサーバー/クラウドでFPMポートを晒すと侵入口）
+- **拡張子の縛り**: 画像偽装PHP（`cat.jpg`）を直接頼んでも`security.limit_extensions=.php .phar`で403。`cgi.fix_pathinfo`も今は既定`false`
+- **Unixソケット**: 権限（`0660`だとnginx(`nginx`ユーザー)がつなげず502、`0666`で通る）。速さは最小`hello.php`で約4,200→約5,000 req/s（TCPより約2割速い。ループバックでもTCPはカーネルのネットワーク処理を通るため）。ただしDB込みでは埋もれる。TCPは別マシンにも渡せる利点（ステップ8へ）
+
+## ステップ4: `.htaccess` からの書き直し
+
+day16の`uploads/.htaccess`はコピーしてあるが**nginxは読まない**ので、`/uploads/shell.php`が実行されWebシェルが復活した。nginx設定（`nginx/default.conf`）に書き直す。
+
+- **`location`の優先順位の落とし穴**: 素の`location /uploads/ { deny all; }`だと、正規表現の`\.php$`が勝ち、**守りたい`.php`は通り、画像だけ403**という逆の結果。`.php`を止める正規表現（`~ ^/uploads/.*\.php$`）を、一般の`\.php$`より前に置く
+- **`try_files $uri =404`**: `.php`のlocationに足すと、実在するファイルのときだけFPMへ渡す。`/uploads/cat.jpg/x.php`は届かない。当時の設定（`fix_pathinfo=1`＋`limit_extensions`空）を再現すると`cat.jpg`が実行された＝今の既定2つ＋`try_files`で多重に止める
+- **きれいなURL**: `mod_rewrite`の`RewriteCond !-f`は`try_files $uri $uri/ /index.php?$args`に対応。`/posts/3`が`index.php`に回った
+- 設定変更は`nginx -t`＋`nginx -s reload`が要る（`.htaccess`は毎リクエスト読まれていた）
+
+## ステップ5: 同時接続と遅いクライアント（LEMPが広まった理由）
+
+未完成のHTTPヘッダーを送り続ける遅い接続（slowloris風）を20本保持し、通常リクエストを測った。
+
+| | 遅い20本の間 | 通常リクエスト |
+|---|---|---|
+| Apache prefork（子上限10） | 子が9〜10まで埋まる | 1本目が**10秒でタイムアウト** |
+| nginx | worker8・FPMの子2のまま | 全部3〜6ms |
+
+- Apacheは「1接続＝子1つ」なので、何もしない接続でも子を占める。nginxは接続を安く持ち、**リクエストが完成するまでFPMに渡さない**ので、PHPの枠は遅い接続に食われない
+- 対策はどちらにもある（Apache `mod_reqtimeout` 既定20〜40秒・nginx `client_header_timeout` 既定60秒）が、**切るまで占める単位が「重いプロセス」か「軽い接続」か**で耐える本数が桁違い
+- 本文もnginxが全部受けてからFPMに渡す（バッファリング）ので、遅いアップロードでも子は待たされない。2000年代後半の「開いているだけ・遅い」接続の増加が、preforkの頭打ちとnginx普及の背景
+
+## ステップ6: 詰まった時（502・504とslowlog）
+
+| 状況 | nginxから見ると | 返る |
+|---|---|---|
+| PHPの返事が遅い（読み取り3秒超） | つないだが返事なし | **504**（`upstream timed out`） |
+| 待ち受けに誰もいない（閉じたポート） | つなげない（接続拒否） | **502**（`connect() failed (111)`） |
+| ホストごと落ちている | 拒否も返らず無応答 | **504**（接続タイムアウト） |
+
+**502=つなげない、504=遅い/居ない**。利用者にはどちらもエラーページで、切り分けはログだけ。状態ページ（`pm.status_path`）の`listen queue`・`max children reached`と、slowlog（2秒超のスクリプトを記録。MySQLのスロークエリログのPHP版）で、子の不足や遅い処理に気づける。
+
+## ステップ7: プールを分ける（1台に複数のアプリ）
+
+2プール（`www`=掲示板／`appb`=別アプリ・別ユーザー・メモリ32M・`open_basedir`）。
+
+| | 分けられる | 確かめたこと |
+|---|---|---|
+| ユーザー・ファイル範囲・1リクエストのメモリ上限・子の枠 | ○ | `www`を詰めても`appB`は0.02秒で応答。appBは外のファイルを読めず、50MB確保で停止（mainは成功） |
+| CPU・ホスト全体のRAM | **×** | 1コアに絞ると、mainの計算が単独2.05秒→appB同時で4.17秒 |
+
+プールが分けるのは**処理枠・権限・1リクエストのメモリ上限**。CPU・RAM総量を仕切るのは**コンテナ(cgroups)**の仕事（`cpus`で絞った）。IISのアプリケーションプールと同じ狙い（1つが落ちても他に波及させない）。
+
+## ステップ8: PHPを2台にして振り分ける（ロードバランスとセッション）
+
+FPMを`php`・`php2`の2台にし、nginxの`upstream`でラウンドロビン（20回で10/10）。
+
+- **day16の「セッションは2台で共有できない」が再現**: セッションは各台の`/tmp`にあり、フォームを表示した台と投稿を受けた台が違うとCSRFが合わず**毎回403**
+- **直し方1: `ip_hash`**（同じ人を同じ台へ）→投稿が通る。偏る・その台が落ちると消える弱点
+- **直し方2: Redisにセッションを外出し**（本筋）→ラウンドロビンのまま通り、同じトークンが両台で有効。「状態をプロセスの外に出す」。アップロードも同様に共有ストレージへ
+- 台が落ちても生存台に振る（`max_fails=1 fail_timeout=10s`）
+
+## ステップ9: nginxでキャッシュする（速くなる・漏れる）
+
+`fastcgi_cache`で重い一覧（DB＋100ms）が **31→2007 req/s（約65倍）**。HITの間は「生成時刻」が止まる＝PHPを呼ばない。
+
+- **掲示板は既定でキャッシュされない**: `session_start()`が`Set-Cookie`を返すため、nginxは`Set-Cookie`付きの応答をキャッシュしない（安全装置）
+- **安全装置を外すと漏れる**: `Set-Cookie`を無視させると、**BがAのセッションID・CSRFトークンを受け取る**。これは攻撃ではなく、サーバーの設定ミスで1人分の応答を全員に配った＝セッションの漏れ（結果として他人になりすませる）
+- **正しくは**: `Set-Cookie`は無視しない＋Cookie持ち・POSTは`fastcgi_cache_bypass`/`fastcgi_no_cache`で素通し。「全員同じでよいページだけキャッシュ」
+
+## ステップ10: 速さ
+
+同じ`ab -n 2000 -c 10`で掲示板を測った。
+
+| | nginx+FPM | Apache(event)+FPM | Apache+mod_php |
+|---|---|---|---|
+| 最小PHP | 2.3ms | 2.6ms | 2.5ms |
+| 掲示板（DB込み） | 4.8〜5.4ms | 4.6〜4.8ms | 4.7〜5.1ms |
+
+- **per-requestはWebサーバーで変わらない**。3構成とも誤差範囲。決めるのはPHP実行＋DB往復（約5msのうち最小PHP2.3msを引いた差がDB分）。CGIだけ29.9msなのはプロセス起動分（FastCGIの常駐で消えた）
+- nginxの意味は速さでなく、**同時接続・遅いクライアント耐性（ステップ5）と静的配信（ステップ2）**。`ab -c 10`では差が出ない
+- OPcacheはFPMでも有効（共有メモリ8.8MB）。`pm.max_children`が同時DB接続の上限を決める（day16のmax_connections頭打ちの設計）
+
+## ステップ11: 止めずに入れ替える（デプロイ）
+
+処理中（6秒）のリクエストの最中に設定をv1→v2にして`reload`:
+
+- **処理中は切られず最後まで返る**（6秒後に200・v1のまま。古いworkerが`is shutting down`で生き残る）
+- **新規は新しいworkerで新設定（v2）**。どちらも落とさない（graceful。IISのオーバーラップリサイクルと同じ）。FPMも`USR2`で同様
+- **OPcache `validate_timestamps=0`（本番向け・速い）の落とし穴**: ファイルを替えても古いコードが返り続け、`opcache_reset()`かFPMの`reload`が要る。シンボリックリンク切り替えデプロイでは`realpath_cache`が古いフォルダを指すので`$realpath_root`で渡す。share-nothingのPHPで気をつけるのは状態でなく**コードのキャッシュ**
+
+## ステップ12: WordPressを載せる
+
+`wordpress:php8.4-fpm`をnginxの後ろに置き、MySQLにWP用DBを作ってインストール（記録は`wordpress/`）。
+
+- **パーマリンク（きれいなURL）が404**: WPはApache用に`.htaccess`を自動で書くが、nginxは読まない。`?p=1`の旧URLは動く
+- **`try_files $uri $uri/ /index.php?$args`の1行で直る**（記事名ページが200に）。`.htaccess`頼みのプラグインも同じく書き直しが要る
+- **`wp-login.php`への総当たりを`limit_req`で絞る**（`rate=5r/m burst=2`、10連打で4回目から503）
+
+## ステップ13: Linuxに積み上げる（day16との差だけ）
+
+systemd入りUbuntuに`apt`で`nginx php-fpm php-mysql mariadb-server`（`linux/Dockerfile`）。
+
+| | day16 LAMP | day17 LEMP |
+|---|---|---|
+| PHPの動き方 | Apacheに組み込み | **独立サービス**`php8.5-fpm`（3サービスがactive） |
+| つなぎ先 | （Apache内部） | **Unixソケット**`/run/php/php8.5-fpm.sock` |
+| php.ini | apache2/・cli/ | **fpm/・cli/** |
+| サイト有効化 | `a2ensite` | 手で**シンボリックリンク** |
+
+- Ubuntuには`snippets/fastcgi-php.conf`があり、ステップ3・4で手で書いた設定が`include`1行で揃う（pathinfo処理込み）
+- `php-fpm`メタパッケージは最小限で、`php-mbstring`が無く500→足す必要（イメージに入っている公式版との違い）
+- 接続先は`pool.d/www.conf`の`env[...]`に書く（`clear_env=no`）。DBは`localhost`、ユーザーは`'bbs_app'@'localhost'`。イメージ545MB（day16 LAMPは558MB）
+
+## ステップ14: まとめ
+
+### CGI → LAMP → LEMP
+
+| | day15 CGI | day16 LAMP | day17 LEMP |
+|---|---|---|---|
+| PHPの居場所 | 毎回起動 | Apacheの中 | **独立プロセス(FPM)** |
+| Webとアプリ | 一体 | 一体 | **分離** |
+| 掲示板の速さ | 29.9ms | 4.7〜5.1ms | 4.6〜5.4ms |
+| `.htaccess` | — | 効く | **効かない** |
+
+### LEMPで楽になったもの・新しい落とし穴
+
+| | 楽になった | 新しい落とし穴 |
+|---|---|---|
+| 同時接続・遅い客 | イベントループで安くさばく | — |
+| 静的ファイル | PHPの枠を使わず返す | — |
+| スケール | FPMを別マシンにでき、ロードバランス | **セッション・ファイルが2台で共有できない**→外に出す |
+| 設定 | 役割が分かれ見通しがよい | **`.htaccess`の守りが黙って外れる**・`location`の優先順位 |
+| 速さ | キャッシュで桁違い | **Set-Cookieページを誤キャッシュでセッションが漏れる** |
+| 入れ替え | graceful reloadで無停止 | **OPcache`validate_timestamps=0`で古いコードが残る** |
+
+per-requestの速さはWebサーバーで決まらず、PHP実行＋DB往復で決まる。nginxの価値は同時接続・遅い客への強さと静的配信。
+
+**今もApacheが残る**: `.htaccess`でレンタルサーバーに向く・WordPressなどの資産・小中規模ならmod_phpで十分。**nginxが増えた**: 常時接続/モバイルで「遅い接続」が増え、preforkが頭打ちになり、イベントループが合った。
+
+**次の時代へ**: 「アプリを独立した常駐プロセスにし、Webサーバーを前段に置く」形は、次のMVCフレームワーク（Rails・Django・Laravel）やGo・Node.jsでも共通。day17の「nginx=前段の振り分け／FPM=アプリの実行」の分業が、以降のスタックの土台になる。
+
+## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
 |---|---|
-| nginx + PHP-FPMは、Apache + mod_phpと比べて、1リクエストの速さは変わるのか。それとも同時接続が多い時にだけ差が出るのか | |
-| 速くなったとしたら、それはnginxのおかげか、PHPを別プロセスにしたおかげか（Apache + PHP-FPMとの比較） | |
-| 何もしない接続・遅いクライアントが多い時、preforkとnginxで、子の数・メモリ・ほかの人の待ち時間はどう違うか | |
-| FastCGIは、day15のCGIと何が同じで、何が違うのか | |
-| `.htaccess` がなくなると、day16の守りはどこで黙って外れるか。nginxの設定でどう書き直すか | |
-| PHP-FPMの子が全部埋まった時、利用者には何が見え、運用者はどこで気づけるか（502・504・状態ページ・slowlog） | |
-| プールを分けると、1台に同居するアプリをどこまで分けられるか | |
-| PHPを2台にすると、何が壊れるか（セッション・アップロードしたファイル）。どう直すのが筋がよいか | |
-| nginxのキャッシュはどれだけ速くなり、何をキャッシュすると漏れるか | |
-| リクエストを流したまま設定やコードを入れ替えると、失敗するリクエストは出るか。OPcacheを速くする設定で、何が起きるか | |
-| WordPressのような `.htaccess` 前提のアプリを、nginxに載せる時に何が要るか | |
+| nginx+FPMはmod_phpと比べ1リクエストの速さは変わるか | ほぼ同じ（約5ms）。差は同時接続・遅いクライアントで出る（5・10） |
+| 速いとしてnginxのおかげかPHPを分けたおかげか | どちらでもない。Apache+FPMも同じ。per-requestはPHP実行＋DB往復（10） |
+| 遅いクライアントが多い時、preforkとnginxの違い | Apacheは子が埋まり10秒タイムアウト、nginxは数msのまま（遅い接続はFPMに届かない。5） |
+| FastCGIはCGIと何が同じ/違うか | 同＝環境変数と本文の受け渡し。違＝常駐しソケット越しに何度も頼める（3） |
+| `.htaccess`が無くなると守りはどこで外れ、どう書き直すか | uploadsのPHP停止が外れWebシェル復活。`location`の順＋`try_files`で直す（4） |
+| 子が全部埋まった時、利用者/運用者に何が見えるか | 遅いと504・つなげないと502。状態ページとslowlogで気づく（6） |
+| プールで同居アプリをどこまで分けられるか | 処理枠・権限・メモリ上限は分離、CPU/RAM総量はコンテナの仕事（7） |
+| 2台にすると何が壊れ、どう直すか | セッションが毎回403。ip_hashかRedisへ外出し。アップロードも共有へ（8） |
+| キャッシュはどれだけ速く、何を漏らすか | 約65倍。Set-Cookieページ誤キャッシュで他人にセッションが配られる。Cookie/POSTはbypass（9） |
+| 流したまま入れ替えると失敗は出るか。OPcache高速設定で何が起きるか | reloadは無停止。`validate_timestamps=0`で古いコードが残りreset/reloadが要る（11） |
+| `.htaccess`前提のWordPressをnginxに載せるには | パーマリンクが404→`try_files`の1行。総当たりは`limit_req`（12） |
+
+## 後片付け
+
+- 手元のCompose（`day17`）は`docker compose stop`で止めた（ボリュームは残す。消すなら`down -v`）。day16も止めた
+- 実験で使った別構成（ロードバランス2台・Redis・キャッシュ・Apache+FPM・1台積み上げ・WordPress）は確認後すべて撤去（コンテナ・ボリューム・WP用DB/ユーザー）
+- 記録として残す: `public/`の実験ページ（`info.php`・`env.php`・`envcheck.php`・`host.php`・`hello.php`・`list_slow.php`・`whoami.php`・`static.html`・`appB/`）、`nginx/default.conf`（ステップ4の守り入り）、`linux/Dockerfile`（ステップ13）、`wordpress/`（ステップ12）
