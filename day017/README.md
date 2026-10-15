@@ -153,6 +153,36 @@ nginxのworkerとPHP-FPMの子は別々のコンテナの別々のプロセス�
   - **`slow.php`を12件同時**: 7件だけ処理され、5件は**応答なしで切られた**（curlは`Empty reply from server`）。ログは`[alert] 16 worker_connections are not enough`だけで、**アクセスログには残らない**。PHPに渡すリクエストは、ブラウザとの接続1本＋PHP-FPMへの接続1本の**2本**を使うので、16本では7件ほどが限度
   - 既定（8×1024）に戻して**何もしない接続を2000本**張ると、workerのメモリは8つの合計で約1.1 MB増えただけ（1本あたり1 KBに満たない）で、`static.html`は4 msで返った。開けるファイルの数の上限（`ulimit -n`）はコンテナの中で1048576
 
+## ステップ3: FastCGIを覗く
+
+`php/Dockerfile`に`cgi-fcgi`（libfcgi-bin）を足し、nginxを通さずに9000番へ直接頼んだ。最小のPHP（`public/hello.php`）も足した。
+
+### 分かったこと
+
+- **FastCGIはCGIと同じ形**: `REQUEST_METHOD`・`SCRIPT_FILENAME`・`QUERY_STRING`などの環境変数（パラメーター）を送り、PHPの出力（ヘッダー＋本文）を受け取る。day15のCGIと渡すものは同じで、違いは「プロセスを起動し直さず、常駐した子にソケット越しに何度も頼める」こと。`SCRIPT_NAME=/env.php`・`SCRIPT_FILENAME=/var/www/html/env.php`・`QUERY_STRING=q=直接`を渡すと、`$_GET['q']`に「直接」が入って返った
+- **`SCRIPT_FILENAME`は、頼む側（＝普段はnginx）が決める**。9000番に直接つなげる者は、これを自由に書ける:
+
+  | 頼み方 | 結果 |
+  |---|---|
+  | nginx越しに `/opt/secret/admin.php`（ドキュメントルートの外） | 404（nginxの`root`の下にないので、nginxが渡さない） |
+  | 9000番へ直接 `SCRIPT_FILENAME=/opt/secret/admin.php` | **実行された**。`getenv('DB_PASSWORD')`の中身まで返った |
+
+  nginxは「`root`の下のファイルだけ」を渡す門番になっている。その門を飛ばして9000番に直接つなげると、**ファイルシステムの中の任意のPHPを実行できる**。だから9000番はComposeのネットワークの外に出さない（`ports`に書かない）。クラウドやレンタルサーバーで、FPMのポートをうっかり公開すると、これがそのまま侵入口になる
+- **拡張子の縛りがもう1枚ある**: 画像のふりをしたPHP（`cat.jpg`。day16ステップ9のポリグロット）を、9000番へ直接`SCRIPT_FILENAME=.../cat.jpg`で頼むと、**403 `Access denied`**で止まった。PHP-FPMの既定`security.limit_extensions = .php .phar`が、`.php`・`.phar`以外を実行しないため。`SCRIPT_FILENAME`を自由に書ける者でも、`.jpg`は動かせない（`.php`なら動く）
+- **`cgi.fix_pathinfo`は、今は既定で`false`**（昔は`1`）。`/uploads/cat.jpg/x.php`のようなURLで、存在しない`x.php`からパスを削って`cat.jpg`を実行してしまう古い事故は、今の既定では起きない。ステップ4で、`try_files`も合わせて多重に止める
+- **Unixソケットには権限がある**: ソケットを`listen.owner=www-data`・`0660`で作ると、nginxのworker（ユーザー`nginx`）はつなげず**502**になった。`listen.mode=0666`か、nginxを同じグループに入れると通る。TCPにはこの権限の調整がない（代わりにポートが誰からでも見える危うさがある）
+
+### 問い（実験で確かめた）
+
+- **TCP（`php:9000`）とUnixドメインソケット（`/sock/php.sock`）で速さは変わるか**: 最小の`hello.php`を`ab -n 3000 -c 10`（子5つ固定）で、3回ずつ:
+
+  | つなぎ方 | スループット | 全体の平均 | p99 |
+  |---|---|---|---|
+  | TCP | 約4,200 req/s | 0.24 ms | 6〜7 ms |
+  | Unixソケット | 約5,000 req/s | 0.20 ms | 5 ms |
+
+  Unixソケットの方が約2割速い。TCPはループバック（同じマシンの中）でも、カーネルのネットワーク処理（TCPの手続き・ポートの管理など）を通る。Unixソケットはカーネル内のやりとりだけで、その分が要らない。ただし差が効くのはPHPがほぼ何もしない時だけで、DBにつなぐ`bbs.php`では、DBの往復に埋もれてほぼ見えないはず（ステップ8で確かめる）。TCPには「別のマシンのPHP-FPMにも渡せる」利点があり、これがステップ8のロードバランスにつながる
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |

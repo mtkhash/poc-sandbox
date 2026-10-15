@@ -6,3 +6,5 @@ RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
 RUN docker-php-ext-install pdo_mysql
 # ステップ2: プロセスを見る道具（ps）。公式イメージには入っていない
 RUN apt-get update && apt-get install -y --no-install-recommends procps && rm -rf /var/lib/apt/lists/*
+# ステップ3: FastCGI で PHP-FPM に直接話す道具（cgi-fcgi）。nginx を通さずに 9000番へ頼む
+RUN apt-get update && apt-get install -y --no-install-recommends libfcgi-bin && rm -rf /var/lib/apt/lists/*
