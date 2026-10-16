@@ -17,7 +17,7 @@ const builtAt = new Date();
     <h1>掲示板</h1>
     <p><small>このページは {builtAt.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })} にビルドした</small></p>
     {/* client:load はページを開いたらすぐ JS を読んで動かす。付けないと、フォームの HTML だけ出て押しても何も起きない */}
-    {page.currentPage === 1 && <PostForm client:load />}
+    {page.currentPage === 1 && <PostForm client:load since={page.data[0]?._id} />}
     {page.data.map((p) => (
       <article id={`post-${p._id}`}>
         <header>

@@ -30,7 +30,20 @@ services:
       - api
     profiles: [build]   # up では起動しない。run --rm build で呼ぶ
 
-  # day19 の API をそのまま使う
+  # ビルドフック（ステップ3）。POST /hook でビルドする。外には出さない
+  builder:
+    image: node:24-alpine
+    working_dir: /site
+    command: node /hook.js
+    volumes:
+      - ./site:/site
+      - ./builder/hook.js:/hook.js:ro
+    environment:
+      API_URL: http://api:3000
+      ASTRO_TELEMETRY_DISABLED: "1"
+      COALESCE: ${COALESCE:-1}
+
+  # day19 の API に、投稿・削除の後にビルドフックを呼ぶ処理を足した
   api:
     build: ./api
     command: node --watch server.js
@@ -39,6 +52,7 @@ services:
       - /app/node_modules
     environment:
       NODE_ENV: production
+      BUILD_HOOK_URL: http://builder:9000/hook
       MONGO_URL: mongodb://bbs_app:app-pass@db:27017/bbs?authSource=bbs
     depends_on:
       db:

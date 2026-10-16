@@ -13,6 +13,7 @@ await client.connect();
 const posts = client.db().collection('posts');
 
 const PAGE_SIZE = 20;
+const BUILD_HOOK_URL = process.env.BUILD_HOOK_URL;   // day20: 投稿・削除のたびに、ページを作り直すよう頼む
 const MAX_BODY_BYTES = 10_000;   // day17 と同じ 10KB
 const OBJECT_ID = /^[0-9a-f]{24}$/;
 
@@ -58,6 +59,7 @@ app.post('/api/posts', async (req, res) => {
     created_at: new Date(),
   });
   res.status(201).json({ _id: insertedId });
+  requestBuild();
 });
 
 app.delete('/api/posts/:id', async (req, res) => {
@@ -70,6 +72,7 @@ app.delete('/api/posts/:id', async (req, res) => {
   }
   await posts.deleteOne({ _id: post._id });
   res.status(204).end();
+  requestBuild();
 });
 
 // どのルートにも当たらなかったもの。Express の既定は HTML（Cannot GET /x）なので、JSON で返す
@@ -85,6 +88,12 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(3000, () => console.log('listening on 3000'));
+
+// 応答を返した後に投げっぱなしで呼ぶ。ビルドフックが止まっていても、投稿そのものは成功させる
+function requestBuild() {
+  if (!BUILD_HOOK_URL) return;
+  fetch(BUILD_HOOK_URL, { method: 'POST' }).catch((err) => console.error('build hook:', err.message));
+}
 
 // 文字の項目を確かめる。Laravel の validate() が自動でやっていた分を、1つずつ書く
 function text(value, field, max, errors) {

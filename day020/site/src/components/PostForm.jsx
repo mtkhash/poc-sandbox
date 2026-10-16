@@ -1,13 +1,24 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const EMPTY = { name: '', body: '', delete_key: '' };
 
 // 投稿フォームの島。day19 の App.jsx から、一覧を読む部分を抜いたもの（一覧はビルドの時に HTML になっている）
-export default function PostForm() {
+// since はビルドした時の最新の _id。それより新しい投稿だけを API から読み、HTML の一覧の上に足す
+export default function PostForm({ since }) {
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const [sending, setSending] = useState(false);
-  const [mine, setMine] = useState([]);   // 送った投稿。ページは次のビルドまで古いので、この島の中にだけ出す
+  const [newer, setNewer] = useState([]);   // ビルドの後に入った投稿。次のビルドで HTML の一覧に載るまで、ここに出す
+
+  async function loadNewer() {
+    const res = await fetch('/api/posts').catch(() => null);
+    if (!res?.ok) return;   // 読めなくても、HTML の一覧はもう出ている
+    const { posts } = await res.json();
+    // ObjectId は同じ長さの16進数なので、文字列で比べると作った順になる
+    setNewer(since ? posts.filter((p) => p._id > since) : posts);
+  }
+
+  useEffect(() => { loadNewer(); }, []);
 
   async function submit(e) {
     e.preventDefault();
@@ -19,8 +30,7 @@ export default function PostForm() {
         body: JSON.stringify(form),
       });
       if (res.status === 201) {
-        const { _id } = await res.json();
-        setMine([{ _id, name: form.name.trim() || '名無しさん', body: form.body.trim() }, ...mine]);
+        await loadNewer();
         setForm({ ...form, body: '' });
         setErrors({});
       } else {
@@ -47,9 +57,9 @@ export default function PostForm() {
         {errors.request && <p className="error">{errors.request}</p>}
         <button disabled={sending}>{sending ? '送信中…' : '投稿する'}</button>
       </form>
-      {mine.map((p) => (
-        <article key={p._id} className="mine">
-          <header><strong>{p.name}</strong><span>（送信済み。一覧には次のビルドで載る）</span></header>
+      {newer.map((p) => (
+        <article key={p._id} className="newer">
+          <header><strong>{p.name}</strong><span>（ビルドの後の投稿。API から読んだ）</span></header>
           <p className="body">{p.body}</p>
         </article>
       ))}
