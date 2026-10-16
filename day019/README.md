@@ -144,4 +144,14 @@ SQL インジェクション（day16）は文字列を連結した所から命�
 - どの場合も `Origin` と `Sec-Fetch-Site`（`cross-site`・`same-site`）が届いた。サーバーでこれを見れば、トークンなしで弾ける
 - **JSON だけを受けるルート**（`Content-Type` が `application/json` でなければ 415）では、`enctype="text/plain"` のフォームで JSON に似せた本文は 415、`application/json` の `fetch` は、ブラウザが先に送る確認（プリフライト）に CORS の許可がないので POST まで行かなかった
 
+JSON だけ受ける守りを、同じサイトの罠（Cookie は届く）から細かく見た。
+
+| 罠 | 正しい（JSON 以外は 415） | `express.json({ type: () => true })`（何でも JSON として読む） | 来たオリジンをそのまま許可する CORS |
+|---|---|---|---|
+| フォーム（urlencoded・text/plain） | POST は届き、415 | text/plain の JSON もどきを**処理した** | — |
+| `fetch`（`text/plain`） | POST は届き、415。JS は応答を読めない | **処理した**（JS は応答を読めないが、書き込みは終わっている） | — |
+| `fetch`（`application/json`・独自ヘッダー） | `OPTIONS` だけ届き、POST は送られない | — | OPTIONS → POST が通り、**処理して、JS が応答（非公開データ）まで読んだ** |
+
+CORS は、`text/plain` などの「単純なリクエスト」の送信は止めず、応答を JS に読ませないだけ。止まるのは、プリフライトが要るリクエスト（`application/json`・独自ヘッダーなど）の時だけ。守りは「JSON 以外を断る」と「CORS で許可しない」の両方が揃って成り立つ。
+
 本物の API は、Cookie もセッションも使わない（本人の確認は、本文で送る削除キー）ので、罠のページから送っても、誰が送っても同じ匿名の投稿になる。CSRF が問題になるのは、ブラウザが自動で付ける Cookie で本人を確かめる時。別オリジンからの `OPTIONS` には 404 を返し、CORS の許可を出していないので、別サイトの JS からは応答も読めない。`text/plain`・フォームで送った本文は `express.json()` が読まず、422 になった。
