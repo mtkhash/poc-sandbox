@@ -139,7 +139,8 @@ day15〜18で、コントローラに届く前と、応答を返した後に、�
 - **アプリの後処理（ミドルウェアの帰り・終了後）**: 例外からエラー画面への変換（本番で何を隠すか）、Cookieの付与・セッションの保存、応答を返した後の処理（Laravelの `terminate`）
 - **今まで気にしなくてよかった部分**: セキュリティヘッダー（CSP・X-Frame-Options・HSTS）、文字コードとタイムゾーン、リクエストIDでログをつなぐ、DBのコネクションプール、ヘルスチェック（`/up`）、止める時に処理中のリクエストを待つ（graceful shutdown）
 - **同じ仕事を、どの層でやるか比べる**: 例えば10KBの上限を、nginx（`client_max_body_size`）・フレームワークのミドルウェア（`ValidatePostSize`）・コントローラのそれぞれで書き、断られ方・ログ・アプリに届くかを比べる。day18で見た「フレームワークの既定では足りず、自分で書き足した所」（UTF-8・10KB・配列）を題材にする
-- 合わせて使う: day17（nginxの前段）、day18（ミドルウェアの玉ねぎ・コードリーディング）、上の「Webスタックの変遷」、「認証・認可」（セッションとCookie）、「計測・監視」（リクエストIDとログ）、「可用性・冗長化」（ヘルスチェック・graceful shutdown）
+- **Cookie とセッションの設定値**: `Set-Cookie` の属性（`SameSite` の Lax・Strict・None と、指定しない時の2分の例外〔day19〕、`Secure`・`HttpOnly`・`Domain`・`Path`・`Max-Age`・`__Host-` の接頭辞）と、セッションの設定（保存先〔ファイル・DB・Redis・暗号化した Cookie〕・有効期限・ログイン時の ID の振り直し・ログアウトでの破棄）。Laravel の `config/session.php`（`same_site` の既定は `lax`）・Express・nginx（`proxy_cookie_flags`）のどこで決まり、どの層で上書きされるかを、`Set-Cookie` とブラウザの開発者ツールで確かめる
+- 合わせて使う: day17（nginxの前段）、day18（ミドルウェアの玉ねぎ・コードリーディング）、day19（SameSite・CORS・JSONだけ受ける）、上の「Webスタックの変遷」、「認証・認可」（セッションとCookie）、「計測・監視」（リクエストIDとログ）、「可用性・冗長化」（ヘルスチェック・graceful shutdown）
 
 ### DBへの接続とOSへの指示（Goで、接続・ファイル・解放を深掘り）
 
