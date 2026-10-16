@@ -1,0 +1,30 @@
+{# テンプレートは posts/templates/ の下を、INSTALLED_APPS の順に探す（APP_DIRS = True）。{{ }} は既定でエスケープ #}
+<!DOCTYPE html>
+<html lang="ja">
+<head><meta charset="UTF-8"><title>Django掲示板</title></head>
+<body>
+<h1>Django掲示板</h1>
+{% if form.errors %}
+<ul>
+{% for field in form %}{% for e in field.errors %}<li>{{ e }}</li>
+{% endfor %}{% endfor %}
+</ul>
+{% endif %}
+<form method="post">
+  {% csrf_token %}
+  <p>名前 <input name="name" maxlength="30" value="{{ form.name.value|default_if_none:'' }}"></p>
+  <p><textarea name="body" rows="4" cols="60" maxlength="500">{{ form.body.value|default_if_none:'' }}</textarea></p>
+  <p><button type="submit">投稿する</button></p>
+</form>
+<hr>
+{% for p in posts %}
+<div id="post-{{ p.id }}">
+{# USE_TZ と TIME_ZONE で、UTC の created_at を日本時間にして出す（変換を書いていない） #}
+<p><b>{{ p.name }}</b>　{{ p.created_at|date:"Y-m-d H:i:s" }}　No.{{ p.id }}</p>
+{# linebreaksbr は、自動エスケープが効いている時は先にエスケープしてから <br> にする #}
+<p>{{ p.body|linebreaksbr }}</p>
+</div>
+<hr>
+{% endfor %}
+</body>
+</html>
