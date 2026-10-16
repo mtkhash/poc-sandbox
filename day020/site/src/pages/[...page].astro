@@ -2,6 +2,7 @@
 // / ・/2 ・/3 … のページを、ビルドの時に1枚ずつ HTML にする（day18 の Blade をビルドの時に1回だけ動かすのに近い）
 import Base from '../layouts/Base.astro';
 import { fetchAllPosts } from '../lib/posts.js';
+import PostForm from '../components/PostForm.jsx';
 
 export async function getStaticPaths({ paginate }) {
   const posts = await fetchAllPosts();
@@ -15,11 +16,15 @@ const builtAt = new Date();
   <main>
     <h1>掲示板</h1>
     <p><small>このページは {builtAt.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })} にビルドした</small></p>
+    {/* client:load はページを開いたらすぐ JS を読んで動かす。付けないと、フォームの HTML だけ出て押しても何も起きない */}
+    {page.currentPage === 1 && <PostForm client:load />}
     {page.data.map((p) => (
       <article id={`post-${p._id}`}>
         <header>
           <strong>{p.name}</strong>
           <time datetime={p.created_at}>{new Date(p.created_at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}</time>
+          {/* React の島（client:visible）にすると、投稿ごとに約 400B の <astro-island> が付いた。下の <script> 1本で受ける */}
+          <button class="delete" data-id={p._id}>削除</button>
         </header>
         {/* {} の中の文字列は、ビルドの時にエスケープして HTML に書く（React の {} と同じ見た目だが、動くのはビルドの時） */}
         <p class="body">{p.body}</p>
@@ -31,3 +36,22 @@ const builtAt = new Date();
     </nav>
   </main>
 </Base>
+
+<script>
+  // 素の JS。Astro がビルドの時にまとめて /_astro/ に書き出す。ボタンごとではなく、ページ全体のクリックを1か所で受ける
+  document.addEventListener('click', async (e) => {
+    const button = e.target.closest('button.delete');
+    if (!button) return;
+    const id = button.dataset.id;
+    const key = window.prompt('削除キーを入れてください');
+    if (key === null) return;
+    const res = await fetch(`/api/posts/${id}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ delete_key: key }),
+    });
+    // HTML はビルドの時に作ったものなので、消えるのはこの画面からだけ。再読み込みすると次のビルドまで戻ってくる
+    if (res.status === 204) document.getElementById(`post-${id}`)?.remove();
+    else window.alert((await res.json().catch(() => null))?.errors?.delete ?? '削除できませんでした');
+  });
+</script>

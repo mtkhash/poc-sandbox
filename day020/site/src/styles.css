@@ -7,3 +7,4 @@ article { border-top: 1px solid #ddd; padding: .5rem 0; }
 article header { color: #555; font-size: .9rem; display: flex; gap: .5rem; align-items: baseline; }
 article header button { margin-left: auto; }
 .body { white-space: pre-wrap; overflow-wrap: anywhere; margin: .25rem 0 0; }
+.mine { background: #fffbe6; } article header span { color: #888; }
