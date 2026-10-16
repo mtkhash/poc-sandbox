@@ -194,6 +194,49 @@ docker compose exec -e DB_USER=bbs_migrate -e DB_PASSWORD=migrate-pass django py
 
 - **メソッドの振り分けを自分で書く**: `path('', views.index)` は GET も POST も同じ関数に渡し、`if request.method == 'POST'` で分ける（day17 の bbs.php と同じ形）。テンプレートは `INSTALLED_APPS` の順に各アプリの `templates/` を探す（`'posts'` を書き足さないと見つからない）
 
+## ステップ5: 横並びの比較
+
+各ステップの表に入れなかった、全体の比較と、3つの実験（どれも確認後に元に戻した）。
+
+| | day17（素のPHP） | Laravel 13 | Rails 8.1 | Django 6.1 |
+|---|---|---|---|---|
+| nginx の後ろ | PHP-FPM（FastCGI） | PHP-FPM（FastCGI。入口は index.php 1つ） | Puma（HTTP） | Gunicorn（HTTP） |
+| 組み立て | 毎回（ファイル1つ） | 毎回（約570ファイル） | 起動時に1回 | 起動時に1回（ワーカーごと） |
+| URL の振り分け | ファイル名 + nginx | `routes/web.php`（メソッド + URI） | `routes.rb`（`resources`） | `urls.py` + 関数の中の `if request.method` |
+| 列の正本 | SQL | マイグレーション（モデルは DB を読む） | マイグレーション（同じ） | **モデル**（マイグレーションを生成） |
+| 秘密の鍵 | — | `.env`（git の外） | `master.key`（git の外） | **`settings.py` に直書き**（手で環境変数に） |
+| 検証エラー / CSRF | 400 / 403 | 302 / 419 | 422 / 422 | 200 / 403 |
+| 書いた行（コメント・空行除く） | 153 | 約128（削除・ページング込み） | 64（一覧＋投稿） | 73（同じ） |
+
+**同じ打ち間違い（`name` → `nmae`）はいつ分かるか**:
+
+| | コントローラ / ビュー関数 | テンプレート | 実行せずに |
+|---|---|---|---|
+| Laravel | **黙って null**（200） | **黙って空**（200） | Larastan（level 5）が `->nmae` を2か所とも検出。`create(['nmae' => …])` の配列のキーは検出しない |
+| Laravel + `Model::shouldBeStrict()` | 500（`The attribute [nmae] either does not exist…`） | 500 | — |
+| Rails | 500（`undefined method 'nmae' for an instance of Post`） | 500（同じ） | 既定の Gemfile に型検査の道具はない |
+| Django | 500（`AttributeError`） | **黙って空**（200） | mypy だけ: 検出なし。django-stubs を足すと `Post.objects.get()` の結果は検出、`form.save()` の結果（Any）は検出しない |
+| Go（day14 の基準線） | — | — | `go build` が打ち間違い・未使用の import・未使用の変数の3つとも止める |
+
+**デバッグ用のコードを残すと**:
+
+| 残したもの | 結果 |
+|---|---|
+| Laravel `dump()` | 200。ページの先頭にダンプが出る |
+| Laravel `dd()` | 500 でダンプ。**`APP_DEBUG=false`・`APP_ENV=production` でも投稿の中身を出す**（17KB） |
+| Rails `debugger`（開発モード） | `(rdbg)` で入力を待ち、EOF で **Puma のプロセスごと終了**（Exited 0）。以後サイト全体が 502。`debug` gem は Gemfile の `development, test` のグループだけ |
+| Django `breakpoint()` | pdb が `SystemExit` → そのリクエストだけ 500。ワーカーが複数なのでサイトは動き続ける |
+
+**項目（題名、50文字・任意）を1つ足す**: 3つとも**手で直すのは4か所**（マイグレーション または モデル・受け取る項目・ビューのフォームと表示・一覧の列の指定）。違いは生成されるもの:
+
+| | 手で直したファイル | 生成されたもの |
+|---|---|---|
+| Laravel | モデル（`$fillable`）・コントローラ（検証・保存・列）・Blade | `make:migration` の空のひな形（中身は手で書く） |
+| Rails | コントローラ（`expect`・列）・モデル（検証）・ERB | `generate migration AddTitleToPosts title:string{50}` が**名前から `add_column` まで書く**。`db/schema.rb` も更新 |
+| Django | モデル・フォーム（`fields`）・ビュー（列）・テンプレート | `makemigrations` がマイグレーションを丸ごと |
+
+**エスケープを外す書き方（検索して見る所）**: Blade `{!!`・`<?=` / ERB `<%==`・`raw`・`html_safe`・（サニタイズの）`simple_format` / Django `|safe`・`mark_safe`・`autoescape off`。
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |
