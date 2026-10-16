@@ -1,0 +1,9 @@
+body { margin: 0 auto; max-width: 40rem; padding: 1rem; font-family: system-ui, sans-serif; line-height: 1.6; }
+form { display: grid; gap: .5rem; margin-bottom: 1.5rem; }
+input, textarea, button { font: inherit; }
+textarea { min-height: 5rem; }
+.error { color: #b00020; margin: 0; }
+article { border-top: 1px solid #ddd; padding: .5rem 0; }
+article header { color: #555; font-size: .9rem; display: flex; gap: .5rem; align-items: baseline; }
+article header button { margin-left: auto; }
+.body { white-space: pre-wrap; overflow-wrap: anywhere; margin: .25rem 0 0; }

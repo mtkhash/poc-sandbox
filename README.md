@@ -34,6 +34,7 @@
 | [day16](day016/README.md) | LAMPの掲示板（Webスタックの変遷 2: Apache + mod_php + MySQL。day15のCGIと同じ掲示板を作り直し、SQLインジェクション・セッションとCSRFトークン・MySQLの文字コードと権限・mod_phpとOPcacheの速さ・.htaccessとレンタルサーバー・aptでLinuxに積み上げる） | 完了 |
 | [day17](day017/README.md) | LEMPの掲示板（Webスタックの変遷 3: nginx + PHP-FPM + MySQL。day16の掲示板をそのまま載せ替え、FastCGI・イベントループとプール・.htaccessからの書き直し・遅いクライアント・502/504・ロードバランスとセッション・fastcgi_cache・止めずに入れ替える・WordPressのパーマリンク） | 完了 |
 | [day18](day018/README.md) | MVCフレームワーク（Webスタックの変遷 4: Laravel/Rails/Django。素のPHPの掲示板をLaravelでフル・Rails/Djangoは一覧＋投稿の薄いスライスで作り、規約で減る量と増える暗黙の魔法を比べる。Goを基準線に） | 完了 |
+| [day19](day019/README.md) | MEAN / MERN の掲示板（Webスタックの変遷 5: Express + MongoDB + React。サーバーはJSONを返し、描画とエスケープはブラウザへ。イベントループ・スキーマのないDB・NoSQLインジェクション・CSRF。day18・Goを基準線に） | 完了 |
 
 ## 今後のアイデアメモ
 
