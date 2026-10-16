@@ -62,3 +62,31 @@ Express は Laravel の `validate()` などが自動でやっていた分を何�
 **DB 側の検証**: アプリを通さずに mongosh で入れると、名前1000文字・本文が数値・本文なし・余計な項目（`admin: true`）・項目名の打ち間違い（`bdy`）の**5件とも入った**。[db/init/02_posts.js](db/init/02_posts.js) でコレクションに `$jsonSchema` を付けると、5件とも `121 Document failed validation` で拒否され、どの規則に違反したか（`maxLength`・`missingProperties: ["body"]`・`additionalProperties: ["bdy"]`）が返った。`maxLength` は文字の数で数える（絵文字30個は通り、31個は拒否）。
 
 **ロール**: 組み込みの `readWrite` だと、アプリのユーザーで `drop()` でき、**消すと検証も一緒に消えて、次の insert で検証なしのコレクションが勝手にできた**（`collMod` で検証を外すことはできない）。[db/init/01_users.js](db/init/01_users.js) で `posts` への `find・insert・update・remove` だけのロールを作り、`drop`・他のコレクションへの書き込み・`createIndex` を `Unauthorized` にした。
+
+## ステップ3: React の画面・エスケープと XSS
+
+`npm create vite@latest web -- --template react` をコンテナで実行（**React 19.2**・**Vite 8.3**）。画面は [web/src/App.jsx](web/src/App.jsx) の1ファイル（一覧・投稿フォーム・もっと読む・削除）。ビルドもコンテナで行い、出来た `web/dist`（`dist/` は `.gitignore` 済み）を nginx が配る。Node.js はビルドの時だけ使い、ブラウザに届くのは静的ファイルだけ。
+
+```sh
+docker run --rm -v "$PWD/web":/w -w /w node:24-alpine npm run build   # dist/assets/index-<ハッシュ>.js（222KB・gzip 70KB）
+```
+
+**nginx（[nginx/default.conf](nginx/default.conf)）**: `/api/` は Express へ、それ以外は `try_files $uri /index.html`（どのパスでも同じ index.html を返し、画面はブラウザで決める）。`/assets/` はファイル名にハッシュが入るので1年キャッシュさせる。同じソースからのビルドは同じハッシュになった。
+
+**1画面の流れ**: `GET /` → JS・CSS → `GET /api/posts`。サーバーの HTML は `<div id="root"></div>` だけで、投稿は1件も入っていない（day15〜18 はサーバーが一覧入りの HTML を返した）。投稿は `fetch` で送り、ページの移動はない。
+
+| day18（Laravel） | day19（React） |
+|---|---|
+| 入力ミスは 302 で戻し、セッション経由でエラーを表示 | 422 の `{errors}` を state に入れて、その場で表示 |
+| 投稿後は 303 で一覧へ | 201 の後に一覧を読み直す |
+| `maxlength`・`required` は HTML に書くだけ | 同じ。外して送るとサーバーの 422 が表示された（ブラウザ側の制限は使いやすさのためで、守りはサーバー） |
+
+**XSS**（本文 `<img src=x onerror=…><script>…</script>` と `javascript:…` を Playwright で表示）:
+
+| 書き方 | 結果 |
+|---|---|
+| `{p.body}` | 文字として表示（DOM は `&lt;img …`）。スクリプトは動かない |
+| `dangerouslySetInnerHTML={{ __html: p.body }}` | **`<img onerror>` が動いた**。`<script>` は DOM に入るが実行されない（`innerHTML` で入れたスクリプトはブラウザが実行しない） |
+| `<a href={p.body}>` に `javascript:…` | React 19 が `javascript:throw new Error('React has blocked a javascript: URL …')` に差し替えた |
+
+エスケープする場所が、サーバー（Blade の `{{ }}`）からブラウザ（React の `{}`）に移った。API の JSON には `<script>` がそのまま入っている。
