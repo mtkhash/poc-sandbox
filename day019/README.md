@@ -39,3 +39,26 @@ curl localhost:8087/api/posts
 | 接続先 | `DATABASE_URL` など | `mongodb://user:pass@db:27017/bbs?authSource=bbs`（ユーザーを作った DB を `authSource` で指定） |
 
 ObjectId は、だいたい作った順に増えるので、`_id` の降順で新しい順に並ぶ。ただし、作成時刻はクライアント側で決まる。シードでは `created_at` を過去にずらしたが、`_id` の時刻は実際に入れた時刻（`getTimestamp()` → 投入した瞬間）になった。並べ替えに使うのは `_id`、表示に使うのは `created_at`、と分けて考える。
+
+## ステップ2: 投稿・削除・ページング・検証
+
+| API | 成功 | 失敗 |
+|---|---|---|
+| `GET /api/posts?before=<_id>` | 200 `{posts, next}`（20件。1件多く読んで次の有無を知る） | `before` がおかしければ無視して最新 |
+| `POST /api/posts` | 201 `{_id}` | 422 `{errors: {項目: 文言}}` |
+| `DELETE /api/posts/:id`（本文に `delete_key`） | 204 | 403（投稿なし・キー違いを言い分けない） |
+
+Express は Laravel の `validate()` などが自動でやっていた分を何も持たないので、[api/server.js](api/server.js) に1つずつ書いた。
+
+- **本文を読む**: `express.json()` を書かないと `req.body` は `undefined`。上限の既定 100KB を 10KB に（超えると 413）。フォーム（`application/x-www-form-urlencoded`）は読まないので、本文なしの 422 になる
+- **型**: JSON なので `{"body": 123}`・`["a"]`・`{"$ne": ""}` も届く。`typeof` で文字列だけ通す
+- **文字数**: `.length` は UTF-16 の数（絵文字1つ＝2）。`[...v].length` で文字の数を数え、絵文字30個の名前を通した
+- **空白**: `trim()` は全角スペース（U+3000）も取る
+- **文字コード**: 不正な UTF-8 のバイト（`\xff\xfe`）は、**エラーにならず `�`（U+FFFD）に置き換わって保存された**。`express.json({ verify })` で、文字列にする前に `isUtf8(buf)` で確かめて 400 にした。JSON の `"\ud800"`（片割れのサロゲート）は `isWellFormed()` で 422
+- **エラーの形**: 404・500・413・400 を、自分のミドルウェアで JSON にした（既定は HTML）。`NODE_ENV=production` を `compose.yaml` に明示し、`X-Powered-By` は外した
+- **削除キー**: 標準の `crypto.scrypt`（Laravel は bcrypt）。ソルトとハッシュを `salt:hash` で1つの文字列にし、`timingSafeEqual` で比べる
+- **ID**: `new ObjectId('zzz')` は例外を投げるので、24桁の16進数かを正規表現で先に確かめる
+
+**DB 側の検証**: アプリを通さずに mongosh で入れると、名前1000文字・本文が数値・本文なし・余計な項目（`admin: true`）・項目名の打ち間違い（`bdy`）の**5件とも入った**。[db/init/02_posts.js](db/init/02_posts.js) でコレクションに `$jsonSchema` を付けると、5件とも `121 Document failed validation` で拒否され、どの規則に違反したか（`maxLength`・`missingProperties: ["body"]`・`additionalProperties: ["bdy"]`）が返った。`maxLength` は文字の数で数える（絵文字30個は通り、31個は拒否）。
+
+**ロール**: 組み込みの `readWrite` だと、アプリのユーザーで `drop()` でき、**消すと検証も一緒に消えて、次の insert で検証なしのコレクションが勝手にできた**（`collMod` で検証を外すことはできない）。[db/init/01_users.js](db/init/01_users.js) で `posts` への `find・insert・update・remove` だけのロールを作り、`drop`・他のコレクションへの書き込み・`createIndex` を `Unauthorized` にした。
