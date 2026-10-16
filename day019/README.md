@@ -27,6 +27,8 @@ curl localhost:8087/api/posts
 
 **サーバー（[api/server.js](api/server.js)）**: 起動時に `MongoClient` で1回つなぎ、その接続プールをプロセスが生きている間ずっと使い回す（day17 の PHP-FPM はリクエストごとに PDO でつないでいた）。`GET /api/posts` は新しい順に20件を JSON で返す。`projection` で除かないと `delete_key_hash` まで返る（day18 の `select` と同じ注意）。応答には `X-Powered-By: Express` が付いて、使っている技術が外から分かる。
 
+**Express が足すもの（素の `node:http` と比べた）**: ルーティング・`res.json()`・例外の受け止め。素の `node:http` でハンドラーが例外を投げると、**プロセスごと終了**し、他の利用者のリクエストにも応えなくなった（PHP は1リクエストだけが失敗する）。Express 5 は、async の中の例外も受け止めて 500 にする。ただし既定のエラー画面と 404（`Cannot GET /nope`）は JSON の API でも HTML で返す。`NODE_ENV` を設定しないと development 扱いになり、500 の画面にスタックトレース（ファイルのパス入り）が出た。`NODE_ENV=production` なら `Internal Server Error` だけになった（day18 の `APP_DEBUG` に当たる）。
+
 **DB（[db/init/01_users.js](db/init/01_users.js)）**: 初回の起動時に mongosh が1回だけ実行する。テーブルの定義（CREATE TABLE）はなく、45件を `insertMany` した時点でコレクションができる。
 
 | | day18（MySQL） | day19（MongoDB） |
