@@ -1,0 +1,64 @@
+# docker compose up -d --build で API と DB と nginx を起動し、
+# docker compose run --rm build でページを作ってから、http://localhost:8088/ を開く
+# （day16 は 8081〜8082・3307、day17 は 8083・3308、day18 は 8084〜8086・3309、day19 は 8087・27018 なので、重ならないようにずらした）
+# パスワードは手元だけで使う練習用。公開する環境では、ファイルに書かず秘密の置き場所から渡す
+name: day20
+
+services:
+  # 配るのは静的ファイルだけ。day19 と違い、HTML には一覧の中身が入っている
+  web:
+    image: nginx:1.30-alpine
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./site/releases:/var/www/releases:ro   # Astro がビルドしたもの。current がいま配る版
+    ports:
+      - "127.0.0.1:8088:80"
+    depends_on:
+      - api
+
+  # ビルドの時だけ動く。API から全投稿を読み、ページの HTML を書き出して終わる（常駐しない）
+  build:
+    image: node:24-alpine
+    working_dir: /site
+    command: sh build.sh
+    volumes:
+      - ./site:/site
+    environment:
+      API_URL: http://api:3000
+      ASTRO_TELEMETRY_DISABLED: "1"   # 使用状況の送信を止める（既定は送る）
+    depends_on:
+      - api
+    profiles: [build]   # up では起動しない。run --rm build で呼ぶ
+
+  # day19 の API をそのまま使う
+  api:
+    build: ./api
+    command: node --watch server.js
+    volumes:
+      - ./api:/app
+      - /app/node_modules
+    environment:
+      NODE_ENV: production
+      MONGO_URL: mongodb://bbs_app:app-pass@db:27017/bbs?authSource=bbs
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: root-pass
+      MONGO_INITDB_DATABASE: bbs
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - db-data:/data/db
+    ports:
+      - "127.0.0.1:27019:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  db-data:

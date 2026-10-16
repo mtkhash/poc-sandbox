@@ -1,0 +1,33 @@
+---
+// / ・/2 ・/3 … のページを、ビルドの時に1枚ずつ HTML にする（day18 の Blade をビルドの時に1回だけ動かすのに近い）
+import Base from '../layouts/Base.astro';
+import { fetchAllPosts } from '../lib/posts.js';
+
+export async function getStaticPaths({ paginate }) {
+  const posts = await fetchAllPosts();
+  return paginate(posts, { pageSize: 20 });
+}
+
+const { page } = Astro.props;
+const builtAt = new Date();
+---
+<Base title={page.currentPage === 1 ? '掲示板' : `掲示板（${page.currentPage}ページ目）`}>
+  <main>
+    <h1>掲示板</h1>
+    <p><small>このページは {builtAt.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })} にビルドした</small></p>
+    {page.data.map((p) => (
+      <article id={`post-${p._id}`}>
+        <header>
+          <strong>{p.name}</strong>
+          <time datetime={p.created_at}>{new Date(p.created_at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}</time>
+        </header>
+        {/* {} の中の文字列は、ビルドの時にエスケープして HTML に書く（React の {} と同じ見た目だが、動くのはビルドの時） */}
+        <p class="body">{p.body}</p>
+      </article>
+    ))}
+    <nav>
+      {page.url.prev && <a href={page.url.prev}>新しい投稿</a>}
+      {page.url.next && <a href={page.url.next}>古い投稿</a>}
+    </nav>
+  </main>
+</Base>

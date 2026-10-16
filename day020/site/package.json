@@ -1,0 +1,12 @@
+{
+  "name": "day20-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "astro build",
+    "dev": "astro dev --host"
+  },
+  "dependencies": {
+    "astro": "^7.4.0"
+  }
+}
