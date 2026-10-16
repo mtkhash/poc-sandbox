@@ -16,3 +16,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON bbs.* TO 'bbs_app'@'%';
 CREATE DATABASE bbs_rails;
 GRANT ALL PRIVILEGES ON bbs_rails.* TO 'bbs_migrate'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON bbs_rails.* TO 'bbs_app'@'%';
+
+-- ステップ4: Django 用のデータベース
+CREATE DATABASE bbs_django;
+GRANT ALL PRIVILEGES ON bbs_django.* TO 'bbs_migrate'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON bbs_django.* TO 'bbs_app'@'%';

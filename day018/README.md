@@ -163,6 +163,37 @@ docker compose exec -e DATABASE_URL=trilogy://bbs_migrate:migrate-pass@db/bbs_ra
 - **規約で決まるもの**: `resources :posts, only: [:index, :create]` で `GET/POST /posts`。アクション名から `app/views/posts/index.html.erb`、それを `layouts/application.html.erb` に埋め込む（どちらも書いていない）。列はモデルに書かず、起動後にテーブル定義を読む
 - **`allow_browser versions: :modern`**（ApplicationController の既定）: 古い Chrome 80 の User-Agent は **406**。curl や Chrome 140 は 200
 
+## ステップ4: Django（一覧＋投稿の薄いスライス）
+
+**Python 3.14.8・Django 6.1.2・Gunicorn 26.2.0・mysqlclient 2.3.0**（[django.Dockerfile](django.Dockerfile)。mysqlclient のビルドに build-essential・pkg-config・default-libmysqlclient-dev）。`django-admin startproject bbs .` → `python manage.py startapp posts`。nginx（8086）→ Gunicorn（8000）を HTTP でつなぐ（[nginx/django.conf](nginx/django.conf)。Rails と同じ形）。
+
+```sh
+docker compose up -d --build django web-django
+docker compose exec django python manage.py makemigrations posts
+docker compose exec -e DB_USER=bbs_migrate -e DB_PASSWORD=migrate-pass django python manage.py migrate
+```
+
+**新規作成のままだと `SECRET_KEY` が `settings.py` に直接書かれる**（`django-insecure-…`。Laravel は `.env`、Rails は `master.key` で、どちらも git の外）。Django は環境変数を自分では読まないので、`settings.py` で `os.environ` から鍵・DB の接続先・`DEBUG` を読むように書き換えた。`.gitignore` も作られない（`__pycache__/` が最初からできる）。ミドルウェアの並びは `settings.py` の `MIDDLEWARE` にそのまま書いてある（Laravel はフレームワークの中、Rails は既定で隠れている）。
+
+書いたのは6ファイル（[models.py](django/posts/models.py)・[forms.py](django/posts/forms.py)・[views.py](django/posts/views.py)・[posts/urls.py](django/posts/urls.py)・[bbs/urls.py](django/bbs/urls.py)・[index.html](django/posts/templates/posts/index.html)）、コメントと空行を除いて73行（＋ settings.py の書き換え）。
+
+| | Laravel | Rails | Django（実測） |
+|---|---|---|---|
+| マイグレーション前 | 500（`sessions`） | 500（`schema_migrations`） | **200**（ようこそ画面。セッションを使うまで DB を読まない） |
+| マイグレーションの向き | 手で書く → モデルは DB を読む | 手で書く → モデルは DB を読む | **モデルに列を書く → `makemigrations` が差分から作る**。`sqlmigrate` で SQL が見える |
+| できるテーブル | 10 | 3 | 11（auth・admin・sessions など）。テーブル名は `posts_post`（アプリ名_クラス名） |
+| アプリサーバー | PHP-FPM（44MB） | Puma 1プロセス・3スレッド（136MB） | Gunicorn 親1 + **ワーカー2プロセス**（各 48MB、計 88MB）。表示は **5ms 前後** |
+| 前後の空白 | `TrimStrings`（全角も） | なし | フォームの `CharField(strip=True)`。Python の `str.strip()` は**全角も取る** |
+| 同じ名前を2回（`name=a&name=b`） | — | — | **後の値**（`b`）。`name[]=x` は別の名前として無視 |
+| 検証エラー | 302 → 次の表示 | 422 で描き直す | **200 で描き直す**（`render` の既定） |
+| 不正な UTF-8 | 500（MySQL）→ 400 に直した | 400 | **エラーにならず文字化けして保存**。生のバイトは Latin-1 として読み直し（`ÿþ`）、`%FF` は `�`（`django/http/request.py:609-615`） |
+| CSRF | 419（`same-origin` で通る） | 422 | **403**（`same-origin` でも通らない）。Cookie の `csrftoken` とフォームの値の両方が要る |
+| タイムゾーン | `->timezone()` を書く | `in_time_zone` を書く | `USE_TZ` + `TIME_ZONE` で**テンプレートが自動で日本時間**（DB は UTC） |
+| エスケープ | `{{ }}`。外すのは `{!! !!}`・`<?= ?>` | `<%= %>`。外すのは `<%==`・`raw`・`html_safe` | `{{ }}`。外すのは `\|safe`・`mark_safe()`・`{% autoescape off %}`。`linebreaksbr` は先にエスケープする |
+| ないものを参照 | `$p->no_such_col` → null | — | `{{ typo_var }}`・`{{ x.no_such }}` → **空文字**（エラーにならない） |
+
+- **メソッドの振り分けを自分で書く**: `path('', views.index)` は GET も POST も同じ関数に渡し、`if request.method == 'POST'` で分ける（day17 の bbs.php と同じ形）。テンプレートは `INSTALLED_APPS` の順に各アプリの `templates/` を探す（`'posts'` を書き足さないと見つからない）
+
 ## 確かめたいこと（着手前に書いたもの）
 
 | 確かめたいこと | 結果 |

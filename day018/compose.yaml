@@ -61,6 +61,36 @@ services:
       db:
         condition: service_healthy
 
+  # ステップ4: Django。nginx（8086）→ Gunicorn（8000番。外には出さない）
+  web-django:
+    image: nginx:1.30-alpine
+    volumes:
+      - ./nginx/django.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:8086:80"
+    depends_on:
+      - django
+
+  django:
+    build:
+      context: .
+      dockerfile: django.Dockerfile
+    working_dir: /app
+    # WSGI のワーカーを2プロセス（PHP-FPM の pm と同じく、プロセスを並べて同時に処理する）。--reload はコードを変えたら読み直す（開発用）
+    command: gunicorn bbs.wsgi -b 0.0.0.0:8000 -w 2 --reload --access-logfile -
+    volumes:
+      - ./django:/app
+    environment:
+      DJANGO_SECRET_KEY: dev-only-not-secret   # 練習用。公開する環境では秘密の置き場所から渡す
+      DJANGO_DEBUG: "1"
+      DB_HOST: db
+      DB_NAME: bbs_django
+      DB_USER: bbs_app
+      DB_PASSWORD: app-pass
+    depends_on:
+      db:
+        condition: service_healthy
+
   db:
     image: mysql:9.7
     environment:
