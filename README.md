@@ -140,6 +140,17 @@ day15〜18で、コントローラに届く前と、応答を返した後に、�
 - **同じ仕事を、どの層でやるか比べる**: 例えば10KBの上限を、nginx（`client_max_body_size`）・フレームワークのミドルウェア（`ValidatePostSize`）・コントローラのそれぞれで書き、断られ方・ログ・アプリに届くかを比べる。day18で見た「フレームワークの既定では足りず、自分で書き足した所」（UTF-8・10KB・配列）を題材にする
 - 合わせて使う: day17（nginxの前段）、day18（ミドルウェアの玉ねぎ・コードリーディング）、上の「Webスタックの変遷」、「認証・認可」（セッションとCookie）、「計測・監視」（リクエストIDとログ）、「可用性・冗長化」（ヘルスチェック・graceful shutdown）
 
+### DBへの接続とOSへの指示（Goで、接続・ファイル・解放を深掘り）
+
+上の「ロジックの外側」の、さらに下の層。アプリが1行 `db.Query()` や `os.Open()` と書いた時に、ネットワークとOSへ実際に何を送り・何を頼んでいるか、使い終わった時にちゃんと返しているかを、Go（標準の `net/http`・`database/sql`、Gin や Echo でもよい）で確かめる。
+
+- **接続のしかたの違い**: 同じ MySQL / PostgreSQL に、apt で積み上げたもの（day17のステップ13。`localhost` だと Unix ソケット、`127.0.0.1` だと TCP）、コンテナ（Compose のサービス名で名前解決・TCP）、マネージド（day11の Cloud SQL・RDS。TLS が前提、IAM 認証、Cloud SQL Auth Proxy などのコネクタ）でつなぐ。接続文字列（DSN）の各項目（`charset`・`parseTime`・`loc`・`tls`・`sslmode`）が何を変えるか
+- **実際に送っている情報**: DB のプロトコルを tcpdump / Wireshark で覗く。最初のあいさつ（ハンドシェイク）、認証（MySQL の `caching_sha2_password`・PostgreSQL の SCRAM）、TLS が始まる所、文字コードの設定、プリペアドステートメントの往復（PREPARE → EXECUTE と、クライアント側で埋め込む方式。day17 の `EMULATE_PREPARES` の続き）。マネージドで TLS にすると何が見えなくなるか
+- **接続プール**: Go の `database/sql` は1つの `*sql.DB` がプールを持つ（`SetMaxOpenConns`・`SetMaxIdleConns`・`SetConnMaxLifetime`）。PHP-FPM（リクエストごとに接続）、Puma・Gunicorn（プロセス・スレッドごと）との違い。プールが足りない時に待つ・DB 側の `max_connections` に当たる・マネージドの接続数の上限、間に置くプール（PgBouncer・RDS Proxy）
+- **OS への指示（システムコール）**: ファイルを開く・読む・閉じる、ソケットを作って接続する時に、OS に何を頼んでいるかを strace で見る（`openat`・`read`・`close`・`socket`・`connect`・`epoll_wait` など）。ファイルディスクリプタ（OS が渡す番号札）の数と上限（`ulimit -n`）
+- **解放（C# の `using` / `Dispose` に当たるもの）**: Go の `defer f.Close()`・`defer rows.Close()`・`defer resp.Body.Close()` を、わざと忘れて測る。ファイルディスクリプタが増え続ける、プールの接続が返らず次のクエリが待ち続ける、を数字で見る。リクエストのキャンセル（`context`）でクエリが止まるか、Gin・Echo がリクエストの本文と `context` をどう扱うか
+- 合わせて使う: day14（Go + PostgreSQL）、day11（Cloud SQL・RDS）、day17（apt の積み上げ・PHP-FPM の per-request）、上の「ロジックの外側」、「データベース」（マルチDB・レプリカの接続先の切り替え）、「計測・監視」（プールの使用数・待ち時間をメトリクスにする）
+
 ### アプリの中の構造（内部アーキテクチャ）
 
 上の「Webスタックの変遷」が「どの道具で、どこで動かすか」なのに対し、こちらは「1つのアプリの中のコードを、どう分けて、どちら向きに依存させるか」。day14の掲示板API（今はハンドラーがSQLを直接呼び、生成した型をDBの読み書きにもそのまま使う、いわばトランザクションスクリプト）を題材に、同じAPIをいくつかの構造で書き直して比べる。1日で全部ではなく、2〜3日に分けてもよい。
