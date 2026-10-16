@@ -1,34 +1,20 @@
 # day18: MVCフレームワーク（Laravel / Rails / Django）で掲示板
 
-Webスタックの変遷の4つ目（2000年代後半〜）。day15〜17で素のPHPで作ってきた掲示板を、**MVCフレームワーク**で組み直し、「規約で書く量が減る」代わりに「暗黙の魔法が増える」両面を見る。Laravelをフルに作り、Rails・Djangoは同じ掲示板の薄いスライス（一覧＋投稿）だけ作って、規約の違いを比べる。仕事のC# MVC（ASP.NET）、移行中のPython FastAPI、day14のGo（コンパイル言語）を基準線に置く。
+Webスタックの変遷の4つ目（2000年代後半〜）。day15〜17で素のPHPで作ってきた掲示板を、**MVCフレームワーク**で組み直し、「規約で書く量が減る」代わりに「暗黙の魔法が増える」両面を見る。Laravelをフルに作り、Rails・Djangoは同じ掲示板の薄いスライス（一覧＋投稿）だけ作って、規約の違いを比べる。day14のGo（コンパイル言語）を基準線に置く。
 
 ## ステータス
 
-進行中（2026-10-15〜）。じっくり進めるので、2日以上に分けてもよい
+完了（2026-10-15〜16）
 
 ## 位置づけ
 
 - **Laravel = フル**（削除キー・ページング・CSRF・セッションまで）。day17のLEMP（nginx + PHP-FPM）にそのまま乗る
-- **Rails / Django = 薄いスライス**（一覧表示＋投稿の2機能だけ）。規約の違いを体感し比較表を埋めるのが目的。**どちらもPHP-FPMには乗らず、各自のアプリサーバー**（RailsはPuma、DjangoはGunicorn/uvicorn）の前にnginxを置く＝day17の締め「アプリを独立した常駐プロセスにし、nginxを前段に置く」の実例（day14のGoと同じ構図）
-- 3言語（PHP / Ruby / Python）・3つのORM・3つのテンプレートを、同じ1機能で横並びにする
-- Docker Composeで手元だけ。ポートはday16（8081）・day17（8083）と重ならないようにずらす
+- **Rails / Django = 薄いスライス**（一覧表示＋投稿の2機能だけ）。どちらもPHP-FPMには乗らず、各自のアプリサーバー（Puma・Gunicorn）の前にnginxを置く（day14のGoと同じ構図）
+- Docker Composeで手元だけ（`127.0.0.1`）。nginx は Laravel 8084・Rails 8085・Django 8086、MySQL 3309（1つの MySQL に `bbs`・`bbs_rails`・`bbs_django`）
 
-## 見る観点（day14〜17とこの日の問題意識）
+## 進め方
 
-- **暗黙の規約・おまじないの棚卸し**: 「書いてないのに動く」を各フレームワークで書き出す（命名でルーティング/クラスが決まる、設定ファイルの暗黙の探索、PHPの`?>`省略など）。規約＝楽と、規約＝追えない、の両面。Goの明示性と対比する
-- **デバッグコードが紛れ込む/残る余地**: `dd()`（Laravel）・`binding.pry`（Rails）・`print`/`breakpoint()`（Django）。動的言語は消し忘れても動く。コンパイルで弾ける（Goの未使用import/変数）かと比べる
-- **型と、いつエラーに気づけるか**: PHP（`declare(strict_types=1)`）・Ruby（動的）・Python（型ヒント＋mypy）。移行中のFastAPI（型ヒント駆動）との関係も。day14のGo（コンパイルで弾く）が基準線
-- **テンプレートの既定エスケープ**: Blade・ERB・Djangoテンプレートは既定でエスケープするか（day16のXSS＝素のPHPは人任せ、の続き）
-- **同じ変更の手数**: 「項目を1つ足す」「認証を入れる」を、各フレームワークで何ファイル直すか
-
-## 進め方（案）
-
-1. **Laravel（準備〜一覧）**: `composer`でプロジェクト作成、day17のnginx+PHP-FPMに乗せる。ルーティング（`routes/web.php`）・コントローラ・Blade。MySQLにマイグレーションでテーブルを作る
-2. **Laravel（投稿・削除・CSRF・ページング）**: Eloquent（ORM）での保存・取得、`@csrf`、`password_hash`相当、バリデーション。素のPHP（day16/17）と「何が規約で消えたか」を数える
-3. **Rails（薄いスライス）**: `rails new`、scaffold的に一覧＋投稿だけ。ActiveRecord・ERB・マイグレーション・CSRFの既定。Puma＋nginx
-4. **Django（薄いスライス）**: `django-admin`、一覧＋投稿だけ。Django ORM・テンプレート・マイグレーション・CSRFの既定。Gunicorn/uvicorn＋nginx。FastAPIとの違いにも触れる
-5. **横並び比較**: ルーティング・ORM・テンプレートのエスケープ・マイグレーション・CSRF・プロジェクト構成・同じ機能の行数・アプリサーバーとnginxのつなぎ方を表に。暗黙の規約/おまじないの棚卸し。デバッグコードの残る余地・型でいつ気づけるか
-6. **まとめ**: 素のPHP（day16/17）・Go（day14）・C# MVC（ASP.NET）・FastAPIと並べて、規約で楽になったもの・隠れて追いにくくなったもの。次の時代（MEAN/MERN）への橋渡し
+6ステップ＋コードリーディング。1=Laravel（準備〜一覧）、コードリーディング（GET / の通り道）、2=Laravel（投稿・削除・CSRF・ページング）、3=Rails、4=Django、5=横並びの比較、6=まとめ
 
 ## ステップ1: Laravel（準備〜一覧）
 
@@ -88,7 +74,7 @@ public/index.php → Application::handleRequest → Http\Kernel::handle
           └ PostController::index → Eloquent → Blade → 帰りでセッション保存・Cookie
 ```
 
-**1リクエストの段階ごと**（`index.php` に一時的に計測を入れた。2回目・別のPID）: autoload 57ファイル 0.5ms → bootstrap/app.php 96・1.0ms → bootstrappers 後 **383**・4.7ms → ルート決定 412・5.0ms → 送信後 572・10.5ms。`hasBeenBootstrapped()` で飛ばす作りだが、PHP-FPM は毎回状態を捨てるので**毎回組み立て直す**（.NET Framework の `Application_Start`・FastAPI の lifespan・Go の `main` は起動時に1回）。
+**1リクエストの段階ごと**（`index.php` に一時的に計測を入れた。2回目・別のPID）: autoload 57ファイル 0.5ms → bootstrap/app.php 96・1.0ms → bootstrappers 後 **383**・4.7ms → ルート決定 412・5.0ms → 送信後 572・10.5ms。`hasBeenBootstrapped()` で飛ばす作りだが、PHP-FPM は毎回状態を捨てるので**毎回組み立て直す**（Rails の Puma・Django の Gunicorn・Go の `main` は起動時に1回）。
 
 | 書いていないのに起きること | コードの場所 | 実測・day17 との対応 |
 |---|---|---|
@@ -237,14 +223,37 @@ docker compose exec -e DB_USER=bbs_migrate -e DB_PASSWORD=migrate-pass django py
 
 **エスケープを外す書き方（検索して見る所）**: Blade `{!!`・`<?=` / ERB `<%==`・`raw`・`html_safe`・（サニタイズの）`simple_format` / Django `|safe`・`mark_safe`・`autoescape off`。
 
-## 確かめたいこと（着手前に書いたもの）
+## ステップ6: まとめ
+
+### 素のPHP → MVCフレームワーク
+
+フレームワークの中身の多くは、day15〜17 で自分で書いていたものと1対1で対応した（`strip()` → `TrimStrings`、`$_SESSION['csrf']` と `hash_equals` → `Store::start` と `tokensMatch`、nginx の location の順 → `RouteCollection` の foreach、`db()` の PDO の設定 → `Connector::$options`、`h()` → `e()`、上半分と下半分 → `extract` して `require`）。新しい仕組みが増えたのではなく、**書いていたものが配列・マジックメソッド・規約の奥に移った**。
+
+| | 楽になった | 追いにくくなった・新しい落とし穴 |
+|---|---|---|
+| 振り分け | メソッド + URI で書ける。404・405 が自動 | 同じ URI は黙って上書き（Laravel）。順番で結果が変わるのは nginx の location と同じ |
+| 入力 | 空白・空・必須・文字数を宣言で書ける | 空が null になる（Laravel）。配列は黙って捨てる（Rails）。不正な UTF-8 は 500（Laravel）・文字化けして保存（Django） |
+| CSRF・セッション | `@csrf`・`form_with`・`{% csrf_token %}` の1つで済む | 状態コードがバラバラ（419・422・403）。Laravel 13 は `Sec-Fetch-Site` でトークンなしでも通す |
+| エスケープ | 3つとも既定でエスケープ | 外し方がそれぞれ3つ前後。`simple_format` はサニタイズで `<b>` を残す |
+| DB | マイグレーション・日時・一括代入の守り | 既定の型と照合順序が day17 と違う。ない列は null（Laravel）・テンプレートでは空（Laravel・Django） |
+| 流れ | 書くのは5〜6ファイル・64〜128行 | コントローラまで40段以上、約570ファイル（Laravel）。F12 はファサードとマジックメソッドで止まる |
+
+**次の時代へ**: Rails・Django は「アプリが常駐し、nginx が HTTP で前に立つ」形で、day14 の Go と同じだった。MEAN/MERN（Node.js）も同じ形で、言語がブラウザと同じ JavaScript になる。サーバーが JSON を返し、HTML を組み立てる（＝エスケープする）場所がブラウザに移る。
+
+## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
 |---|---|
-| 素のPHP（day16/17）から、規約で何が消えるか（ルーティング・ID・エスケープ・CSRF・検証） | |
-| 「書いてないのに動く」おまじないは各フレームワークにどれだけあるか。追えなくなるのはどこか | |
-| デバッグ用のコードが紛れ込み・残る余地は。コンパイル言語（Go）なら弾けるか | |
-| テンプレートは既定でエスケープするか（day16のXSSの続き） | |
-| Rails/DjangoはなぜPHP-FPMに乗らないか。アプリサーバー＋nginxはday14のGoとどう同じか | |
-| 同じ変更（項目を足す/認証を入れる）の手数は、フレームワークで何ファイルか | |
-| 型は、いつエラーに気づけるか（PHP strict_types / Ruby動的 / Python型ヒント＋mypy / Go） | |
+| 素のPHP（day16/17）から、規約で何が消えるか（ルーティング・ID・エスケープ・CSRF・検証） | ルーティング・エスケープ・CSRF・空白と文字数の検証は消えた。UTF-8 の検証・10KB の上限・配列の再表示・カーソルの検証は残り、書き足した（2） |
+| 「書いてないのに動く」おまじないは各フレームワークにどれだけあるか。追えなくなるのはどこか | 表の16項目（コードリーディング）。追えなくなるのは、ミドルウェアの並び（クラス名の配列）とマジックメソッドの転送（F12 が止まる） |
+| デバッグ用のコードが紛れ込み・残る余地は。コンパイル言語（Go）なら弾けるか | 3つとも残っても動く。`dd()` は本番の設定でも中身を出し、`debugger` は Puma ごと止める。Go は未使用の変数・import を弾くが、表示のデバッグは弾かない（5） |
+| テンプレートは既定でエスケープするか（day16のXSSの続き） | 3つともする。外し方は Blade `{!!`・`<?=`、ERB `<%==`・`raw`・`html_safe`、Django `\|safe`・`mark_safe`・`autoescape off`（1・3・4） |
+| Rails/DjangoはなぜPHP-FPMに乗らないか。アプリサーバー＋nginxはday14のGoとどう同じか | PHP-FPM は PHP を FastCGI で動かすもの。Puma・Gunicorn は自分で HTTP を受ける常駐プロセスで、nginx は `proxy_pass` するだけ（Go と同じ）。組み立ては起動時に1回（3・4） |
+| 同じ変更（項目を足す）の手数は、フレームワークで何ファイルか | 3つとも手で4か所。違いはマイグレーションの生成（Laravel はひな形、Rails は名前から中身、Django は丸ごと）（5） |
+| 型は、いつエラーに気づけるか（PHP strict_types / Ruby動的 / Python型ヒント＋mypy / Go） | 型の有無より、黙って続ける設計かで決まる。Laravel は null（strict で 500、Larastan で検出）、Rails は必ず 500、Django はビューは 500・テンプレートは空（mypy はスタブ次第）、Go はビルドで止まる（5） |
+
+## 後片付け
+
+- `docker compose down` でコンテナを消した（ボリューム `db-data`・`rails-bundle` は残す。消すなら `down -v`）。手で作ったイメージ `day18-rails-base`・実験に使った `golang:1.26-alpine` は消した
+- 実験で一時的に入れたもの（ルート・ビュー・打ち間違い・デバッグ用のコード・題名の列とマイグレーション・Larastan・mypy・MySQL の general_log）は、確認後すべて元に戻した
+- 記録として残す: `compose.yaml`・`nginx/`（3つの前段）・`php/Dockerfile`・`rails.Dockerfile`・`django.Dockerfile`・`db/init/01_users.sql`・`laravel/`・`rails/`・`django/`
