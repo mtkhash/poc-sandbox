@@ -36,7 +36,7 @@ curl localhost:8089/
 | `select=delete_key_hash` | 42501 |
 | `POST`・`DELETE` | 42501・401（GRANT がない）。行は残った |
 
-**ページ（[app/page.js](app/page.js)・[lib/posts.js](lib/posts.js)）**: Server Component が supabase-js で20件を読む。読む関数に `'use cache'`・`cacheLife('max')`・`cacheTag('posts')` を付けた。キーは `NEXT_PUBLIC_` を付けない環境変数で渡し、`import 'server-only'` でブラウザ向けのコードから読めないようにした。
+**ページ（[app/app/page.js](app/app/page.js)・[app/lib/posts.js](app/lib/posts.js)）**: Server Component が supabase-js で20件を読む。読む関数に `'use cache'`・`cacheLife('max')`・`cacheTag('posts')` を付けた。キーは `NEXT_PUBLIC_` を付けない環境変数で渡し、`import 'server-only'` でブラウザ向けのコードから読めないようにした。
 
 `next build` が `/` を **Static**（ビルドの時に DB を読んで作る。作り直しは30日・期限1年）にした。day20 と同じく、ビルドの後に DB へ直接入れた投稿は `/` に出ない（ステップ2・3で投稿の時に捨てる）。
 
@@ -56,10 +56,10 @@ curl localhost:8089/
 
 ## ステップ2: 投稿・削除
 
-**流れ**: フォーム → Server Action（[app/actions.js](app/actions.js)。day19 と同じ検証）→ DB の関数 `create_post`・`delete_post`（[supabase/migrations/20261017000100_post_functions.sql](supabase/migrations/20261017000100_post_functions.sql)）→ `updateTag('posts')` で一覧の作り置きを捨てる。
+**流れ**: フォーム → Server Action（[app/app/actions.js](app/app/actions.js)。day19 と同じ検証）→ DB の関数 `create_post`・`delete_post`（[supabase/migrations/20261017000100_post_functions.sql](supabase/migrations/20261017000100_post_functions.sql)）→ `updateTag('posts')` で一覧の作り置きを捨てる。
 
 - 関数は `security definer`（持ち主の postgres の権限で動く）・`search_path = ''`。削除キーは pgcrypto の bcrypt（cost 10。既定の 6 は 7ms、10 は 64ms）。照合も DB の中（`crypt(キー, ハッシュ) = ハッシュ`）で、ハッシュは DB の外に出ない
-- 画面: 投稿フォームは `useActionState`、削除は prompt ＋ `useTransition`（[components/](components/)）
+- 画面: 投稿フォームは `useActionState`、削除は prompt ＋ `useTransition`（[app/components/](app/components/)）
 
 **DB の関数で見つけた落とし穴**:
 
