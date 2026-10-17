@@ -35,6 +35,7 @@
 | [day17](day017/README.md) | LEMPの掲示板（Webスタックの変遷 3: nginx + PHP-FPM + MySQL。day16の掲示板をそのまま載せ替え、FastCGI・イベントループとプール・.htaccessからの書き直し・遅いクライアント・502/504・ロードバランスとセッション・fastcgi_cache・止めずに入れ替える・WordPressのパーマリンク） | 完了 |
 | [day18](day018/README.md) | MVCフレームワーク（Webスタックの変遷 4: Laravel/Rails/Django。素のPHPの掲示板をLaravelでフル・Rails/Djangoは一覧＋投稿の薄いスライスで作り、規約で減る量と増える暗黙の魔法を比べる。Goを基準線に） | 完了 |
 | [day19](day019/README.md) | MEAN / MERN の掲示板（Webスタックの変遷 5: Express + MongoDB + React。サーバーはJSONを返し、描画とエスケープはブラウザへ。イベントループ・スキーマのないDB・NoSQLインジェクション・CSRF。day18・Goを基準線に） | 完了 |
+| [day20](day020/README.md) | Jamstack の掲示板（Webスタックの変遷 6: Astro。ビルドの時に API を読んで HTML を作り、静的ファイルを配る。動く部分だけ React の島・再ビルドと古さ・Cloudflare Pages。day19 の SPA を基準線に） | 完了 |
 
 ## 今後のアイデアメモ
 

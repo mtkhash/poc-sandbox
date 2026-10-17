@@ -1,0 +1,10 @@
+---
+// 404.html として書き出す。これがないと Cloudflare Pages は SPA とみなし、/nope も /api/posts も index.html を 200 で返した（ステップ5）
+import Base from '../layouts/Base.astro';
+---
+<Base title="見つかりません">
+  <main>
+    <h1>見つかりません</h1>
+    <p><a href="/">掲示板へ</a></p>
+  </main>
+</Base>
