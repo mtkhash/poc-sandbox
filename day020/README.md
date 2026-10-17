@@ -132,7 +132,7 @@ DB に直接入れて、`docker compose run --rm build` を測った（[site/src
 
 一覧の20件は、API がなくても出た（静的な HTML）。手元の nginx にも `error_page 404 /404.html` を足した。
 
-**デプロイごとの URL**: `https://<8桁>.day20-bbs.pages.dev` がデプロイのたびにでき、本番（`day20-bbs.pages.dev`）は最新に切り替わる。できた直後は TLS の接続に失敗し、しばらくして通った。**1回目の URL は2回目の後も古い版を配り続けた**（`/nope` が 200 のまま。`x-robots-tag: noindex` 付き）。消した投稿も、古いデプロイの URL には残る（ステップ4の古い版と同じ）。
+**デプロイごとの URL**: `https://<8桁>.day20-bbs.pages.dev` がデプロイのたびにでき、本番（`day20-bbs.pages.dev`）は最新に切り替わる。できた直後はデプロイごとの URL の TLS が `handshake failure`（ブラウザでは「サポートされていないプロトコル」）で失敗し、こちらは何もせずに約10分で通った。`*.day20-bbs.pages.dev` を含む証明書（Let's Encrypt）が、プロジェクトを作った後に発行されるまでの間だった。**1回目の URL は2回目の後も古い版を配り続けた**（`/nope` が 200 のまま。`x-robots-tag: noindex` 付き）。消した投稿も、古いデプロイの URL には残る（ステップ4の古い版と同じ）。
 
 **応答**（手元の Mac から、20回の中央値。curl は毎回つなぎ直す）: 手元の nginx 2ms、Pages 66〜70ms（東京の拠点 `NRT`。TCP 9ms・TLS 27ms を含む）。手元より遅いのは当然で、CDN の利点は遠くの利用者にも近くの拠点から返せること。
 
