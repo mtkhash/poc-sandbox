@@ -51,7 +51,7 @@ curl localhost:8089/
 
 **ビルドの時に Supabase が止まっていたら**:
 
-- 1回目は**成功した**。supabase-js は中で `fetch` を使い、Next.js が前のビルドの応答を `.next/cache/fetch-cache/` に残していて、それを使った。ページの時刻は新しいのに、一覧は前の DB のまま（後で入れた投稿がない）
+- 1回目は**成功した**。supabase-js は中で `fetch` を使い、Next.js が前のビルドの応答を `.next/cache/fetch-cache/` に残していて、それを使った。ページの時刻は新しいのに、一覧は前の DB のまま（後で入れた投稿がない）。ステップ3で `no-store` にした
 - `fetch-cache` を消すと、`posts: TypeError: fetch failed` でビルドが止まり、`.next` が作りかけになって **`next start` も起動しなかった**（day20 のステップ1と同じ形。Vercel ではデプロイごとに置き場所が分かれる。ステップ5）
 
 ## ステップ2: 投稿・削除
@@ -82,6 +82,68 @@ curl localhost:8089/
 - JS あり: 投稿は `POST /`（`Next-Action` ヘッダーに関数の ID、本文は multipart）1回。応答（`text/x-component` 2.8KB、`x-action-revalidated: 1`）に**作り直した一覧が入っていて**、0.1〜0.2秒で画面に出た（起動直後の1回目は 1.4秒）。別の人が開くと `x-nextjs-cache: MISS`（作り直し）で出る
 - 削除: 違うキーは alert、正しいキーで消え、別の人にも消えている
 - JS なし: フォームが普通の POST で送られ、Next.js がページごと作り直して返す。エラーも出る（day19 の SPA は JS がないと何もできなかった）
+
+## ステップ3: キャッシュと作り直し
+
+### ページ送りと名札
+
+古いページは `/older/<id>`（その id より古い20件。キーセット）。[app/lib/posts.js](app/lib/posts.js) の `getPosts(before)` は引数ごとに別の作り置きになり、名札を3種類付ける。
+
+| 名札 | 付くページ | 捨てる時 |
+|---|---|---|
+| `posts:latest` | `/` | 投稿（Server Action の `updateTag`） |
+| `post:<id>` | その投稿が載っているページ | 削除（同上） |
+| `posts` | 全ページ | DB からまとめて変わったと知らされた時 |
+
+**[app/app/older/[id]/page.js](app/app/older/[id]/page.js) の書き方**: `params` を `<Suspense>` の外で待つとビルドが止まった（Partial Prefetching が有効だと、外枠（App Shell）をビルドの時に作れない）。中に入れると、初めての URL は毎回「外枠＋流し込み」（`no-store`）になり、作り置きにならなかった。`generateStaticParams` を書くと格上げされた。ただし空の配列はビルドエラー（1件以上が要る）なので、最新ページの次の1件を返す。
+
+| `/older/27` | 応答 | 中身 |
+|---|---|---|
+| 1回目 | 0.18秒（最初のバイト 0.03秒）・`private, no-store` | 外枠＋流し込み。裏で作り置きを作る |
+| 2回目から | 0.02秒・`HIT` | 完成したページ |
+
+**作り直される範囲**:
+
+- 投稿: `/` だけが `MISS`。古いページは前の作り置きのまま（day20 は番号で切ったので、1件で全ページが変わった）
+- 削除（id 20）: 載っていた `/older/28`・`/older/27` だけ作り直し、載っていない `/`・`/older/8` は `HIT`
+- ただし、**ビルドの時に作ったページ**（`/older/28`）は、捨てた直後の1回目に**ビルドの時の HTML** を返した（その間に作り直した版よりも古い。消した投稿が1回だけ戻る）。2回目からは新しい。開かれてから作ったページは、すぐ新しくなった
+
+### 件数（10万件）
+
+DB に直接10万件を入れた。
+
+| | day20（Astro） | day21（Next.js） |
+|---|---|---|
+| ビルド | 35.8秒・5000ページ | **6秒**（ページを作るのは 0.9秒）・2ページ（`/` と `generateStaticParams` の1つ） |
+| 奥のページ | 作り置き済み | 1回目 30〜55ms、2回目から 3ms |
+| DB | — | `id < X order by id desc limit 21` は主キーの索引を逆にたどり 1ms |
+
+**作り置きは開かれた URL の数だけ増える**: `/older/<数字>` はどの数字でもページになる。異なる5000・1万の id を開くと:
+
+| | 前 | 5000ページ | 1万ページ |
+|---|---|---|---|
+| Node の RSS | 84MB | 864MB | 1220MB |
+| ディスク（`.next/server/route-cache/`） | — | 274MB | 548MB |
+
+1ページ約55KB をディスクに書いた。URL を変えて叩き続けると、サーバーのメモリとディスクを外から増やせる。
+
+### 2台にした時
+
+同じビルド・同じ `.next` のフォルダで、2台目の `next start`（8090）を立てた。8089 で投稿すると、8089 は `MISS` で出たが、**8090 は15秒後も `HIT` で古いまま**。どの名札を捨てたかは各プロセスのメモリにしかない。8090 を再起動すると、8089 がディスクに書いた新しいページを読んだ。複数台では、共有の置き場所（cache handler）が要る（Vercel はステップ5で見る）。
+
+### DB の変更を Next.js に知らせる
+
+ステップ2の「Next.js を通らない書き込みに気づけない」の対策として、Supabase の Database Webhooks と同じ仕組みを書いた（[supabase/migrations/20261017000200_revalidate_webhook.sql](supabase/migrations/20261017000200_revalidate_webhook.sql)・[app/app/api/revalidate/route.js](app/app/api/revalidate/route.js)）。
+
+- posts の INSERT・UPDATE・DELETE の**文ごと**のトリガーが、変わった id を pg_net（DB から HTTP を送る。COMMIT の後に裏の worker が送る）で `/api/revalidate` に1回送る。行ごとのトリガーだと、10万件の INSERT で10万回送ることになる。100件を超えたら id を並べず、`posts` を捨てる
+- 送り先と合言葉は `private.settings`（データ API に出していないスキーマ）。値は `seed.sql` で入れる
+- 受け口は合言葉を `timingSafeEqual` で比べる（なしは 403）。Route Handler では `updateTag` が使えないので `revalidateTag(tag, { expire: 0 })`
+
+SQL で直接 INSERT すると `/` が `MISS` で作り直され、UPDATE すると載っていたページが作り直された（`net._http_response` は 200）。Server Action を通った書き込みは、`updateTag` とこの知らせで2回捨てる。
+
+### ビルドが13分前の応答でページを作った
+
+DB を作り直した（45件）直後のビルドで、`/` の先頭が**もう DB にない** `post-47` になった。`.next/cache/fetch-cache/` に、14:22 に保存した最新ページの応答（先頭 47・45、`revalidate: 900`）が残り、14:35 のビルドがそれを使っていた。ステップ1の「Supabase が止まっていてもビルドが通った」と同じ原因。supabase-js の fetch を `cache: 'no-store'` にした（[app/lib/supabase.js](app/lib/supabase.js)。作り置きは `'use cache'` で管理する）。fetch-cache はできなくなり、Supabase を止めると `fetch failed` で素直に失敗した。
 
 ## 後片付け
 

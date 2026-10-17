@@ -19,8 +19,8 @@ export async function createPost(prev, formData) {
     console.error('create_post:', error.code, error.message);   // 中身はログにだけ出す
     return { errors: { request: '投稿できませんでした' }, values: { name, body } };
   }
-  // 'posts' の名札が付いた作り置き（一覧）を捨てる。次に一覧を開いた時、DB を読み直して作る
-  updateTag('posts');
+  // 最新のページの作り置きだけを捨てる。古いページはキーセットなので中身が変わらず、そのまま使う
+  updateTag('posts:latest');
   return { ok: true };
 }
 
@@ -30,7 +30,7 @@ export async function deletePost(id, key) {
   const { data, error } = await supabaseWriter.rpc('delete_post', { p_id: postId, p_delete_key: key });
   if (error) console.error('delete_post:', error.code, error.message);
   if (data !== true) return { ok: false };   // 「投稿がない」と「キーが違う」は言い分けない
-  updateTag('posts');
+  updateTag(`post:${postId}`);   // その投稿が載っているページの作り置きだけを捨てる
   return { ok: true };
 }
 
