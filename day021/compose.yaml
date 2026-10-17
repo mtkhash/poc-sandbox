@@ -1,0 +1,20 @@
+# Supabase は npx supabase start（supabase/ の設定で、Docker に API・DB・Studio などを立てる）。
+# Next.js はこのファイルで: docker compose up -d --build で next build → next start、http://localhost:8089/ を開く
+# （day20 は 8088 なので、重ならないようにずらした）
+name: day21
+
+services:
+  app:
+    image: node:24-alpine
+    working_dir: /app
+    command: sh -c "npm run build && npm run start"
+    volumes:
+      - ./app:/app
+    environment:
+      # コンテナの中からホストの Supabase（127.0.0.1:54321）へ
+      SUPABASE_URL: http://host.docker.internal:54321
+      # 手元の Supabase の既定の publishable キー（どの手元の環境でも同じ値。本番のキーはここに書かない）
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH
+      NEXT_TELEMETRY_DISABLED: "1"   # 使用状況の送信を止める（既定は送る）
+    ports:
+      - "127.0.0.1:8089:3000"
