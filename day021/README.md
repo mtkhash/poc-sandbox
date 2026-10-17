@@ -54,6 +54,35 @@ curl localhost:8089/
 - 1回目は**成功した**。supabase-js は中で `fetch` を使い、Next.js が前のビルドの応答を `.next/cache/fetch-cache/` に残していて、それを使った。ページの時刻は新しいのに、一覧は前の DB のまま（後で入れた投稿がない）
 - `fetch-cache` を消すと、`posts: TypeError: fetch failed` でビルドが止まり、`.next` が作りかけになって **`next start` も起動しなかった**（day20 のステップ1と同じ形。Vercel ではデプロイごとに置き場所が分かれる。ステップ5）
 
+## ステップ2: 投稿・削除
+
+**流れ**: フォーム → Server Action（[app/actions.js](app/actions.js)。day19 と同じ検証）→ DB の関数 `create_post`・`delete_post`（[supabase/migrations/20261017000100_post_functions.sql](supabase/migrations/20261017000100_post_functions.sql)）→ `updateTag('posts')` で一覧の作り置きを捨てる。
+
+- 関数は `security definer`（持ち主の postgres の権限で動く）・`search_path = ''`。削除キーは pgcrypto の bcrypt（cost 10。既定の 6 は 7ms、10 は 64ms）。照合も DB の中（`crypt(キー, ハッシュ) = ハッシュ`）で、ハッシュは DB の外に出ない
+- 画面: 投稿フォームは `useActionState`、削除は prompt ＋ `useTransition`（[components/](components/)）
+
+**DB の関数で見つけた落とし穴**:
+
+| | 起きたこと | 直し方 |
+|---|---|---|
+| 関数の既定の権限 | **PUBLIC（全員）が実行できた**。`auto_expose_new_tables = false` はテーブルにしか効かない | `revoke execute … from public` を書く |
+| テーブルの既定の権限 | 自動公開をオフにしても anon などに TRUNCATE・REFERENCES・TRIGGER・MAINTAIN が付いた（day13 と同じ） | `revoke` |
+| 制約違反のエラー | 本文が長すぎると、23514 の `details` に**行がまるごと**載り、削除キーのハッシュ（`$2a$06$…`）が返った。PostgREST は DB のエラーをそのまま返す。anon として直接 INSERT した時は `details` が出ない（RLS が効く役割には行を見せない）。`security definer` の中は postgres として動くので、全部の列が出た | 関数の中で、INSERT の前に長さを確かめる（`"message":"body"` だけになった） |
+| anon に関数を許した時 | Next.js を通らずに `/rest/v1/rpc/create_post` を直接呼べ、DB には入るが `updateTag` が呼ばれず、一覧は `HIT` のまま出なかった | 関数を呼べるのを service_role（Next.js が持つ secret キー）だけにした |
+
+**secret キーでできること**: service_role は RLS を飛ばせる（`rolbypassrls`）が、GRANT は飛ばせない。自動公開をオフにしたので、テーブルの権限は何もない。secret キーで posts を読むと 42501、全部を消そうとしても 403。**この2つの関数を呼ぶことしかできない**（クラウドの既定の自動公開オンなら、全部の表を読み書きできる鍵になる）。ブラウザに配る JS・HTML にキーは入っていない。
+
+| キー | 持つ場所 | DB での役割 | できること |
+|---|---|---|---|
+| publishable | Next.js のサーバー | anon | posts の4列を読む |
+| secret | Next.js のサーバー | service_role | `create_post`・`delete_post` を呼ぶ |
+
+**ブラウザで確かめた**（Playwright 1.64 の Chromium）:
+
+- JS あり: 投稿は `POST /`（`Next-Action` ヘッダーに関数の ID、本文は multipart）1回。応答（`text/x-component` 2.8KB、`x-action-revalidated: 1`）に**作り直した一覧が入っていて**、0.1〜0.2秒で画面に出た（起動直後の1回目は 1.4秒）。別の人が開くと `x-nextjs-cache: MISS`（作り直し）で出る
+- 削除: 違うキーは alert、正しいキーで消え、別の人にも消えている
+- JS なし: フォームが普通の POST で送られ、Next.js がページごと作り直して返す。エラーも出る（day19 の SPA は JS がないと何もできなかった）
+
 ## 後片付け
 
 （最後に書く）
