@@ -1,5 +1,6 @@
 # docker compose up -d --build で API と DB と nginx を起動し、
 # docker compose run --rm build でページを作ってから、http://localhost:8088/ を開く
+# Cloudflare Pages へは (set -a; . ./.env.cloudflare; docker compose run --rm deploy)（ステップ5）
 # （day16 は 8081〜8082・3307、day17 は 8083・3308、day18 は 8084〜8086・3309、day19 は 8087・27018 なので、重ならないようにずらした）
 # パスワードは手元だけで使う練習用。公開する環境では、ファイルに書かず秘密の置き場所から渡す
 name: day20
@@ -29,6 +30,20 @@ services:
     depends_on:
       - api
     profiles: [build]   # up では起動しない。run --rm build で呼ぶ
+
+  # Cloudflare Pages へのデプロイ（ステップ5）。トークンは実行したシェルの環境変数から受け取るだけで、このファイルには書かない
+  deploy:
+    image: node:24-alpine
+    working_dir: /site
+    command: sh deploy.sh
+    volumes:
+      - ./site:/site
+    environment:
+      - CLOUDFLARE_API_TOKEN    # 値を書かないと、docker compose を実行したシェルの値をそのまま渡す
+      - CLOUDFLARE_ACCOUNT_ID
+      - BRANCH
+      - WRANGLER_SEND_METRICS=false   # 使用状況の送信を止める
+    profiles: [deploy]
 
   # ビルドフック（ステップ3）。POST /hook でビルドする。外には出さない
   builder:

@@ -11,7 +11,7 @@ Webスタックの変遷の6つ目（2010年代後半〜）。day19 と同じ掲
 - nginx（8088）が `site/releases/current/` の静的ファイルを返し、`/api/` だけ Express（day19 の API をそのまま）→ MongoDB（27019）へ
 - ビルドは compose の `build` サービス（常駐しない）が `api:3000` を読んで行う
 - 投稿・削除のたびに、API が builder（ビルドフック）を呼んで作り直す（ステップ3）
-- Docker Compose で手元だけ（`127.0.0.1`）。ステップ5で Cloudflare Pages へ
+- Docker Compose で手元だけ（`127.0.0.1`）。静的ページだけを Cloudflare Pages（`day20-bbs.pages.dev`）にも上げる（ステップ5）
 
 ## 進め方
 
@@ -113,6 +113,31 @@ DB に直接入れて、`docker compose run --rm build` を測った（[site/src
 
 件数にほぼ比例する。10万件では、投稿のたびにフックが約37秒のビルドを走らせ、表示もそれだけ遅れる。しかも1件足すと **5001ページの全部の中身が変わった**（「新しい順に20件ずつ」で番号を振るので、全ページが1件ずつずれる）。変わったページだけを作り直す・CDN に古いページを覚えさせる、が成り立たない。番号を古い方から振れば、過去のページは変わらなくなる。
 
+## ステップ5: Cloudflare Pages
+
+手元でビルドした `releases/current` を、**wrangler 4.151**（`site/package.json` の devDependencies。Homebrew 版は 4.149 で遅れていた）の `pages deploy` で上げる（Pages のビルドは使わない）。API と DB は手元に置いたまま、外に出さない。
+
+- トークン: Custom token で **Account – Cloudflare Pages – Edit の1行だけ**・自分のアカウントだけ・期限は翌日まで。`CLOUDFLARE_ACCOUNT_ID` も渡せば、アカウントを調べる権限は要らない
+- 渡し方: gitignore した `.env.cloudflare` を、自分のシェルで `(set -a; . ./.env.cloudflare; docker compose run --rm deploy)`。compose には変数名だけを書く（値を書かないと、実行したシェルの値を渡す）
+- npm 11 が、esbuild・workerd のインストールの時のスクリプト（OS 用のバイナリを取ってくる）を「`allowScripts` にない」と警告した。許可しなくても `pages deploy`（Functions なし）は動いた
+
+| | 1回目（そのまま） | 2回目（直した後） |
+|---|---|---|
+| `/nope`・`/api/posts` | **index.html が 200**（404.html がないと SPA とみなす） | 404（`404.astro` を足した） |
+| 島の `GET /api/posts` | HTML を JSON として読み、拾われないエラー | 404 で諦める（JSON でなければ諦める処理も足した） |
+| 投稿 `POST /api/posts` | 405 | 405（「送れませんでした（405）」と出る） |
+| `/_astro/*.js` | `max-age=0, must-revalidate` | `max-age=31536000, immutable`（[site/public/_headers](site/public/_headers)） |
+| HTML | `max-age=0, must-revalidate` | 同じ（毎回確かめ直す） |
+| `/2` | `308 → /2/`（相対の URL） | 同じ |
+
+一覧の20件は、API がなくても出た（静的な HTML）。手元の nginx にも `error_page 404 /404.html` を足した。
+
+**デプロイごとの URL**: `https://<8桁>.day20-bbs.pages.dev` がデプロイのたびにでき、本番（`day20-bbs.pages.dev`）は最新に切り替わる。できた直後は TLS の接続に失敗し、しばらくして通った。**1回目の URL は2回目の後も古い版を配り続けた**（`/nope` が 200 のまま。`x-robots-tag: noindex` 付き）。消した投稿も、古いデプロイの URL には残る（ステップ4の古い版と同じ）。
+
+**応答**（手元の Mac から、20回の中央値。curl は毎回つなぎ直す）: 手元の nginx 2ms、Pages 66〜70ms（東京の拠点 `NRT`。TCP 9ms・TLS 27ms を含む）。手元より遅いのは当然で、CDN の利点は遠くの利用者にも近くの拠点から返せること。
+
+**投稿を CDN に反映するには**: ステップ3のフックの後に `pages deploy` も走らせる必要がある。トークンをビルダーに持たせるか、Pages 側でビルドする（その場合、Cloudflare のビルド環境から API に届くよう、API を公開する必要がある）。
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
@@ -122,4 +147,4 @@ DB に直接入れて、`docker compose run --rm build` を測った（[site/src
 | ビルドの時に API が止まっていたら何が起きるか | 古いページまで消えて 403。別フォルダに作って付け替える形にした（1） |
 | 静的ページでのエスケープと XSS。ビルドの時に入った悪い投稿はどうなるか | `{}` と `define:vars` はエスケープした。`set:html` と JSON の `<script>` 埋め込みで alert が出た。消しても古い版に残る（4） |
 | 件数が増えるとビルドはどうなるか | 10万件で約36秒・5000ページ・78MB。1件足すと全ページが変わった（4） |
-| CDN に載せると、キャッシュ・デプロイ・API の置き場所はどうなるか | （5） |
+| CDN に載せると、キャッシュ・デプロイ・API の置き場所はどうなるか | 404.html がないと何でも index.html が 200。ハッシュ付きの JS も既定は max-age=0 で、`_headers` で直した。デプロイごとの URL に古い版が残る。API は別に置く必要がある（5） |

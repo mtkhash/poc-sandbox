@@ -12,8 +12,10 @@ export default function PostForm({ since }) {
 
   async function loadNewer() {
     const res = await fetch('/api/posts').catch(() => null);
-    if (!res?.ok) return;   // 読めなくても、HTML の一覧はもう出ている
-    const { posts } = await res.json();
+    // 読めなくても、HTML の一覧はもう出ている。API のない場所（Pages）で HTML が 200 で返った時も、JSON でなければ諦める
+    const data = res?.ok ? await res.json().catch(() => null) : null;
+    if (!data) return;
+    const { posts } = data;
     // ObjectId は同じ長さの16進数なので、文字列で比べると作った順になる
     setNewer(since ? posts.filter((p) => p._id > since) : posts);
   }

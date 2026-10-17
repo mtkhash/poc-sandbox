@@ -2,3 +2,4 @@ node_modules/
 dist/
 releases/
 .astro/
+.env.cloudflare
