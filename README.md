@@ -48,7 +48,7 @@ day22 で「Webスタックの変遷」を一通り終えたので、これか�
 | [day22](day022/README.md) | フルスタック TypeScript の掲示板（Webスタックの変遷 8: T3 = Next.js + tRPC + Prisma + Tailwind。DB の定義から型を作り、画面からサーバーの関数まで同じ型で呼ぶ。day21 を基準線に） | 完了 |
 | [day23](day023/README.md) | 認証・認可（day14 の Go の掲示板 API に、セッションの Cookie と JWT・GitHub のログイン、持ち主と管理者の確認を入れる。仕様の securitySchemes で止める） | 完了 |
 | [day24](day024/README.md) | day1 トラッカーの React 化（Vite + React + TypeScript。day13 の Supabase の表と RLS を手元の Supabase に流し、innerHTML の作り直しと仮想 DOM を比べる） | 完了 |
-| [day25](day025/README.md) | Go の API ＋ Next.js の BFF で SNS（主軸の構成を初めて組む。フォロー・鍵アカウント・いいね・タイムライン。型の生成・2段の認証・集約・作り置き・エラーの伝え方） | 進行中 |
+| [day25](day025/README.md) | Go の API ＋ Next.js の BFF で SNS（主軸の構成を初めて組む。フォロー・鍵アカウント・いいね・タイムライン。型の生成・2段の認証・集約・作り置き・エラーの伝え方） | 完了 |
 
 ## 今後のアイデアメモ
 
