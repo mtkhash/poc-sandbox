@@ -1,0 +1,4 @@
+# vercel deploy でアップロードしないもの（.gitignore とは別）。環境変数は Vercel の画面で入れる
+.env*
+.next
+node_modules
