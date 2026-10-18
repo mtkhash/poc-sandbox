@@ -24,7 +24,7 @@ curl localhost:8090/
 
 **雛形**: `create-t3-app 7.40`（`--CI --trpc --prisma --tailwind --appRouter --dbProvider postgres`）。雛形の版は Next 15・Prisma 6・zod 3 で一世代古く、**Next.js 16.4・Prisma 7.10・tRPC 11.19・zod 4.6・Tailwind 4.3・TypeScript 7.0** に上げた（Prisma の npm の `latest` は 8.0 の RC を指していたので 7.10.1 に固定）。`app/node_modules/` は 139 パッケージ・725MB（day21 の約2倍。Prisma 一式 210MB・Next.js 207MB）。
 
-**Prisma 7 で変わった所**: 接続先の URL はスキーマでなく [prisma.config.ts](app/prisma.config.ts) に書く。生成器は `prisma-client`（TS のソースを `src/generated/prisma/` に出す。Rust のクエリエンジンなし）で、接続はドライバーアダプター（`@prisma/adapter-pg` ＝ node-postgres）。
+**Prisma 7 で変わった所**: 接続先の URL はスキーマでなく [prisma.config.ts](app/prisma.config.ts) に書く。生成器は `prisma-client`（TS のソースを `src/generated/prisma/` に出す。別のプロセスで動く Rust のクエリエンジンはなくなり、SQL を組み立てる部品は Rust から作った WASM としてアプリの中で動く。ステップ5）で、接続はドライバーアダプター（`@prisma/adapter-pg` ＝ node-postgres）。
 
 **DB（[prisma/schema.prisma](app/prisma/schema.prisma)）**: `prisma migrate dev` がスキーマから [migration.sql](app/prisma/migrations/20261018044535_posts/migration.sql) を作る。`@db.VarChar(30)` は SQL にも入るが、**CHECK 制約（本文が1文字以上など）はスキーマに書けない**。削除キーのハッシュは PrismaClient の `omit: { post: { deleteKeyHash: true } }` で既定の SELECT から外した（[src/server/db.ts](app/src/server/db.ts)）。戻り値の型からも消えるので、画面で `p.deleteKeyHash` と書くと型エラー。HTML にも入っていない（day21 は列の GRANT で同じことをした）。
 
@@ -129,3 +129,22 @@ TypeScript 7 の型検査は 0.8〜0.9秒。
 | 本文の大きさ | **上限なし**（`maxBodySize` は Node の HTTP 用のアダプターにだけあり、Next.js が使う fetch 用にはない） | 20MB の JSON を読み切ってから zod が 400（0.37秒、メモリ +18MB） | 64KB を超える `Content-Length` は 413（chunked は止まらない） |
 
 足した後も、ブラウザの投稿・削除（ステップ2の確認）はそのまま動いた。
+
+## ステップ5: Prisma と Drizzle
+
+一覧（`post.list`）と同じものを Drizzle 0.45.4 で `post.listDrizzle` として書いた（[src/server/drizzle/](app/src/server/drizzle/)。表は Prisma のマイグレーションのまま、Drizzle は読むだけ）。
+
+**スキーマ**: Drizzle は TS で書き、生成しない。`drizzle-kit pull` で DB から作らせると、Prisma では書けなかった **CHECK 制約2つも取り込んだ**が、空の文字列の既定値を `.default(')` と**壊れた TS**で書き出し（型検査で TS1002）、日時を `mode: 'string'`（文字列で返す）にしたので、直して [schema.ts](app/src/server/drizzle/schema.ts) にした。drizzle-kit を入れると `npm audit` が moderate 4件（中の古い esbuild の開発サーバーの問題）を出し、`audit fix --force` は drizzle-kit を 0.18.1 に**下げる**案だった（開発の時だけ使い、esbuild のサーバーも立てないのでそのまま）。
+
+| | Prisma 7.10 | Drizzle 0.45 |
+|---|---|---|
+| 書き方 | `findMany({ where: { id: { lt } }, orderBy, take })` | `select({…}).from(posts).where(lt(…)).orderBy(desc(…)).limit(…)`（SQL の順） |
+| 送った SQL | `SELECT "public"."posts"."id", … WHERE … < $1 ORDER BY … DESC LIMIT $2 OFFSET $3` | `select "id", … from "posts" where "posts"."id" < $1 order by "posts"."id" desc limit $2` |
+| ハッシュを読まない | `omit`（クライアント全体の既定にできる） | `select` に列を書く。書かない `select()` の行の型には `deleteKeyHash` が入る |
+| 戻り値の型・応答 | 同じ（型のテストで一致を確かめた。応答も時刻を除いて同じ） | ← |
+| 1回（300回の中央値） | 3.8ms（p95 5.4ms） | 3.5ms（p95 6.4ms） |
+| node_modules | `@prisma` 170MB ＋ `prisma` 42MB | `drizzle-orm` 16MB ＋ `drizzle-kit` 10MB |
+| 一覧を読むだけの入口を esbuild で束ねた大きさ（pg を除く） | **4.86MB（gzip 1.74MB）**。うち 4.58MB が SQL を組み立てる WASM（`query_compiler_fast_bg.postgresql.wasm` の base64） | **85KB（gzip 22KB）** |
+| 起動して1回読む（3回） | 1回目の問い合わせ 96〜111ms・最大メモリ 87MB | 19〜23ms・61MB |
+
+温まった後の速さは同じで、差は大きさと起動の時（day21 の Vercel のような、冷えた関数が起きるたび）に出る。

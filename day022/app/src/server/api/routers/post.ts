@@ -1,8 +1,11 @@
 import bcrypt from "bcryptjs";
+import { desc, lt } from "drizzle-orm";
 import { z } from "zod";
 
 import { createPostInput, deletePostInput } from "~/lib/postInput";
 import { createTRPCRouter, publicProcedure } from "~/server/api/trpc";
+import { ddb } from "~/server/drizzle/db";
+import { posts } from "~/server/drizzle/schema";
 
 // PHP の password_hash・Laravel・day21 の pgcrypto と同じコスト。ハッシュにするのは DB でなく Node（アプリ）の中
 const BCRYPT_COST = 10;
@@ -25,6 +28,25 @@ export const postRouter = createTRPCRouter({
       return {
         posts,
         next: rows.length > PAGE_SIZE ? posts.at(-1)!.id : null,
+        generatedAt: new Date(),
+      };
+    }),
+
+  // list と同じ結果を Drizzle で（ステップ5で比べる用）。SQL の形をそのまま TS で書く
+  listDrizzle: publicProcedure
+    .input(z.object({ before: z.number().int().positive().optional() }))
+    .query(async ({ input }) => {
+      const rows = await ddb
+        // 列を書いた分だけが戻り値の型になる（Prisma の omit に当たる。書かなければ deleteKeyHash も読む）
+        .select({ id: posts.id, name: posts.name, body: posts.body, createdAt: posts.createdAt })
+        .from(posts)
+        .where(input.before ? lt(posts.id, input.before) : undefined)
+        .orderBy(desc(posts.id))
+        .limit(PAGE_SIZE + 1);
+      const list = rows.slice(0, PAGE_SIZE);
+      return {
+        posts: list,
+        next: rows.length > PAGE_SIZE ? list.at(-1)!.id : null,
         generatedAt: new Date(),
       };
     }),

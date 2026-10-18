@@ -46,3 +46,6 @@ yarn-error.log*
 .idea
 # Prisma が作るクライアントと型（prisma generate で作り直せる）
 /src/generated
+
+# drizzle-kit pull の書き出し先（比べるために見るだけ）
+/drizzle

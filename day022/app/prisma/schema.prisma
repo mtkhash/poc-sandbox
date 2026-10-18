@@ -2,7 +2,7 @@
 // prisma generate が src/generated/prisma/ に TypeScript の型とクライアントを作る（day21 は SQL を手で書き、型はなかった）
 
 generator client {
-  provider = "prisma-client" // Prisma 7 の新しい生成器（TS のソースを出す。Rust のクエリエンジンなし）
+  provider = "prisma-client" // Prisma 7 の新しい生成器（TS のソースを出す。SQL を組み立てる部品は WASM で、別のプロセスは立てない）
   output   = "../src/generated/prisma"
 }
 
