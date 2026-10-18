@@ -4,7 +4,7 @@ Webスタックの変遷の7つ目（2020年代）。day20 と同じ掲示板を
 
 ## ステータス
 
-進行中（2026-10-17〜）
+完了（2026-10-17〜2026-10-18）
 
 ## 位置づけ
 
@@ -273,4 +273,6 @@ cd app && npx vercel@latest link && npx vercel@latest deploy --prod
 
 ## 後片付け
 
-（最後に書く）
+- 手元: `docker compose down`・`npx supabase stop --no-backup`（手元の DB のデータも消える）。`app/node_modules`（349MB）・`app/.next`（85MB）・Playwright のイメージを消した。Supabase の Docker イメージは残す
+- Vercel: `vercel project rm day21-bbs`（デプロイもまとめて消える）。本番の URL は消した直後はまだ 200 を返し、数十秒後に 404（`DEPLOYMENT_NOT_FOUND`）。`vercel logout`
+- Supabase: `supabase logout`。手元のリンク情報（`app/.vercel`・`supabase/.temp`）と `.env.cloud` を消した。プロジェクト `day21-bbs` は画面から削除する（自分で行う。キーと、DB に入れた合言葉もまとめて無効になる）
