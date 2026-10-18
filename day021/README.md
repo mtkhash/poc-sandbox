@@ -185,6 +185,43 @@ Server Action に、隠し項目をそろえた POST を Origin を変えて送�
 
 secret キーに `NEXT_PUBLIC_` を付けると、ブラウザに配る JS に入る。day13 では、ブラウザに配るのは publishable キーだけだった（守りは RLS）。ここではどちらもサーバーだけに置き、`server-only` で import の間違いをビルドで止める。
 
+## ステップ5: Vercel ＋ Supabase（クラウド）
+
+Supabase のプロジェクトは day13 の「101projects」と分け、`day21-bbs`（Tokyo）を作った。secret キーはプロジェクトに1つなので、同居させると非公開のトラッカーの鍵まで Vercel に置くことになる。作成画面の Security は day13 と同じ（Data API オン・自動公開オフ・自動 RLS オン）。Vercel は Hobby（無料）・Git とはつながず、CLI（**vercel 64.5**）でデプロイした。
+
+```sh
+npx supabase link --project-ref <ref> && npx supabase db push   # マイグレーションの3つだけ。seed.sql は流さない
+cd app && npx vercel@latest link && npx vercel@latest deploy --prod
+```
+
+- キーは gitignore した `day021/.env.cloud` に書き、Vercel には画面で4つを **Secret**・Production だけに入れた（`NEXT_PUBLIC_` は付けない）。通知先と合言葉（`openssl rand -hex 32`）は SQL Editor で `private.settings` に入れた
+- `vercel link` は、使わない `VERCEL_OIDC_TOKEN` を `app/.env.local` に書いた（消した）。`vercel deploy` が `.env*` を送らないよう [app/.vercelignore](app/.vercelignore) を足した
+- Vercel のビルドでは Next.js の使用状況の送信が有効だったので、`NEXT_TELEMETRY_DISABLED=1` を入れた
+
+**クラウドの DB の権限**: ステップ1・2の curl と同じ結果（anon は4列だけ・`select=*` は 42501・関数は secret キーだけ・secret キーでも表は読めない・長すぎる本文は `"message":"body"` だけ・`private` は API に出ない）。
+
+**関数のリージョン**: 既定は米国東部（iad1）。DB は東京なので、[app/vercel.json](app/vercel.json) で `hnd1` にした。`x-vercel-id` は「受けた CDN::関数::…」の順。
+
+| | iad1（`hnd1::iad1::`） | hnd1（`hnd1::hnd1::`） |
+|---|---|---|
+| 投稿（Server Action） | 1.58〜1.66秒 | **0.21〜0.37秒** |
+| 初めての `/older`（全体） | 0.63〜1.61秒 | 0.19〜0.37秒（デプロイ直後の1回目は 1.40秒） |
+| 作り置きの `/`・`/older` | 0.04〜0.07秒（`HIT`） | 同じ |
+
+1回の投稿で関数は DB と何回かやり取りするので、太平洋の往復がその回数分乗る。
+
+**作り置きの共有**: 手元の2台構成（ステップ3）と違い、全部の台で同じ作り置きを使う。投稿の1秒後に30本を同時に GET すると、新しい版は1本（`REVALIDATED`）だけで29本は古い版（`STALE`）。2秒後には30本とも新しい版の `HIT`（2回試して同じ）。作り直しの最中に来たリクエストには古い版を返す。関数が iad1 の時に1回だけ、作り直した新しい版の直後に古い版（`STALE`）が2回返った。hnd1 で同じ条件を2回試した時は起きなかった。
+
+**DB からの知らせ**: secret キーで `create_post` を直接呼ぶ（Next.js を通らない）と、トリガー → pg_net → `/api/revalidate` で、約2秒後に `/` が `REVALIDATED` で作り直されて出た（直後の1回は pg_net が送る前で `HIT` の古い版）。
+
+**ブラウザへの Cache-Control**: `public, max-age=0, must-revalidate`（手元の `next start` は `s-maxage=2592000, stale-while-revalidate`。Vercel は作り置きを自分の CDN で持ち、ブラウザには毎回確かめさせる）。
+
+**ビルドの失敗**: ビルドの時だけ `SUPABASE_URL` を壊して（`--build-env`）デプロイすると、`posts: TypeError: fetch failed` で失敗した。失敗したデプロイは `● Error` で残るだけで、本番は前の版を返し続けた（手元のステップ1では `.next` が作りかけになり起動しなかった。day20 は `releases/` に作って付け替えるのを自分で書いた）。
+
+**デプロイごとの URL**: `day21-<id>-….vercel.app` は Vercel のログインへ 302（Deployment Protection の既定）。day20 の Cloudflare Pages は、古いデプロイの URL も誰でも見られた。
+
+**`/older/<数字>` を3000通り開いた**: 10本ずつ同時に、64秒。どれも2回目からは `HIT`（0.06〜0.07秒）。手元ではこれで Node のメモリとディスクが増えたが、Vercel では作り置きは Vercel の置き場所に入り、使用量（ISR の書き込み）として数えられる。`vercel usage`・`vercel metrics` は Hobby では使えない（請求のデータがない・`payment_required`）。
+
 ## 後片付け
 
 （最後に書く）
