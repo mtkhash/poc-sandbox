@@ -1,0 +1,40 @@
+# docker compose up -d --build で db → api（→ web）の順に起動する。
+# ブラウザが開くのは web（Next.js の BFF）だけ。api（Go）は web からだけ呼ぶ想定だが、確かめるためにホストの 127.0.0.1 にも出す
+name: day25
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      # ローカル学習用の固定値
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: sns
+    volumes:
+      - db-data:/var/lib/postgresql
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    ports:
+      # day23（5435）とぶつからないように 5436
+      - "127.0.0.1:5436:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "sns"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build:
+      context: ./api
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/sns
+      # JWT の署名の鍵。手元だけの固定値
+      JWT_SECRET: local-only-jwt-secret-day25-0123456789
+      ACCESS_TTL: ${ACCESS_TTL:-5m}
+    ports:
+      - "127.0.0.1:8101:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
