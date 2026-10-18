@@ -78,3 +78,28 @@ TypeScript 7 の型検査は 0.8〜0.9秒。
 - JS なし: 雛形と同じ `onSubmit` だけのフォームは、**`GET /?name=…&body=…&deleteKey=himitsu` で送られ、削除キーが URL に載った**（`<form>` の既定は GET）。`method="post"` にしても、Next.js は `POST /` でページを描き直して 200 を返すだけで、**投稿は黙って捨てられた**（tRPC の入口は `/api/trpc` だけ）。day21 は JS なしでも投稿できた
 
 **型検査で止まった所**: `isWellFormed` が `lib: ES2022` になく TS2550。`ES2024` に上げても止まり続け、Next.js が `.next/cache/.tsbuildinfo` に残した TypeScript 7 の差分検査の記録が古い設定のままだった（消すと通った）。
+
+## ステップ3: 型がどこで書き間違いを止めるか
+
+わざと壊して `tsc --noEmit`（`next build` の型検査と同じ。0.53〜0.58秒）を走らせ、試した後は git で戻した。
+
+| 壊したもの | 気づいた所 |
+|---|---|
+| 画面で手続きの名前 `post.delete` → `post.remove` | 型検査（`DeleteButton.tsx`。メッセージは tRPC の型が長々と出る） |
+| 画面で引数の名前 `deleteKey` → `deleteKy` | 型検査（`Did you mean to write 'deleteKey'?`） |
+| 画面で引数の型（id を文字に） | 型検査 |
+| 画面で戻り値の `ok` → `okay` | 型検査 |
+| 手続きの戻り値 `posts` → `items` | 型検査（画面の `PostList.tsx`） |
+| スキーマの列 `body` → `content`（generate する） | 型検査。手続きの `create` と、**画面の `p.body`** の2か所（Prisma → tRPC → 画面と型が渡る） |
+| 同じ（generate を忘れる） | **通る**（型は前の `body` のまま） |
+| スキーマ・コードを全部直して generate、マイグレーションは作り忘れる | **型検査もビルドも通る**。起動後に `GET /`・投稿が 500（`P2022 ColumnNotFound`） |
+| 古い版の JS が、ない手続き・古い形の引数で呼ぶ（デプロイの直後） | 実行の時。tRPC が 404（`NOT_FOUND`）、zod が 400 |
+
+**型と DB の食い違いを見つける**: `prisma migrate status` は「`Database schema is up to date!`」（マイグレーションのフォルダーと DB を比べるだけ）。`prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` は終了コード 2 で見つけた。差分の SQL は `DROP COLUMN "body"` ＋ `ADD COLUMN "content"` で、Prisma は名前の変更を「消して作る」と読む（`migrate dev` は「26件の値が消える」と警告し、必須の列を足せずに止まった）。TS の名前だけを変えるなら `content String @map("body")`（差分は空）。DB の列も変えるなら、マイグレーションの SQL を手で `RENAME COLUMN` に書き換える。
+
+**day21 の同じ書き間違い**（day21 の Supabase を手元で一時的に立て、`rpc()` と同じ `POST /rest/v1/rpc/…` を送った。day21 のコードは JS なので型検査はない）:
+
+| | day21（`rpc()`） | day22（tRPC） |
+|---|---|---|
+| 引数の名前 `p_nmae`・足りない引数・関数の名前 | 実行して 404（`PGRST202`。`Perhaps you meant … p_name` と候補が出る） | 型検査で止まる。外から送られたら zod が 400・tRPC が 404 |
+| 数字の本文 `123` | **200 で文字列 `"123"` として保存** | 型検査で止まる。外から送られたら zod が 400 |
