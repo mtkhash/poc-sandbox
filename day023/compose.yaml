@@ -32,7 +32,8 @@ services:
       DATABASE_URL: postgres://app:app@db:5432/board
       # JWT の署名の鍵。手元だけの固定値（本番は秘密の置き場所から渡す。漏れると誰のトークンでも作れる）
       JWT_SECRET: local-only-jwt-secret-0123456789abcdef
-      # 期限を短くして試す時は ACCESS_TTL: 15s のように足す（既定はアクセス 5m・リフレッシュとセッション 7日）
+      # 期限を短くして試す時は ACCESS_TTL=10s docker compose up -d のように渡す（既定はアクセス 5m・リフレッシュとセッション 7日）
+      ACCESS_TTL: ${ACCESS_TTL:-5m}
     ports:
       - "127.0.0.1:8095:8080"
     depends_on:
