@@ -1,0 +1,35 @@
+import Link from "next/link";
+import { logout } from "./actions";
+import { readSession } from "~/lib/session";
+import "./globals.css";
+
+export const metadata = { title: "day25 SNS" };
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const s = await readSession();
+  return (
+    <html lang="ja">
+      <body>
+        <header className="top">
+          <Link href="/" className="brand">day25 SNS</Link>
+          <nav>
+            {s ? (
+              <>
+                <Link href={`/u/${s.userName}`}>@{s.userName}</Link>
+                <Link href="/requests">承認待ち</Link>
+                <Link href="/settings">設定</Link>
+                <form action={logout}><button className="link">ログアウト</button></form>
+              </>
+            ) : (
+              <>
+                <Link href="/login">ログイン</Link>
+                <Link href="/register">登録</Link>
+              </>
+            )}
+          </nav>
+        </header>
+        <main>{children}</main>
+      </body>
+    </html>
+  );
+}

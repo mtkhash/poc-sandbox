@@ -36,5 +36,20 @@ services:
       db:
         condition: service_healthy
 
+  web:
+    build:
+      context: ./web
+    environment:
+      # Go の API はコンテナの間の名前で呼ぶ。ブラウザには出さない
+      GO_API_URL: http://api:8080
+      BFF_DATABASE_URL: postgres://bff:bff@db:5432/bff
+    ports:
+      # 開発中は、ホストで npm run dev（同じ 8100）を使う。こちらは本番のビルドで確かめる時
+      - "127.0.0.1:8100:3000"
+    depends_on:
+      api:
+        condition: service_started
+    profiles: [web]
+
 volumes:
   db-data:

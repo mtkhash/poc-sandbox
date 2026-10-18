@@ -8,7 +8,7 @@ day22 で決めた主軸の構成（ブラウザ → Next.js の BFF → Go の 
 
 ## 位置づけ
 
-- Go 1.27 の API（8101）→ PostgreSQL 18（5436）。Next.js（8100）は後のステップで足す。Docker Compose で手元だけ（`127.0.0.1`）
+- Next.js 16.4（8100）→ Go 1.27 の API（8101）→ PostgreSQL 18（5436）。Docker Compose で手元だけ（`127.0.0.1`）。Next.js は開発中はホストの `npm run dev`、確かめる時は `docker compose --profile web up -d --build`（standalone の出力）
 - 仕様が先（[openapi.yaml](openapi.yaml)）。Go は day23 の作り（oapi-codegen の strict server・kin-openapi の検証・Problem Details・JWT とリフレッシュトークン）を流用し、Cookie のセッションと GitHub のログインは外した（ブラウザとの Cookie は BFF が持つ）
 
 ## 進め方
@@ -47,3 +47,41 @@ docker compose up -d --build db api
 | 番号（`OFFSET 2`） | **連投 4**・連投 3（1ページ目の最後がもう一度出る） |
 
 タイムラインは上に投稿が増え続けるので、番号で送ると重なる（消えると飛ぶ）。カーソルの読み方は `posts (author_id, id DESC)` の索引だけで済んだ（Index Only Scan）。`limit+1` 件読み、余りがあれば次のページがあるとみなす。
+
+## ステップ2: Next.js の BFF
+
+```
+ブラウザ ──Cookie（sid）──▶ Next.js ──Bearer JWT──▶ Go ──▶ sns（Go の表）
+                              └──▶ bff（BFF のセッションの表）
+```
+
+**ログインの状態の置き場所**: Go から受け取ったトークンの組（アクセス5分・リフレッシュ7日）は、ブラウザに渡さず BFF の表（[db/migrations/002_bff.sql](db/migrations/002_bff.sql) の `bff_sessions`）に置き、ブラウザには32バイトのランダムな値の Cookie `sid` だけを渡す（[web/src/lib/session.ts](web/src/lib/session.ts)）。表は Go と同じ PostgreSQL の別の DB（`bff`）・別のユーザーにし、`bff` のユーザーは Go の DB（`sns`）に接続できない（`User does not have CONNECT privilege`）。BFF が Go の表を直接読むと、Go に置いた見える範囲の決まりを通らない道ができるため。アクセストークンの期限が30秒を切っていたら、セッションを読む時に Go でリフレッシュして書き戻す。セッションは React の `cache` で1リクエストに1回だけ読む（レイアウトとページの両方から呼ぶので、そのままだと2回読み、2回リフレッシュしうる）。
+
+**型**: openapi-typescript で [openapi.yaml](openapi.yaml) から [web/src/lib/api/schema.d.ts](web/src/lib/api/schema.d.ts)（919行）を作り、openapi-fetch で呼ぶ（パス・パラメーター・本文・応答の形が型で決まる）。openapi-typescript 7.13 は peer に TypeScript 5 を要求し、TypeScript 7（Go で書き直され、型の出力に使う JS の API がない）と `npm install` で衝突した（`overrides` でも解けない）。依存に入れず、`npx -p openapi-typescript@7.13.0 -p typescript@5.9.3` で生成の時だけ呼ぶ。作られるのは型だけで、Go の側のように文字数や `pattern` を実行時に確かめるコードはない。
+
+**画面**: タイムライン（`/`）・プロフィール（`/u/[name]`）・承認待ち・設定・ログイン・登録。書き込みは全部 Server Actions（[web/src/app/actions.ts](web/src/app/actions.ts)）で、いいね・フォローは `<form action>` なので JS なしでも動く。作り置きはまだないので、Server Action の後は `revalidatePath` ではなく `refresh()`（今のページを描き直すだけ）。全ページが ƒ（Cookie を読むので、リクエストごとに描く）。プロフィールと投稿の一覧は互いに依存しないので、`Promise.all` で Go に同時に頼む。
+
+Playwright（[e2e/step2.mjs](e2e/step2.mjs)）で、開発サーバーと本番のビルドの両方で同じ結果:
+
+| 確かめたこと | 結果 |
+|---|---|
+| ログインせずに `/` | `/login` へ |
+| bob を鍵に → carol がフォロー | 「承認待ち」、プロフィールに「🔒 鍵アカウントです…」（Go の 403 の `detail`） |
+| bob が承認 → carol のタイムライン | bob の投稿が入る。いいねで `♥ 1`・`aria-pressed=true` |
+| `<img src=x onerror=…>` の投稿 | 文字のまま表示（ダイアログは出ない） |
+| ブラウザの Cookie | `sid` だけ（43文字・HttpOnly・Secure・SameSite=Lax） |
+| ページの HTML・ブラウザ用の JS（612KB） | JWT（`eyJ`）・Go の場所（8101・`api:8080`）は含まれない |
+| ブラウザが話した相手 | `localhost:8100` だけ |
+| ログアウト | Go のリフレッシュトークンを revoke、BFF の行と Cookie を消す → `/` は `/login` へ |
+| 空白だけの投稿 | kin-openapi の英語 `string doesn't match the regular expression "\S"` がそのまま画面に出た（ステップ6） |
+
+Cookie は `Secure` なので、`http` で受け取れるのは localhost だけ。Playwright のコンテナから `http://host.docker.internal:8100` で開くと Cookie が付かないので、スクリプトの中に TCP の中継を置き、`localhost:8100` として開いた。
+
+**約束（型）がずれた時**: 仕様の `likeCount` を `likesCount` に変えて試した。
+
+| | 気づける所 |
+|---|---|
+| 両方を生成し直す | TS は `tsc`（`Property 'likeCount' does not exist … Did you mean 'likesCount'?`）、Go はビルド（`p.LikeCount undefined`） |
+| **Go だけ生成し直し、TS を忘れる** | **どこも止まらない**。`tsc` は古い型どうしで通り、画面のいいねが `♥ ` と空になった（JSON にない `likeCount` が `undefined`） |
+
+2つの言語で1つの仕様を使うと、生成のし忘れは型でも捕まらない。[check-generated.sh](check-generated.sh)（両方を生成し直し、`git diff --exit-code` で差があれば失敗）を CI に置く形にした。
