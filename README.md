@@ -56,11 +56,8 @@ day22 で「Webスタックの変遷」を一通り終えたので、これか�
 
 ### day1の進捗トラッカーの発展
 
-節目の日にやると良さそう。
-
-- **GitHub連携**: privateリポジトリのスクレイピングは厳しいので、GitHub APIをトークン認証で叩いて連携する
-  - 合わせて使う: 実装の前に **Postman** でトークン認証のリクエストを試し、レスポンスの形とレート制限（ヘッダー）を確かめる。pushなどをWebhookで受けるなら、**webhook.site** で届く中身を見てから、**ngrok / Cloudflare Tunnel** で手元のサーバーに届けて試す
-- **Reactへの書き換え**: 素のJS（`renderGrid`で`innerHTML`を毎回作り直し、イベントも貼り直す方式）をReactに置き換え、仮想DOMの恩恵を体感する。DB化やGitHub連携で複雑さが増した後にやると効果を実感しやすい
+- **Reactへの書き換え**（day24 で行う）: 素のJS（`renderGrid`で`innerHTML`を毎回作り直し、イベントも貼り直す方式）をReactに置き換え、仮想DOMの恩恵を体感する
+- GitHub から取得してトラッカーを更新する案（GitHub連携）は、意図しないデータの更新を避けたいのでやめた
 
 ### コンテナ
 
@@ -88,15 +85,10 @@ day22 で「Webスタックの変遷」を一通り終えたので、これか�
   - **分散DB**: CockroachDB・YugabyteDB・TiDB（手元でも動かせる）や、Spanner・Aurora DSQL（マネージド）で、複数のノードにデータを分けた時の一貫性・トランザクション・レイテンシを、PostgreSQL 1台と比べる
   - **分散ロック**: DBが複数ある時の多重起動の防止（etcd・Redisのロックと、その注意点）
 
-### 認証・認可（day13・day14の続き）
+### 認証・認可（day13・day14・day23の続き）
 
-day14の掲示板APIは認証を入れず、誰でも他人の投稿を編集・削除できる。day13では、ログイン（GitHub）をBaaSに任せ、権限をDB（RLS・Firestoreのルール）に書いた。自前のAPIに、「誰か」を確かめる仕組み（認証）と、「その人が何をできるか」を決める仕組み（認可）を自分で入れる。
+day23 で、自前のパスワード・セッションと JWT（リフレッシュトークン）・持ち主と管理者の認可・GitHub の OAuth・仕様の `securitySchemes` を行った。残りは次の2つ。
 
-day23 で、自前のパスワード・セッション・JWT とリフレッシュトークン・認可・GitHub の OAuth を行う。下の「外部のIdPに任せる（OIDC）」と「自前で持つ場合の残り」は、別の day に回す。
-
-- **認証の方式を比べる**: セッション（Cookie。CSRF対策が要る）と、トークン（`Authorization: Bearer` のJWT。保存場所とXSSが論点。day13ではSupabaseのセッションが localStorage にあった）。ログインは自前（パスワードのハッシュ化）にするか、外部のIdP（GitHubのOAuth、GoogleなどのOIDC、Auth0 / Cognito / Supabase Auth・Firebase AuthのJWTをGoで検証する）に任せるか
-- **認可**: 自分の投稿だけを編集・削除できる（持ち主の確認）、管理者は全部消せる（ロール）。チェックをGoのハンドラーに書くか、DBのRLSに書くか（day13との比較）。他人の投稿は403か404か（存在を隠すか）
-- **アクセストークンとリフレッシュトークン**: 有効期限・更新・失効（ログアウトしたトークンを無効にする方法）。day13で見送ったGitHubのトークンの期限（Expire user access tokens）ともつながる
 - **外部のIdPに任せる（OIDC）**: GitHub は OAuth 2.0 だけで OIDC に対応しておらず、「誰か」はもらったトークンで GitHub の API（`/user`）を呼んで聞くしかない（day23）。OIDC（OAuth 2.0 の上に「ログインした人は誰か」の証明を足したもの）の Google でログインし、比べる
   - ID トークン（署名付きの JWT）を受け取り、Google の公開鍵（JWKS）で署名を確かめる。day23 の JWT は自分で HS256 の鍵で署名したが、ここでは**外から受け取って公開鍵（RS256）で確かめる側**になる。`iss`・`aud`（自分のクライアントID）・`exp`・`nonce` を確かめる
   - 認可コードフロー＋PKCE・`state`・`nonce` が、それぞれ何を防ぐか。ディスカバリー（`/.well-known/openid-configuration`）と、公開鍵の入れ替え（鍵のキャッシュ）
@@ -107,7 +99,7 @@ day23 で、自前のパスワード・セッション・JWT とリフレッシ�
   - 漏えい済みのパスワードの拒否（Have I Been Pwned の k-匿名性の API で、パスワードを送らずに照らす）、パスワードの決まり（NIST SP 800-63B: 長さを重視し、記号の強制や定期的な変更はしない）
   - ログインの回数の制限・アカウントのロック（総当たり。day23 で bcrypt 1回 65ms を測った）
   - 2段階の認証（TOTP・パスキー（WebAuthn））、bcrypt と argon2id の比較
-- 合わせて使う: **OpenAPI** の `securitySchemes` で認証を仕様に書き、生成したコードとドキュメントにどう出るかを見る。**Postman** の認証（Bearer・OAuth 2.0のフロー）。トークンは環境変数の「現在の値」（ローカルだけでクラウドに同期されない）か Postman Vault に置き、共有される「初期値」には入れない
+- 合わせて使う: **Postman** の認証（Bearer・OAuth 2.0のフロー）。トークンは環境変数の「現在の値」（ローカルだけでクラウドに同期されない）か Postman Vault に置き、共有される「初期値」には入れない
 
 ### CI
 
@@ -137,22 +129,9 @@ day23 で、自前のパスワード・セッション・JWT とリフレッシ�
   - 公開すると変わる設定: secret scanning・CodeQLが無料で使える（「GitHubのセキュリティ機能」の案）、Actionsの分数の上限がなくなる、外部からのPRやforkの扱い
 - **合わせて使う**: GA4（計測・監視の案）、オウンドメディア（ブログ・メディア運営の案。ポートフォリオにブログを持たせる）、OpenAPI・Postman（APIを見せるなら）
 
-### Webスタックの変遷（レガシー → モダン）
+### Webスタックの変遷（レガシー → モダン。day15〜22 で完了）
 
-同じ小さなアプリ（day14の掲示板APIなど）を、時代ごとの定番のスタックで作り直し、何が楽になり、何が新しく難しくなったかを追う。**day15のCGIから、表の上から順に1つのスタックを1日にして進める**（間に別の題材の日を挟んでもよい。サーバーレス + BaaSはday13で一部を体験済み）。
-
-| 時代 | スタック | 見どころ |
-|---|---|---|
-| 1990年代後半〜 | CGI（Perl） | リクエストのたびにプロセスを起動する。HTTPとHTMLを手で組み立てる原点 |
-| 2000年代 | **LAMP**（Linux + Apache + MySQL + PHP） | 共有のレンタルサーバーで動く。WordPressの土台（下の「ブログ・メディア運営」と合わせて使う） |
-| 2000年代後半〜 | **LEMP**（Apacheの代わりに nginx + PHP-FPM） | 同時接続に強いnginxへの置き換え。day3・day6のnginxとつながる |
-| 2000年代後半〜 | MVCフレームワーク（Ruby on Rails・Django・Laravel） | 規約で書く量を減らす。仕事のC# MVC（ASP.NET）と同じ考え方なので、違いだけを見る |
-| 2010年代 | **MEAN / MERN**（MongoDB + Express + Angular/React + Node.js） | フロントからDBまでJavaScriptで書く。SPAとJSON API、スキーマのないDB |
-| 2010年代後半〜 | **Jamstack**（JavaScript + API + 事前に生成したHTML） | サーバーを持たず、静的ファイルをCDNから配る。ドキュメントサイト（Docusaurus）の案と合わせて使う |
-| 2020年代 | サーバーレス・エッジ + BaaS（Next.js / Remix on Vercel・Cloudflare + Supabase/Firebase） | サーバーの運用をサービスに任せる。day13（day1トラッカーのDB化）とつながる |
-| 2020年代 | フルスタックTypeScript（T3 Stack: Next.js + tRPC + Prisma + Tailwind など） | フロントとサーバーで型を共有し、APIの定義を書かずに呼ぶ |
-
-- 比べる観点: 1リクエストの流れ（プロセス・スレッド・イベントループ）、どこで描画するか（サーバー / ブラウザ / ビルド時）、デプロイの単位と置き場所、状態（セッション・DB）の持ち方、今も残っている理由（LAMPはレンタルサーバーとWordPressで今も多い）
+同じ掲示板を、CGI（day15）・LAMP（day16）・LEMP（day17）・MVC（day18）・MEAN/MERN（day19）・Jamstack（day20）・サーバーレス＋BaaS（day21）・フルスタック TypeScript（day22）で作り直した。各 day の README と、day22 のステップ6のまとめを参照。ほかの案で「Webスタックの変遷」と書いた所は、ここの各 day を指す。
 
 ### 主軸の構成（Go + Next.js の BFF）の論点
 
