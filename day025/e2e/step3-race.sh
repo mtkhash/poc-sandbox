@@ -5,11 +5,11 @@
 cd "$(dirname "$0")/.."
 N=${1:-2}
 psql() { docker compose exec -T db psql -U bff -d bff -Atc "$1"; }
-# Go でログインし、BFF のセッションの行を直接作る（ブラウザでログインしたのと同じ状態。sid は自分で決める）
-PAIR=$(curl -s -X POST 127.0.0.1:8101/tokens -H 'content-type: application/json' -d '{"name":"carol","password":"carol-password-1"}')
-SID=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
+# Go でログインし、BFF のセッションの行を直接作る（表のトークンは暗号化するので、node で同じ鍵を使って作る）
+OUT=$(node e2e/make-session.mjs carol 35)
+SID=$(echo "$OUT" | sed -n 1p)
 HASH=$(printf %s "$SID" | openssl dgst -sha256 -hex | awk '{print $NF}')
-psql "INSERT INTO bff_sessions VALUES ('\\x$HASH', 'carol', '$(echo $PAIR | jq -r .accessToken)', now() + interval '35 seconds', '$(echo $PAIR | jq -r .refreshToken)', now(), now() + interval '7 days')" >/dev/null
+psql "$(echo "$OUT" | sed -n 2p)" >/dev/null
 echo "6秒待って、期限まで30秒を切らせる"; sleep 6
 for i in $(seq $N); do
   curl -s -o /dev/null -w "  リクエスト$i: %{http_code} %{redirect_url}\n" -H "cookie: sid=$SID" localhost:8100/ &

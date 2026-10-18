@@ -43,6 +43,8 @@ services:
       # Go の API はコンテナの間の名前で呼ぶ。ブラウザには出さない
       GO_API_URL: http://api:8080
       BFF_DATABASE_URL: postgres://bff:bff@db:5432/bff
+      # 表のトークンを暗号化する鍵（32バイトを base64 に）。手元だけの固定値。本番は秘密の置き場所から渡し、DB とは別に持つ
+      BFF_TOKEN_KEY: ${BFF_TOKEN_KEY:-bG9jYWwtb25seS1iZmYtdG9rZW4ta2V5LWRheTI1ISE=}
       # トークンの組の置き場所（ステップ3）: db = BFF の表（既定）、cookie = 暗号化して Cookie に入れる
       BFF_SESSION_STORE: ${BFF_SESSION_STORE:-db}
       # cookie の時の暗号化の鍵。手元だけの固定値

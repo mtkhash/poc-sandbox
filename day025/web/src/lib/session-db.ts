@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { goClient, type Schemas } from "./api/client";
 import { pool } from "./db";
+import { decrypt, encrypt } from "./seal";
 import { COOKIE_OPTIONS, expiresAt, REFRESH_MARGIN_MS, SESSION_TTL_S, type Session } from "./session-shared";
 
 // 表に置く方式（BFF_SESSION_STORE=db、既定）。ブラウザの Cookie はランダムな値だけで、トークンの組は bff_sessions に置く
@@ -12,13 +13,22 @@ type DbSession = Session & { sidHash: Buffer };
 
 const hash = (v: string) => createHash("sha256").update(v).digest();
 
+// 表のトークンは暗号化して置く。BFF は Go へそのまま送るので一方通行のハッシュにはできず、平文だと表が漏れた時に
+// リフレッシュトークン（7日）でなりすませる。鍵は DB の外（環境変数）に置き、表だけが漏れても使えないようにする。
+// 行の sid_hash を aad にし、暗号文を別の行に写しても復号できないようにする
+const tokenKey = Buffer.from(process.env.BFF_TOKEN_KEY ?? "bG9jYWwtb25seS1iZmYtdG9rZW4ta2V5LWRheTI1ISE=", "base64");
+if (tokenKey.length !== 32) throw new Error("BFF_TOKEN_KEY は32バイトを base64 にしたものにしてください");
+const enc = (token: string, sidHash: Buffer) => encrypt(tokenKey, token, sidHash);
+const dec = (b: Buffer, sidHash: Buffer) => decrypt(tokenKey, b, sidHash);
+
 // startSession は、Go から受け取ったトークンの組を BFF の DB に置き、ブラウザにはランダムな値の Cookie だけを渡す
 export async function startSession(userName: string, pair: Schemas["TokenPair"]) {
   const sid = randomBytes(32).toString("base64url");
+  const h = hash(sid);
   await pool.query(
-    `INSERT INTO bff_sessions (sid_hash, user_name, access_token, access_expires_at, refresh_token, expires_at)
+    `INSERT INTO bff_sessions (sid_hash, user_name, access_token_enc, access_expires_at, refresh_token_enc, expires_at)
      VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))`,
-    [hash(sid), userName, pair.accessToken, expiresAt(pair), pair.refreshToken, SESSION_TTL_S],
+    [h, userName, enc(pair.accessToken, h), expiresAt(pair), enc(pair.refreshToken, h), SESSION_TTL_S],
   );
   (await cookies()).set(COOKIE, sid, COOKIE_OPTIONS);
 }
@@ -28,19 +38,24 @@ export async function readSession(): Promise<DbSession | null> {
   const sid = (await cookies()).get(COOKIE)?.value;
   if (!sid) return null;
   const { rows } = await pool.query(
-    `SELECT sid_hash, user_name, access_token, access_expires_at, refresh_token
+    `SELECT sid_hash, user_name, access_token_enc, access_expires_at, refresh_token_enc
      FROM bff_sessions WHERE sid_hash = $1 AND expires_at > now()`,
     [hash(sid)],
   );
   const r = rows[0];
   if (!r) return null;
-  const s: DbSession = {
-    sidHash: r.sid_hash,
-    userName: r.user_name,
-    accessToken: r.access_token,
-    accessExpiresAt: r.access_expires_at,
-    refreshToken: r.refresh_token,
-  };
+  let s: DbSession;
+  try {
+    s = {
+      sidHash: r.sid_hash,
+      userName: r.user_name,
+      accessToken: dec(r.access_token_enc, r.sid_hash),
+      accessExpiresAt: r.access_expires_at,
+      refreshToken: dec(r.refresh_token_enc, r.sid_hash),
+    };
+  } catch {
+    return null; // 鍵が替わった・暗号文が別の行から写された。ログインしていない扱いにする
+  }
   if (s.accessExpiresAt.getTime() - Date.now() > REFRESH_MARGIN_MS) return s;
   return refresh(s);
 }
@@ -54,7 +69,7 @@ async function refresh(s: DbSession): Promise<DbSession | null> {
   try {
     await c.query("BEGIN");
     const { rows } = await c.query(
-      `SELECT access_token, access_expires_at, refresh_token FROM bff_sessions WHERE sid_hash = $1 FOR UPDATE`,
+      `SELECT access_token_enc, access_expires_at, refresh_token_enc FROM bff_sessions WHERE sid_hash = $1 FOR UPDATE`,
       [s.sidHash],
     );
     const r = rows[0];
@@ -62,7 +77,12 @@ async function refresh(s: DbSession): Promise<DbSession | null> {
       await c.query("ROLLBACK");
       return null;
     }
-    const cur = { ...s, accessToken: r.access_token, accessExpiresAt: r.access_expires_at as Date, refreshToken: r.refresh_token };
+    const cur = {
+      ...s,
+      accessToken: dec(r.access_token_enc, s.sidHash),
+      accessExpiresAt: r.access_expires_at as Date,
+      refreshToken: dec(r.refresh_token_enc, s.sidHash),
+    };
     if (cur.accessExpiresAt.getTime() - Date.now() > REFRESH_MARGIN_MS) {
       await c.query("COMMIT"); // 待っている間に、先のリクエストが更新し終えた
       return cur;
@@ -76,8 +96,8 @@ async function refresh(s: DbSession): Promise<DbSession | null> {
     }
     const next = { ...s, accessToken: data.accessToken, accessExpiresAt: expiresAt(data), refreshToken: data.refreshToken };
     await c.query(
-      `UPDATE bff_sessions SET access_token = $2, access_expires_at = $3, refresh_token = $4 WHERE sid_hash = $1`,
-      [s.sidHash, next.accessToken, next.accessExpiresAt, next.refreshToken],
+      `UPDATE bff_sessions SET access_token_enc = $2, access_expires_at = $3, refresh_token_enc = $4 WHERE sid_hash = $1`,
+      [s.sidHash, enc(next.accessToken, s.sidHash), next.accessExpiresAt, enc(next.refreshToken, s.sidHash)],
     );
     await c.query("COMMIT");
     return next;
