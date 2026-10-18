@@ -10,6 +10,7 @@ import SuperJSON from "superjson";
 // 型だけを持ってくる。雛形の `import { type AppRouter }` は verbatimModuleSyntax の下では
 // `import "~/server/api/root"` が残り、ルーター → DB（pg）までブラウザ向けの JS に入ろうとした（server-only がビルドを止めた）
 import type { AppRouter } from "~/server/api/root";
+import { MAX_BATCH } from "./limits";
 import { createQueryClient } from "./query-client";
 
 let clientQueryClientSingleton: QueryClient | undefined = undefined;
@@ -53,6 +54,7 @@ export function TRPCReactProvider(props: { children: React.ReactNode }) {
         }),
         httpBatchStreamLink({
           transformer: SuperJSON,
+          maxItems: MAX_BATCH, // サーバーの上限を超える分は、別のリクエストに分ける
           url: getBaseUrl() + "/api/trpc",
           headers: () => {
             const headers = new Headers();

@@ -103,3 +103,29 @@ TypeScript 7 の型検査は 0.8〜0.9秒。
 |---|---|---|
 | 引数の名前 `p_nmae`・足りない引数・関数の名前 | 実行して 404（`PGRST202`。`Perhaps you meant … p_name` と候補が出る） | 型検査で止まる。外から送られたら zod が 400・tRPC が 404 |
 | 数字の本文 `123` | **200 で文字列 `"123"` として保存** | 型検査で止まる。外から送られたら zod が 400 |
+
+## ステップ4: tRPC の通信と安全
+
+**HTTP の形**: query は `GET /api/trpc/post.list?input=<JSON>`、mutation は `POST`（GET は 405）。`?batch=1` で `post.list,post.list` のように並べると1回にまとまり、応答は配列。雛形の `httpBatchStreamLink`（`trpc-accept: application/jsonl`）では、番号付きの行が終わった順に流れてくる。値は superjson の `{"json":…, "meta":{"values":{"posts.0.createdAt":["Date"]}}}`。GET の応答に `cache-control` は付かない。
+
+**CSRF**（`Origin: http://evil.example` の curl と、別のオリジン `localhost:9999` に置いたページから Playwright で）:
+
+| 送り方 | 足す前 | 足した後 |
+|---|---|---|
+| curl・`application/json` | **200（保存された）** | 403 |
+| ブラウザの `fetch`・`application/json` | プリフライトに `Access-Control-Allow-Origin` がなく、ブラウザが止めた（OPTIONS は 204・`allow: GET, HEAD, OPTIONS, POST`） | 同じ |
+| `fetch` no-cors・`text/plain`、`<form enctype=text/plain>` | 415（tRPC が JSON 以外を断る） | 403 |
+| `<form enctype=multipart/form-data>` | **tRPC は受け取り**、`FormData` が zod に渡って 400 | 403 |
+| `Origin: null` | — | 403 |
+| 別のサイトからの GET（query） | 200 | 200（応答は相手の JS から読めない） |
+
+守っていたのは「JSON 以外を断る」と「CORS を開けていない」で、Origin は見ていない。CORS を開ける・`FormData` を受ける手続きを足すと穴が開き、Cookie でログインする形（雛形で選べる NextAuth）にすると効いてくるので、[route.ts](app/src/app/api/trpc/[trpc]/route.ts) で POST の Origin と Host（`x-forwarded-host`）を比べて 403 にした（day21 の Server Action が自分でしていたこと）。
+
+**上限**:
+
+| | 既定 | 起きたこと | 足した後 |
+|---|---|---|---|
+| バッチの数（`maxBatchSize`） | **上限なし** | 削除キー付きの `post.create` を200個まとめた1回（13.8KB）で200件保存、18秒。bcrypt が Node を占め、**その間の `GET /` が 16.9秒待たされた** | 10（[trpc/limits.ts](app/src/trpc/limits.ts)。ブラウザのリンクの `maxItems` も同じ数）。200個は 400（7ms） |
+| 本文の大きさ | **上限なし**（`maxBodySize` は Node の HTTP 用のアダプターにだけあり、Next.js が使う fetch 用にはない） | 20MB の JSON を読み切ってから zod が 400（0.37秒、メモリ +18MB） | 64KB を超える `Content-Length` は 413（chunked は止まらない） |
+
+足した後も、ブラウザの投稿・削除（ステップ2の確認）はそのまま動いた。
