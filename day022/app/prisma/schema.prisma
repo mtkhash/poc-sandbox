@@ -1,0 +1,22 @@
+// DB の定義はこのファイルが元。prisma migrate dev が SQL（prisma/migrations/）を作り、
+// prisma generate が src/generated/prisma/ に TypeScript の型とクライアントを作る（day21 は SQL を手で書き、型はなかった）
+
+generator client {
+  provider = "prisma-client" // Prisma 7 の新しい生成器（TS のソースを出す。Rust のクエリエンジンなし）
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql" // 接続先の URL は prisma.config.ts に書く（Prisma 7 から）
+}
+
+// day21 と同じ項目。列の名前は DB では snake_case、TS では camelCase にする（@map）
+model Post {
+  id            Int      @id @default(autoincrement())
+  name          String   @db.VarChar(30)
+  body          String   @db.VarChar(500)
+  deleteKeyHash String   @default("") @map("delete_key_hash") // 空なら消せない投稿
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("posts")
+}
