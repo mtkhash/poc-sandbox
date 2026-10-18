@@ -41,3 +41,25 @@ docker compose up -d      # Vite の開発サーバー → http://localhost:5174
 - 保存した時は、変えた1日だけを新しいオブジェクトにし、ほかの100日は前と同じものを使う。`DayCell` の `memo`（props が同じなら描画を飛ばす）が効くように、マスを押した時の関数も `useCallback` で使い回す
 
 `npm run build`（`tsc -b && vite build`）・`oxlint` が通った。JS は1本・442KB（gzip 127KB）。
+
+## ステップ2: 画面で確かめる
+
+Playwright 1.64 の Chromium（コンテナ）で [e2e/browser-check.mjs](e2e/browser-check.mjs) を流した。
+
+```sh
+docker run --rm -v "$PWD/e2e":/pw -w /pw mcr.microsoft.com/playwright:v1.64.1-noble \
+  sh -c 'npm i -s playwright@1.64.1 >/dev/null 2>&1 && node browser-check.mjs'
+```
+
+コンテナの中のブラウザから見るために、2か所を合わせた。アプリは Supabase を `http://127.0.0.1:54321` と書いているが、コンテナの中の `127.0.0.1` はコンテナ自身なので、テストの中で宛先を `host.docker.internal` に書き換える（`page.route`）。Vite の開発サーバーは知らない `Host` ヘッダーを **403** で断る（DNS リバインディング対策）ので、[vite.config.ts](app/vite.config.ts) の `server.allowedHosts` で `host.docker.internal` だけを許した。
+
+| 確かめたこと | 結果 |
+|---|---|
+| ログインしていない | 101マス。最初は初期データで、25ms 後に見本の JSON（サンプル）に替わる。マスを押すと「編集するにはログインしてください」、モーダルは出ない |
+| `me` でログイン | 「Supabase（手元）から読み込み」、完了2・進行中1 |
+| Day 10 を `<img src=x onerror="window.__xss=1">"'&` で保存 | マスの `title` 属性に文字のまま入り、`<img>` の要素はできず、`onerror` も動かない（`escapeHtml` なし） |
+| キャンセル・モーダルの外を押す | 保存されない。開き直すと前の入力は残らない（`EditorModal` に `key={day}` を付け、開くたびに state を作り直す） |
+| 読み込み直す | Day 10 は DB に残っている |
+| ログアウト → `other` でログイン | `me` のデータは見えない（完了0） |
+
+**RLS をブラウザを通さずに**（`other` のトークンで REST を直接）: 条件なしで `days` を読むと `[]`、`me` の Day 10 を `PATCH` すると 200 で `[]`（0行。DB の値は変わらない）、ログインなしは 42501（表の権限がない）。画面で見えないのは、画面が絞ったのではなく DB が絞った結果（day13 と同じ）。
