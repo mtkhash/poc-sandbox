@@ -4,7 +4,7 @@ Webスタックの変遷の8つ目（2020年代）。day21 と同じ掲示板を
 
 ## ステータス
 
-進行中（2026-10-18〜）
+完了（2026-10-18）
 
 ## 位置づけ
 
@@ -189,3 +189,7 @@ TypeScript 7 の型検査は 0.8〜0.9秒。
 | tRPC の通信と CSRF・上限 | JSON 以外は 415 だが Origin は見ない。バッチの数・本文の大きさは上限なし。Origin と上限を足した（4） |
 | JS なしで動くか（day21 の Server Action との違い） | 雛形のフォームは削除キーを URL に載せ、`method="post"` でも投稿は黙って捨てられた（2） |
 | Prisma と Drizzle の違い | SQL・型・温まった後の速さは同じ。大きさ 4.86MB と 85KB、起動の1回目 約100ms と約20ms。Drizzle の pull は CHECK まで取り込むが壊れた TS も書いた（5） |
+
+## 後片付け
+
+`docker compose down -v`（コンテナと DB のボリューム）。`app/node_modules`（786MB）・`app/.next`（78MB）・`app/src/generated`・Playwright のイメージを消した。`node:24-alpine`・`postgres:17-alpine` のイメージは残す。雛形が作った `app/.env`（git には入らない）は手元に残っている
