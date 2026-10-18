@@ -49,6 +49,7 @@ day22 で「Webスタックの変遷」を一通り終えたので、これか�
 | [day23](day023/README.md) | 認証・認可（day14 の Go の掲示板 API に、セッションの Cookie と JWT・GitHub のログイン、持ち主と管理者の確認を入れる。仕様の securitySchemes で止める） | 完了 |
 | [day24](day024/README.md) | day1 トラッカーの React 化（Vite + React + TypeScript。day13 の Supabase の表と RLS を手元の Supabase に流し、innerHTML の作り直しと仮想 DOM を比べる） | 完了 |
 | [day25](day025/README.md) | Go の API ＋ Next.js の BFF で SNS（主軸の構成を初めて組む。フォロー・鍵アカウント・いいね・タイムライン。型の生成・2段の認証・集約・作り置き・エラーの伝え方） | 完了 |
+| [day26](day026/README.md) | トレースでつなぐ（day25 の SNS に OpenTelemetry。ブラウザ → Next.js → Go → PostgreSQL を1本のトレースに。day25 の結果をトレースで見直す・ログとつなぐ・載せてはいけないもの） | 進行中 |
 
 ## 今後のアイデアメモ
 

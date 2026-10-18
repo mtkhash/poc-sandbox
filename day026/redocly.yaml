@@ -1,0 +1,6 @@
+# Redocly CLI の lint の設定（npx @redocly/cli lint）
+extends:
+  - recommended
+rules:
+  # 手元（Docker Compose）だけで動かすAPIなので、servers の localhost を許す
+  no-server-example.com: off
