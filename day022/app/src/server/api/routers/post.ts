@@ -1,6 +1,11 @@
+import bcrypt from "bcryptjs";
 import { z } from "zod";
 
+import { createPostInput, deletePostInput } from "~/lib/postInput";
 import { createTRPCRouter, publicProcedure } from "~/server/api/trpc";
+
+// PHP の password_hash・Laravel・day21 の pgcrypto と同じコスト。ハッシュにするのは DB でなく Node（アプリ）の中
+const BCRYPT_COST = 10;
 
 export const PAGE_SIZE = 20;
 
@@ -23,4 +28,31 @@ export const postRouter = createTRPCRouter({
         generatedAt: new Date(),
       };
     }),
+
+  // 書き込みは mutation（HTTP では POST だけ。query は GET でも呼べる）
+  create: publicProcedure.input(createPostInput).mutation(async ({ ctx, input }) => {
+    const deleteKeyHash = input.deleteKey ? await bcrypt.hash(input.deleteKey, BCRYPT_COST) : "";
+    const post = await ctx.db.post.create({
+      data: { name: input.name, body: input.body, deleteKeyHash },
+      select: { id: true },
+    });
+    return post;
+  }),
+
+  // 消せたら ok: true。「投稿がない」と「削除キーが違う」は言い分けない（day17 と同じ）
+  delete: publicProcedure.input(deletePostInput).mutation(async ({ ctx, input }) => {
+    // 照合の時だけハッシュを読む（db.ts の omit を外す）
+    const post = await ctx.db.post.findUnique({
+      where: { id: input.id },
+      omit: { deleteKeyHash: false },
+    });
+    if (!post?.deleteKeyHash || !(await bcrypt.compare(input.deleteKey, post.deleteKeyHash))) {
+      return { ok: false };
+    }
+    // 読んでから消すまでの間に、別のリクエストが消していても例外にしない（delete は0件だと例外）
+    const { count } = await ctx.db.post.deleteMany({
+      where: { id: post.id, deleteKeyHash: post.deleteKeyHash },
+    });
+    return { ok: count === 1 };
+  }),
 });

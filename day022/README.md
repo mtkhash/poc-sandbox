@@ -47,3 +47,32 @@ TypeScript 7 の型検査は 0.8〜0.9秒。
 | JS | 6本・570KB（gzip 175KB） | **9本・670KB（gzip 207KB）**。差の約100KB が tRPC・React Query・superjson |
 | 応答（200回の中央値） | 11ms（作り置き） | 8ms（毎回 DB。p95 13ms） |
 | 見る時に動くもの | Node 122MB ＋ Supabase の6コンテナ | Node 197MB ＋ PostgreSQL 50MB |
+
+## ステップ2: 投稿・削除
+
+**流れ**: フォーム（[PostForm.tsx](app/src/app/_components/PostForm.tsx)）→ `POST /api/trpc/post.create`（tRPC の mutation）→ zod → bcryptjs → Prisma → 成功したら `utils.post.list.invalidate()` で一覧を `GET /api/trpc/post.list` で読み直す。削除（[DeleteButton.tsx](app/src/app/_components/DeleteButton.tsx)）も同じ形。
+
+**入力のルールは1つ（[src/lib/postInput.ts](app/src/lib/postInput.ts)）**: 同じ zod のスキーマを、手続きの `.input()` とブラウザの送る前の確認の両方で使う。ブラウザで止まった空の本文は、送信が0回だった。サーバーのエラーは `errorFormatter` で `zodError.fieldErrors` として項目ごとに届き、型も付く。
+
+| curl で手続きを直接 | 結果 |
+|---|---|
+| 空白だけの本文・対になっていないサロゲート（`\ud800`）・数字の本文・551文字 | 400（`BAD_REQUEST`）。項目ごとのメッセージ（数字は zod の英語の既定文） |
+| 絵文字20個の名前 | 通る。**zod 4.6 の `.max()` は文字列を文字の数（コードポイント）で数える**（UTF-16 の数では 40）。DB の `VARCHAR(30)`・`char_length` と同じ |
+| `GET` で `post.create` | 405（mutation は POST だけ） |
+| 削除: 違うキー・キーなしの投稿・ない id・消した後 | どれも `{ ok: false }`（言い分けない） |
+| 削除: id が文字の `"26"` | 400 |
+
+**削除キー**: bcryptjs（純粋な JS）でコスト10、1回 78ms。投稿の手続きは、キーありで 79ms、キーなしで 8ms（一覧の読み直しは 5ms）。照合の時だけ `omit: { deleteKeyHash: false }` で読み、`deleteMany({ where: { id, deleteKeyHash } })` で消す（読んでから消すまでに他の人が消していても例外にしない）。day21 は照合まで DB の中（pgcrypto）で、ハッシュが DB の外に出なかった。day22 ではアプリに読み込む。
+
+**CHECK 制約**: `prisma migrate dev --create-only` で空のマイグレーションを作り、[SQL を手で書いた](app/prisma/migrations/20261018053715_post_checks/migration.sql)（空の文字列を止める）。Prisma は CHECK を見ないので、`prisma migrate diff`（DB → スキーマ）は空で、消そうともしない。
+
+**DB が断った時**: 一時的に zod の上限を 600 にして 550 文字を送ると、500 で **Prisma の文がそのままブラウザに返った**（`Invalid prisma.post.create() invocation: The provided value for the column is too long…`。値は入っていない）。tRPC は本番でも例外の `message` を返すので、`errorFormatter` で `INTERNAL_SERVER_ERROR` の文を差し替え、中身は `route.ts` の `onError` でログにだけ出した（雛形は開発の時だけ出していた）。
+
+**DB が止まっている時の `GET /`**: 500。手続きが**2回**動いた（prefetch の失敗は握りつぶされ、サーバーで描く PostList が `http://localhost:3000/api/trpc/post.list` を**自分自身に HTTP で**呼んだ）。DB が動いている時は1回。
+
+**ブラウザで確かめた**（Playwright 1.64 の Chromium）:
+
+- JS あり: 読み込みの時の `/api/trpc` は0回。投稿は `POST post.create` → `GET post.list` の**2往復**で、一覧に出るまで約0.5秒（day21 の Server Action は1往復で、応答に新しい一覧が入っていた）。削除は違うキーで alert、正しいキーで消える。`<b>` は文字のまま
+- JS なし: 雛形と同じ `onSubmit` だけのフォームは、**`GET /?name=…&body=…&deleteKey=himitsu` で送られ、削除キーが URL に載った**（`<form>` の既定は GET）。`method="post"` にしても、Next.js は `POST /` でページを描き直して 200 を返すだけで、**投稿は黙って捨てられた**（tRPC の入口は `/api/trpc` だけ）。day21 は JS なしでも投稿できた
+
+**型検査で止まった所**: `isWellFormed` が `lib: ES2022` になく TS2550。`ES2024` に上げても止まり続け、Next.js が `.next/cache/.tsbuildinfo` に残した TypeScript 7 の差分検査の記録が古い設定のままだった（消すと通った）。

@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 
+import { PostForm } from "~/app/_components/PostForm";
 import { PostList } from "~/app/_components/PostList";
 import { api, HydrateClient } from "~/trpc/server";
 
@@ -14,6 +15,7 @@ export default async function Home() {
     <HydrateClient>
       <main className="mx-auto max-w-2xl p-4">
         <h1 className="mb-4 text-2xl font-bold">掲示板</h1>
+        <PostForm />
         <PostList />
       </main>
     </HydrateClient>

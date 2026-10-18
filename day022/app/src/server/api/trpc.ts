@@ -20,6 +20,9 @@ const t = initTRPC.context<typeof createTRPCContext>().create({
   errorFormatter({ shape, error }) {
     return {
       ...shape,
+      // tRPC は本番でも例外の message をそのまま返す。DB が断ると Prisma の文（`Invalid prisma.post.create() invocation …`）が
+      // ブラウザに届いたので、サーバーの中の失敗は文を差し替える（中身は route.ts の onError でログにだけ出す）
+      message: error.code === "INTERNAL_SERVER_ERROR" ? "サーバーでエラーが起きました" : shape.message,
       data: {
         ...shape.data,
         zodError: error.cause instanceof ZodError ? z.flattenError(error.cause) : null,
