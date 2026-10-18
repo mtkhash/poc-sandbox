@@ -94,5 +94,5 @@ func newHandler(s *server) (http.Handler, error) {
 			writeProblem(w, http.StatusBadRequest, err.Error(), nil)
 		},
 	})
-	return identify(s.cfg, validator(mux)), nil
+	return labFaults(identify(s.cfg, validator(mux))), nil
 }

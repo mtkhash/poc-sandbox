@@ -75,6 +75,27 @@ type Credentials struct {
 // DisplayName defines model for DisplayName.
 type DisplayName = string
 
+// Entry defines model for Entry.
+type Entry struct {
+	// AuthorId UUIDv7（時刻順に並ぶ）
+	//
+	// Examples: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
+	AuthorId  Id        `json:"authorId"`
+	Body      PostBody  `json:"body"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id UUIDv7（時刻順に並ぶ）
+	//
+	// Examples: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
+	Id Id `json:"id"`
+}
+
+// EntryPage defines model for EntryPage.
+type EntryPage struct {
+	Items      []Entry `json:"items"`
+	NextCursor *string `json:"nextCursor"`
+}
+
 // FieldError defines model for FieldError.
 type FieldError struct {
 	Field   string `json:"field"`
@@ -94,6 +115,17 @@ type FollowStatus string
 //
 // Examples: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
 type Id = openapi_types.UUID
+
+// LikePart defines model for LikePart.
+type LikePart struct {
+	LikeCount int  `json:"likeCount"`
+	LikedByMe bool `json:"likedByMe"`
+
+	// PostId UUIDv7（時刻順に並ぶ）
+	//
+	// Examples: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
+	PostId Id `json:"postId"`
+}
 
 // Me defines model for Me.
 type Me struct {
@@ -214,6 +246,19 @@ type UserCreate struct {
 // UserName ログインに使う名前（@の後ろ）。英数字と _ - だけ
 type UserName = string
 
+// UserPart defines model for UserPart.
+type UserPart struct {
+	DisplayName DisplayName `json:"displayName"`
+
+	// Id UUIDv7（時刻順に並ぶ）
+	//
+	// Examples: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
+	Id Id `json:"id"`
+
+	// Name ログインに使う名前（@の後ろ）。英数字と _ - だけ
+	Name UserName `json:"name"`
+}
+
 // UserSummary defines model for UserSummary.
 type UserSummary struct {
 	DisplayName DisplayName `json:"displayName"`
@@ -233,6 +278,9 @@ type ViewerRelation struct {
 
 // Cursor defines model for Cursor.
 type Cursor = string
+
+// Ids defines model for Ids.
+type Ids = []Id
 
 // Limit defines model for Limit.
 type Limit = int
@@ -259,6 +307,27 @@ type NotFound = Problem
 
 // Unauthorized RFC 9457 Problem Details
 type Unauthorized = Problem
+
+// ListLikePartsParams defines parameters for ListLikeParts.
+type ListLikePartsParams struct {
+	// Ids id をカンマで区切って（最大100）
+	Ids Ids `form:"ids" json:"ids"`
+}
+
+// GetTimelineEntriesParams defines parameters for GetTimelineEntries.
+type GetTimelineEntriesParams struct {
+	// Limit 1ページの件数
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 前のページの `nextCursor`。最初のページでは付けない
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListUserPartsParams defines parameters for ListUserParts.
+type ListUserPartsParams struct {
+	// Ids id をカンマで区切って（最大100）
+	Ids Ids `form:"ids" json:"ids"`
+}
 
 // GetTimelineParams defines parameters for GetTimeline.
 type GetTimelineParams struct {
@@ -313,6 +382,21 @@ type ServerInterface interface {
 	// ApproveFollowRequest フォローを承認する
 	// (POST /me/follow-requests/{name})
 	ApproveFollowRequest(w http.ResponseWriter, r *http.Request, name UserNameParam)
+	// ListLikeParts 投稿のいいねをまとめて（見えない投稿は結果に入らない）
+	// (GET /parts/likes)
+	ListLikeParts(w http.ResponseWriter, r *http.Request, params ListLikePartsParams)
+	// GetLikePart 投稿1つのいいね（見えない投稿は 404）
+	// (GET /parts/likes/{postId})
+	GetLikePart(w http.ResponseWriter, r *http.Request, postId PostId)
+	// GetTimelineEntries タイムラインの投稿だけ（書いた人の名前・いいねは付けない）
+	// (GET /parts/timeline)
+	GetTimelineEntries(w http.ResponseWriter, r *http.Request, params GetTimelineEntriesParams)
+	// ListUserParts 人をまとめて（id で。いない id は結果に入らない）
+	// (GET /parts/users)
+	ListUserParts(w http.ResponseWriter, r *http.Request, params ListUserPartsParams)
+	// GetUserPart 人を1人（id で）
+	// (GET /parts/users/{userId})
+	GetUserPart(w http.ResponseWriter, r *http.Request, userId Id)
 	// CreatePost 投稿する
 	// (POST /posts)
 	CreatePost(w http.ResponseWriter, r *http.Request)
@@ -451,6 +535,170 @@ func (siw *ServerInterfaceWrapper) ApproveFollowRequest(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ApproveFollowRequest(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListLikeParts operation middleware
+func (siw *ServerInterfaceWrapper) ListLikeParts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListLikePartsParams
+
+	// ------------- Required query parameter "ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListLikeParts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetLikePart operation middleware
+func (siw *ServerInterfaceWrapper) GetLikePart(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "postId" -------------
+	var postId PostId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "postId", r.PathValue("postId"), &postId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "postId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLikePart(w, r, postId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTimelineEntries operation middleware
+func (siw *ServerInterfaceWrapper) GetTimelineEntries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTimelineEntriesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTimelineEntries(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListUserParts operation middleware
+func (siw *ServerInterfaceWrapper) ListUserParts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListUserPartsParams
+
+	// ------------- Required query parameter "ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, true, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListUserParts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetUserPart operation middleware
+func (siw *ServerInterfaceWrapper) GetUserPart(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userId" -------------
+	var userId Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userId", r.PathValue("userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUserPart(w, r, userId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -952,6 +1200,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/posts/{postId}/like", wrapper.UnlikePost)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/posts/{postId}/like", wrapper.LikePost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/timeline", wrapper.GetTimeline)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/parts/timeline", wrapper.GetTimelineEntries)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/parts/users/{userId}", wrapper.GetUserPart)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/parts/users", wrapper.ListUserParts)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/parts/likes/{postId}", wrapper.GetLikePart)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/parts/likes", wrapper.ListLikeParts)
 
 	return m
 }
@@ -1179,6 +1432,308 @@ type ApproveFollowRequest404ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ApproveFollowRequest404ApplicationProblemPlusJSONResponse) VisitApproveFollowRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLikePartsRequestObject struct {
+	Params ListLikePartsParams
+}
+
+type ListLikePartsResponseObject interface {
+	VisitListLikePartsResponse(w http.ResponseWriter) error
+}
+
+type ListLikeParts200JSONResponse []LikePart
+
+func (response ListLikeParts200JSONResponse) VisitListLikePartsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLikeParts400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListLikeParts400ApplicationProblemPlusJSONResponse) VisitListLikePartsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLikeParts401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListLikeParts401ApplicationProblemPlusJSONResponse) VisitListLikePartsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLikePartRequestObject struct {
+	PostId PostId `json:"postId"`
+}
+
+type GetLikePartResponseObject interface {
+	VisitGetLikePartResponse(w http.ResponseWriter) error
+}
+
+type GetLikePart200JSONResponse LikePart
+
+func (response GetLikePart200JSONResponse) VisitGetLikePartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLikePart400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetLikePart400ApplicationProblemPlusJSONResponse) VisitGetLikePartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLikePart401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetLikePart401ApplicationProblemPlusJSONResponse) VisitGetLikePartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLikePart404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetLikePart404ApplicationProblemPlusJSONResponse) VisitGetLikePartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTimelineEntriesRequestObject struct {
+	Params GetTimelineEntriesParams
+}
+
+type GetTimelineEntriesResponseObject interface {
+	VisitGetTimelineEntriesResponse(w http.ResponseWriter) error
+}
+
+type GetTimelineEntries200JSONResponse EntryPage
+
+func (response GetTimelineEntries200JSONResponse) VisitGetTimelineEntriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTimelineEntries400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetTimelineEntries400ApplicationProblemPlusJSONResponse) VisitGetTimelineEntriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTimelineEntries401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTimelineEntries401ApplicationProblemPlusJSONResponse) VisitGetTimelineEntriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUserPartsRequestObject struct {
+	Params ListUserPartsParams
+}
+
+type ListUserPartsResponseObject interface {
+	VisitListUserPartsResponse(w http.ResponseWriter) error
+}
+
+type ListUserParts200JSONResponse []UserPart
+
+func (response ListUserParts200JSONResponse) VisitListUserPartsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUserParts400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListUserParts400ApplicationProblemPlusJSONResponse) VisitListUserPartsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUserParts401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListUserParts401ApplicationProblemPlusJSONResponse) VisitListUserPartsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserPartRequestObject struct {
+	UserId Id `json:"userId"`
+}
+
+type GetUserPartResponseObject interface {
+	VisitGetUserPartResponse(w http.ResponseWriter) error
+}
+
+type GetUserPart200JSONResponse UserPart
+
+func (response GetUserPart200JSONResponse) VisitGetUserPartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserPart400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserPart400ApplicationProblemPlusJSONResponse) VisitGetUserPartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserPart401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserPart401ApplicationProblemPlusJSONResponse) VisitGetUserPartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserPart404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserPart404ApplicationProblemPlusJSONResponse) VisitGetUserPartResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -2046,6 +2601,21 @@ type StrictServerInterface interface {
 	// ApproveFollowRequest フォローを承認する
 	// (POST /me/follow-requests/{name})
 	ApproveFollowRequest(ctx context.Context, request ApproveFollowRequestRequestObject) (ApproveFollowRequestResponseObject, error)
+	// ListLikeParts 投稿のいいねをまとめて（見えない投稿は結果に入らない）
+	// (GET /parts/likes)
+	ListLikeParts(ctx context.Context, request ListLikePartsRequestObject) (ListLikePartsResponseObject, error)
+	// GetLikePart 投稿1つのいいね（見えない投稿は 404）
+	// (GET /parts/likes/{postId})
+	GetLikePart(ctx context.Context, request GetLikePartRequestObject) (GetLikePartResponseObject, error)
+	// GetTimelineEntries タイムラインの投稿だけ（書いた人の名前・いいねは付けない）
+	// (GET /parts/timeline)
+	GetTimelineEntries(ctx context.Context, request GetTimelineEntriesRequestObject) (GetTimelineEntriesResponseObject, error)
+	// ListUserParts 人をまとめて（id で。いない id は結果に入らない）
+	// (GET /parts/users)
+	ListUserParts(ctx context.Context, request ListUserPartsRequestObject) (ListUserPartsResponseObject, error)
+	// GetUserPart 人を1人（id で）
+	// (GET /parts/users/{userId})
+	GetUserPart(ctx context.Context, request GetUserPartRequestObject) (GetUserPartResponseObject, error)
 	// CreatePost 投稿する
 	// (POST /posts)
 	CreatePost(ctx context.Context, request CreatePostRequestObject) (CreatePostResponseObject, error)
@@ -2253,6 +2823,136 @@ func (sh *strictHandler) ApproveFollowRequest(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ApproveFollowRequestResponseObject); ok {
 		if err := validResponse.VisitApproveFollowRequestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListLikeParts operation middleware
+func (sh *strictHandler) ListLikeParts(w http.ResponseWriter, r *http.Request, params ListLikePartsParams) {
+	var request ListLikePartsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListLikeParts(ctx, request.(ListLikePartsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListLikeParts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListLikePartsResponseObject); ok {
+		if err := validResponse.VisitListLikePartsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetLikePart operation middleware
+func (sh *strictHandler) GetLikePart(w http.ResponseWriter, r *http.Request, postId PostId) {
+	var request GetLikePartRequestObject
+
+	request.PostId = postId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetLikePart(ctx, request.(GetLikePartRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLikePart")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetLikePartResponseObject); ok {
+		if err := validResponse.VisitGetLikePartResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTimelineEntries operation middleware
+func (sh *strictHandler) GetTimelineEntries(w http.ResponseWriter, r *http.Request, params GetTimelineEntriesParams) {
+	var request GetTimelineEntriesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTimelineEntries(ctx, request.(GetTimelineEntriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTimelineEntries")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTimelineEntriesResponseObject); ok {
+		if err := validResponse.VisitGetTimelineEntriesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListUserParts operation middleware
+func (sh *strictHandler) ListUserParts(w http.ResponseWriter, r *http.Request, params ListUserPartsParams) {
+	var request ListUserPartsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListUserParts(ctx, request.(ListUserPartsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListUserParts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListUserPartsResponseObject); ok {
+		if err := validResponse.VisitListUserPartsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetUserPart operation middleware
+func (sh *strictHandler) GetUserPart(w http.ResponseWriter, r *http.Request, userId Id) {
+	var request GetUserPartRequestObject
+
+	request.UserId = userId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetUserPart(ctx, request.(GetUserPartRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetUserPart")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetUserPartResponseObject); ok {
+		if err := validResponse.VisitGetUserPartResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -2655,66 +3355,75 @@ func (sh *strictHandler) ListUserPosts(w http.ResponseWriter, r *http.Request, n
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"vE0S6/elB9P/OwA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

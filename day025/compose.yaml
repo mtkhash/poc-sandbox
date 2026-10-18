@@ -30,6 +30,11 @@ services:
       # JWT の署名の鍵。手元だけの固定値
       JWT_SECRET: local-only-jwt-secret-day25-0123456789
       ACCESS_TTL: ${ACCESS_TTL:-5m}
+      # 実験用（ステップ4）。往復の遅れの代わりに全部を待たせる・一部のパスだけ遅くする・失敗させる
+      LAB_DELAY: ${LAB_DELAY:-}
+      LAB_SLOW_PATH: ${LAB_SLOW_PATH:-}
+      LAB_SLOW: ${LAB_SLOW:-}
+      LAB_FAIL_PATH: ${LAB_FAIL_PATH:-}
     ports:
       - "127.0.0.1:8101:8080"
     depends_on:
@@ -47,6 +52,8 @@ services:
       BFF_TOKEN_KEY: ${BFF_TOKEN_KEY:-bG9jYWwtb25seS1iZmYtdG9rZW4ta2V5LWRheTI1ISE=}
       # トークンの組の置き場所（ステップ3）: db = BFF の表（既定）、cookie = 暗号化して Cookie に入れる
       BFF_SESSION_STORE: ${BFF_SESSION_STORE:-db}
+      # 実験用の入口（/lab/timeline。ステップ4）を開く
+      LAB: ${LAB:-}
       # cookie の時の暗号化の鍵。手元だけの固定値
       SESSION_SECRET: local-only-session-secret-day25-0123456789
     ports:

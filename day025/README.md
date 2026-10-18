@@ -130,3 +130,35 @@ Cookie は `Secure` なので、`http` で受け取れるのは localhost だけ
 確認の行を作るスクリプト（[e2e/make-session.mjs](e2e/make-session.mjs)）の出力を zsh の `echo` で渡すと、`\x90` のような並びを1バイトとして解釈して SQL の bytea が壊れた（入った値の先頭が文字化けの印 `efbfbd`）。`printf '%s'` で渡す。
 
 Cookie の方式は DB が要らない代わりに、ログアウトしても写しがアクセストークンの期限（5分なら4分30秒）まで使え、同時の更新を1本に絞る場所がない（ブラウザは最後に届いた `Set-Cookie` を残すので、どれが残るかで結果が変わる）。Go の側で「使った直後の数秒は使い回しとみなさない」猶予を置けば和らぐが、盗まれた時の検出が甘くなる。表の方式を既定にした。
+
+## ステップ4: 集約をどこでやるか
+
+タイムラインの1件には、投稿・書いた人・いいねの数・自分がいいねしたか、が要る。今の `/timeline` は Go が SQL の JOIN でまとめて返す。比べるため、Go に部品ごとの API（`/parts/timeline`・`/parts/users`・`/parts/likes`。1つずつと、`ids` でまとめての両方）を足し、BFF が組み立てる形を [web/src/app/lab/timeline/route.ts](web/src/app/lab/timeline/route.ts)（`LAB=1` の時だけ開く）で測った。往復の遅れは、Go の入口でわざと待たせて再現した（`LAB_DELAY`。[api/parts.go](api/parts.go) の `labFaults`）。10人が3件ずつ投稿し、carol が全員をフォローした状態で、20件（書いた人7人）を各20回組み立てた中央値（[e2e/step4-seed.sh](e2e/step4-seed.sh)・[e2e/step4-measure.sh](e2e/step4-measure.sh)）:
+
+| 往復の遅れ | JOIN（Go を1回） | 1件ずつ順に（41回） | 全部を同時に（41回） | 同じ人は1回（28回） | まとめて聞く（3回、2段） |
+|---|---|---|---|---|---|
+| 0 | 2.2ms | 56.8ms | 12.2ms | 9.7ms | 4.2ms |
+| 5ms | 7.8ms | 381ms | 20.1ms | 18.0ms | 13.3ms |
+| 30ms | 33.8ms | **1539ms** | 83.6ms | 83.2ms | 72.6ms |
+
+- 時間は「往復の段の数 × 遅れ」でほぼ決まった。JOIN は1段、同時やまとめては2段（投稿 → 人といいね）、順に聞くと41段
+- 同時に41回とまとめて3回は、遅れが大きいと段の数が同じなので差が縮む。遅れ0では 12.2ms と 4.2ms で、回数の多さがそのまま Go と BFF の手間になる
+- **まとめて聞く形は、最初は書いた人が1人分・いいねが0件で失敗した**。仕様の `ids` は `explode: false`（`ids=a,b`）だが、openapi-fetch は既定で `ids=a&ids=b` と繰り返して送り、Go が 400（`parameter 'ids' is not exploded, but is specified multiple times`）を返していた。生成した型は `string[]` という形しか持たず、URL への並べ方（`style`・`explode`）は型に入らない。`querySerializer` で `explode: false` を指定した（[web/src/lib/api/client.ts](web/src/lib/api/client.ts)）
+
+**一部が落ちた時**（`LAB_FAIL_PATH` で 503 にした）:
+
+| 落ちた所 | JOIN | まとめて聞く |
+|---|---|---|
+| いいねの部品（`/parts/likes`） | 影響なし | 20件・書いた人7人は出て、いいねだけ欠ける |
+| まとめて返す `/timeline` | 0件（画面全体が出せない） | 影響なし |
+
+今は部品も同じ Go・同じ DB なので、片方だけが落ちるのは作った状況。部品が別のサービス・別の DB に分かれた時に、BFF で組み立てる形が「一部だけ欠けた画面」を出せる。
+
+**一部が遅い時の見せ方**: プロフィールの画面は、プロフィールと投稿の一覧を `Promise.all` で両方待ってから HTML を返していた。`LAB_SLOW_PATH=/users/alice/posts LAB_SLOW=2s` で一覧だけを2秒遅くし、一覧を `<Suspense>` で囲んで先にプロフィールを送る形に変えた（[web/src/app/u/[name]/page.tsx](web/src/app/u/[name]/page.tsx)）:
+
+| | 最初の1バイト | 全部 |
+|---|---|---|
+| `Promise.all` | 2.04〜2.12秒 | 同じ |
+| `<Suspense>` | **0.054〜0.088秒** | 2.09〜2.12秒 |
+
+`<Suspense>` の時は、137ms でプロフィールと「投稿を読み込んでいます…」（8.9KB）が届き、2157ms に一覧が差し込まれた。一覧は `<Posts>` の中で頼まず、ページの頭で頼んでおいて約束（Promise）を渡す（中で頼むと、プロフィールを待ってから頼むことになる）。状態コードは最初の1バイトで 200 に決まるので、ない人の 404 はプロフィールを待ってから判断する。

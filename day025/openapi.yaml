@@ -26,6 +26,8 @@ tags:
     description: プロフィールとフォロー
   - name: posts
     description: 投稿・いいね・タイムライン
+  - name: parts
+    description: 画面の形にせず、部品ごとに返す（ステップ4で、BFF が組み立てる形と比べるため）
 
 paths:
   /users:
@@ -394,6 +396,126 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /parts/timeline:
+    get:
+      tags: [parts]
+      operationId: getTimelineEntries
+      summary: タイムラインの投稿だけ（書いた人の名前・いいねは付けない）
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 投稿の一覧
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntryPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /parts/users/{userId}:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+    get:
+      tags: [parts]
+      operationId: getUserPart
+      security:
+        - {}
+        - bearerJWT: []
+      summary: 人を1人（id で）
+      responses:
+        '200':
+          description: 人
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPart'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /parts/users:
+    get:
+      tags: [parts]
+      operationId: listUserParts
+      security:
+        - {}
+        - bearerJWT: []
+      summary: 人をまとめて（id で。いない id は結果に入らない）
+      parameters:
+        - $ref: '#/components/parameters/Ids'
+      responses:
+        '200':
+          description: 人
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserPart'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /parts/likes/{postId}:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+    get:
+      tags: [parts]
+      operationId: getLikePart
+      security:
+        - {}
+        - bearerJWT: []
+      summary: 投稿1つのいいね（見えない投稿は 404）
+      responses:
+        '200':
+          description: いいね
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LikePart'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /parts/likes:
+    get:
+      tags: [parts]
+      operationId: listLikeParts
+      security:
+        - {}
+        - bearerJWT: []
+      summary: 投稿のいいねをまとめて（見えない投稿は結果に入らない）
+      parameters:
+        - $ref: '#/components/parameters/Ids'
+      responses:
+        '200':
+          description: いいね
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LikePart'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
 components:
   securitySchemes:
     bearerJWT:
@@ -426,6 +548,19 @@ components:
         minimum: 1
         maximum: 100
         default: 20
+    Ids:
+      name: ids
+      in: query
+      required: true
+      description: id をカンマで区切って（最大100）
+      style: form
+      explode: false
+      schema:
+        type: array
+        minItems: 1
+        maxItems: 100
+        items:
+          $ref: '#/components/schemas/Id'
     Cursor:
       name: cursor
       in: query
@@ -662,6 +797,51 @@ components:
         nextCursor:
           type: [string, 'null']
           description: 次のページの `cursor`。最後のページなら null
+
+    Entry:
+      type: object
+      required: [id, authorId, body, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        authorId:
+          $ref: '#/components/schemas/Id'
+        body:
+          $ref: '#/components/schemas/PostBody'
+        createdAt:
+          type: string
+          format: date-time
+    EntryPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Entry'
+        nextCursor:
+          type: [string, 'null']
+    UserPart:
+      type: object
+      required: [id, name, displayName]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          $ref: '#/components/schemas/UserName'
+        displayName:
+          $ref: '#/components/schemas/DisplayName'
+    LikePart:
+      type: object
+      required: [postId, likeCount, likedByMe]
+      properties:
+        postId:
+          $ref: '#/components/schemas/Id'
+        likeCount:
+          type: integer
+          minimum: 0
+        likedByMe:
+          type: boolean
 
     FieldError:
       type: object

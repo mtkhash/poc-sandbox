@@ -268,6 +268,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/parts/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** タイムラインの投稿だけ（書いた人の名前・いいねは付けない） */
+        get: operations["getTimelineEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/parts/users/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** 人を1人（id で） */
+        get: operations["getUserPart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/parts/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 人をまとめて（id で。いない id は結果に入らない） */
+        get: operations["listUserParts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/parts/likes/{postId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 投稿のID */
+                postId: components["parameters"]["PostId"];
+            };
+            cookie?: never;
+        };
+        /** 投稿1つのいいね（見えない投稿は 404） */
+        get: operations["getLikePart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/parts/likes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 投稿のいいねをまとめて（見えない投稿は結果に入らない） */
+        get: operations["listLikeParts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -367,6 +457,27 @@ export interface components {
             /** @description 次のページの `cursor`。最後のページなら null */
             nextCursor: string | null;
         };
+        Entry: {
+            id: components["schemas"]["Id"];
+            authorId: components["schemas"]["Id"];
+            body: components["schemas"]["PostBody"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        EntryPage: {
+            items: components["schemas"]["Entry"][];
+            nextCursor: string | null;
+        };
+        UserPart: {
+            id: components["schemas"]["Id"];
+            name: components["schemas"]["UserName"];
+            displayName: components["schemas"]["DisplayName"];
+        };
+        LikePart: {
+            postId: components["schemas"]["Id"];
+            likeCount: number;
+            likedByMe: boolean;
+        };
         FieldError: {
             field: string;
             message: string;
@@ -434,6 +545,8 @@ export interface components {
         PostId: components["schemas"]["Id"];
         /** @description 1ページの件数 */
         Limit: number;
+        /** @description id をカンマで区切って（最大100） */
+        Ids: components["schemas"]["Id"][];
         /** @description 前のページの `nextCursor`。最初のページでは付けない */
         Cursor: string;
     };
@@ -910,6 +1023,134 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PostPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getTimelineEntries: {
+        parameters: {
+            query?: {
+                /** @description 1ページの件数 */
+                limit?: components["parameters"]["Limit"];
+                /** @description 前のページの `nextCursor`。最初のページでは付けない */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 投稿の一覧 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getUserPart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 人 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPart"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listUserParts: {
+        parameters: {
+            query: {
+                /** @description id をカンマで区切って（最大100） */
+                ids: components["parameters"]["Ids"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 人 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPart"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getLikePart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 投稿のID */
+                postId: components["parameters"]["PostId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description いいね */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LikePart"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listLikeParts: {
+        parameters: {
+            query: {
+                /** @description id をカンマで区切って（最大100） */
+                ids: components["parameters"]["Ids"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description いいね */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LikePart"][];
                 };
             };
             400: components["responses"]["BadRequest"];
