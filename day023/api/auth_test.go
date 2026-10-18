@@ -26,6 +26,7 @@ import (
 var publicOps = map[string]bool{
 	"createUser": true, "createSession": true, "createToken": true, "refreshToken": true, "revokeToken": true,
 	"listPosts": true, "getPost": true, "listComments": true,
+	"githubStart": true, "githubCallback": true,
 }
 
 // 仕様の既定（ルートの security）はログインが要る。操作に security を書かなければ既定が効く。

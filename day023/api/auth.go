@@ -55,6 +55,7 @@ const (
 	principalKey ctxKey = iota
 	authErrKey
 	sessionHashKey
+	githubCookieKey
 )
 
 func principalFrom(ctx context.Context) (principal, bool) {
@@ -87,6 +88,9 @@ func identify(st *store, cfg authConfig, next http.Handler) http.Handler {
 				writeProblem(w, http.StatusInternalServerError, "", nil)
 				return
 			}
+		}
+		if c, err := r.Cookie(githubCookie); err == nil {
+			ctx = context.WithValue(ctx, githubCookieKey, c.Value) // GitHub から戻った時に state を比べる（auth_github.go）
 		}
 		if raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 			if p, err := parseAccessToken(cfg, raw); err == nil {

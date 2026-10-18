@@ -39,7 +39,18 @@ func main() {
 		sessionTTL:   durationEnv("SESSION_TTL", 7*24*time.Hour),
 		cookieSecure: os.Getenv("COOKIE_INSECURE") == "",
 	}
-	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg})
+	gh := githubConfig{
+		clientID:     os.Getenv("GITHUB_CLIENT_ID"),
+		clientSecret: os.Getenv("GITHUB_CLIENT_SECRET"),
+		redirectURL:  cmp.Or(os.Getenv("GITHUB_REDIRECT_URL"), "http://localhost:8095/auth/github/callback"),
+		authorizeURL: "https://github.com/login/oauth/authorize",
+		tokenURL:     "https://github.com/login/oauth/access_token",
+		apiURL:       "https://api.github.com",
+	}
+	if gh.clientID == "" || gh.clientSecret == "" {
+		slog.Warn("GITHUB_CLIENT_ID・GITHUB_CLIENT_SECRET がないので、GitHub のログインは動かない")
+	}
+	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg, gh: gh})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)
 		os.Exit(1)

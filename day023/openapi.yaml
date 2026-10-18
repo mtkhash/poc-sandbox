@@ -167,6 +167,65 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
 
+  /auth/github/start:
+    get:
+      tags: [auth]
+      operationId: githubStart
+      security: []   # 誰でも呼べる
+      summary: GitHub でログインを始める。GitHub の同意画面へリダイレクトする
+      description: |
+        `state`（ログインのすり替えを防ぐ）と PKCE の `code_verifier`（code を盗まれても使えないようにする）を作り、
+        10分だけの Cookie `gh_oauth` に入れてから、GitHub の `/login/oauth/authorize` へ送る。
+      responses:
+        '302':
+          description: GitHub の同意画面へ
+          headers:
+            Location:
+              schema:
+                type: string
+            Set-Cookie:
+              description: '`gh_oauth=<state>.<code_verifier>; Path=/auth/github; Max-Age=600; HttpOnly; Secure; SameSite=Lax`'
+              schema:
+                type: string
+
+  /auth/github/callback:
+    get:
+      tags: [auth]
+      operationId: githubCallback
+      security: []   # 誰でも呼べる
+      summary: GitHub から戻ってくる所。code を GitHub のトークンに替え、利用者を探して（いなければ作って）セッションを始める
+      parameters:
+        - name: code
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+        - name: state
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+        - name: error
+          in: query
+          description: 同意画面で「Cancel」を押した時など（`access_denied`）
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        '302':
+          description: ログインした。`/me` へ。Cookie の `sid`（セッション）を付け、`gh_oauth` を消す
+          headers:
+            Location:
+              schema:
+                type: string
+            Set-Cookie:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /me:
     get:
       tags: [auth]

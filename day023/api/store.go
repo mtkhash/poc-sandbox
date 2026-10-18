@@ -68,6 +68,30 @@ func (s *store) userByID(ctx context.Context, id uuid.UUID) (oapi.User, error) {
 	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE id = $1`, id))
 }
 
+func (s *store) userByGitHub(ctx context.Context, githubID int64) (oapi.User, error) {
+	return scanUser(s.pool.QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE github_id = $1`, githubID))
+}
+
+// createGitHubUser は、GitHub で初めてログインした人を作る（パスワードはなし）。
+// 名前は GitHub の login（最大39文字）を30文字で切り、使われていれば末尾に -gh を付ける
+func (s *store) createGitHubUser(ctx context.Context, login string, githubID int64) (oapi.User, error) {
+	name := login
+	for _, suffix := range []string{"", "-gh"} {
+		n := name
+		if len(n)+len(suffix) > 30 {
+			n = n[:30-len(suffix)]
+		}
+		u, err := scanUser(s.pool.QueryRow(ctx,
+			`INSERT INTO users (name, github_id) VALUES ($1, $2) RETURNING `+userColumns, n+suffix, githubID))
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_name_key" {
+			continue
+		}
+		return u, err
+	}
+	return oapi.User{}, errNameTaken
+}
+
 // ---- セッション ----
 
 func (s *store) createSession(ctx context.Context, tokenHash []byte, userID uuid.UUID, expires time.Time) error {

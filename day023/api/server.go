@@ -18,6 +18,7 @@ const defaultLimit = 20 // 仕様の Limit の default。生成したコード�
 type server struct {
 	store *store
 	cfg   authConfig
+	gh    githubConfig
 }
 
 var _ oapi.StrictServerInterface = (*server)(nil)

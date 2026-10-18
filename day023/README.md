@@ -138,3 +138,31 @@ JWT はログアウトしても、手元のアクセストークンで期限ま�
 | `TestAuthorization`・`TestDemotedAdmin` | ステップ3（下げる前の JWT が 204 のままなことも、期待する振る舞いとして書いた） |
 
 **ドキュメント**: `npx @redocly/cli build-docs` の HTML では、ログインが要る7つの操作に「Authorizations」（`sessionCookie` か `bearerJWT`）の欄が出て、誰でも呼べる操作には出ない。
+
+## ステップ5: GitHub の OAuth
+
+day13 では Supabase Auth が中で行っていたことを、Go で書いた（[api/auth_github.go](api/auth_github.go)）。GitHub に OAuth App を登録し（戻り先 `http://localhost:8095/auth/github/callback`）、Client ID と秘密の値は `day023/.env`（git に入れない）から Compose が渡す。
+
+| 手順 | 中身 |
+|---|---|
+| ① `GET /auth/github/start` | `state`（ログインのすり替えを防ぐ）と PKCE の `code_verifier` を作り、10分の Cookie `gh_oauth`（`Path=/auth/github; HttpOnly; Secure; SameSite=Lax`）に置いて、`github.com/login/oauth/authorize?client_id=…&state=…&code_challenge=<verifier の SHA-256>&code_challenge_method=S256&scope=` へ 302。`SameSite=Lax` は、github.com から戻る（別のサイトからの画面ごとの GET）時にも Cookie を付けるため |
+| ② `GET /auth/github/callback?code=…&state=…` | `state` を Cookie と比べる |
+| ③ code をトークンに | Go から GitHub へ `code`・`client_secret`・`code_verifier` を POST（ブラウザは秘密の値を見ない）。受け取ったのは `gho_` で始まるトークン、`scope` は空（公開の情報だけ） |
+| ④ 誰か | そのトークンで `GET api.github.com/user` を呼び、数字の `id` と `login` を受け取る。GitHub は OIDC ではないので、ID トークンがなく API に聞くしかない。トークンはここで捨てる（day13 では `provider_token` としてブラウザまで届いていた） |
+| ⑤ ひも付け | `users.github_id` で探し、いなければ作る（パスワードのハッシュはなし。名前は login、使われていれば `-gh` を付ける）。login は変えられるので数字の id で探す |
+| ⑥ ログイン | ステップ1と同じセッション。`sid` を付け、`gh_oauth` を消して `/me` へ 302 |
+
+**ブラウザで確かめた**（ユーザーの GitHub アカウント）: `/me` に `{"name":"mtkhash","role":"member",…}`。DB には `github_id` があり、`password_hash` は NULL。2回目は同意画面が出ずに戻り、利用者は1人のまま・セッションが2つになった。
+
+| curl で試した失敗 | 結果 |
+|---|---|
+| Cookie なし・`state` が違う | 400（`state が一致しません`） |
+| 同意画面で Cancel（`error=access_denied`） | 400 |
+| でたらめな code | 401。GitHub は **HTTP 200** で本文に `bad_verification_code` を返したので、状態コードでなく本文の `error` を見る |
+
+**動かすまでに止まった所**:
+
+- **CA の証明書がない**: day14 から引き継いだ Dockerfile の最後が `FROM scratch` で、GitHub への https が `x509: certificate signed by unknown authority` で失敗した（day14 の API は外へ https で通信しなかったので出なかった）。ビルドの段（Alpine）から `/etc/ssl/certs/ca-certificates.crt` を写した
+- **Set-Cookie を2つ返せない**: 生成した 302 の応答の型はヘッダーを1つしか持てない（`w.Header().Set`）。`sid` を付けて `gh_oauth` を消すため、`VisitGithubCallbackResponse` を自分で書いた型を返した
+- 仕様の `security: []` を付けて足した（既定で閉じる形なので、書かないと 401 になる）。`TestSecurityDefaultClosed` は「開いているのに一覧にない」で落ちたので、一覧に足した
+- Redocly の lint が、302 だけの2つに `operation-2xx-response`・`operation-4xx-response` の警告を出した。リダイレクトが本来の応答なので、決まりは切らずに、この3か所だけを [.redocly.lint-ignore.yaml](.redocly.lint-ignore.yaml) に記録した
