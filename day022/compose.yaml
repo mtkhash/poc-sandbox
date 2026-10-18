@@ -1,0 +1,38 @@
+# docker compose up -d で PostgreSQL と Next.js（prisma migrate deploy → next build → next start）を立てる。
+# http://localhost:8090/ を開く（day21 は 8089 なので、重ならないようにずらした）
+name: day22
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: bbs
+      POSTGRES_PASSWORD: bbs-local   # 手元だけの値
+      POSTGRES_DB: bbs
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:54330:5432"   # ホストから psql・Prisma Studio で見る用
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bbs"]
+      interval: 2s
+      retries: 15
+
+  app:
+    image: node:24-alpine
+    working_dir: /app
+    # node_modules はコンテナの中で入れる（ホストの macOS 用のバイナリと混ぜない）
+    command: sh -c "npm ci && npx prisma migrate deploy && npm run build && npm run start"
+    volumes:
+      - ./app:/app
+    environment:
+      DATABASE_URL: postgresql://bbs:bbs-local@db:5432/bbs
+      NEXT_TELEMETRY_DISABLED: "1"
+    ports:
+      - "127.0.0.1:8090:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
