@@ -1,0 +1,43 @@
+# docker compose up -d --build で db → api の順に起動し、http://localhost:8095 で叩く
+# （day14 は 8080・5433。ずらしたので同時に動かせる）
+name: day23
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      # ローカル学習用の固定値
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: board
+    volumes:
+      # PostgreSQL 18 からデータの置き場所が /var/lib/postgresql/18/docker なので、親ディレクトリにマウントする（day6と同じ）
+      - db-data:/var/lib/postgresql
+      # 空のボリュームの初回起動時だけ、名前順に流れる
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    ports:
+      # ホストから go test でつなぐ用。day6（5432）・day14（5433）とぶつからないように 5435。127.0.0.1 に限定する
+      - "127.0.0.1:5435:5432"
+    healthcheck:
+      # -h 127.0.0.1 でTCP経由で確かめる（初回の migrations を流している間の一時サーバーはUnixソケットだけで待つため。day6と同じ）
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "board"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build:
+      context: ./api
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/board
+      # JWT の署名の鍵。手元だけの固定値（本番は秘密の置き場所から渡す。漏れると誰のトークンでも作れる）
+      JWT_SECRET: local-only-jwt-secret-0123456789abcdef
+      # 期限を短くして試す時は ACCESS_TTL: 15s のように足す（既定はアクセス 5m・リフレッシュとセッション 7日）
+    ports:
+      - "127.0.0.1:8095:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
