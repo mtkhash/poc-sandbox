@@ -9,11 +9,11 @@ day14 の掲示板 API は誰でも他人の投稿を直せ、`authorName` も�
 ## 位置づけ
 
 - Go 1.27 の API（8095）→ PostgreSQL 18（5435）。Docker Compose で手元だけ（`127.0.0.1`）。day14 を複製して変えた
-- 仕様が先（day14 と同じ）。[openapi.yaml](openapi.yaml) の `securitySchemes` に `sessionCookie`（Cookie の `sid`）と `bearerJWT` を書き、書き込みと `/me` の `security` にどちらかを要る、とした。読み取りは誰でも
+- 仕様が先（day14 と同じ）。[openapi.yaml](openapi.yaml) の `securitySchemes` に `sessionCookie`（Cookie の `sid`）と `bearerJWT` を書いた。既定（ルートの `security`）はどちらかでのログインが要り、読み取り・登録・ログインにだけ `security: []` を書いて開けた（ステップ4で、既定で開ける形から変えた）
 
 ## 進め方
 
-1=準備とセッション、2=JWT とリフレッシュトークン、3=認可（持ち主・管理者）、4=仕様の `security` とテスト・Postman、5=GitHub の OAuth、6=まとめ
+1=準備とセッション、2=JWT とリフレッシュトークン、3=認可（持ち主・管理者）、4=仕様の `security` とテスト、5=GitHub の OAuth、6=まとめ
 
 ## ステップ1: 準備とセッション
 
@@ -118,3 +118,23 @@ JWT はログアウトしても、手元のアクセストークンで期限ま�
 | リフレッシュした後の JWT（`"role":"member"`） | 403（`rotateRefresh` が `users` から読み直す） |
 
 ステップ2の「ログアウトしても期限まで止まらない」と同じことが、権限でも起きる。役割を JWT の中に入れると、外してから最大でアクセストークンの期限のあいだ、古い役割で操作できる。急いで外したい権限（管理者・停止した利用者）は、JWT の中の値を信じず、その都度 DB を見る。
+
+## ステップ4: 仕様の `security` とテスト
+
+**`security` の書き忘れ**: ステップ1〜3の仕様は「既定で開け（ルートの `security: []`）、書き込みにだけ `security` を書く」形だった。`deletePost` の `security` を消して試すと:
+
+- 検証のミドルウェアは素通りし、ハンドラーの `mustPrincipal` でだけ止まった（401。`WWW-Authenticate` が付かないので、どこで止まったか見分けられる）
+- Redocly の lint（`recommended` の `security-defined`）は**通った**。ルートの `security: []` で「書いてある」とみなされる。ルートのものも消すと、今度は読み取りの操作まで全部エラー
+
+**既定で閉じる形に変えた**: ルートの `security` を `sessionCookie` か `bearerJWT`（ログインが要る）にし、誰でも呼べる8つ（読み取り3・登録・ログイン2・リフレッシュ・revoke）にだけ `security: []` を書いた。`listPosts` の `security: []` を消して試すと、一覧が **401**（閉じた側に倒れる）。書き忘れが「誰でも消せる」ではなく「誰も読めない」になり、すぐ気づける。lint も通る。
+
+**テスト（[api/auth_test.go](api/auth_test.go)）**: day14 のテストは `authorName` を自由に送る前提で成り立たなくなったので消し、今日 curl で確かめたことをテストにした。`TEST_DATABASE_URL=postgres://app:app@127.0.0.1:5435/board go test ./...` で8つ通る（2.5秒）。
+
+| テスト | 確かめること |
+|---|---|
+| `TestSecurityDefaultClosed`（DB なし） | 既定が閉じていて、開いているのは決めた8つだけ。`deletePost` の `security`（旧形）・`listPosts` の `security: []`（新形）を消すと落ちた |
+| `TestSessionLoginLogout`・`TestCookieWriteFromOtherOrigin` | ステップ1 |
+| `TestForgedJWT`・`TestRefreshReuseRevokesFamily` | ステップ2 |
+| `TestAuthorization`・`TestDemotedAdmin` | ステップ3（下げる前の JWT が 204 のままなことも、期待する振る舞いとして書いた） |
+
+**ドキュメント**: `npx @redocly/cli build-docs` の HTML では、ログインが要る7つの操作に「Authorizations」（`sessionCookie` か `bearerJWT`）の欄が出て、誰でも呼べる操作には出ない。

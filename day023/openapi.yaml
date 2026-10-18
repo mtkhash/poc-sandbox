@@ -13,9 +13,12 @@ info:
   license:
     name: MIT
     identifier: MIT
-# 既定は認証なし（読み取り）。書き込みの操作にだけ security を書く。
-# 書き忘れた操作は誰でも呼べてしまうので、書き込みの操作に security があるかはテストでも確かめる
-security: []
+# 既定は「ログインが要る」（閉じておく）。誰でも呼べる操作（読み取り・登録・ログイン）にだけ security: [] を書いて開ける。
+# 逆（既定で開け、閉じたい所に書く）だと、書き忘れた書き込みの操作が誰でも呼べてしまい、lint の security-defined も
+# ルートの security: [] で満たされて気づけなかった（ステップ4）。この形なら、書き忘れても 401 になる（危なくない側に倒れる）
+security:
+  - sessionCookie: []
+  - bearerJWT: []
 servers:
   - url: http://localhost:8095
     description: 手元（Docker Compose）
@@ -32,6 +35,7 @@ paths:
     post:
       tags: [auth]
       operationId: createUser
+      security: []   # 誰でも呼べる
       summary: 利用者を登録する
       requestBody:
         required: true
@@ -58,6 +62,7 @@ paths:
     post:
       tags: [auth]
       operationId: createSession
+      security: []   # 誰でも呼べる
       summary: ログインする（セッション）。成功すると Cookie の `sid` を付ける
       requestBody:
         required: true
@@ -100,6 +105,7 @@ paths:
     post:
       tags: [auth]
       operationId: createToken
+      security: []   # 誰でも呼べる
       summary: ログインする（JWT）。アクセストークンとリフレッシュトークンを返す
       requestBody:
         required: true
@@ -123,6 +129,7 @@ paths:
     post:
       tags: [auth]
       operationId: refreshToken
+      security: []   # 誰でも呼べる
       summary: リフレッシュトークンで、新しいトークンの組をもらう（古いリフレッシュトークンは使えなくなる）
       requestBody:
         required: true
@@ -146,6 +153,7 @@ paths:
     post:
       tags: [auth]
       operationId: revokeToken
+      security: []   # 誰でも呼べる
       summary: ログアウトする（JWT）。リフレッシュトークンを使えなくする
       requestBody:
         required: true
@@ -164,9 +172,6 @@ paths:
       tags: [auth]
       operationId: getMe
       summary: ログインしている自分
-      security:
-        - sessionCookie: []
-        - bearerJWT: []
       responses:
         '200':
           description: 自分
@@ -181,6 +186,7 @@ paths:
     get:
       tags: [posts]
       operationId: listPosts
+      security: []   # 誰でも呼べる
       summary: 投稿の一覧（新しい順）
       parameters:
         - $ref: '#/components/parameters/Limit'
@@ -198,9 +204,6 @@ paths:
       tags: [posts]
       operationId: createPost
       summary: 投稿を作る（書いた人はログインしている自分）
-      security:
-        - sessionCookie: []
-        - bearerJWT: []
       requestBody:
         required: true
         content:
@@ -235,6 +238,7 @@ paths:
     get:
       tags: [posts]
       operationId: getPost
+      security: []   # 誰でも呼べる
       summary: 投稿を1件
       responses:
         '200':
@@ -251,9 +255,6 @@ paths:
       tags: [posts]
       operationId: updatePost
       summary: 投稿を部分的に更新する（書いた本人だけ）
-      security:
-        - sessionCookie: []
-        - bearerJWT: []
       requestBody:
         required: true
         content:
@@ -279,9 +280,6 @@ paths:
       tags: [posts]
       operationId: deletePost
       summary: 投稿を消す（書いた本人か管理者。コメントも一緒に消える）
-      security:
-        - sessionCookie: []
-        - bearerJWT: []
       responses:
         '204':
           description: 消した
@@ -300,6 +298,7 @@ paths:
     get:
       tags: [comments]
       operationId: listComments
+      security: []   # 誰でも呼べる
       summary: 投稿へのコメントの一覧（古い順）
       parameters:
         - $ref: '#/components/parameters/Limit'
@@ -319,9 +318,6 @@ paths:
       tags: [comments]
       operationId: createComment
       summary: 投稿にコメントする
-      security:
-        - sessionCookie: []
-        - bearerJWT: []
       requestBody:
         required: true
         content:
@@ -357,9 +353,6 @@ paths:
       tags: [comments]
       operationId: deleteComment
       summary: コメントを消す（書いた本人か管理者）
-      security:
-        - sessionCookie: []
-        - bearerJWT: []
       responses:
         '204':
           description: 消した
