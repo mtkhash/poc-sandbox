@@ -86,18 +86,54 @@ func fieldErrors(err error) []oapi.FieldError {
 			if e.Err != nil {
 				walk(field, e.Err)
 			} else {
-				out = append(out, oapi.FieldError{Field: field, Message: e.Reason})
+				out = append(out, oapi.FieldError{Field: field, Code: oapi.Invalid, Message: e.Reason})
 			}
 		case *openapi3.SchemaError:
 			// 本文の中の場所（例: ["title"]）。パラメーターの時は空なので、パラメーターの名前を使う
 			if ptr := e.JSONPointer(); len(ptr) > 0 {
 				field = strings.Join(ptr, ".")
 			}
-			out = append(out, oapi.FieldError{Field: field, Message: jsonschemaPrefix.ReplaceAllString(e.Reason, "")})
+			fe := oapi.FieldError{Field: field, Code: schemaCode(e.SchemaField), Message: jsonschemaPrefix.ReplaceAllString(e.Reason, "")}
+			if e.Schema != nil {
+				switch fe.Code {
+				case oapi.MinLength:
+					n := int(e.Schema.MinLength)
+					fe.Limit = &n
+				case oapi.MaxLength:
+					if e.Schema.MaxLength != nil {
+						n := int(*e.Schema.MaxLength)
+						fe.Limit = &n
+					}
+				}
+			}
+			out = append(out, fe)
 		default:
-			out = append(out, oapi.FieldError{Field: field, Message: err.Error()})
+			out = append(out, oapi.FieldError{Field: field, Code: oapi.Invalid, Message: err.Error()})
 		}
 	}
 	walk("", err)
 	return out
+}
+
+// schemaCode は、kin-openapi がどの決まり（スキーマのキーワード）で落としたかを、仕様の FieldError.code にする。
+// 利用者に見せる文は BFF が code から作る（Go は画面の言葉を持たない。ステップ6）
+func schemaCode(keyword string) oapi.FieldErrorCode {
+	switch keyword {
+	case "required":
+		return oapi.Required
+	case "minLength":
+		return oapi.MinLength
+	case "maxLength":
+		return oapi.MaxLength
+	case "pattern":
+		return oapi.Pattern
+	case "format":
+		return oapi.Format
+	case "type":
+		return oapi.Type
+	case "additionalProperties":
+		return oapi.UnknownField
+	default:
+		return oapi.Invalid
+	}
 }

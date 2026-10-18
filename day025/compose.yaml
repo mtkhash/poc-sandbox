@@ -28,7 +28,7 @@ services:
     environment:
       DATABASE_URL: postgres://app:app@db:5432/sns
       # JWT の署名の鍵。手元だけの固定値
-      JWT_SECRET: local-only-jwt-secret-day25-0123456789
+      JWT_SECRET: ${JWT_SECRET:-local-only-jwt-secret-day25-0123456789}
       ACCESS_TTL: ${ACCESS_TTL:-5m}
       # 実験用（ステップ4）。往復の遅れの代わりに全部を待たせる・一部のパスだけ遅くする・失敗させる
       LAB_DELAY: ${LAB_DELAY:-}

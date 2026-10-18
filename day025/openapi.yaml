@@ -843,12 +843,23 @@ components:
         likedByMe:
           type: boolean
 
+    # どのフィールドの何が悪いか。message は開発者向けの説明（英語のこともある）で、利用者に見せる文は
+    # 画面を持つ側（BFF）が code と limit から作る（ステップ6）
     FieldError:
       type: object
-      required: [field, message]
+      required: [field, code, message]
       properties:
         field:
           type: string
+        code:
+          type: string
+          enum: [required, minLength, maxLength, pattern, format, type, unknownField, invalid]
+          description: |
+            required = ない、minLength・maxLength = 文字数（limit に上限・下限）、pattern = 形（空白だけ・使えない文字）、
+            format = 形式（UUID など）、type = 型、unknownField = 知らないフィールド、invalid = そのほか（message を見る）
+        limit:
+          type: integer
+          description: minLength・maxLength の時の、文字数の下限・上限
         message:
           type: string
     Problem:

@@ -192,3 +192,27 @@ u01 が **Go を直接呼んで**、表示名を変えて鍵をかけた後、�
 
 - **ログインしていない時の `/` が `/login` へ 307 で送られなくなった**。殻を先に 200 で送ってから中身の `redirect` が動くので、`<meta http-equiv="refresh" content="1;url=/login">` とクライアントでの切り替えになった（殻が一瞬見え、JS なしだと1秒待つ）。[web/src/proxy.ts](web/src/proxy.ts) で、ログインが要るページに Cookie がなければ描く前に 307 を返すようにした（Cookie があるかだけを見て DB は引かない。古い Cookie は中身の `redirect` で送る）
 - ステップ4の `/lab/timeline`（GET の Route Handler）が、ビルドの時に作る静的なもの（○）になり、`LAB` が空のビルドで 404 が焼き付いた。Route Handler もページと同じく、リクエストの情報を読む前の部分は事前に作られる。先頭で `await connection()` を呼んだ
+
+## ステップ6: エラーの伝え方
+
+直す前に、Playwright（[e2e/step6.mjs](e2e/step6.mjs)。ログイン・表示・投稿を命令に分け、場面の切り替えは bash から）で、利用者に何が見えるかを記録した:
+
+| 場面 | 直す前 | 直した後 |
+|---|---|---|
+| 空白だけの投稿 | `string doesn't match the regular expression "\S"`（kin-openapi の英語の内部の文言） | 「空白だけでは投稿できません」 |
+| 281文字（ブラウザの `maxlength` を外して） | `maximum string length is 280` | 「本文は280文字以内にしてください」 |
+| 投稿の時だけ Go が 503 | `Service Unavailable` | 「いま処理できません。時間をおいてもう一度試してください」 |
+| Go が落ちている・DB が落ちている | 200 のまま、Next.js の既定の英語の画面 `This page couldn't load … ERROR <番号>`（枠ごと置き換わる） | 枠は残り、本文に「いま表示できません … 問い合わせ番号: <番号>」と「もう一度」 |
+| Go の署名の鍵を替えた（手元のアクセストークンが全部無効） | タイムラインがエラーの画面、プロフィールは「投稿を読めませんでした」 | **普通に表示**（リフレッシュは1回） |
+
+**入力の誤り**: Go は利用者向けの文を持たず、機械が読める理由を返すことにした。仕様の `FieldError` に `code`（`required`・`minLength`・`maxLength`・`pattern`・`format`・`type`・`unknownField`・`invalid`）と `limit` を足し、Go は kin-openapi の `SchemaError.SchemaField`（落とした決まりの名前）と `Schema.MaxLength` から埋める（[api/problem.go](api/problem.go)）。画面の言葉は BFF が `code` とフィールドの名前から作る（[web/src/lib/errors.ts](web/src/lib/errors.ts)）。別の画面（スマホアプリなど）が同じ API を使っても、それぞれの言葉で出せる。空の本文は `minLength` と `pattern` の2つが返るので、1つのフィールドに1つだけ出す。投稿の欄に `maxLength={280}` を足すと、Playwright で281文字を入れても280文字に切り詰められて投稿された。ブラウザでの確かめは親切で、守りは Go。
+
+**状態コードごとの扱い**: 400 はフィールドごとの文、403・404・409 は Go のハンドラーが利用者向けに書いた日本語の `detail`、401 は「ログインが切れています」、それ以外（5xx・知らないもの）は Go の `detail` を出さず決まった文にした。Go の 500 は `detail` なしで返し、理由はログにだけ残す（DB を止めた時の `FATAL: terminating connection due to administrator command`）。
+
+**つながらない時**: openapi-fetch は Go につながらないと例外（`TypeError: fetch failed`）を投げ、Server Action の例外はページのエラーの画面まで上がる。フォームの Server Action は `guard` で包み、例外を決まった文にした（`redirect` も例外の形をしているので、`unstable_rethrow` で通す）。ページは [web/src/app/error.tsx](web/src/app/error.tsx) で受け、`retry`（16.3 で正式な名前になった）で「もう一度」を出す。ブラウザのコンソールには React のエラー #441 が出るが、これは「Server Components の描画の失敗で、本番では中身を省き digest を付けた」という意味で、画面の問い合わせ番号（digest）と同じ番号でサーバーのログに理由（`getaddrinfo ENOTFOUND api`）が残る。
+
+**DB が落ちた時**: BFF のセッションの表も同じ PostgreSQL にあるので、Go を呼ぶ前にセッションを読む段階で失敗した。ルートのレイアウトのナビで投げるとレイアウトごとエラーの画面になるので、ナビは読めなければ空にした（「ログインしていない」のナビを出すと、ログイン中の人に紛らわしかった）。
+
+**Go の 401**: BFF が更新するのは「期限が近い時」だけだったので、期限内に無効になったトークン（署名の鍵の入れ替えなど）では、使えるリフレッシュトークンを持っていても画面ごと失敗した。openapi-fetch のミドルウェアで、401 を受けたら一度だけ更新して呼び直す（[web/src/lib/bff.ts](web/src/lib/bff.ts)。本文は呼ぶ前に写しておく）。更新はステップ3の行のロックを通し、待っている間に別のリクエストが更新し終えていれば（表のトークンが断られたものと違えば）それを使う。更新できなければログインの画面へ。
+
+**扱われなかった失敗**: プロフィールの画面は、ログイン中の人の分を先に頼んでおく（ステップ4）。プロフィールで失敗すると、先に頼んだ分を誰も待たなくなり、web のログに `unhandledRejection` が出た。頼んだ時点で `.catch(() => {})` を付け、待つ側には、これまでどおり失敗が届くようにした。

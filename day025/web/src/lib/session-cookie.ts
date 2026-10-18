@@ -23,3 +23,8 @@ export async function endSession() {
   if (s) await goClient().POST("/tokens/revoke", { body: { refreshToken: s.refreshToken } });
   (await cookies()).delete(COOKIE);
 }
+
+// Cookie に入れる方式では、Server Component から新しい Cookie を書けないので、401 の後の更新はしない（ログインの画面へ）
+export async function renewAfter401(_s: Session, _rejected: string): Promise<Session | null> {
+  return null;
+}

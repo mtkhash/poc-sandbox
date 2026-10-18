@@ -3,12 +3,25 @@
 // Server Actions。ブラウザからは Next.js の POST として届き、ここから Go を呼ぶ。
 // Next.js は Server Action の POST の Origin と Host を比べ、違えば断る（別のサイトからのフォーム送信を止める。ステップ3で確かめる）
 import { refresh, updateTag } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { goClient } from "~/lib/api/client";
 import { requireLogin, toFormState, type FormState } from "~/lib/bff";
+import { UNAVAILABLE } from "~/lib/errors";
 import { endSession, startSession } from "~/lib/session";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
+
+// guard は、Go につながらない（fetch failed）などの例外を、フォームの文にする。そのままだと Server Action の例外が
+// ページのエラーの画面まで上がる。redirect などの Next.js の合図（例外の形をしている）は、unstable_rethrow でそのまま通す
+async function guard(fn: () => Promise<FormState>): Promise<FormState> {
+  try {
+    return await fn();
+  } catch (e) {
+    unstable_rethrow(e);
+    console.error("server action", e);
+    return { message: UNAVAILABLE };
+  }
+}
 
 // 書き込みの後に、作り置き（lib/public.ts）の札を消す。updateTag は Server Action の中だけで使え、
 // 次の表示で作り直しを待つので、書いた本人に古い画面を見せない。Go からの知らせ（/api/revalidate）でも消えるが、
@@ -21,21 +34,25 @@ const touch = (...tags: string[]) => {
 // ---- 登録・ログイン ----
 
 export async function login(_: FormState, f: FormData): Promise<FormState> {
-  const name = str(f, "name");
-  const { data, error } = await goClient().POST("/tokens", { body: { name, password: str(f, "password") } });
-  if (!data) return toFormState(error);
-  await startSession(name, data);
-  redirect("/");
+  return guard(async () => {
+    const name = str(f, "name");
+    const r = await goClient().POST("/tokens", { body: { name, password: str(f, "password") } });
+    if (!r.data) return toFormState(r);
+    await startSession(name, r.data);
+    redirect("/");
+  });
 }
 
 export async function register(_: FormState, f: FormData): Promise<FormState> {
-  const body = { name: str(f, "name"), password: str(f, "password"), displayName: str(f, "displayName") };
-  const created = await goClient().POST("/users", { body });
-  if (!created.data) return toFormState(created.error);
-  const { data, error } = await goClient().POST("/tokens", { body: { name: body.name, password: body.password } });
-  if (!data) return toFormState(error);
-  await startSession(body.name, data);
-  redirect("/");
+  return guard(async () => {
+    const body = { name: str(f, "name"), password: str(f, "password"), displayName: str(f, "displayName") };
+    const created = await goClient().POST("/users", { body });
+    if (!created.data) return toFormState(created);
+    const r = await goClient().POST("/tokens", { body: { name: body.name, password: body.password } });
+    if (!r.data) return toFormState(r);
+    await startSession(body.name, r.data);
+    redirect("/");
+  });
 }
 
 export async function logout() {
@@ -46,11 +63,13 @@ export async function logout() {
 // ---- 投稿・いいね ----
 
 export async function createPost(_: FormState, f: FormData): Promise<FormState> {
-  const { session, go } = await requireLogin();
-  const { data, error } = await go.POST("/posts", { body: { body: str(f, "body") } });
-  if (!data) return toFormState(error);
-  touch(`user:${session.userName}`, `posts:${session.userName}`);
-  return { ok: true };
+  return guard(async () => {
+    const { session, go } = await requireLogin();
+    const r = await go.POST("/posts", { body: { body: str(f, "body") } });
+    if (!r.data) return toFormState(r);
+    touch(`user:${session.userName}`, `posts:${session.userName}`);
+    return { ok: true };
+  });
 }
 
 // bind で渡した値（postId など）はブラウザを通って戻ってくるので、書き換えられうる。見えるか・持ち主かは Go が確かめる
@@ -86,12 +105,14 @@ export async function answerRequest(name: string, approve: boolean) {
 }
 
 export async function updateMe(_: FormState, f: FormData): Promise<FormState> {
-  const { go } = await requireLogin();
-  const { data, error } = await go.PATCH("/me", {
-    body: { displayName: str(f, "displayName"), bio: str(f, "bio"), isPrivate: f.get("isPrivate") === "on" },
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.PATCH("/me", {
+      body: { displayName: str(f, "displayName"), bio: str(f, "bio"), isPrivate: f.get("isPrivate") === "on" },
+    });
+    if (!r.data) return toFormState(r);
+    // 鍵の有無は、投稿の一覧の見え方も変える。user だけを消すと、鍵をかけた後も作り置きの一覧が見えてしまう
+    touch(`user:${r.data.name}`, `posts:${r.data.name}`);
+    return { ok: true, message: "保存しました" };
   });
-  if (!data) return toFormState(error);
-  // 鍵の有無は、投稿の一覧の見え方も変える。user だけを消すと、鍵をかけた後も作り置きの一覧が見えてしまう
-  touch(`user:${data.name}`, `posts:${data.name}`);
-  return { ok: true, message: "保存しました" };
 }

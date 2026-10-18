@@ -64,7 +64,9 @@ export async function readSession(): Promise<DbSession | null> {
 // 2本目が「使い回し」と判定されて鎖ごと止められ、本人がログアウトされた（ステップ3）。
 // 行を FOR UPDATE でロックし、待たされた側は読み直して、先の更新が済んでいればその組を使う。
 // ロックは DB にあるので、Next.js を何台に増やしても効く（プロセスの中のロックでは、台をまたぐとぶつかる）
-async function refresh(s: DbSession): Promise<DbSession | null> {
+// rejected を渡すと、期限に関係なく更新する（Go がそのアクセストークンを 401 で断った時。ステップ6）。
+// 待っている間に別のリクエストが更新し終えていれば（表のトークンが rejected と違えば）、それを使う
+async function refresh(s: DbSession, rejected?: string): Promise<DbSession | null> {
   const c = await pool.connect();
   try {
     await c.query("BEGIN");
@@ -83,7 +85,8 @@ async function refresh(s: DbSession): Promise<DbSession | null> {
       accessExpiresAt: r.access_expires_at as Date,
       refreshToken: dec(r.refresh_token_enc, s.sidHash),
     };
-    if (cur.accessExpiresAt.getTime() - Date.now() > REFRESH_MARGIN_MS) {
+    const done = rejected ? cur.accessToken !== rejected : cur.accessExpiresAt.getTime() - Date.now() > REFRESH_MARGIN_MS;
+    if (done) {
       await c.query("COMMIT"); // 待っている間に、先のリクエストが更新し終えた
       return cur;
     }
@@ -107,6 +110,10 @@ async function refresh(s: DbSession): Promise<DbSession | null> {
   } finally {
     c.release();
   }
+}
+
+export async function renewAfter401(s: Session, rejected: string): Promise<Session | null> {
+  return "sidHash" in s ? refresh(s as DbSession, rejected) : null;
 }
 
 // endSession は、Go のリフレッシュトークンを使えなくし、BFF のセッションと Cookie を消す（Server Action からだけ呼ぶ）

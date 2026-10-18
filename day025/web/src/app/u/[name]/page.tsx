@@ -34,6 +34,10 @@ async function Profile({ params, searchParams }: {
   const { session, go } = await api();
   // ログインしている人の分は先に頼んでおき（待たない）、作り置きのプロフィールを待って先に描く（ステップ4）
   const mine = session ? { prof: fetchProfile(go, name), posts: fetchPosts(go, name, cursor) } : null;
+  // 先に頼んだ分は、プロフィールで失敗すると誰も待たなくなり、unhandledRejection になった（ステップ6）。
+  // 失敗を「扱った」印だけを付けておく（待つ側の await では、これまでどおり失敗が届く）
+  mine?.prof.catch(() => {});
+  mine?.posts.catch(() => {});
   const pub = await publicProfile(name);
   if (pub.status === 404) notFound();
   if (!pub.data) throw new Error(`profile: ${pub.status}`);

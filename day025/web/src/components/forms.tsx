@@ -3,7 +3,7 @@
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
 import { useActionState, useEffect, useRef } from "react";
 import { createPost, login, register, updateMe } from "~/app/actions";
-import type { FormState } from "~/lib/bff";
+import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
 function Field({ label, name, state, ...rest }: { label: string; name: string; state: FormState } & React.InputHTMLAttributes<HTMLInputElement>) {
@@ -36,7 +36,8 @@ export function PostForm() {
   useEffect(() => { if (state.ok) ref.current?.reset(); }, [state]);
   return (
     <form action={action} ref={ref} className="card">
-      <textarea name="body" rows={3} placeholder="いまどうしてる？" required />
+      {/* ブラウザでの確かめは親切（文字数を超えて打てない）。守りは Go（空白だけ・文字数） */}
+      <textarea name="body" rows={3} placeholder="いまどうしてる？" required maxLength={280} />
       {state.fields?.body && <small className="error">{state.fields.body}</small>}
       {state.message && !state.ok && <p className="error">{state.message}</p>}
       <button disabled={pending}>投稿する</button>

@@ -8,7 +8,15 @@ export const metadata = { title: "day25 SNS" };
 
 // Cookie を読む部分（ログインしているか）は <Suspense> の中に置く。外側（枠・ロゴ）は作り置きの殻になる
 async function Nav() {
-  const s = await readSession();
+  // BFF の DB が落ちていても、枠（ロゴ）までは出す。ここで投げると、ルートのレイアウトごとエラーの画面になる。
+  // 読めなかった時に「ログインしていない」のナビを出すと、ログイン中の人に紛らわしいので、ナビを空にする
+  let s;
+  try {
+    s = await readSession();
+  } catch (e) {
+    console.error("nav", e);
+    return <nav />;
+  }
   return (
     <nav>
       {s ? (

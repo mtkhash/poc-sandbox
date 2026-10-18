@@ -480,6 +480,14 @@ export interface components {
         };
         FieldError: {
             field: string;
+            /**
+             * @description required = ない、minLength・maxLength = 文字数（limit に上限・下限）、pattern = 形（空白だけ・使えない文字）、
+             *     format = 形式（UUID など）、type = 型、unknownField = 知らないフィールド、invalid = そのほか（message を見る）
+             * @enum {string}
+             */
+            code: "required" | "minLength" | "maxLength" | "pattern" | "format" | "type" | "unknownField" | "invalid";
+            /** @description minLength・maxLength の時の、文字数の下限・上限 */
+            limit?: number;
             message: string;
         };
         /** @description RFC 9457 Problem Details */

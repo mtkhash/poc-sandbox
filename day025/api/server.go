@@ -40,7 +40,7 @@ func forbidden(detail string) oapi.ForbiddenApplicationProblemPlusJSONResponse {
 
 func badRequest(field, message string) oapi.BadRequestApplicationProblemPlusJSONResponse {
 	detail := "リクエストが仕様に合いません"
-	errs := []oapi.FieldError{{Field: field, Message: message}}
+	errs := []oapi.FieldError{{Field: field, Code: oapi.Invalid, Message: message}}
 	return oapi.BadRequestApplicationProblemPlusJSONResponse{Type: "about:blank", Title: "Bad Request", Status: 400, Detail: &detail, Errors: &errs}
 }
 
