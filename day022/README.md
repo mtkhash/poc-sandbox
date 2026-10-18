@@ -62,7 +62,9 @@ TypeScript 7 の型検査は 0.8〜0.9秒。
 | 削除: 違うキー・キーなしの投稿・ない id・消した後 | どれも `{ ok: false }`（言い分けない） |
 | 削除: id が文字の `"26"` | 400 |
 
-**削除キー**: bcryptjs（純粋な JS）でコスト10、1回 78ms。投稿の手続きは、キーありで 79ms、キーなしで 8ms（一覧の読み直しは 5ms）。照合の時だけ `omit: { deleteKeyHash: false }` で読み、`deleteMany({ where: { id, deleteKeyHash } })` で消す（読んでから消すまでに他の人が消していても例外にしない）。day21 は照合まで DB の中（pgcrypto）で、ハッシュが DB の外に出なかった。day22 ではアプリに読み込む。
+**削除キー**: bcryptjs（純粋な JS）でコスト10、1回 78ms。投稿の手続きは、キーありで 79ms、キーなしで 8ms（一覧の読み直しは 5ms）。照合の時だけ `omit: { deleteKeyHash: false }` で読み、`deleteMany({ where: { id, deleteKeyHash } })` で消す（読んでから消すまでに他の人が消していても例外にしない）。day21 は照合まで DB の中（pgcrypto）で、ハッシュが DB の外に出なかった。day22 ではアプリに読み込む。bcrypt は 72 バイトより後ろを無視する（73バイト目だけ違うキーで照合が通った）。削除キーは16文字（UTF-8 で最大64バイト）なので収まる。
+
+**Prisma が送る SQL**（PostgreSQL の `log_statement = all` で見た）: 一覧は `omit` した列を書かない `SELECT … WHERE id < $1 ORDER BY id DESC LIMIT $2 OFFSET $3`。投稿の `created_at` は、DB の `DEFAULT` ではなく **Prisma がアプリの時計で作って `$4` として送っていた**（`@default(now())` はアプリ側で値を作る）。削除は `SELECT`（ハッシュ込み）→ `DELETE … WHERE id = $1 AND delete_key_hash = $2` の2文。全部の文をログに出すと、パラメーターとしてハッシュがログに残る（day21 は平文のキーを DB の関数に渡していたので、残るのは平文）。
 
 **CHECK 制約**: `prisma migrate dev --create-only` で空のマイグレーションを作り、[SQL を手で書いた](app/prisma/migrations/20261018053715_post_checks/migration.sql)（空の文字列を止める）。Prisma は CHECK を見ないので、`prisma migrate diff`（DB → スキーマ）は空で、消そうともしない。
 
