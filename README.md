@@ -55,11 +55,6 @@ day22 で「Webスタックの変遷」を一通り終えたので、これか�
 
 開発者向けのWebサービス・ツール（Postman・OpenAPI・ngrok など）は単独の題材にせず、各案の「合わせて使う」として、その案を進める時に一緒に試す。
 
-### day1の進捗トラッカーの発展
-
-- Reactへの書き換えは day24 で行った
-- GitHub から取得してトラッカーを更新する案（GitHub連携）は、意図しないデータの更新を避けたいのでやめた
-
 ### コンテナ
 
 - **Kubernetes（保留）**: day6の3コンテナをkindで手元のKubernetesに載せ替え、Composeと比較する案。ただし個人〜中規模のアプリならCloud Run / ECS Fargateで十分で、Kubernetesが必要になる規模（多数のサービスを複数チームで運用）のアプリを作る予定は当面ない。主要な考え方（宣言した状態への収束、ヘルスチェックと自己修復、サービス名での名前解決）はECS・Terraform・Composeで体験済み。仕事で既存のクラスターを触る必要が出た時などに再検討する。入口としては、Cloud Runの定義（`gcloud run services describe <サービス名> --format yaml`）がKubernetes（Knative）の形式になっているのを眺めるのが手軽（2026-09-26）
