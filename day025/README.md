@@ -85,3 +85,37 @@ Cookie は `Secure` なので、`http` で受け取れるのは localhost だけ
 | **Go だけ生成し直し、TS を忘れる** | **どこも止まらない**。`tsc` は古い型どうしで通り、画面のいいねが `♥ ` と空になった（JSON にない `likeCount` が `undefined`） |
 
 2つの言語で1つの仕様を使うと、生成のし忘れは型でも捕まらない。[check-generated.sh](check-generated.sh)（両方を生成し直し、`git diff --exit-code` で差があれば失敗）を CI に置く形にした。
+
+## ステップ3: 2段の認証を詰める
+
+**リフレッシュの同時実行**（[e2e/step3-race.sh](e2e/step3-race.sh)。`ACCESS_TTL=35s` にし、発行の6秒後に同じ `sid` で `/` を同時に開く）:
+
+| 同時に | 直す前 | BFF の行を `FOR UPDATE` でロックした後 |
+|---|---|---|
+| 1本 | 200 | 200 |
+| 2本 | 200 と **`/login` へ**。BFF の行が消え、Go の鎖は2本とも止められた | 200・200 |
+| 5本 | 200 が1本、`/login` が4本 | 5本とも 200 |
+| 20本 | — | 20本とも 200、Go への更新は1回（鎖は2本・使用済み1・止めた0） |
+
+同じリフレッシュトークンを2本が Go に出し、2本目が day23 の「使い回し」の検出に当たって、本人がログアウトされた。ブラウザのタブを2つ開いている・ページと Server Action が重なる、で普通に起きる。待たされた側は、ロックが空いた後に読み直し、先の更新が済んでいればその組を使う（[web/src/lib/session-db.ts](web/src/lib/session-db.ts) の `refresh`）。ロックは DB にあるので、Next.js を何台に増やしても効く。Go への HTTP の間、DB のトランザクションと接続を1つ握る。
+
+**CSRF**: Server Action のフォームの HTML には、操作の ID と `bind` で渡した値が平文で入る（いいねなら `["<投稿の id>", true]`）。同じ形を curl で送った:
+
+| Origin | 結果 |
+|---|---|
+| `http://evil.example` | **500**（`Invalid Server Actions request`。Origin と Host が違う）、いいねは増えない |
+| なし | 200、いいねが増えた |
+| `http://localhost:8100`（同じ） | 200 |
+
+ブラウザは別のオリジンへの POST に必ず Origin を付けるので、Origin なしはブラウザ以外からで、その時に Cookie を持っているのは本人か、すでに盗んだ人。`SameSite=Lax` で別のサイトからの POST には Cookie も付かない。止めた時の状態コードは 403 ではなく 500。`bind` の値は書き換えられるので、見えるか・持ち主かは Go が確かめる（ステップ1）。
+
+**置き場所の比較**: トークンの組を暗号化（AES-256-GCM）して Cookie に入れる方式を足し、`BFF_SESSION_STORE=cookie` で切り替えられるようにした（[web/src/lib/session-cookie.ts](web/src/lib/session-cookie.ts)）。Server Component からは Cookie を書けないので、期限が近い時の更新は [web/src/proxy.ts](web/src/proxy.ts)（Next.js 16 で middleware から改名）が描画の前に行い、新しい Cookie を応答とリクエストの両方に書く。`ACCESS_TTL=40s` で [e2e/step3.mjs](e2e/step3.mjs) を両方で流した:
+
+| | BFF の表（`db`） | 暗号化した Cookie（`cookie`） |
+|---|---|---|
+| Cookie | `sid` 43文字 | `bff` **502文字**（毎回のリクエストで送る） |
+| ログアウトした後に、写した Cookie で開く | 0秒後から `/login` へ（行を消すので） | **0秒後は 200**（ログインしたまま）。12秒後、更新が走って初めて `/login` へ |
+| 期限の近い Cookie で同時に5本 | 5本とも 200（ロックで更新1回） | 200 が1本（新しい値）、4本は Cookie を**消す**応答。鎖は2本とも止められ、新しい値も次の更新で `/login` へ |
+| BFF が持つもの | 表（DB） | 暗号化の鍵だけ |
+
+Cookie の方式は DB が要らない代わりに、ログアウトしても写しがアクセストークンの期限（5分なら4分30秒）まで使え、同時の更新を1本に絞る場所がない（ブラウザは最後に届いた `Set-Cookie` を残すので、どれが残るかで結果が変わる）。Go の側で「使った直後の数秒は使い回しとみなさない」猶予を置けば和らぐが、盗まれた時の検出が甘くなる。表の方式を既定にした。
