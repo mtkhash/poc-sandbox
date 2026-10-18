@@ -27,6 +27,8 @@ docker compose up -d      # Vite の開発サーバー → http://localhost:5174
 
 **手元の Supabase（[supabase/config.toml](supabase/config.toml)）**: day21 と同じく `auto_expose_new_tables = false`、Realtime・Storage・メールの受け口・Edge Functions・ログ分析を止めた。マイグレーションは day13 の `create_days`・`revoke_unused_privileges` の2本を写した（3本目の `tracker_editor` は本物の利用者 id を書いた day13 のステップ7専用なので使わない）。利用者は管理用の API（secret キー）で、メールの確認を済ませた状態で作る（[scripts/seed-local.sh](scripts/seed-local.sh)）。
 
+**接続先の設定**: 最初は `.env.development` に書いたが、これは開発サーバーでしか読まれず、`vite build` の JS には入っていなかった（そのまま配ると、起動の時に Supabase の URL がなくて壊れる）。手元の既定値しか書いていないので、どちらでも読まれる `app/.env` にした（ステップ3）。
+
 **書き直し**: day13 の `app.js`（281行）・`backend-supabase.js`（57行）を、次に分けた。
 
 | ファイル | 中身 | day13 で当たる所 |
@@ -63,3 +65,28 @@ docker run --rm -v "$PWD/e2e":/pw -w /pw mcr.microsoft.com/playwright:v1.64.1-no
 | ログアウト → `other` でログイン | `me` のデータは見えない（完了0） |
 
 **RLS をブラウザを通さずに**（`other` のトークンで REST を直接）: 条件なしで `days` を読むと `[]`、`me` の Day 10 を `PATCH` すると 200 で `[]`（0行。DB の値は変わらない）、ログインなしは 42501（表の権限がない）。画面で見えないのは、画面が絞ったのではなく DB が絞った結果（day13 と同じ）。
+
+## ステップ3: 素の JS と比べる
+
+day13 の写し（ログインだけをメールとパスワードに差し替え。リポジトリの day013 は変えていない）と、React のビルド（`vite build`）を、Playwright のコンテナの中の `python3 -m http.server` で配り、同じ手元の Supabase につないで比べた（[e2e/compare-save.mjs](e2e/compare-save.mjs)・[e2e/compare-import.mjs](e2e/compare-import.mjs)）。
+
+| | day13（素の JS） | day24（React） |
+|---|---|---|
+| Day 5 を保存した時の `#grid`・`#stats` の変化 | **要素を107個捨てて107個作り直す**（101マス＋統計のカード6枚） | **属性2つ・文字2つ**（Day 5 の `class`・`title`、統計の数字2つ） |
+| 隣の Day 7 の要素 | 別の要素に替わる | 同じ要素のまま |
+| Day 7 にフォーカスを当てて JSON を読み込む（モーダルを通らない描き直し） | フォーカスが外れる（`BODY` に戻る）。101マスを作り直す | **フォーカスが残る**。変わったのは属性2つ |
+| マスのイベント | 101マスそれぞれに `click`。描き直すたびに貼り直す | 101マスそれぞれに `click` が見えるが中身は空の関数（Safari でクリックを拾うための React の決まり）。実際の処理は、ルートの1か所に全部の種類のイベントをまとめて受ける（イベントの委譲） |
+| 最初の101マスが出るまで | 970ms（supabase-js をインターネットの CDN から12本に分けて読む） | 124ms（1本にまとめて、手元から配る）。条件が違うので参考 |
+| JS | 12本・203KB（圧縮前） | 1本・431KB（圧縮前。gzip 127KB） |
+
+モーダルを開いて保存する時は、入力欄を触るので、両方ともフォーカスが `BODY` に戻った。フォーカスの違いは、モーダルを通らない描き直し（JSON の読み込み）で出た。
+
+**`memo` と `useCallback` が効いているか**: `DayCell` が描かれた回数を数える1行を一時的に入れて3通りにビルドし（[e2e/count-renders.mjs](e2e/count-renders.mjs)。数えた後はソースを戻した）、操作ごとに数えた。開発サーバーは StrictMode で描画を2回ずつ行うので、ビルドで数えた。
+
+| | モーダルを開く | 保存して閉じる | トーストが出る |
+|---|---|---|---|
+| `memo` あり・`onOpen` は `useCallback`（今の形） | **0** | **1**（Day 5 だけ） | **0** |
+| `memo` なし | 101 | 101 | 101 |
+| `memo` あり・`onOpen` を毎回新しい関数に（`onOpen={(d) => openEditor(d)}`） | 101 | 101 | 101 |
+
+`memo` は「props が前と同じ（`===`）なら描画を飛ばす」なので、関数を毎回作り直すと、中身が同じでも「違う」と判断されて効かない。ただし、**`memo` なしで101マスを描き直しても、`#grid` の DOM の変化は2回だった**。DOM に反映するのは前の描画との差だけ（仮想 DOM）で、`memo` が減らすのは差を比べる手間（101マスの関数を呼んで比べる）。101マスでは体感の差はない。
