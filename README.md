@@ -91,9 +91,21 @@ day22 で「Webスタックの変遷」を一通り終えたので、これか�
 
 day14の掲示板APIは認証を入れず、誰でも他人の投稿を編集・削除できる。day13では、ログイン（GitHub）をBaaSに任せ、権限をDB（RLS・Firestoreのルール）に書いた。自前のAPIに、「誰か」を確かめる仕組み（認証）と、「その人が何をできるか」を決める仕組み（認可）を自分で入れる。
 
-- **認証の方式を比べる**: セッション（Cookie。CSRF対策が要る）と、トークン（`Authorization: Bearer` のJWT。保存場所とXSSが論点。day13ではSupabaseのセッションが localStorage にあった）。ログインは自前（パスワードのハッシュ化）にするか、外部のIdP（GitHubのOAuth・OIDC、Auth0 / Cognito / Supabase Auth・Firebase AuthのJWTをGoで検証する）に任せるか
+day23 で、自前のパスワード・セッション・JWT とリフレッシュトークン・認可・GitHub の OAuth を行う。下の「外部のIdPに任せる（OIDC）」と「自前で持つ場合の残り」は、別の day に回す。
+
+- **認証の方式を比べる**: セッション（Cookie。CSRF対策が要る）と、トークン（`Authorization: Bearer` のJWT。保存場所とXSSが論点。day13ではSupabaseのセッションが localStorage にあった）。ログインは自前（パスワードのハッシュ化）にするか、外部のIdP（GitHubのOAuth、GoogleなどのOIDC、Auth0 / Cognito / Supabase Auth・Firebase AuthのJWTをGoで検証する）に任せるか
 - **認可**: 自分の投稿だけを編集・削除できる（持ち主の確認）、管理者は全部消せる（ロール）。チェックをGoのハンドラーに書くか、DBのRLSに書くか（day13との比較）。他人の投稿は403か404か（存在を隠すか）
 - **アクセストークンとリフレッシュトークン**: 有効期限・更新・失効（ログアウトしたトークンを無効にする方法）。day13で見送ったGitHubのトークンの期限（Expire user access tokens）ともつながる
+- **外部のIdPに任せる（OIDC）**: GitHub は OAuth 2.0 だけで OIDC に対応しておらず、「誰か」はもらったトークンで GitHub の API（`/user`）を呼んで聞くしかない（day23）。OIDC（OAuth 2.0 の上に「ログインした人は誰か」の証明を足したもの）の Google でログインし、比べる
+  - ID トークン（署名付きの JWT）を受け取り、Google の公開鍵（JWKS）で署名を確かめる。day23 の JWT は自分で HS256 の鍵で署名したが、ここでは**外から受け取って公開鍵（RS256）で確かめる側**になる。`iss`・`aud`（自分のクライアントID）・`exp`・`nonce` を確かめる
+  - 認可コードフロー＋PKCE・`state`・`nonce` が、それぞれ何を防ぐか。ディスカバリー（`/.well-known/openid-configuration`）と、公開鍵の入れ替え（鍵のキャッシュ）
+  - 自前のアカウントとのひも付け: 同じメールで、パスワードと Google の両方から来た時に1人にするか（メールの確認済みの印 `email_verified` を信じてよいか）
+  - Google に OAuth のクライアントを登録する手続きが要る（クライアントID・秘密の値。チャットとリポジトリには出さない）
+- **自前で持つ場合の残り**: day23 は名前とパスワードで登録・ログインできるところまで。実際のサービスで足すものを、それぞれ何に対する解決策かとあわせて試す
+  - メールの確認（他人のメールで登録される）、パスワードのリセット（リセットの仕組み自体が乗っ取りの入口になりやすい。トークンの期限と1回限り）
+  - 漏えい済みのパスワードの拒否（Have I Been Pwned の k-匿名性の API で、パスワードを送らずに照らす）、パスワードの決まり（NIST SP 800-63B: 長さを重視し、記号の強制や定期的な変更はしない）
+  - ログインの回数の制限・アカウントのロック（総当たり。day23 で bcrypt 1回 65ms を測った）
+  - 2段階の認証（TOTP・パスキー（WebAuthn））、bcrypt と argon2id の比較
 - 合わせて使う: **OpenAPI** の `securitySchemes` で認証を仕様に書き、生成したコードとドキュメントにどう出るかを見る。**Postman** の認証（Bearer・OAuth 2.0のフロー）。トークンは環境変数の「現在の値」（ローカルだけでクラウドに同期されない）か Postman Vault に置き、共有される「初期値」には入れない
 
 ### CI
