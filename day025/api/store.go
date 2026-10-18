@@ -227,17 +227,22 @@ func (s *store) deletePost(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-// like は、見える投稿にだけいいねできる（見えない投稿の id を知っていても 404）
-func (s *store) like(ctx context.Context, viewer uuid.UUID, post uuid.UUID, on bool) error {
-	if _, err := s.postAuthor(ctx, &viewer, post); err != nil {
-		return err
+// like は、見える投稿にだけいいねできる（見えない投稿の id を知っていても 404）。書いた人の名前を返す（作り置きを消す札に使う）
+func (s *store) like(ctx context.Context, viewer uuid.UUID, post uuid.UUID, on bool) (string, error) {
+	var author string
+	err := s.pool.QueryRow(ctx, `SELECT u.name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $2 AND `+canSeeSQL, viewer, post).Scan(&author)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errNotFound
+	}
+	if err != nil {
+		return "", err
 	}
 	q := `INSERT INTO likes (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`
 	if !on {
 		q = `DELETE FROM likes WHERE user_id = $1 AND post_id = $2`
 	}
-	_, err := s.pool.Exec(ctx, q, viewer, post)
-	return err
+	_, err = s.pool.Exec(ctx, q, viewer, post)
+	return author, err
 }
 
 // timeline は、自分とフォロー（承認済み）している人の投稿を新しい順に。before（前のページの最後の id）より古いものだけ。

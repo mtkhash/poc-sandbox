@@ -2,13 +2,21 @@
 
 // Server Actions。ブラウザからは Next.js の POST として届き、ここから Go を呼ぶ。
 // Next.js は Server Action の POST の Origin と Host を比べ、違えば断る（別のサイトからのフォーム送信を止める。ステップ3で確かめる）
-import { refresh } from "next/cache";
+import { refresh, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { goClient } from "~/lib/api/client";
 import { requireLogin, toFormState, type FormState } from "~/lib/bff";
 import { endSession, startSession } from "~/lib/session";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
+
+// 書き込みの後に、作り置き（lib/public.ts）の札を消す。updateTag は Server Action の中だけで使え、
+// 次の表示で作り直しを待つので、書いた本人に古い画面を見せない。Go からの知らせ（/api/revalidate）でも消えるが、
+// それは書き込みの応答の後に届きうるので、本人の画面のためにここでも消す
+const touch = (...tags: string[]) => {
+  for (const t of tags) updateTag(t);
+  refresh();
+};
 
 // ---- 登録・ログイン ----
 
@@ -38,43 +46,43 @@ export async function logout() {
 // ---- 投稿・いいね ----
 
 export async function createPost(_: FormState, f: FormData): Promise<FormState> {
-  const { go } = await requireLogin();
+  const { session, go } = await requireLogin();
   const { data, error } = await go.POST("/posts", { body: { body: str(f, "body") } });
   if (!data) return toFormState(error);
-  refresh(); // 作り置きはまだないので、今のページを描き直すだけ（ステップ5で作り置きの消し方に替える）
+  touch(`user:${session.userName}`, `posts:${session.userName}`);
   return { ok: true };
 }
 
 // bind で渡した値（postId など）はブラウザを通って戻ってくるので、書き換えられうる。見えるか・持ち主かは Go が確かめる
-export async function setLike(postId: string, on: boolean) {
+export async function setLike(postId: string, on: boolean, author: string) {
   const { go } = await requireLogin();
   const params = { path: { postId } };
   await (on ? go.PUT("/posts/{postId}/like", { params }) : go.DELETE("/posts/{postId}/like", { params }));
-  refresh();
+  touch(`posts:${author}`);
 }
 
 export async function deletePost(postId: string) {
-  const { go } = await requireLogin();
+  const { session, go } = await requireLogin();
   await go.DELETE("/posts/{postId}", { params: { path: { postId } } });
-  refresh();
+  touch(`user:${session.userName}`, `posts:${session.userName}`);
 }
 
 // ---- フォロー ----
 
 export async function setFollow(name: string, on: boolean) {
-  const { go } = await requireLogin();
+  const { session, go } = await requireLogin();
   const params = { path: { name } };
   await (on ? go.PUT("/users/{name}/follow", { params }) : go.DELETE("/users/{name}/follow", { params }));
-  refresh();
+  touch(`user:${name}`, `user:${session.userName}`);
 }
 
 export async function answerRequest(name: string, approve: boolean) {
-  const { go } = await requireLogin();
+  const { session, go } = await requireLogin();
   const params = { path: { name } };
   await (approve
     ? go.POST("/me/follow-requests/{name}", { params })
     : go.DELETE("/me/follow-requests/{name}", { params }));
-  refresh();
+  touch(`user:${name}`, `user:${session.userName}`);
 }
 
 export async function updateMe(_: FormState, f: FormData): Promise<FormState> {
@@ -83,6 +91,7 @@ export async function updateMe(_: FormState, f: FormData): Promise<FormState> {
     body: { displayName: str(f, "displayName"), bio: str(f, "bio"), isPrivate: f.get("isPrivate") === "on" },
   });
   if (!data) return toFormState(error);
-  refresh();
+  // 鍵の有無は、投稿の一覧の見え方も変える。user だけを消すと、鍵をかけた後も作り置きの一覧が見えてしまう
+  touch(`user:${data.name}`, `posts:${data.name}`);
   return { ok: true, message: "保存しました" };
 }

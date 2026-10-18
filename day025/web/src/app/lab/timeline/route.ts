@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import createClient from "openapi-fetch";
 import { QUERY } from "~/lib/api/client";
 import type { paths } from "~/lib/api/schema";
@@ -9,6 +10,9 @@ type Mode = "joined" | "serial" | "parallel" | "dedup" | "batch";
 type Item = { id: string; body: string; author?: { name: string; displayName: string }; likeCount?: number; likedByMe?: boolean };
 
 export async function GET(req: Request) {
+  // Cache Components では、GET の Route Handler もリクエストの情報を読む前の部分がビルドの時に作られ、
+  // LAB が空のビルドで 404 が焼き付いた（ステップ5）。ここから先はリクエストごとに動かす
+  await connection();
   if (process.env.LAB !== "1") return new Response(null, { status: 404 });
   const s = await readSession();
   if (!s) return new Response(null, { status: 401 });

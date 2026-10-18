@@ -15,8 +15,9 @@ const defaultLimit = 20 // 仕様の Limit の default。生成したコード�
 
 // server は生成した StrictServerInterface を満たす。返せるのは、仕様に書いた状態コードの型だけ。
 type server struct {
-	store *store
-	cfg   authConfig
+	store  *store
+	cfg    authConfig
+	notify *notifier
 }
 
 var _ oapi.StrictServerInterface = (*server)(nil)
@@ -153,6 +154,7 @@ func (s *server) UpdateMe(ctx context.Context, req oapi.UpdateMeRequestObject) (
 	if err != nil {
 		return nil, err
 	}
+	s.notify.tags(userTag(u.Name), postsTag(u.Name)) // 鍵の有無・表示名は、投稿の一覧の見え方にも効く
 	return oapi.UpdateMe200JSONResponse(u), nil
 }
 
@@ -180,6 +182,7 @@ func (s *server) ApproveFollowRequest(ctx context.Context, req oapi.ApproveFollo
 	if err != nil {
 		return nil, err
 	}
+	s.notify.tags(userTag(p.name), userTag(req.Name))
 	return oapi.ApproveFollowRequest204Response{}, nil
 }
 
@@ -195,6 +198,7 @@ func (s *server) RejectFollowRequest(ctx context.Context, req oapi.RejectFollowR
 	if err != nil {
 		return nil, err
 	}
+	s.notify.tags(userTag(p.name), userTag(req.Name))
 	return oapi.RejectFollowRequest204Response{}, nil
 }
 
@@ -230,6 +234,7 @@ func (s *server) Follow(ctx context.Context, req oapi.FollowRequestObject) (oapi
 	if err != nil {
 		return nil, err
 	}
+	s.notify.tags(userTag(p.name), userTag(req.Name))
 	return oapi.Follow200JSONResponse{Status: st}, nil
 }
 
@@ -248,6 +253,7 @@ func (s *server) Unfollow(ctx context.Context, req oapi.UnfollowRequestObject) (
 	if err := s.store.unfollow(ctx, p.id, id); err != nil {
 		return nil, err
 	}
+	s.notify.tags(userTag(p.name), userTag(req.Name))
 	return oapi.Unfollow204Response{}, nil
 }
 
@@ -308,6 +314,7 @@ func (s *server) CreatePost(ctx context.Context, req oapi.CreatePostRequestObjec
 	if err != nil {
 		return nil, err
 	}
+	s.notify.tags(userTag(p.name), postsTag(p.name))
 	return oapi.CreatePost201JSONResponse(post), nil
 }
 
@@ -341,6 +348,7 @@ func (s *server) DeletePost(ctx context.Context, req oapi.DeletePostRequestObjec
 	if err := s.store.deletePost(ctx, req.PostId); err != nil {
 		return nil, err
 	}
+	s.notify.tags(userTag(p.name), postsTag(p.name))
 	return oapi.DeletePost204Response{}, nil
 }
 
@@ -349,13 +357,14 @@ func (s *server) LikePost(ctx context.Context, req oapi.LikePostRequestObject) (
 	if err != nil {
 		return oapi.LikePost401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
 	}
-	err = s.store.like(ctx, p.id, req.PostId, true)
+	author, err := s.store.like(ctx, p.id, req.PostId, true)
 	if errors.Is(err, errNotFound) {
 		return oapi.LikePost404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("投稿が見つかりません")}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	s.notify.tags(postsTag(author))
 	return oapi.LikePost204Response{}, nil
 }
 
@@ -364,13 +373,14 @@ func (s *server) UnlikePost(ctx context.Context, req oapi.UnlikePostRequestObjec
 	if err != nil {
 		return oapi.UnlikePost401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
 	}
-	err = s.store.like(ctx, p.id, req.PostId, false)
+	author, err := s.store.like(ctx, p.id, req.PostId, false)
 	if errors.Is(err, errNotFound) {
 		return oapi.UnlikePost404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("投稿が見つかりません")}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	s.notify.tags(postsTag(author))
 	return oapi.UnlikePost204Response{}, nil
 }
 

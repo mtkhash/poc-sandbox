@@ -134,15 +134,20 @@ func (s *server) ListLikeParts(ctx context.Context, req oapi.ListLikePartsReques
 // LAB_DELAY=20ms … 全部のリクエストを待たせる（往復の遅れの代わり）
 // LAB_SLOW_PATH=/users/alice/posts LAB_SLOW=2s … そのパスで始まるものだけ、さらに待たせる
 // LAB_FAIL_PATH=/parts/likes … そのパスで始まるものを 503 にする
+// LAB_LOG=1 … 届いたリクエストを1行ずつログに出す（BFF が Go を何回呼んだかを数える。ステップ5）
 func labFaults(next http.Handler) http.Handler {
 	delay := durationEnv("LAB_DELAY", 0)
 	slowPath, slow := os.Getenv("LAB_SLOW_PATH"), durationEnv("LAB_SLOW", 0)
 	failPath := os.Getenv("LAB_FAIL_PATH")
-	if delay == 0 && slowPath == "" && failPath == "" {
+	logAll := os.Getenv("LAB_LOG") == "1"
+	if delay == 0 && slowPath == "" && failPath == "" && !logAll {
 		return next
 	}
-	slog.Warn("実験用の遅れ・失敗が有効です", "delay", delay, "slowPath", slowPath, "slow", slow, "failPath", failPath)
+	slog.Warn("実験用の遅れ・失敗・ログが有効です", "delay", delay, "slowPath", slowPath, "slow", slow, "failPath", failPath, "log", logAll)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if logAll {
+			slog.Info("req", "method", r.Method, "path", r.URL.Path, "auth", r.Header.Get("Authorization") != "")
+		}
 		d := delay
 		if slowPath != "" && strings.HasPrefix(r.URL.Path, slowPath) {
 			d += slow

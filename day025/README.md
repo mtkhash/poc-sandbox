@@ -162,3 +162,33 @@ Cookie の方式は DB が要らない代わりに、ログアウトしても写
 | `<Suspense>` | **0.054〜0.088秒** | 2.09〜2.12秒 |
 
 `<Suspense>` の時は、137ms でプロフィールと「投稿を読み込んでいます…」（8.9KB）が届き、2157ms に一覧が差し込まれた。一覧は `<Posts>` の中で頼まず、ページの頭で頼んでおいて約束（Promise）を渡す（中で頼むと、プロフィールを待ってから頼むことになる）。状態コードは最初の1バイトで 200 に決まるので、ない人の 404 はプロフィールを待ってから判断する。
+
+## ステップ5: 作り置きと消し方
+
+Next.js 16 の Cache Components（`cacheComponents: true`・`partialPrefetching: true`）にした。Cookie を読む部分（ナビ・タイムライン・承認待ち・設定・プロフィールの中身）を `<Suspense>` の中に移すと、全ページが ◐（作り置きの殻 ＋ 毎回流す中身）になった。
+
+**作り置きするのは全員に同じ部分だけ**（[web/src/lib/public.ts](web/src/lib/public.ts)）: トークンを付けずに Go を呼ぶプロフィール（札 `user:<名前>`）と投稿の一覧（札 `posts:<名前>`）を `'use cache'` にし、寿命は `revalidate: 300`（消し損ねても5分で作り直す）。ログインしている人に見せるフォローの状態・自分のいいね・鍵アカウントの投稿は、これまでどおり毎回トークン付きで Go に聞く。`'use cache'` の中では `cookies()` を読めない決まりなので、作り置きにトークンが混ざる道がない。
+
+| `/u/alice` を10回開く | 時間の中央値 | Go に届いたリクエスト |
+|---|---|---|
+| ログインしていない | 15.2ms | **0** |
+| carol（ログイン中） | 16.7ms | 20（フォローの状態と投稿の一覧を毎回） |
+
+**消す合図は2つの経路**:
+
+- BFF の Server Action から `updateTag`（[web/src/app/actions.ts](web/src/app/actions.ts)）。鍵の有無は投稿の一覧の見え方も変えるので、設定の保存では `user:` と `posts:` の両方を消す
+- BFF を通らずに Go のデータが変わった時（Go を直接呼ぶ・ほかのクライアント）は、Go が BFF の `/api/revalidate` に札を知らせ（[api/notify.go](api/notify.go)）、BFF が `revalidateTag(札, { expire: 0 })` で消す（[web/src/app/api/revalidate/route.ts](web/src/app/api/revalidate/route.ts)）。Go と共有する値を `Authorization: Bearer` で確かめる（なし・違う値は 401、知らない形の札は捨てる）。知らせは待たずに送り、届かなければ寿命の5分で古さが止まる
+
+u01 が **Go を直接呼んで**、表示名を変えて鍵をかけた後、ログインしていない人が `/u/u01` を開いた（[e2e/step5.sh](e2e/step5.sh)）:
+
+| | 1秒後 | 10秒後・11秒後 | BFF が Go に聞き直した回数 |
+|---|---|---|---|
+| Go からの知らせなし | **表示名は古いまま、投稿3件が見える**（Go に直接聞くと 403） | 同じ | 0 |
+| 知らせあり | 「ユーザー01（鍵）」・投稿0件・🔒 | 同じ | 2（プロフィールと一覧を作り直した分） |
+
+知らせがないと、鍵をかけた投稿が作り置きから最大5分見え続ける。作り置きの古さは「表示が古い」だけでなく、見える範囲の決まりを Go に置いた意味を失わせる。BFF の画面の設定から鍵をかけた時は、知らせを止めても `updateTag` で保存の直後に🔒になった（[e2e/step5.mjs](e2e/step5.mjs)）。
+
+**Cache Components にして崩れたこと**:
+
+- **ログインしていない時の `/` が `/login` へ 307 で送られなくなった**。殻を先に 200 で送ってから中身の `redirect` が動くので、`<meta http-equiv="refresh" content="1;url=/login">` とクライアントでの切り替えになった（殻が一瞬見え、JS なしだと1秒待つ）。[web/src/proxy.ts](web/src/proxy.ts) で、ログインが要るページに Cookie がなければ描く前に 307 を返すようにした（Cookie があるかだけを見て DB は引かない。古い Cookie は中身の `redirect` で送る）
+- ステップ4の `/lab/timeline`（GET の Route Handler）が、ビルドの時に作る静的なもの（○）になり、`LAB` が空のビルドで 404 が焼き付いた。Route Handler もページと同じく、リクエストの情報を読む前の部分は事前に作られる。先頭で `await connection()` を呼んだ

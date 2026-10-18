@@ -1,9 +1,18 @@
+import { Suspense } from "react";
 import { PostForm } from "~/components/forms";
 import { PostList } from "~/components/PostList";
 import { requireLogin } from "~/lib/bff";
 
-// ホームのタイムライン。人ごとに中身が違う（自分とフォローしている人の投稿）
-export default async function Home({ searchParams }: { searchParams: Promise<{ cursor?: string }> }) {
+// ホームのタイムライン。人ごとに中身が違うので作り置きしない（毎回 Go に聞く）
+export default function Home({ searchParams }: { searchParams: Promise<{ cursor?: string }> }) {
+  return (
+    <Suspense fallback={<p className="muted">読み込んでいます…</p>}>
+      <Timeline searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function Timeline({ searchParams }: { searchParams: Promise<{ cursor?: string }> }) {
   const { cursor } = await searchParams;
   const { session, go } = await requireLogin();
   const { data, error } = await go.GET("/timeline", { params: { query: { cursor, limit: 20 } } });
