@@ -1,0 +1,710 @@
+openapi: 3.1.0
+info:
+  title: 掲示板API（認証・認可つき）
+  version: 0.3.0
+  description: |
+    day23の学習用の掲示板API。day14の掲示板に、認証（誰か）と認可（何をしてよいか）を入れる。
+
+    - 読み取りは誰でもできる。書き込みはログインした人だけ
+    - ログインの印は2つの方式のどちらでもよい: セッション（Cookie の `sid`）か、JWT（`Authorization: Bearer`）
+    - 日時はRFC 3339（UTC）。IDはUUIDv7（時刻順に並ぶ）
+    - 一覧はカーソル方式のページング。`nextCursor` を次の `cursor` に渡す。`null` なら最後のページ
+    - エラーはRFC 9457 Problem Details（`application/problem+json`）
+  license:
+    name: MIT
+    identifier: MIT
+# 既定は「ログインが要る」（閉じておく）。誰でも呼べる操作（読み取り・登録・ログイン）にだけ security: [] を書いて開ける。
+# 逆（既定で開け、閉じたい所に書く）だと、書き忘れた書き込みの操作が誰でも呼べてしまい、lint の security-defined も
+# ルートの security: [] で満たされて気づけなかった（ステップ4）。この形なら、書き忘れても 401 になる（危なくない側に倒れる）
+security:
+  - sessionCookie: []
+  - bearerJWT: []
+servers:
+  - url: http://localhost:8095
+    description: 手元（Docker Compose）
+tags:
+  - name: auth
+    description: 利用者の登録とログイン
+  - name: posts
+    description: 投稿
+  - name: comments
+    description: 投稿へのコメント
+
+paths:
+  /users:
+    post:
+      tags: [auth]
+      operationId: createUser
+      security: []   # 誰でも呼べる
+      summary: 利用者を登録する
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+            example:
+              name: mtkhash
+              password: correct-horse-battery
+      responses:
+        '201':
+          description: 登録した利用者
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /sessions:
+    post:
+      tags: [auth]
+      operationId: createSession
+      security: []   # 誰でも呼べる
+      summary: ログインする（セッション）。成功すると Cookie の `sid` を付ける
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '204':
+          description: ログインした
+          headers:
+            Set-Cookie:
+              description: '`sid=...; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=...`'
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /sessions/current:
+    delete:
+      tags: [auth]
+      operationId: deleteSession
+      summary: ログアウトする（セッションを DB から消し、Cookie を消す）
+      security:
+        - sessionCookie: []
+      responses:
+        '204':
+          description: ログアウトした
+          headers:
+            Set-Cookie:
+              description: '`sid=; Max-Age=0`（ブラウザの Cookie を消す）'
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /tokens:
+    post:
+      tags: [auth]
+      operationId: createToken
+      security: []   # 誰でも呼べる
+      summary: ログインする（JWT）。アクセストークンとリフレッシュトークンを返す
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '200':
+          description: トークン
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /tokens/refresh:
+    post:
+      tags: [auth]
+      operationId: refreshToken
+      security: []   # 誰でも呼べる
+      summary: リフレッシュトークンで、新しいトークンの組をもらう（古いリフレッシュトークンは使えなくなる）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: 新しいトークン
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /tokens/revoke:
+    post:
+      tags: [auth]
+      operationId: revokeToken
+      security: []   # 誰でも呼べる
+      summary: ログアウトする（JWT）。リフレッシュトークンを使えなくする
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '204':
+          description: 使えなくした（知らないトークンでも 204）
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /auth/github/start:
+    get:
+      tags: [auth]
+      operationId: githubStart
+      security: []   # 誰でも呼べる
+      summary: GitHub でログインを始める。GitHub の同意画面へリダイレクトする
+      description: |
+        `state`（ログインのすり替えを防ぐ）と PKCE の `code_verifier`（code を盗まれても使えないようにする）を作り、
+        10分だけの Cookie `gh_oauth` に入れてから、GitHub の `/login/oauth/authorize` へ送る。
+      responses:
+        '302':
+          description: GitHub の同意画面へ
+          headers:
+            Location:
+              schema:
+                type: string
+            Set-Cookie:
+              description: '`gh_oauth=<state>.<code_verifier>; Path=/auth/github; Max-Age=600; HttpOnly; Secure; SameSite=Lax`'
+              schema:
+                type: string
+
+  /auth/github/callback:
+    get:
+      tags: [auth]
+      operationId: githubCallback
+      security: []   # 誰でも呼べる
+      summary: GitHub から戻ってくる所。code を GitHub のトークンに替え、利用者を探して（いなければ作って）セッションを始める
+      parameters:
+        - name: code
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+        - name: state
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+        - name: error
+          in: query
+          description: 同意画面で「Cancel」を押した時など（`access_denied`）
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        '302':
+          description: ログインした。`/me` へ。Cookie の `sid`（セッション）を付け、`gh_oauth` を消す
+          headers:
+            Location:
+              schema:
+                type: string
+            Set-Cookie:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /me:
+    get:
+      tags: [auth]
+      operationId: getMe
+      summary: ログインしている自分
+      responses:
+        '200':
+          description: 自分
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /posts:
+    get:
+      tags: [posts]
+      operationId: listPosts
+      security: []   # 誰でも呼べる
+      summary: 投稿の一覧（新しい順）
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 投稿の一覧
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    post:
+      tags: [posts]
+      operationId: createPost
+      summary: 投稿を作る（書いた人はログインしている自分）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostCreate'
+            example:
+              title: はじめての投稿
+              body: day23で認証を入れています。
+      responses:
+        '201':
+          description: 作った投稿
+          headers:
+            Location:
+              description: 作った投稿のURL（`/posts/{postId}`）
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /posts/{postId}:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+    get:
+      tags: [posts]
+      operationId: getPost
+      security: []   # 誰でも呼べる
+      summary: 投稿を1件
+      responses:
+        '200':
+          description: 投稿
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [posts]
+      operationId: updatePost
+      summary: 投稿を部分的に更新する（書いた本人だけ）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostUpdate'
+      responses:
+        '200':
+          description: 更新した後の投稿
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [posts]
+      operationId: deletePost
+      summary: 投稿を消す（書いた本人か管理者。コメントも一緒に消える）
+      responses:
+        '204':
+          description: 消した
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /posts/{postId}/comments:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+    get:
+      tags: [comments]
+      operationId: listComments
+      security: []   # 誰でも呼べる
+      summary: 投稿へのコメントの一覧（古い順）
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: コメントの一覧
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [comments]
+      operationId: createComment
+      summary: 投稿にコメントする
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentCreate'
+      responses:
+        '201':
+          description: 作ったコメント
+          headers:
+            Location:
+              description: 作ったコメントのURL（`/posts/{postId}/comments/{commentId}`）
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /posts/{postId}/comments/{commentId}:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+      - $ref: '#/components/parameters/CommentId'
+    delete:
+      tags: [comments]
+      operationId: deleteComment
+      summary: コメントを消す（書いた本人か管理者）
+      responses:
+        '204':
+          description: 消した
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: sid
+      description: '`POST /sessions` で付く Cookie。中身はランダムな値で、DB のセッションの表を引く鍵'
+    bearerJWT:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: '`POST /tokens` で受け取るアクセストークン（短い期限の JWT）'
+
+  parameters:
+    PostId:
+      name: postId
+      in: path
+      required: true
+      description: 投稿のID
+      schema:
+        $ref: '#/components/schemas/Id'
+    CommentId:
+      name: commentId
+      in: path
+      required: true
+      description: コメントのID
+      schema:
+        $ref: '#/components/schemas/Id'
+    Limit:
+      name: limit
+      in: query
+      description: 1ページの件数
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      description: 前のページの `nextCursor`。最初のページでは付けない
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: リクエストが仕様に合わない（必須がない・文字数・形式・知らないフィールドなど）
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: ログインしていない・ログインの印が正しくない・名前かパスワードが違う
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: ログインしているが、その操作をしてよい人ではない
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: 投稿・コメントが見つからない
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: その名前はもう使われている
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Id:
+      type: string
+      format: uuid
+      description: UUIDv7（時刻順に並ぶ）
+      examples: ['019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b']
+
+    # 文字列の決まり。空白だけは不可（pattern の \S = 空白以外の文字が1つ以上ある）
+    Title:
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: '\S'
+    PostBody:
+      type: string
+      minLength: 1
+      maxLength: 2000
+      pattern: '\S'
+    CommentBody:
+      type: string
+      minLength: 1
+      maxLength: 500
+      pattern: '\S'
+    UserName:
+      type: string
+      minLength: 1
+      maxLength: 30
+      pattern: '^[A-Za-z0-9_-]+$'
+      description: ログインに使う名前。英数字と _ - だけ（見た目の似た文字で他人になりすませないように）
+    Password:
+      type: string
+      minLength: 8
+      maxLength: 64
+      description: 8〜64文字。UTF-8 で72バイトを超えるものは、サーバーが400にする（bcrypt の上限）
+
+    Credentials:
+      type: object
+      additionalProperties: false
+      required: [name, password]
+      properties:
+        name:
+          $ref: '#/components/schemas/UserName'
+        password:
+          $ref: '#/components/schemas/Password'
+
+    User:
+      type: object
+      required: [id, name, role, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          $ref: '#/components/schemas/UserName'
+        role:
+          type: string
+          enum: [member, admin]
+        createdAt:
+          type: string
+          format: date-time
+
+    TokenPair:
+      type: object
+      required: [accessToken, refreshToken, tokenType, expiresIn]
+      properties:
+        accessToken:
+          type: string
+          description: 'JWT。`Authorization: Bearer` に付ける'
+        refreshToken:
+          type: string
+          description: ランダムな値。`POST /tokens/refresh` に渡す。1回使うと使えなくなる
+        tokenType:
+          type: string
+          enum: [Bearer]
+        expiresIn:
+          type: integer
+          description: アクセストークンの残りの秒数
+
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    Post:
+      type: object
+      required: [id, title, body, authorId, authorName, commentCount, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        title:
+          $ref: '#/components/schemas/Title'
+        body:
+          $ref: '#/components/schemas/PostBody'
+        authorId:
+          $ref: '#/components/schemas/Id'
+        authorName:
+          $ref: '#/components/schemas/UserName'
+        commentCount:
+          type: integer
+          minimum: 0
+          description: コメントの数
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    # 書いた人は送らない（ログインしている自分になる）。day14 の authorName は、誰でも好きな名前を名乗れた
+    PostCreate:
+      type: object
+      additionalProperties: false
+      required: [title, body]
+      properties:
+        title:
+          $ref: '#/components/schemas/Title'
+        body:
+          $ref: '#/components/schemas/PostBody'
+    PostUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 送ったフィールドだけを変える。1つ以上は必要
+      properties:
+        title:
+          $ref: '#/components/schemas/Title'
+        body:
+          $ref: '#/components/schemas/PostBody'
+    PostList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Post'
+        nextCursor:
+          type: [string, 'null']
+          description: 次のページの `cursor`。`null` なら最後のページ
+
+    Comment:
+      type: object
+      required: [id, postId, body, authorId, authorName, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        postId:
+          $ref: '#/components/schemas/Id'
+        body:
+          $ref: '#/components/schemas/CommentBody'
+        authorId:
+          $ref: '#/components/schemas/Id'
+        authorName:
+          $ref: '#/components/schemas/UserName'
+        createdAt:
+          type: string
+          format: date-time
+    CommentCreate:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          $ref: '#/components/schemas/CommentBody'
+    CommentList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Comment'
+        nextCursor:
+          type: [string, 'null']
+          description: 次のページの `cursor`。`null` なら最後のページ
+
+    # RFC 9457 Problem Details。errors は検証のエラーの時だけ、フィールドごとの理由を入れる（拡張メンバー）
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        message:
+          type: string

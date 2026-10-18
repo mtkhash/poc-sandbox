@@ -1,0 +1,5 @@
+# npx @redocly/cli build-docs openapi.yaml -o docs/index.html で作る（仕様から作り直せるのでコミットしない）
+docs/
+
+# GitHub の OAuth App の Client ID と秘密の値（手元だけ。コミットしない）
+.env

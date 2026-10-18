@@ -1,0 +1,8 @@
+# oapi-codegen の設定（go generate ./... で oapi.gen.go を作り直す）
+package: oapi
+output: oapi.gen.go
+generate:
+  models: true            # スキーマから型（Post・PostCreate・Problem など）
+  std-http-server: true   # 標準の net/http（Go 1.22 からの ServeMux のパターン）へのルーティング
+  strict-server: true     # 本文の読み書きまで済ませた、型付きのハンドラーのインターフェース
+  embedded-spec: true     # 仕様をバイナリに埋め込む（リクエストの検証のミドルウェアが使う）

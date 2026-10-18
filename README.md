@@ -46,6 +46,7 @@ day22 で「Webスタックの変遷」を一通り終えたので、これか�
 | [day20](day020/README.md) | Jamstack の掲示板（Webスタックの変遷 6: Astro。ビルドの時に API を読んで HTML を作り、静的ファイルを配る。動く部分だけ React の島・再ビルドと古さ・Cloudflare Pages。day19 の SPA を基準線に） | 完了 |
 | [day21](day021/README.md) | サーバーレス・エッジ＋BaaS の掲示板（Webスタックの変遷 7: Next.js + Supabase。Server Component が DB を読み、結果を覚えて投稿の分だけ作り直す。Server Actions・削除キーの照合の置き場所・Vercel。day20 の Jamstack を基準線に） | 完了 |
 | [day22](day022/README.md) | フルスタック TypeScript の掲示板（Webスタックの変遷 8: T3 = Next.js + tRPC + Prisma + Tailwind。DB の定義から型を作り、画面からサーバーの関数まで同じ型で呼ぶ。day21 を基準線に） | 完了 |
+| [day23](day023/README.md) | 認証・認可（day14 の Go の掲示板 API に、セッションの Cookie と JWT・GitHub のログイン、持ち主と管理者の確認を入れる。仕様の securitySchemes で止める） | 完了 |
 
 ## 今後のアイデアメモ
 
