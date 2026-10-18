@@ -145,6 +145,46 @@ SQL で直接 INSERT すると `/` が `MISS` で作り直され、UPDATE する
 
 DB を作り直した（45件）直後のビルドで、`/` の先頭が**もう DB にない** `post-47` になった。`.next/cache/fetch-cache/` に、14:22 に保存した最新ページの応答（先頭 47・45、`revalidate: 900`）が残り、14:35 のビルドがそれを使っていた。ステップ1の「Supabase が止まっていてもビルドが通った」と同じ原因。supabase-js の fetch を `cache: 'no-store'` にした（[app/lib/supabase.js](app/lib/supabase.js)。作り置きは `'use cache'` で管理する）。fetch-cache はできなくなり、Supabase を止めると `fetch failed` で素直に失敗した。
 
+## ステップ4: エスケープ・XSS とキー・CSRF
+
+### XSS
+
+`<img src=x onerror="alert(1)">`・`</script><img src=x onerror=alert(2)>`・`<script>alert(3)</script>` を投稿し、Chromium で `/` を開き、ページ送りして戻った時も含めて alert を数えた。
+
+| 書き方 | HTML の中 | RSC のデータ（`self.__next_f`）の中 | alert |
+|---|---|---|---|
+| `<p>{p.body}</p>`（いまの書き方） | `&lt;img …` | `<` を `<` にする。`</script>` で抜けない | なし |
+| `dangerouslySetInnerHTML`（一時的に変えた） | `<img …>`・`<script>` がそのまま | 同上 | **3つとも出た** |
+
+`<script>alert(3)</script>` も動いた。サーバーで作った HTML に `<script>` 要素として書かれ、読み込みの時に実行された（後から `innerHTML` で入れた `<script>` は動かない。day19 の SPA ではこれは出ない形）。day20 の JSON の `<script>` 埋め込みは `</script>` で抜けたが、RSC のデータは抜けなかった。
+
+**消した後の残り方**: SQL で消すと、トリガーの知らせで `/` からはすぐ消えた。ビルドの時の `server/app/index.html` と `route-cache` の `.rsc` には残る。ビルドし直さずに `next start` をやり直しても、返したのは作り直した後の版（消えている）。残ったファイルが返るのは、ステップ3の「ビルドで作ったページを捨てた直後の1回」。
+
+### CSRF
+
+Server Action に、隠し項目をそろえた POST を Origin を変えて送った。
+
+| Origin | 応答 | 投稿 |
+|---|---|---|
+| 同じ | 200 | 入った |
+| `http://evil.example` | **500**（ログ: `x-forwarded-host` と `origin` が一致しないので中止） | 入らない |
+| `null` | 500 | 入らない |
+| なし（curl） | 200（ログに警告だけ） | **入った** |
+
+ブラウザは別のサイトからの POST に Origin を付けるので、CSRF は塞がる。別のサイト（`evil.example`）のページから自動送信するフォームを Chromium で開くと、`Origin: http://evil.example` で 500、投稿は0件。Origin を付けない curl は通る（ブラウザ以外は、もともと誰でも直接叩ける前提で、Server Action の中で検証する）。拒否が 403 ではなく 500 なので、エラーの監視には「攻撃」と「壊れた」が混ざる。
+
+### キーがブラウザに出るか
+
+一時的に書き換えて、`next build` の出力（`.next/static/`。ブラウザに配る JS）を見た。
+
+| 書き方 | 結果 |
+|---|---|
+| Client Component から `lib/supabase.js`（`import 'server-only'`）を import | **ビルドが止まった**（`You're importing a module that depends on "server-only"`） |
+| Client Component で `process.env.NEXT_PUBLIC_DEMO_KEY` | **値が文字のまま JS に埋め込まれた**（ビルドの時に置き換える。後から環境変数を変えても JS は変わらない） |
+| Client Component で `process.env.SUPABASE_SECRET_KEY` | `env.SUPABASE_SECRET_KEY` の参照のまま。ブラウザでは undefined。値は入らない |
+
+secret キーに `NEXT_PUBLIC_` を付けると、ブラウザに配る JS に入る。day13 では、ブラウザに配るのは publishable キーだけだった（守りは RLS）。ここではどちらもサーバーだけに置き、`server-only` で import の間違いをビルドで止める。
+
 ## 後片付け
 
 （最後に書く）
