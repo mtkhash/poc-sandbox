@@ -39,8 +39,8 @@ services:
       # データが変わった時に、BFF の作り置きを消す知らせの宛先（ステップ5）。空なら知らせない
       BFF_REVALIDATE_URL: ${BFF_REVALIDATE_URL-http://web:3000/api/revalidate}
       REVALIDATE_SECRET: local-only-revalidate-secret-sns
-      # トレースの送り先（ステップ1）。空にすると送らない
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://lgtm:4318}
+      # トレースの送り先（day26 ステップ1）。既定は空で送らない。見る時は OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 と profile trace で起動する（day27）
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: api
       # 記録するかどうかは web（入口）が決め、Go は親が「記録する」と言った時だけ記録する（ステップ5）。
       # 既定の parentbased_always_on だと、web が記録しないと決めたリクエストは traceparent が付かずに届き、Go が自分で記録を始めた
@@ -50,8 +50,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      lgtm:
-        condition: service_started
 
   web:
     build:
@@ -71,7 +69,7 @@ services:
       # cookie の時の暗号化の鍵。手元だけの固定値
       SESSION_SECRET: local-only-session-secret-sns-0123456789
       # トレースの送り先（ステップ2）
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://lgtm:4318}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       # 記録する割合を入口で決める（ステップ5）。Go はこの判断に従う
       OTEL_TRACES_SAMPLER: ${WEB_TRACES_SAMPLER:-always_on}
       OTEL_TRACES_SAMPLER_ARG: ${WEB_TRACES_SAMPLER_ARG:-}
@@ -87,6 +85,8 @@ services:
   # データのボリュームは付けないので、作り直すと消える
   lgtm:
     image: grafana/otel-lgtm:0.35.0
+    # 要る時だけ起動する（約 714 MiB。day26 ステップ6）
+    profiles: [trace]
     ports:
       # Grafana は既定で、ログインなしの人に Admin の権限を与える。必ず 127.0.0.1 に限る
       - "127.0.0.1:3000:3000"

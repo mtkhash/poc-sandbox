@@ -9,7 +9,9 @@
 ## 動かす
 
 ```sh
-docker compose --profile web up -d --build   # db・api・web（・lgtm）
+docker compose --profile web up -d --build   # db・api・web
+# トレースも見る時（lgtm 約 714 MiB）
+OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 docker compose --profile web --profile trace up -d --build
 products/sns/check-generated.sh              # 仕様から Go と TS を生成し直し、差がないか
 ```
 
