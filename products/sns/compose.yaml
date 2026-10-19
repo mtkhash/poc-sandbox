@@ -36,6 +36,9 @@ services:
       LAB_SLOW: ${LAB_SLOW:-}
       LAB_FAIL_PATH: ${LAB_FAIL_PATH:-}
       LAB_LOG: ${LAB_LOG:-}
+      # /v1 の API キーごとの回数の制限（day27 ステップ3）。続けて V1_BURST 回まで、その後は1秒に V1_RATE_PER_SEC 回ずつ戻る
+      V1_RATE_PER_SEC: ${V1_RATE_PER_SEC:-5}
+      V1_BURST: ${V1_BURST:-20}
       # データが変わった時に、BFF の作り置きを消す知らせの宛先（ステップ5）。空なら知らせない
       BFF_REVALIDATE_URL: ${BFF_REVALIDATE_URL-http://web:3000/api/revalidate}
       REVALIDATE_SECRET: local-only-revalidate-secret-sns

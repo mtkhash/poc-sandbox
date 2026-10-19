@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"sns-api/oapi"
@@ -75,6 +76,13 @@ func main() {
 // uuidPattern は RFC 9562 の UUID（版の桁 1〜8、Nil・Max も含める。day23 と同じ）
 const uuidPattern = `^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$`
 
+func floatEnv(key string, def float64) float64 {
+	if f, err := strconv.ParseFloat(os.Getenv(key), 64); err == nil && f > 0 {
+		return f
+	}
+	return def
+}
+
 func durationEnv(key string, def time.Duration) time.Duration {
 	if d, err := time.ParseDuration(os.Getenv(key)); err == nil {
 		return d
@@ -118,10 +126,12 @@ func newHandler(s *server) (http.Handler, error) {
 		},
 	})
 
+	// 回数の制限は /v1 だけ（ステップ3）。内部の口は BFF だけが呼び、BFF の1つの印で全員の分が来るので、キーごとには数えられない
+	limiter := newKeyLimiter(floatEnv("V1_RATE_PER_SEC", 5), int(floatEnv("V1_BURST", 20)))
 	root := http.NewServeMux()
 	root.Handle("/", labFaults(identify(s.cfg, s.store, false, validator(spec, mux))))
-	root.Handle("/v1/", http.StripPrefix("/v1", withSurface("/v1", identify(s.cfg, s.store, true, validator(v1, mux)))))
-	return withOTel(root), nil
+	root.Handle("/v1/", http.StripPrefix("/v1", withSurface("/v1", identify(s.cfg, s.store, true, limiter.middleware(validator(v1, mux))))))
+	return withOTel(limitBody(root)), nil
 }
 
 // validator は、仕様に合わないリクエストを止める。仕様にない操作は 404 なので、v1.yaml で検証すると、内部の操作には届かない

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -41,6 +42,11 @@ func writeProblem(w http.ResponseWriter, status int, detail string, fieldErrors 
 func validationErrorHandler(_ context.Context, err error, w http.ResponseWriter, r *http.Request, opts middleware.ErrorHandlerOpts) {
 	var secErr *openapi3filter.SecurityRequirementsError
 	switch {
+	case errors.As(err, new(*http.MaxBytesError)):
+		// 本文が上限を超えた（Content-Length がなく、読みながら止めた時。day27 ステップ3）。
+		// kin-openapi は security を確かめる時に本文を先に全部読む（AuthenticationFunc が本文を読む場合のため）ので、
+		// 読めなかった失敗は SecurityRequirementsError の中に入って届く。印の分岐より先に見る
+		writeProblem(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("本文は %d バイトまでです", maxBody), nil)
 	case errors.As(err, &secErr):
 		// 仕様の security を満たさない。理由は方式ごとに並ぶので、1つだけを返す
 		if _, ok := principalFrom(r.Context()); ok {

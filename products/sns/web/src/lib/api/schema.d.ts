@@ -601,6 +601,36 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description API キーごとの回数の上限を超えた。`Retry-After` の秒数だけ待つ */
+        TooManyRequests: {
+            headers: {
+                /** @description 次に通るまでの秒数 */
+                "Retry-After"?: number;
+                /**
+                 * @description 回数の決まり（IETF の草案の形）。`q` = 続けて呼べる回数、`w` = 使い切ってから元に戻るまでの秒数。全部の応答に付く
+                 * @example "key";q=20;w=4
+                 */
+                "RateLimit-Policy"?: string;
+                /**
+                 * @description 今の残り。`r` = 続けて呼べる残りの回数、`t` = 元に戻るまでの秒数。全部の応答に付く
+                 * @example "key";r=0;t=4
+                 */
+                RateLimit?: string;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description 本文が大きすぎる（16 KiB まで） */
+        PayloadTooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description その名前はもう使われている */
         Conflict: {
             headers: {

@@ -41,8 +41,9 @@ const (
 type principal struct {
 	id     uuid.UUID
 	name   string
-	viaKey bool     // API キーで来たか（false なら JWT）
-	scopes []string // API キーの範囲。JWT の時は空
+	viaKey bool      // API キーで来たか（false なら JWT）
+	keyID  uuid.UUID // API キーの id（回数の制限で数える単位。ステップ3）
+	scopes []string  // API キーの範囲。JWT の時は空
 }
 
 type ctxKey int

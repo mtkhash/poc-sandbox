@@ -75,13 +75,12 @@ func (s *store) revokeAPIKey(ctx context.Context, user, id uuid.UUID) error {
 // apiKeyPrincipal は、キーのハッシュから持ち主と範囲を引く。使った時刻は、1分より古い時だけ書く
 // （毎回書くと、読むだけのリクエストのたびに行を書き換えることになる）
 func (s *store) apiKeyPrincipal(ctx context.Context, hash []byte) (principal, error) {
-	var keyID uuid.UUID
 	var stale bool
 	p := principal{viaKey: true}
 	err := s.pool.QueryRow(ctx, `
 		SELECT k.id, u.id, u.name, k.scopes, k.last_used_at IS NULL OR k.last_used_at < now() - interval '1 minute'
 		FROM api_keys k JOIN users u ON u.id = k.user_id
-		WHERE k.key_hash = $1 AND k.revoked_at IS NULL`, hash).Scan(&keyID, &p.id, &p.name, &p.scopes, &stale)
+		WHERE k.key_hash = $1 AND k.revoked_at IS NULL`, hash).Scan(&p.keyID, &p.id, &p.name, &p.scopes, &stale)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return principal{}, errKeyInvalid
 	}
@@ -89,7 +88,7 @@ func (s *store) apiKeyPrincipal(ctx context.Context, hash []byte) (principal, er
 		return principal{}, err
 	}
 	if stale {
-		if _, err := s.pool.Exec(ctx, `UPDATE api_keys SET last_used_at = now() WHERE id = $1`, keyID); err != nil {
+		if _, err := s.pool.Exec(ctx, `UPDATE api_keys SET last_used_at = now() WHERE id = $1`, p.keyID); err != nil {
 			return principal{}, err
 		}
 	}

@@ -16,6 +16,9 @@ function publicOnly({ scheme = "apiKey", server } = {}) {
               continue;
             }
             delete op["x-public"];
+            // /v1 の入口が足す上限（day27 ステップ3）。回数はどの操作にも、本文の大きさは本文のある操作に
+            op.responses["429"] = { $ref: "#/components/responses/TooManyRequests" };
+            if (op.requestBody) op.responses["413"] = { $ref: "#/components/responses/PayloadTooLarge" };
             // 操作に security がなければ、全体の既定（bearerJWT か apiKey: [read]）を引き継いでいる
             const reqs = op.security ?? root.security ?? [];
             op.security = reqs.filter((r) => scheme in r).map((r) => ({ [scheme]: r[scheme] }));
