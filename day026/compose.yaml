@@ -39,11 +39,16 @@ services:
       # データが変わった時に、BFF の作り置きを消す知らせの宛先（ステップ5）。空なら知らせない
       BFF_REVALIDATE_URL: ${BFF_REVALIDATE_URL-http://web:3000/api/revalidate}
       REVALIDATE_SECRET: local-only-revalidate-secret-day25
+      # トレースの送り先（ステップ1）。空にすると送らない
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://lgtm:4318}
+      OTEL_SERVICE_NAME: api
     ports:
       - "127.0.0.1:8101:8080"
     depends_on:
       db:
         condition: service_healthy
+      lgtm:
+        condition: service_started
 
   web:
     build:
@@ -69,6 +74,24 @@ services:
       api:
         condition: service_started
     profiles: [web]
+
+  # トレースを見る道具（ステップ1）。Grafana・Tempo・Loki・Prometheus と OTel Collector を1つにまとめた学習用のイメージ（day10 と同じ）。
+  # データのボリュームは付けないので、作り直すと消える
+  lgtm:
+    image: grafana/otel-lgtm:0.35.0
+    ports:
+      # Grafana は既定で、ログインなしの人に Admin の権限を与える。必ず 127.0.0.1 に限る
+      - "127.0.0.1:3000:3000"
+      # ホストで動かす npm run dev から送る用（ステップ2）
+      - "127.0.0.1:4318:4318"
+      # Tempo の API。e2e/trace.mjs でトレースを木の形に出す用
+      - "127.0.0.1:3200:3200"
+    healthcheck:
+      # 中の run-all.sh は、全部の部品が起きると /tmp/ready を作る
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
 
 volumes:
   db-data:

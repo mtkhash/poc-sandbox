@@ -16,6 +16,24 @@ day25 の SNS（ブラウザ → Next.js の BFF → Go の API → PostgreSQL�
 
 1=LGTM を足し、Go に計装（HTTP の入口・pgx の SQL）、2=Next.js に計装（`instrumentation.ts`）と `traceparent` の受け渡し、3=day25 の結果をトレースで見直す、4=ログとトレースをつなぐ、5=載せてはいけないもの・サンプリング、6=まとめ
 
+## ステップ1: LGTM と Go の計装
+
+Compose に `lgtm`（`grafana/otel-lgtm:0.35.0`。Grafana 3000・OTLP 4318・Tempo の API 3200、どれも `127.0.0.1`）を足し、Go に [api/otel.go](api/otel.go) を足した。作りは day10 と同じ: `otelhttp` をいちばん外側、pgx に `otelpgx.NewTracer()`、送り先は `OTEL_EXPORTER_OTLP_ENDPOINT`（空なら無効）。スパンの名前にルートを付ける `withRoute` は、生成したルーティングの `Middlewares`（mux の内側でルートごとに動く）に渡した。
+
+トレースは [e2e/trace.mjs](e2e/trace.mjs) で木の形に出す（`node e2e/trace.mjs '{name="GET /timeline"}'`。列は始まり・長さ ms）。Tempo の検索は `start`・`end` を付けないと空が返り、送ってから検索に出るまで 5〜10 秒かかる。
+
+```text
+   0.0   2.7  GET /timeline          200
+   0.3   0.0    pool.acquire
+   0.3   2.3    SELECT               rows_affected=21（limit+1）
+   0.3   1.2      SELECT             prepare（その接続で初めての時だけ）
+```
+
+- `db.query.text` は `$1` のままで、値は載らない（day10 と同じ）。同じ接続の2回目からは prepare の子が消える（pgx が文を作り置く）
+- トークンなしの `/timeline`（401）はスパンの名前が `GET` だけ。kin-openapi の検証が mux より前で断るので、ルートが決まっていない
+- `POST /tokens`（108 ms）は、SELECT の後 75 ms ほど子のスパンがない。bcrypt の時間で、計装していない区間は空白になる
+- 直接の依存 7 → 13、イメージ 22.4 MB。day10 と同じく使わない gRPC のライブラリまで入る
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |

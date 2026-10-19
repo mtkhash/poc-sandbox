@@ -11,6 +11,7 @@ import (
 
 	"sns-api/oapi"
 
+	"github.com/exaring/otelpgx"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,7 +20,21 @@ import (
 
 func main() {
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	shutdownOTel, err := setupOTel(ctx)
+	if err != nil {
+		slog.Error("OpenTelemetry の設定に失敗しました", "err", err)
+		os.Exit(1)
+	}
+	defer shutdownOTel(context.Background())
+
+	dbCfg, err := pgxpool.ParseConfig(os.Getenv("DATABASE_URL"))
+	if err != nil {
+		slog.Error("DBの設定が読めません", "err", err)
+		os.Exit(1)
+	}
+	// SQL ごとにスパンを作る（リクエストのスパンの子になる）。パラメーター（$1 の値）は既定では記録されない
+	dbCfg.ConnConfig.Tracer = otelpgx.NewTracer()
+	pool, err := pgxpool.NewWithConfig(ctx, dbCfg)
 	if err != nil {
 		slog.Error("DBの設定が読めません", "err", err)
 		os.Exit(1)
@@ -60,7 +75,7 @@ func durationEnv(key string, def time.Duration) time.Duration {
 	return def
 }
 
-// newHandler は、外側から順に identify（誰かを調べる）→ 検証（仕様の security で止める）→ 生成したルーティング、と重ねる（day23 と同じ）
+// newHandler は、外側から順に OTel のスパン（ステップ1）→ identify（誰かを調べる）→ 検証（仕様の security で止める）→ 生成したルーティング、と重ねる（day23 と同じ）
 func newHandler(s *server) (http.Handler, error) {
 	spec, err := oapi.GetSwagger()
 	if err != nil {
@@ -90,10 +105,11 @@ func newHandler(s *server) (http.Handler, error) {
 
 	mux := http.NewServeMux()
 	oapi.HandlerWithOptions(strict, oapi.StdHTTPServerOptions{
-		BaseRouter: mux,
+		BaseRouter:  mux,
+		Middlewares: []oapi.MiddlewareFunc{withRoute},
 		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			writeProblem(w, http.StatusBadRequest, err.Error(), nil)
 		},
 	})
-	return labFaults(identify(s.cfg, validator(mux))), nil
+	return withOTel(labFaults(identify(s.cfg, validator(mux)))), nil
 }
