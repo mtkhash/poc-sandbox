@@ -7,7 +7,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,10 +36,13 @@ const (
 
 // ---- リクエストに付ける「誰か」 ----
 
-// principal は、リクエストを送った人。day23 と違い、Cookie のセッションはこの API にない（BFF が持つ）
+// principal は、リクエストを送った人。day23 と違い、Cookie のセッションはこの API にない（BFF が持つ）。
+// API キーで来た時は、キーの持ち主として扱い、キーの範囲（scopes）を持つ（day27 ステップ1）
 type principal struct {
-	id   uuid.UUID
-	name string
+	id     uuid.UUID
+	name   string
+	viaKey bool     // API キーで来たか（false なら JWT）
+	scopes []string // API キーの範囲。JWT の時は空
 }
 
 type ctxKey int
@@ -60,18 +65,30 @@ func viewerID(ctx context.Context) *uuid.UUID {
 }
 
 // identify は、Authorization ヘッダーから「誰か」を調べて、リクエストに付ける。
+// `sns_` で始まれば API キー（DB を引く）、それ以外は JWT（署名を確かめるだけ）として読む（day27 ステップ1）。
 // 付いていなければ止めない（止めるのは検証のミドルウェアの authenticate）。付いていて正しくなければ、ここで 401 にする。
 // 仕様の security に {}（なくてもよい）がある操作では、kin-openapi が {} の側で通すので、期限切れのトークンでも
 // 「ログインしていない人」として 200 が返り、BFF は更新すべきだと気づけなかった（ステップ1）
-func identify(cfg authConfig, next http.Handler) http.Handler {
+func identify(cfg authConfig, st *store, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		if h := r.Header.Get("Authorization"); h != "" {
 			raw, _ := strings.CutPrefix(h, "Bearer ")
-			p, err := parseAccessToken(cfg, raw)
-			if err != nil {
+			var p principal
+			var err error
+			if strings.HasPrefix(raw, apiKeyPrefix) {
+				p, err = st.apiKeyPrincipal(ctx, hashToken(raw))
+			} else {
+				p, err = parseAccessToken(cfg, raw)
+			}
+			if errors.Is(err, errKeyInvalid) || errors.Is(err, errTokenInvalid) {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="sns", error="invalid_token"`)
 				writeProblem(w, http.StatusUnauthorized, err.Error(), nil)
+				return
+			}
+			if err != nil {
+				slog.ErrorContext(ctx, "identify", "err", err)
+				writeProblem(w, http.StatusInternalServerError, "", nil)
 				return
 			}
 			ctx = context.WithValue(ctx, principalKey, p)
@@ -80,13 +97,39 @@ func identify(cfg authConfig, next http.Handler) http.Handler {
 	})
 }
 
-// authenticate は、検証のミドルウェア（kin-openapi）が、操作の security に書いた方式ごとに呼ぶ。
-// 正しくないトークンは identify で止めたので、ここに来るのは「付いていない」か「正しい」かだけ
+// authenticate は、検証のミドルウェア（kin-openapi）が、操作の security に書いた方式ごとに呼ぶ（どれか1つが通れば通す）。
+// 正しくないトークンは identify で止めたので、ここに来るのは「付いていない」か「正しい」かだけ。
+// API キーは、仕様に書いた範囲（apiKey: [write] など）を全部持っている時だけ通す（day27 ステップ1）
 func authenticate(_ context.Context, in *openapi3filter.AuthenticationInput) error {
-	if _, ok := principalFrom(in.RequestValidationInput.Request.Context()); ok && in.SecuritySchemeName == "bearerJWT" {
+	p, ok := principalFrom(in.RequestValidationInput.Request.Context())
+	if !ok {
+		return errors.New("ログインしていません")
+	}
+	switch in.SecuritySchemeName {
+	case "bearerJWT":
+		if !p.viaKey {
+			return nil
+		}
+		return errors.New("この操作は API キーでは使えません")
+	case "apiKey":
+		if !p.viaKey {
+			return errors.New("API キーではありません")
+		}
+		for _, need := range in.Scopes {
+			if !slices.Contains(p.scopes, need) {
+				return &scopeError{need: in.Scopes}
+			}
+		}
 		return nil
 	}
-	return errors.New("ログインしていません")
+	return fmt.Errorf("知らない方式です: %s", in.SecuritySchemeName)
+}
+
+// scopeError は、API キーの範囲が足りない時。検証のエラーの扱い（problem.go）で 403 にする（401 だと、キーを替えれば通ると読める）
+type scopeError struct{ need []string }
+
+func (e *scopeError) Error() string {
+	return "API キーの範囲が足りません（要る範囲: " + strings.Join(e.need, ", ") + "）"
 }
 
 // ---- パスワード（day23 と同じ） ----
@@ -128,6 +171,8 @@ func hashToken(t string) []byte {
 
 // ---- JWT ----
 
+var errTokenInvalid = errors.New("アクセストークンが正しくありません")
+
 // accessClaims は、id（sub）と名前だけ。day23 のステップ3で、役割を入れると外しても期限まで残ったので、権限に関わる値は入れない
 type accessClaims struct {
 	Name string `json:"name"`
@@ -157,11 +202,11 @@ func parseAccessToken(cfg authConfig, raw string) (principal, error) {
 		jwt.WithExpirationRequired(),
 	)
 	if err != nil {
-		return principal{}, fmt.Errorf("アクセストークンが正しくありません: %w", err)
+		return principal{}, fmt.Errorf("%w: %w", errTokenInvalid, err)
 	}
 	id, err := uuid.Parse(c.Subject)
 	if err != nil {
-		return principal{}, errors.New("アクセストークンが正しくありません")
+		return principal{}, errTokenInvalid
 	}
 	return principal{id: id, name: c.Name}, nil
 }

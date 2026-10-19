@@ -9,7 +9,7 @@ export type FormState = { message?: string; fields?: Record<string, string>; ok?
 
 export const UNAVAILABLE = "いま処理できません。時間をおいてもう一度試してください";
 
-const LABEL: Record<string, string> = { body: "本文", name: "名前", password: "パスワード", displayName: "表示名", bio: "自己紹介" };
+const LABEL: Record<string, string> = { body: "本文", name: "名前", password: "パスワード", displayName: "表示名", bio: "自己紹介", scopes: "範囲" };
 const PATTERN: Record<string, string> = {
   body: "空白だけでは投稿できません",
   displayName: "空白だけにはできません",

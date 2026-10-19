@@ -16,6 +16,49 @@ SNS の Go の API を、BFF を通らない外の利用者（自分のスクリ
 
 1=API キー（発行・保存・確かめる・取り消し）、2=外向けの入口 `/v1`（公開する操作だけの仕様・BFF の道と並べる）、3=回数の制限・本文の大きさ、4=版の管理（`/v2`・oasdiff・古い版を残す）、5=外向けのドキュメントと Postman で外の利用者として叩く、6=まとめ
 
+## ステップ1: API キー
+
+外の利用者には、本人の代わりに呼ぶ API キー（GitHub の personal access token と同じ種類）を、本人が BFF の設定画面から発行する。パスワードで `POST /tokens` を呼ばせない（他社のシステムに本人のパスワードを預けることになる）。
+
+- **形**: `sns_` ＋32バイトのランダムな値（47文字）。`Authorization: Bearer` に付け、Go の `identify` が接頭辞で JWT（`eyJ`）と見分ける。表（[db/migrations/003_api_keys.sql](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/db/migrations/003_api_keys.sql)）には SHA-256（32バイト）と一覧で見分ける先頭12文字だけを置き、キーそのものは発行の応答で1回だけ返す（[api/apikeys.go](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/api/apikeys.go)）
+- **範囲（scope）は仕様に書く**: 既定の `security` を `bearerJWT` か `apiKey: [read]`、書き込む9つの操作を `apiKey: [write]` にし、kin-openapi の `AuthenticationFunc` が渡す `Scopes` と、キーの範囲を比べる（[api/auth.go](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/api/auth.go)）。キーの発行・一覧・取り消しは `bearerJWT` だけ（キーでキーを作れると、read のキーから write のキーを作れる）
+- **ハンドラーと見える範囲の決まりは、そのまま**。キーの持ち主を JWT と同じ `principal` にするので、`canSeeSQL` もハンドラーも変えていない
+
+[step1.sh](step1.sh)（curl）と [step1.mjs](step1.mjs)（Playwright で設定画面から発行・取り消し）の結果:
+
+| 試したこと | 結果 |
+|---|---|
+| read のキーで `GET /me`・`GET /timeline` | 200・200 |
+| read のキーで `POST /posts` | **403**、`WWW-Authenticate: Bearer error="insufficient_scope", scope="write"` |
+| read＋write のキーで `POST /posts` | 201 |
+| read＋write のキーで `POST /me/api-keys` | 403「この操作は API キーでは使えません」 |
+| read のキーで、鍵アカウント（未承認）の投稿の一覧 | 403（JWT の時と同じ決まり） |
+| 他人の JWT で、alice のキーを取り消す | 404（他人のキーは、ないものと同じ） |
+| でたらめなキー `sns_xxx` | 401 `invalid_token` |
+| 画面で範囲を1つも選ばずに発行 | 「範囲を確かめてください」（Go の `minItems` の 400 を BFF が日本語に） |
+| 発行の後に設定画面を開き直す | HTML にキーはなく、先頭12文字だけ |
+| **ログアウトした後のアクセストークン（JWT）** | **200**（期限の5分まで使える。day23 と同じ） |
+| **取り消した直後のキー** | **401**（次のリクエストから） |
+
+範囲が足りない時は、最初は 401 だった。kin-openapi は `security` のどれも通らなければ同じエラーを返すので、誰かが分かっている時（`identify` で印が付いた時）は 403 に分けた（[api/problem.go](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/api/problem.go)）。401 だと「印を付け直せば通る」と読める。
+
+**費用**: キーは来るたびに DB を引く（JWT は署名を確かめるだけ）。`ab -n 2000 -c 10` で `GET /me` を3回ずつ:
+
+| | 1秒あたり | 中央値・99% |
+|---|---|---|
+| JWT | 4558・5180・4854 件 | 2 ms・5〜6 ms |
+| API キー | 4235・4796・4159 件 | 2 ms・5〜7 ms |
+
+1割ほど少ない（SQL が1本増える）。最後に使った時刻（`last_used_at`）は1分より古い時だけ書くので、キーでの 6000 回のリクエストの間の `api_keys` の UPDATE は1回だった。毎回書くと、読むだけのリクエストのたびに行を書き換える。
+
+| | JWT（BFF の道） | API キー（外の道） |
+|---|---|---|
+| 期限 | 5分（リフレッシュで延ばす） | なし（取り消すまで） |
+| 止める | 期限まで止まらない | 取り消せば次から 401 |
+| 確かめる手間 | 署名だけ（DB なし） | 毎回 DB（SELECT 1本） |
+| 範囲 | 本人のすべて | read・write |
+| 漏れた時 | 5分で使えなくなる | 取り消すまで使える。接頭辞 `sns_` で secret scanning に見つけさせる（day30） |
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |

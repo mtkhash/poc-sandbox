@@ -118,5 +118,5 @@ func newHandler(s *server) (http.Handler, error) {
 			writeProblem(w, http.StatusBadRequest, err.Error(), nil)
 		},
 	})
-	return withOTel(labFaults(identify(s.cfg, validator(mux)))), nil
+	return withOTel(labFaults(identify(s.cfg, s.store, validator(mux)))), nil
 }
