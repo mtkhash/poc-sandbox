@@ -42,6 +42,9 @@ services:
       # トレースの送り先（ステップ1）。空にすると送らない
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://lgtm:4318}
       OTEL_SERVICE_NAME: api
+      # 記録するかどうかは web（入口）が決め、Go は親が「記録する」と言った時だけ記録する（ステップ5）。
+      # 既定の parentbased_always_on だと、web が記録しないと決めたリクエストは traceparent が付かずに届き、Go が自分で記録を始めた
+      OTEL_TRACES_SAMPLER: ${API_TRACES_SAMPLER:-parentbased_always_off}
     ports:
       - "127.0.0.1:8101:8080"
     depends_on:
@@ -69,6 +72,9 @@ services:
       SESSION_SECRET: local-only-session-secret-day25-0123456789
       # トレースの送り先（ステップ2）
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://lgtm:4318}
+      # 記録する割合を入口で決める（ステップ5）。Go はこの判断に従う
+      OTEL_TRACES_SAMPLER: ${WEB_TRACES_SAMPLER:-always_on}
+      OTEL_TRACES_SAMPLER_ARG: ${WEB_TRACES_SAMPLER_ARG:-}
     ports:
       # 開発中は、ホストで npm run dev（同じ 8100）を使う。こちらは本番のビルドで確かめる時
       - "127.0.0.1:8100:3000"

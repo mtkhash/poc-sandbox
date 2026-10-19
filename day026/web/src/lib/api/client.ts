@@ -1,4 +1,5 @@
 import "server-only";
+import { context, propagation } from "@opentelemetry/api";
 import createClient from "openapi-fetch";
 import type { components, paths } from "./schema";
 
@@ -14,10 +15,19 @@ export const QUERY = { array: { style: "form", explode: false } } as const;
 
 // goClient は、openapi.yaml から生成した型（schema.d.ts）で Go を呼ぶ。パス・パラメーター・本文・応答の形が型で決まる
 export function goClient(accessToken?: string) {
-  return createClient<paths>({
+  const go = createClient<paths>({
     baseUrl,
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
     cache: "no-store", // 人によって中身が違うので、fetch の結果を Next.js に作り置きさせない（作り置きはステップ5）
     querySerializer: QUERY,
   });
+  // 記録しないと決めたリクエストでも、traceparent（記録しない印の -00 付き）を Go に渡す（day26 ステップ5）。
+  // @vercel/otel の fetch の計装は、記録しない時は何も付けずに送り、Go が別の trace_id で始めて、ログを突き合わせられなかった。
+  // 記録する時は、この後で fetch の計装が自分のスパンを親にして付け直す
+  go.use({
+    onRequest({ request }) {
+      propagation.inject(context.active(), request.headers, { set: (h, k, v) => h.set(k, v) });
+    },
+  });
+  return go;
 }

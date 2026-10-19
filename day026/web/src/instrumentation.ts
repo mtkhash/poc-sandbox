@@ -1,8 +1,20 @@
-import { trace } from "@opentelemetry/api";
+import { trace, type TextMapPropagator } from "@opentelemetry/api";
+import { W3CTraceContextPropagator } from "@opentelemetry/core";
 import { registerOTel } from "@vercel/otel";
 import type { Instrumentation } from "next";
 
-// Next.js がサーバーの起動時に1回呼ぶ（ステップ2）。送り先は OTEL_EXPORTER_OTLP_ENDPOINT（なければ送らない）
+// 外から来た traceparent は使わず、送る時だけ付ける（ステップ5）。BFF はブラウザとの境目なので、受け取ると、
+// 利用者が trace_id を選べ（別のリクエストを1本のトレースに混ぜられる）、親に従うサンプラーなら記録するかどうかも選べる。
+// 代わりに、Go からの知らせ（/api/revalidate）も BFF の側で新しいトレースになる
+const w3c = new W3CTraceContextPropagator();
+const outboundOnly: TextMapPropagator = {
+  inject: (ctx, carrier, setter) => w3c.inject(ctx, carrier, setter),
+  extract: (ctx) => ctx,
+  fields: () => w3c.fields(),
+};
+
+// Next.js がサーバーの起動時に1回呼ぶ（ステップ2）。送り先は OTEL_EXPORTER_OTLP_ENDPOINT（なければ送らない）。
+// 記録するかどうか（サンプリング）は、入口のここで決め、Go は親に従う（ステップ5）。@vercel/otel の既定は always_on
 export async function register() {
   // pg（BFF のセッションの表）の計装は Node.js の中だけで読み込む（Edge の実行環境には pg がない）
   const extra =
@@ -11,6 +23,7 @@ export async function register() {
       : [];
   registerOTel({
     serviceName: "web",
+    propagators: [outboundOnly],
     instrumentations: ["fetch", ...extra],
     instrumentationConfig: {
       fetch: {

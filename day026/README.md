@@ -118,6 +118,26 @@ Go の `posts` の表の名前を一時的に変えてホームを開くと:
 
 day25 で「digest だけを見せ、中身はサーバーのログ」にしたが、web の digest と Go のログをつなぐものはなかった。digest をスパンに付けると、**番号1つから、Tempo の検索だけで Go の SQL のエラーまでたどれる**。外に見せる番号（digest）と内部の番号（trace_id）を分けるのは、day10 の request_id と trace_id と同じ考え方。
 
+## ステップ5: 載せてはいけないもの・サンプリング
+
+**載らないもの**: 画面から登録・投稿・ログアウト・ログインを通し（[e2e/sensitive.mjs](e2e/sensitive.mjs)、Playwright はコンテナで動かす）、その間の全部のトレースの属性（リソース・スパン・イベント、69種類）と Loki のログから、パスワード・2つの `sid`・`Bearer`・JWT（`eyJ`）・`cookie`・`authorization` を探した（[e2e/scan.mjs](e2e/scan.mjs)）。当たったのは SQL の文の列名 `password_hash` だけ。otelhttp・Next.js・`@vercel/otel`・pg の計装は、どれもヘッダーと本文を既定で載せず、SQL は `$1` のまま。URL は載るので、`/parts/users?ids=…` の利用者の id は入る（秘密ではないが、トークンを URL に入れると載る）。
+
+**外から来た `traceparent`**: web に自分で決めた ID を付けて送ると、そのままその ID のトレースになった（別々のリクエストを1本に混ぜられる）。「記録しない」の印（`-00`）は、web（`@vercel/otel` の既定は `always_on`）は無視して記録し、Go（SDK の既定 `parentbased_always_on`）は従って記録しなかった。BFF はブラウザとの境目なので、[instrumentation.ts](web/src/instrumentation.ts) で、受け取った文脈を使わず、送る時だけ付ける propagator（`outboundOnly`）にした。外から送った ID は使われなくなり（Tempo で 404）、Go は web のトレースに入ったまま。代わりに、ステップ3でつないだ Go からの知らせは、BFF の側で新しいトレースになる。
+
+**入口で間引く**: web を `traceidratio` 0.2 にして、ログイン中のホームを50回開いた。
+
+| Go の設定 | web の `GET /` | Go の `GET /timeline` | うち Go が根のトレース |
+|---|---|---|---|
+| 既定（`parentbased_always_on`） | 15 | 50 | 35 |
+| `parentbased_always_off` | 13 | 13 | 0 |
+
+`@vercel/otel` の `fetch` の計装は、記録しないと決めたリクエストでは `traceparent` を付けずに送るので、Go は「親がない」とみなし、自分で記録を始めていた。Go を `parentbased_always_off` にして、記録するかどうかは入口の web だけで決める（Go を直接呼ぶ時は記録されなくなる）。1回の表示の3本（proxy.ts を通す `GET`・`middleware GET`・`GET /`）は、それぞれ別に間引かれる。
+
+**間引いたリクエストの失敗**: web を `always_off` にしてステップ4と同じ失敗を起こすと、web のログ（`a7df…`）と Go のログ（`9d47…`）で trace_id が違い、突き合わせられなかった。理由は上と同じで、`traceparent` が付かないため。[web/src/lib/api/client.ts](web/src/lib/api/client.ts) の `goClient` で、記録しない時も自分で `traceparent`（`-00`）を付けると、両方のログが同じ trace_id になった。Tempo には残らない（404）が、Loki では Go のログをその trace_id で引ける。
+
+- digest はエラーの文言から作る値で、同じ失敗は毎回同じ番号（3回とも `1984118745`）。1回の出来事を指す番号ではなく、Tempo を digest で探すと、同じ失敗のトレースが全部出る
+- 失敗したトレースを間引かずに残すには、出そろってから決める tail サンプリング（day10 ステップ7の Collector）が要る。入口の head サンプリングだけでは、失敗も同じ割合で捨てる
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
