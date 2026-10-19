@@ -77,7 +77,7 @@ updates:
     cooldown:
       default-days: 7
 
-  # compose.yaml の image（postgres:18-alpine）
+  # compose.yaml・compose.otel.yaml の image（postgres:18-alpine・grafana/otel-lgtm など）
   - package-ecosystem: docker-compose
     directory: /day006
     schedule:
@@ -87,3 +87,9 @@ updates:
       timezone: Asia/Tokyo
     cooldown:
       default-days: 7
+    ignore:
+      # OTel Collector は、版ごとにアーキテクチャ別のタグ（0.162.0-386・-amd64・-arm64 など）も出している。
+      # Dependabot は数字だけの接尾辞を版の一部と読むので、0.162.0-386 を 0.162.0.386（0.162.0 より新しい）とみなし、
+      # 32ビット x86 だけのイメージを提案した（#101）。versions・update-types では「-386 だけを除く」と書けず、
+      # 次の版でも X-386 を選ぶので、自動の更新から外す。上げる時は、設定の名前の変わり方（day10 ステップ7）を見ながら手で上げる
+      - dependency-name: "otel/opentelemetry-collector-contrib"
