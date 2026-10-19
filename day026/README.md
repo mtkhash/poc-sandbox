@@ -4,7 +4,7 @@ day25 の SNS（ブラウザ → Next.js の BFF → Go の API → PostgreSQL�
 
 ## ステータス
 
-進行中
+完了（2026-10-19）
 
 ## 位置づけ
 
@@ -32,7 +32,7 @@ Compose に `lgtm`（`grafana/otel-lgtm:0.35.0`。Grafana 3000・OTLP 4318・Tem
 - `db.query.text` は `$1` のままで、値は載らない（day10 と同じ）。同じ接続の2回目からは prepare の子が消える（pgx が文を作り置く）
 - トークンなしの `/timeline`（401）はスパンの名前が `GET` だけ。kin-openapi の検証が mux より前で断るので、ルートが決まっていない
 - `POST /tokens`（108 ms）は、SELECT の後 75 ms ほど子のスパンがない。bcrypt の時間で、計装していない区間は空白になる
-- 直接の依存 7 → 13、イメージ 22.4 MB。day10 と同じく使わない gRPC のライブラリまで入る
+- 直接の依存 7 → 13（ステップ4でログも足して 16）、イメージ 22.4 MB。day10 と同じく使わない gRPC のライブラリまで入る
 
 ## ステップ2: Next.js の計装と traceparent
 
@@ -138,13 +138,50 @@ day25 で「digest だけを見せ、中身はサーバーのログ」にした�
 - digest はエラーの文言から作る値で、同じ失敗は毎回同じ番号（3回とも `1984118745`）。1回の出来事を指す番号ではなく、Tempo を digest で探すと、同じ失敗のトレースが全部出る
 - 失敗したトレースを間引かずに残すには、出そろってから決める tail サンプリング（day10 ステップ7の Collector）が要る。入口の head サンプリングだけでは、失敗も同じ割合で捨てる
 
+## ステップ6: まとめ
+
+### 1本につなぐために要ったもの
+
+| つなぎ目 | 既定のまま | 足したもの |
+|---|---|---|
+| Next.js → Go | `traceparent` が付かず、別のトレース | `propagateContextUrls` を Go だけに（2） |
+| Next.js → Go（記録しない時） | `traceparent` が付かず、Go が別の ID で記録を始める | Go は `parentbased_always_off`、`goClient` で `-00` を付ける（5） |
+| Go → BFF の知らせ | `context.Background()` で別のトレース、送り出しのスパンもない | `ctx` と `otelhttp.NewTransport`（3）。ただし BFF は外からの文脈を受け取らない（5） |
+| ブラウザ → Next.js | 外の `traceparent` の ID をそのまま使う | 受け取らず、送る時だけ付ける（5） |
+| 画面の digest → ログ・トレース | つなぐものなし | `onRequestError` で digest と trace_id を1行に、スパンに `error.digest`（4） |
+| BFF のセッションの表 | スパンが出ない | pg の計装（2） |
+
+### トレースで初めて分かったこと
+
+数字（day25 の `ms` や回数）だけでは見えず、トレースの図で見えたもの:
+
+- セッションを1回の表示で2回読む。リクエストの時の先読みの描画で Nav が動くためで、期限が近い時は2本がロックを取り合い、先読みの方は `fetch` が断られて `ROLLBACK` になる（2・3）
+- プロフィールは、作り置きが外れると Go に同じプロフィールを2回聞く（トークンなしの作り置きの分と、その人向けの分）（3）
+- 1回の表示が3本のトレース（proxy.ts を通す呼び出し・middleware・描画）に分かれ、間引く時もそれぞれ別に決まる（2・5）
+- 401 の後の更新と呼び直し、`FOR UPDATE` の待ちが、1本に順に並ぶ（3）
+
+### 費用
+
+| | 増えたもの |
+|---|---|
+| Go | 直接の依存 7 → 16、イメージ 22.8 MB、[api/otel.go](api/otel.go) 105行 |
+| Next.js | `dependencies` に OTel の10個（`node_modules` の数 98 → 120）、[instrumentation.ts](web/src/instrumentation.ts) 55行 |
+| 動かす時 | `lgtm` 約 714 MiB（web 53 MiB・api 23 MiB・db 41 MiB と比べて桁が違う） |
+| 待ち | Tempo の検索に出るまで 5〜20 秒 |
+
+**ここまでの流れ**: day10 は1つの Go と nginx で、トレースは「どこで待ったか」を見る道具だった。2つのサービスにまたがると、トレースがつながること自体に、既定のままでは足りないものが多かった。`traceparent` を渡す先・受け取る元・記録するかどうかを、境目ごとに決める必要がある。決めておけば、day25 で数字から推し量っていたこと（段の数・ロック・作り置き）を図で確かめられ、気づいていなかった二重の読み込みも見えた。
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
 |---|---|
-| Next.js から Go への `fetch` で `traceparent` が自動で渡り、Next.js と Go のスパンが1本につながるか。つながらなければ何が要るか | |
-| Go の1リクエストの中で、SQL がどう並ぶか（pgx の計装） | |
-| day25 ステップ4の「41段の N+1」と「JOIN の1段」が、トレースの図でどう見えるか | |
-| Suspense で先に送った部分・401 の後の更新と呼び直し・Go から BFF への知らせ（逆向きの呼び出し）がどう見えるか | |
-| Go のログに `trace_id` を出し、day25 ステップ6の問い合わせ番号（digest）からトレースにたどり着けるか | |
-| `Authorization`・Cookie・トークンがスパンの属性に載らないか。サンプリングをどこで決めるか | |
+| Next.js から Go への `fetch` で `traceparent` が自動で渡り、Next.js と Go のスパンが1本につながるか。つながらなければ何が要るか | 渡らない。`@vercel/otel` の `propagateContextUrls` に Go を入れるとつながった。記録しない時は付かないので、`goClient` で自分で付ける（2・5） |
+| Go の1リクエストの中で、SQL がどう並ぶか（pgx の計装） | `pool.acquire` → SQL。接続の初回だけ prepare の子が付く。値は `$1` のまま。bcrypt のような計装していない区間は空白（1） |
+| day25 ステップ4の「41段の N+1」と「JOIN の1段」が、トレースの図でどう見えるか | 段の数は 1・41・2・2 で day25 と同じ。同時の40回は 1.1 ms の間に Go に届く。Next.js の時刻は 1 ms 単位なので、段は Go の側で数える（3） |
+| Suspense で先に送った部分・401 の後の更新と呼び直し・Go から BFF への知らせ（逆向きの呼び出し）がどう見えるか | `start response` 51 ms・全体 2.2 秒。401 → 更新 → 200 が1本に並ぶ。知らせは `ctx` を渡すまで別のトレースだった（3） |
+| Go のログに `trace_id` を出し、day25 ステップ6の問い合わせ番号（digest）からトレースにたどり着けるか | 着ける。`onRequestError` でスパンに digest を付け、Tempo の検索から Go の SQL のエラーと Loki のログまで。digest は同じ失敗で同じ番号（4・5） |
+| `Authorization`・Cookie・トークンがスパンの属性に載らないか。サンプリングをどこで決めるか | 載らない（URL と SQL の文は載る）。入口の web で決め、外の `traceparent` は受け取らず、Go は親に従う（`parentbased_always_off`）（5） |
+
+## 後片付け
+
+- 手元: `docker compose --profile web down -v`（コンテナと DB のボリューム。lgtm はボリュームなし）、`day26-api`・`day26-web`・`grafana/otel-lgtm:0.35.0`・Playwright（`mcr.microsoft.com/playwright:v1.64.1-noble`）のイメージ、`web/node_modules`・`web/.next`・`e2e/node_modules` を消した。`golang:1.27-alpine`・`postgres:18-alpine`・`node:24-alpine` のイメージは残す
