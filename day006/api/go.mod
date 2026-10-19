@@ -3,7 +3,7 @@ module url-shortener
 go 1.27.2
 
 require (
-	github.com/exaring/otelpgx v0.12.0
+	github.com/exaring/otelpgx v0.13.0
 	github.com/getsentry/sentry-go v0.50.0
 	github.com/jackc/pgx/v5 v5.11.0
 	go.opentelemetry.io/contrib/bridges/otelslog v0.21.0
