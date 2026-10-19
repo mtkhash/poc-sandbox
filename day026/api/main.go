@@ -21,12 +21,18 @@ import (
 
 func main() {
 	ctx := context.Background()
-	shutdownOTel, err := setupOTel(ctx)
+	stdout := newStdoutHandler(os.Stdout)
+	slog.SetDefault(slog.New(stdout))
+	shutdownOTel, otelLogs, err := setupOTel(ctx)
 	if err != nil {
 		slog.Error("OpenTelemetry の設定に失敗しました", "err", err)
 		os.Exit(1)
 	}
 	defer shutdownOTel(context.Background())
+	if otelLogs != nil {
+		// 標準出力（trace_id 付きの JSON）と Loki の両方に出す（ステップ4）
+		slog.SetDefault(slog.New(slog.NewMultiHandler(stdout, otelLogs)))
+	}
 
 	dbCfg, err := pgxpool.ParseConfig(os.Getenv("DATABASE_URL"))
 	if err != nil {

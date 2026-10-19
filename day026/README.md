@@ -102,6 +102,22 @@ Compose に `lgtm`（`grafana/otel-lgtm:0.35.0`。Grafana 3000・OTLP 4318・Tem
 
 `traceparent` を受け取ったので、ブラウザからの時は別々だった proxy.ts の呼び出しも同じトレースに入った。
 
+## ステップ4: ログとトレースをつなぐ
+
+- Go: ログを標準出力の JSON（`trace_id`・`span_id` 付き）と Loki（`otelslog`）の両方に出す（day10 と同じ。[api/otel.go](api/otel.go)）。知らせの失敗のログも `ctx` 付きにした
+- Next.js: [instrumentation.ts](web/src/instrumentation.ts) の `onRequestError`（描画・Route Handler・Server Action の失敗で Next.js が呼ぶ）で、`digest`・`trace_id`・ルートを1行の JSON に出し、その時のスパン（`render route (app) /`）に `error.digest` を付ける
+
+Go の `posts` の表の名前を一時的に変えてホームを開くと:
+
+| どこ | 出たもの |
+|---|---|
+| ブラウザの HTML | 「問い合わせ番号」の `1984118745` だけ（`$RX("B:1","1984118745")`）。trace_id は入らない |
+| web の標準出力 | `{"digest":"1984118745","trace_id":"dfece40a…","route":"/","kind":"render","err":"timeline: 500"}` |
+| Tempo `{span.error.digest="1984118745"}` | そのトレース。Go の `GET /timeline` が 500、SQL のスパンが ERROR |
+| Loki `{service_name="api"} \| trace_id="dfece40a…"` | Go の `handler error`（`relation "posts" does not exist`） |
+
+day25 で「digest だけを見せ、中身はサーバーのログ」にしたが、web の digest と Go のログをつなぐものはなかった。digest をスパンに付けると、**番号1つから、Tempo の検索だけで Go の SQL のエラーまでたどれる**。外に見せる番号（digest）と内部の番号（trace_id）を分けるのは、day10 の request_id と trace_id と同じ考え方。
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |

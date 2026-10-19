@@ -32,12 +32,12 @@ func (n *notifier) tags(ctx context.Context, tags ...string) {
 		req.Header.Set("Authorization", "Bearer "+n.secret)
 		res, err := n.client.Do(req)
 		if err != nil {
-			slog.Warn("BFF に知らせられませんでした", "tags", tags, "err", err)
+			slog.WarnContext(ctx, "BFF に知らせられませんでした", "tags", tags, "err", err)
 			return
 		}
 		res.Body.Close()
 		if res.StatusCode != http.StatusOK {
-			slog.Warn("BFF が知らせを受け付けませんでした", "tags", tags, "status", res.StatusCode)
+			slog.WarnContext(ctx, "BFF が知らせを受け付けませんでした", "tags", tags, "status", res.StatusCode)
 		}
 	}()
 }
