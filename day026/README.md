@@ -56,6 +56,52 @@ Compose に `lgtm`（`grafana/otel-lgtm:0.35.0`。Grafana 3000・OTLP 4318・Tem
 - **セッションの SELECT が1回の表示で2回**。一時的にスタックを出すと、2回ともレイアウトの Nav からだった（ページの `requireLogin` は `cache` で1回目とまとまる）。day25 で「React の `cache` で1リクエストに1回」と書いたが、`cache` が効くのは描画1回の中だけで、Nav は1回の表示で2回描かれていた。数字だけでは気づけなかった
 - 1回の表示で、`GET /` のほかに、名前が `GET` だけの1スパンのトレース（`next.bubble=true`）と `middleware GET` のトレースが別にできる。proxy.ts を通す呼び出しで、`x-middleware-next` で抜けた後、描画は新しいトレースとして始まる（受け取った `traceparent` がないため）。proxy.ts の中の処理は、描画とは別のトレースになる
 
+## ステップ3: day25 の結果をトレースで見直す
+
+**集約のやり方（day25 ステップ4）**: `LAB=1`・`LAB_DELAY=5ms` で `/lab/timeline` を呼び、`SUMMARY=1 node e2e/trace.mjs <id>` で数えた。段は Go の入口のスパンで数える（Next.js のスパンの時刻は 1 ms 単位に丸められていて、続けて呼んだものが重なって見え、順に41回が37段に数えられた）。
+
+| やり方 | 全体 | Go を呼んだ数 | 段 | Go の中の合計 |
+|---|---|---|---|---|
+| JOIN | 11.4 ms | 1 | 1 | 6.3 ms |
+| 1件ずつ順に | 384.7 ms | 41 | 41 | 286.6 ms |
+| 全部を同時に | 35.7 ms | 41 | 2 | 279.1 ms |
+| まとめて聞く | 18.5 ms | 3 | 2 | 19.6 ms |
+
+段の数は day25 の表と同じ。同時に41回の時、2段目の40回は Go に 1.1 ms の間にそろって届き、接続を待つ時間（`pool.acquire`）は最大 1.9 ms だった。順に41回は、Go の外（往復と BFF）で 1回あたり約 2.4 ms かかっている。
+
+**Suspense（day25 ステップ4）**: `LAB_SLOW_PATH=/users/u01/posts LAB_SLOW=2s` でプロフィールを開くと、`GET /u/[name]` のスパンは 2.2 秒（流し終わるまで）で、その中の `start response` は 51 ms（curl の最初の1バイトは 0.09 秒）。Go の `GET /users/{name}/posts` は、2秒の空白の後に SQL が並ぶ。
+
+ほかに、数字では見えなかったことが出た:
+
+- ログイン中のプロフィールで、Go の `GET /users/{name}` が2回。作り置き（`'use cache'` の `publicProfile`、トークンなし）と、その人向けの `fetchProfile` で、作り置きの方は描画の外（`GET /u/[name]` の直下）に付く。作り置きが当たると1回になる
+- セッションを2回読む理由（ステップ2）が分かった。**リクエストの時にも Next.js は先に一度描いて捨てていて、Nav はその中でも動く**。アクセストークンの期限が近い時、2回とも `BEGIN` → `SELECT … FOR UPDATE` に入り、先読みの方は `fetch` が `HANGING_PROMISE_REJECTION`（「先読みが終わると fetch() は断られる」）で落ちて `ROLLBACK`、本番の方がロックを取ってリフレッシュした。Go への `POST /tokens/refresh` は1回だけ。day25 ステップ3の `FOR UPDATE` が、ここでもリフレッシュの二重送信を防いでいた
+- 先読みの描画の中で、pg の計装がスパンの ID に `Math.random()` を使い、Next.js が `blocking-prerender-random` のエラーをログに出す（`/u/[name]` で4回。画面は 200 のまま）
+
+**401 の後の更新と呼び直し（day25 ステップ6）**: Go の `JWT_SECRET` を替えてホームを開くと、1本のトレースに順に並んだ:
+
+```text
+  63.0   3.9  web  fetch GET /timeline
+  66.2   0.3  api    GET                    401（identify が mux より前で断るので、ルート名なし）
+  67.0        web  BEGIN・SELECT … FOR UPDATE
+  68.0  11.2  web  fetch POST /tokens/refresh
+  69.3   9.6  api    POST /tokens/refresh   200
+  79.0        web  UPDATE・COMMIT
+  80.0   3.8  web  fetch GET /timeline
+  81.2   2.7  api    GET /timeline          200
+```
+
+**Go から BFF への知らせ（day25 ステップ5）**: 直す前は、Go の `POST /posts` と BFF の `POST /api/revalidate` が別々のトレースで、Go には送り出しのスパンもなかった。知らせの goroutine が `context.Background()` から始まり、HTTP クライアントも計装していないため。[api/notify.go](api/notify.go) の `tags` に `ctx` を渡して `context.WithoutCancel(ctx)` から始め（応答の後も送り切る）、クライアントを `otelhttp.NewTransport` にした:
+
+```text
+   0.0   3.8  api  POST /posts                 201
+   3.9  26.0  api    HTTP POST /api/revalidate  ← 応答を返した後に始まる子
+  15.8   5.8  web      POST                    （proxy.ts を通す呼び出し）
+  20.8   0.7  web      middleware POST
+  22.8   7.7  web      POST /api/revalidate
+```
+
+`traceparent` を受け取ったので、ブラウザからの時は別々だった proxy.ts の呼び出しも同じトレースに入った。
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |

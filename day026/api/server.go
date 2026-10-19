@@ -154,7 +154,7 @@ func (s *server) UpdateMe(ctx context.Context, req oapi.UpdateMeRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	s.notify.tags(userTag(u.Name), postsTag(u.Name)) // 鍵の有無・表示名は、投稿の一覧の見え方にも効く
+	s.notify.tags(ctx, userTag(u.Name), postsTag(u.Name)) // 鍵の有無・表示名は、投稿の一覧の見え方にも効く
 	return oapi.UpdateMe200JSONResponse(u), nil
 }
 
@@ -182,7 +182,7 @@ func (s *server) ApproveFollowRequest(ctx context.Context, req oapi.ApproveFollo
 	if err != nil {
 		return nil, err
 	}
-	s.notify.tags(userTag(p.name), userTag(req.Name))
+	s.notify.tags(ctx, userTag(p.name), userTag(req.Name))
 	return oapi.ApproveFollowRequest204Response{}, nil
 }
 
@@ -198,7 +198,7 @@ func (s *server) RejectFollowRequest(ctx context.Context, req oapi.RejectFollowR
 	if err != nil {
 		return nil, err
 	}
-	s.notify.tags(userTag(p.name), userTag(req.Name))
+	s.notify.tags(ctx, userTag(p.name), userTag(req.Name))
 	return oapi.RejectFollowRequest204Response{}, nil
 }
 
@@ -234,7 +234,7 @@ func (s *server) Follow(ctx context.Context, req oapi.FollowRequestObject) (oapi
 	if err != nil {
 		return nil, err
 	}
-	s.notify.tags(userTag(p.name), userTag(req.Name))
+	s.notify.tags(ctx, userTag(p.name), userTag(req.Name))
 	return oapi.Follow200JSONResponse{Status: st}, nil
 }
 
@@ -253,7 +253,7 @@ func (s *server) Unfollow(ctx context.Context, req oapi.UnfollowRequestObject) (
 	if err := s.store.unfollow(ctx, p.id, id); err != nil {
 		return nil, err
 	}
-	s.notify.tags(userTag(p.name), userTag(req.Name))
+	s.notify.tags(ctx, userTag(p.name), userTag(req.Name))
 	return oapi.Unfollow204Response{}, nil
 }
 
@@ -314,7 +314,7 @@ func (s *server) CreatePost(ctx context.Context, req oapi.CreatePostRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	s.notify.tags(userTag(p.name), postsTag(p.name))
+	s.notify.tags(ctx, userTag(p.name), postsTag(p.name))
 	return oapi.CreatePost201JSONResponse(post), nil
 }
 
@@ -348,7 +348,7 @@ func (s *server) DeletePost(ctx context.Context, req oapi.DeletePostRequestObjec
 	if err := s.store.deletePost(ctx, req.PostId); err != nil {
 		return nil, err
 	}
-	s.notify.tags(userTag(p.name), postsTag(p.name))
+	s.notify.tags(ctx, userTag(p.name), postsTag(p.name))
 	return oapi.DeletePost204Response{}, nil
 }
 
@@ -364,7 +364,7 @@ func (s *server) LikePost(ctx context.Context, req oapi.LikePostRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	s.notify.tags(postsTag(author))
+	s.notify.tags(ctx, postsTag(author))
 	return oapi.LikePost204Response{}, nil
 }
 
@@ -380,7 +380,7 @@ func (s *server) UnlikePost(ctx context.Context, req oapi.UnlikePostRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	s.notify.tags(postsTag(author))
+	s.notify.tags(ctx, postsTag(author))
 	return oapi.UnlikePost204Response{}, nil
 }
 

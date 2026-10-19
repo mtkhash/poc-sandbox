@@ -16,6 +16,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/jackc/pgx/v5/pgxpool"
 	middleware "github.com/oapi-codegen/nethttp-middleware"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 func main() {
@@ -51,7 +52,7 @@ func main() {
 		accessTTL:  durationEnv("ACCESS_TTL", 5*time.Minute),
 		refreshTTL: durationEnv("REFRESH_TTL", 7*24*time.Hour),
 	}
-	notify := &notifier{url: os.Getenv("BFF_REVALIDATE_URL"), secret: os.Getenv("REVALIDATE_SECRET"), client: &http.Client{}}
+	notify := &notifier{url: os.Getenv("BFF_REVALIDATE_URL"), secret: os.Getenv("REVALIDATE_SECRET"), client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
 	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg, notify: notify})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)
