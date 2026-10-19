@@ -18,9 +18,9 @@ day25 の SNS（ブラウザ → Next.js の BFF → Go の API → PostgreSQL�
 
 ## ステップ1: LGTM と Go の計装
 
-Compose に `lgtm`（`grafana/otel-lgtm:0.35.0`。Grafana 3000・OTLP 4318・Tempo の API 3200、どれも `127.0.0.1`）を足し、Go に [api/otel.go](api/otel.go) を足した。作りは day10 と同じ: `otelhttp` をいちばん外側、pgx に `otelpgx.NewTracer()`、送り先は `OTEL_EXPORTER_OTLP_ENDPOINT`（空なら無効）。スパンの名前にルートを付ける `withRoute` は、生成したルーティングの `Middlewares`（mux の内側でルートごとに動く）に渡した。
+Compose に `lgtm`（`grafana/otel-lgtm:0.35.0`。Grafana 3000・OTLP 4318・Tempo の API 3200、どれも `127.0.0.1`）を足し、Go に [api/otel.go](https://github.com/mtkhash/poc-sandbox/blob/day26/day026/api/otel.go) を足した。作りは day10 と同じ: `otelhttp` をいちばん外側、pgx に `otelpgx.NewTracer()`、送り先は `OTEL_EXPORTER_OTLP_ENDPOINT`（空なら無効）。スパンの名前にルートを付ける `withRoute` は、生成したルーティングの `Middlewares`（mux の内側でルートごとに動く）に渡した。
 
-トレースは [e2e/trace.mjs](e2e/trace.mjs) で木の形に出す（`node e2e/trace.mjs '{name="GET /timeline"}'`。列は始まり・長さ ms）。Tempo の検索は `start`・`end` を付けないと空が返り、送ってから検索に出るまで 5〜10 秒かかる。
+トレースは [e2e/trace.mjs](https://github.com/mtkhash/poc-sandbox/blob/day26/day026/e2e/trace.mjs) で木の形に出す（`node e2e/trace.mjs '{name="GET /timeline"}'`。列は始まり・長さ ms）。Tempo の検索は `start`・`end` を付けないと空が返り、送ってから検索に出るまで 5〜10 秒かかる。
 
 ```text
    0.0   2.7  GET /timeline          200
@@ -36,7 +36,7 @@ Compose に `lgtm`（`grafana/otel-lgtm:0.35.0`。Grafana 3000・OTLP 4318・Tem
 
 ## ステップ2: Next.js の計装と traceparent
 
-[web/src/instrumentation.ts](web/src/instrumentation.ts) で `@vercel/otel` の `registerOTel` を呼ぶ（Next.js の手引きのやり方）。送り先は Go と同じ環境変数。Next.js 自身が、リクエスト・描画・`fetch` のスパンを最初から出す。
+[web/src/instrumentation.ts](https://github.com/mtkhash/poc-sandbox/blob/day26/day026/web/src/instrumentation.ts) で `@vercel/otel` の `registerOTel` を呼ぶ（Next.js の手引きのやり方）。送り先は Go と同じ環境変数。Next.js 自身が、リクエスト・描画・`fetch` のスパンを最初から出す。
 
 **`traceparent` は既定では渡らなかった**。`@vercel/otel` は、`fetch` にトレースの文脈を付ける相手を既定で Vercel のデプロイの URL だけにしていて、Next.js の `fetch GET http://api:8080/timeline` と Go の `GET /timeline` が別々のトレースになった。`propagateContextUrls: [GO_API_URL]` を足すとつながった（外のサービスにトレースの ID を渡さないよう、Go だけにする）。BFF のセッションの表を引く所は出ないので、`@opentelemetry/instrumentation-pg` も足した（`NEXT_RUNTIME === "nodejs"` の時だけ読み込む）。
 
@@ -90,7 +90,7 @@ Compose に `lgtm`（`grafana/otel-lgtm:0.35.0`。Grafana 3000・OTLP 4318・Tem
   81.2   2.7  api    GET /timeline          200
 ```
 
-**Go から BFF への知らせ（day25 ステップ5）**: 直す前は、Go の `POST /posts` と BFF の `POST /api/revalidate` が別々のトレースで、Go には送り出しのスパンもなかった。知らせの goroutine が `context.Background()` から始まり、HTTP クライアントも計装していないため。[api/notify.go](api/notify.go) の `tags` に `ctx` を渡して `context.WithoutCancel(ctx)` から始め（応答の後も送り切る）、クライアントを `otelhttp.NewTransport` にした:
+**Go から BFF への知らせ（day25 ステップ5）**: 直す前は、Go の `POST /posts` と BFF の `POST /api/revalidate` が別々のトレースで、Go には送り出しのスパンもなかった。知らせの goroutine が `context.Background()` から始まり、HTTP クライアントも計装していないため。[api/notify.go](https://github.com/mtkhash/poc-sandbox/blob/day26/day026/api/notify.go) の `tags` に `ctx` を渡して `context.WithoutCancel(ctx)` から始め（応答の後も送り切る）、クライアントを `otelhttp.NewTransport` にした:
 
 ```text
    0.0   3.8  api  POST /posts                 201
@@ -104,8 +104,8 @@ Compose に `lgtm`（`grafana/otel-lgtm:0.35.0`。Grafana 3000・OTLP 4318・Tem
 
 ## ステップ4: ログとトレースをつなぐ
 
-- Go: ログを標準出力の JSON（`trace_id`・`span_id` 付き）と Loki（`otelslog`）の両方に出す（day10 と同じ。[api/otel.go](api/otel.go)）。知らせの失敗のログも `ctx` 付きにした
-- Next.js: [instrumentation.ts](web/src/instrumentation.ts) の `onRequestError`（描画・Route Handler・Server Action の失敗で Next.js が呼ぶ）で、`digest`・`trace_id`・ルートを1行の JSON に出し、その時のスパン（`render route (app) /`）に `error.digest` を付ける
+- Go: ログを標準出力の JSON（`trace_id`・`span_id` 付き）と Loki（`otelslog`）の両方に出す（day10 と同じ。[api/otel.go](https://github.com/mtkhash/poc-sandbox/blob/day26/day026/api/otel.go)）。知らせの失敗のログも `ctx` 付きにした
+- Next.js: [instrumentation.ts](https://github.com/mtkhash/poc-sandbox/blob/day26/day026/web/src/instrumentation.ts) の `onRequestError`（描画・Route Handler・Server Action の失敗で Next.js が呼ぶ）で、`digest`・`trace_id`・ルートを1行の JSON に出し、その時のスパン（`render route (app) /`）に `error.digest` を付ける
 
 Go の `posts` の表の名前を一時的に変えてホームを開くと:
 
@@ -120,9 +120,9 @@ day25 で「digest だけを見せ、中身はサーバーのログ」にした�
 
 ## ステップ5: 載せてはいけないもの・サンプリング
 
-**載らないもの**: 画面から登録・投稿・ログアウト・ログインを通し（[e2e/sensitive.mjs](e2e/sensitive.mjs)、Playwright はコンテナで動かす）、その間の全部のトレースの属性（リソース・スパン・イベント、69種類）と Loki のログから、パスワード・2つの `sid`・`Bearer`・JWT（`eyJ`）・`cookie`・`authorization` を探した（[e2e/scan.mjs](e2e/scan.mjs)）。当たったのは SQL の文の列名 `password_hash` だけ。otelhttp・Next.js・`@vercel/otel`・pg の計装は、どれもヘッダーと本文を既定で載せず、SQL は `$1` のまま。URL は載るので、`/parts/users?ids=…` の利用者の id は入る（秘密ではないが、トークンを URL に入れると載る）。
+**載らないもの**: 画面から登録・投稿・ログアウト・ログインを通し（[e2e/sensitive.mjs](https://github.com/mtkhash/poc-sandbox/blob/day26/day026/e2e/sensitive.mjs)、Playwright はコンテナで動かす）、その間の全部のトレースの属性（リソース・スパン・イベント、69種類）と Loki のログから、パスワード・2つの `sid`・`Bearer`・JWT（`eyJ`）・`cookie`・`authorization` を探した（[e2e/scan.mjs](https://github.com/mtkhash/poc-sandbox/blob/day26/day026/e2e/scan.mjs)）。当たったのは SQL の文の列名 `password_hash` だけ。otelhttp・Next.js・`@vercel/otel`・pg の計装は、どれもヘッダーと本文を既定で載せず、SQL は `$1` のまま。URL は載るので、`/parts/users?ids=…` の利用者の id は入る（秘密ではないが、トークンを URL に入れると載る）。
 
-**外から来た `traceparent`**: web に自分で決めた ID を付けて送ると、そのままその ID のトレースになった（別々のリクエストを1本に混ぜられる）。「記録しない」の印（`-00`）は、web（`@vercel/otel` の既定は `always_on`）は無視して記録し、Go（SDK の既定 `parentbased_always_on`）は従って記録しなかった。BFF はブラウザとの境目なので、[instrumentation.ts](web/src/instrumentation.ts) で、受け取った文脈を使わず、送る時だけ付ける propagator（`outboundOnly`）にした。外から送った ID は使われなくなり（Tempo で 404）、Go は web のトレースに入ったまま。代わりに、ステップ3でつないだ Go からの知らせは、BFF の側で新しいトレースになる。
+**外から来た `traceparent`**: web に自分で決めた ID を付けて送ると、そのままその ID のトレースになった（別々のリクエストを1本に混ぜられる）。「記録しない」の印（`-00`）は、web（`@vercel/otel` の既定は `always_on`）は無視して記録し、Go（SDK の既定 `parentbased_always_on`）は従って記録しなかった。BFF はブラウザとの境目なので、[instrumentation.ts](https://github.com/mtkhash/poc-sandbox/blob/day26/day026/web/src/instrumentation.ts) で、受け取った文脈を使わず、送る時だけ付ける propagator（`outboundOnly`）にした。外から送った ID は使われなくなり（Tempo で 404）、Go は web のトレースに入ったまま。代わりに、ステップ3でつないだ Go からの知らせは、BFF の側で新しいトレースになる。
 
 **入口で間引く**: web を `traceidratio` 0.2 にして、ログイン中のホームを50回開いた。
 
@@ -133,7 +133,7 @@ day25 で「digest だけを見せ、中身はサーバーのログ」にした�
 
 `@vercel/otel` の `fetch` の計装は、記録しないと決めたリクエストでは `traceparent` を付けずに送るので、Go は「親がない」とみなし、自分で記録を始めていた。Go を `parentbased_always_off` にして、記録するかどうかは入口の web だけで決める（Go を直接呼ぶ時は記録されなくなる）。1回の表示の3本（proxy.ts を通す `GET`・`middleware GET`・`GET /`）は、それぞれ別に間引かれる。
 
-**間引いたリクエストの失敗**: web を `always_off` にしてステップ4と同じ失敗を起こすと、web のログ（`a7df…`）と Go のログ（`9d47…`）で trace_id が違い、突き合わせられなかった。理由は上と同じで、`traceparent` が付かないため。[web/src/lib/api/client.ts](web/src/lib/api/client.ts) の `goClient` で、記録しない時も自分で `traceparent`（`-00`）を付けると、両方のログが同じ trace_id になった。Tempo には残らない（404）が、Loki では Go のログをその trace_id で引ける。
+**間引いたリクエストの失敗**: web を `always_off` にしてステップ4と同じ失敗を起こすと、web のログ（`a7df…`）と Go のログ（`9d47…`）で trace_id が違い、突き合わせられなかった。理由は上と同じで、`traceparent` が付かないため。[web/src/lib/api/client.ts](https://github.com/mtkhash/poc-sandbox/blob/day26/day026/web/src/lib/api/client.ts) の `goClient` で、記録しない時も自分で `traceparent`（`-00`）を付けると、両方のログが同じ trace_id になった。Tempo には残らない（404）が、Loki では Go のログをその trace_id で引ける。
 
 - digest はエラーの文言から作る値で、同じ失敗は毎回同じ番号（3回とも `1984118745`）。1回の出来事を指す番号ではなく、Tempo を digest で探すと、同じ失敗のトレースが全部出る
 - 失敗したトレースを間引かずに残すには、出そろってから決める tail サンプリング（day10 ステップ7の Collector）が要る。入口の head サンプリングだけでは、失敗も同じ割合で捨てる
@@ -164,8 +164,8 @@ day25 で「digest だけを見せ、中身はサーバーのログ」にした�
 
 | | 増えたもの |
 |---|---|
-| Go | 直接の依存 7 → 16、イメージ 22.8 MB、[api/otel.go](api/otel.go) 105行 |
-| Next.js | `dependencies` に OTel の10個（`node_modules` の数 98 → 120）、[instrumentation.ts](web/src/instrumentation.ts) 55行 |
+| Go | 直接の依存 7 → 16、イメージ 22.8 MB、[api/otel.go](https://github.com/mtkhash/poc-sandbox/blob/day26/day026/api/otel.go) 105行 |
+| Next.js | `dependencies` に OTel の10個（`node_modules` の数 98 → 120）、[instrumentation.ts](https://github.com/mtkhash/poc-sandbox/blob/day26/day026/web/src/instrumentation.ts) 55行 |
 | 動かす時 | `lgtm` 約 714 MiB（web 53 MiB・api 23 MiB・db 41 MiB と比べて桁が違う） |
 | 待ち | Tempo の検索に出るまで 5〜20 秒 |
 
