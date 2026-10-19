@@ -12,7 +12,7 @@ net.createServer((c) => {
 const APP = "http://localhost:8100";
 const GO = "http://host.docker.internal:8101"; // 外の利用者は、BFF を通らずに Go を呼ぶ
 const goMe = async (key) => {
-  const r = await fetch(`${GO}/me`, { headers: { Authorization: `Bearer ${key}` } });
+  const r = await fetch(`${GO}/v1/me`, { headers: { Authorization: `Bearer ${key}` } });
   return `${r.status} ${r.ok ? (await r.json()).name : ""}`;
 };
 
@@ -39,7 +39,7 @@ const key = (await page.locator(".secret").textContent()).trim();
 console.log("発行した:", `${key.slice(0, 12)}…（${key.length}文字）`, "/", await page.locator(".ok").last().textContent());
 console.log("一覧:", await page.locator("li.post").allInnerTexts());
 
-console.log("そのキーで Go の GET /me:", await goMe(key));
+console.log("そのキーで Go の GET /v1/me:", await goMe(key));
 await page.reload();
 const html = await page.content();
 console.log("開き直した画面の HTML にキーがあるか:", html.includes(key), "・先頭はあるか:", html.includes(key.slice(0, 12)));
@@ -48,6 +48,6 @@ console.log("一覧（使った後）:", (await page.locator("li.post .muted").f
 await page.click("li.post button:has-text('取り消す')");
 await page.locator("li.post:has-text('取り消し済み')").waitFor();
 console.log("取り消した後の一覧:", await page.locator("li.post .muted").allTextContents());
-console.log("取り消した後に Go の GET /me:", await goMe(key));
+console.log("取り消した後に Go の GET /v1/me:", await goMe(key));
 await browser.close();
 process.exit(0);

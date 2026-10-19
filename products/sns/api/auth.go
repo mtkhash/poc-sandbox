@@ -51,6 +51,20 @@ const (
 	principalKey ctxKey = iota
 )
 
+// surfaceKey は、どの入口から来たか（"" = 内部、"/v1" = 外向け）。スパンの名前に付ける
+const surfaceKey ctxKey = principalKey + 1
+
+func withSurface(prefix string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), surfaceKey, prefix)))
+	})
+}
+
+func surfaceFrom(ctx context.Context) string {
+	s, _ := ctx.Value(surfaceKey).(string)
+	return s
+}
+
 func principalFrom(ctx context.Context) (principal, bool) {
 	p, ok := ctx.Value(principalKey).(principal)
 	return p, ok
@@ -69,17 +83,32 @@ func viewerID(ctx context.Context) *uuid.UUID {
 // 付いていなければ止めない（止めるのは検証のミドルウェアの authenticate）。付いていて正しくなければ、ここで 401 にする。
 // 仕様の security に {}（なくてもよい）がある操作では、kin-openapi が {} の側で通すので、期限切れのトークンでも
 // 「ログインしていない人」として 200 が返り、BFF は更新すべきだと気づけなかった（ステップ1）
-func identify(cfg authConfig, st *store, next http.Handler) http.Handler {
+// 入口ごとに受ける印を1つにする（day27 ステップ2）。keyEntry が true の入口（/v1）は API キーだけ、false（内部）は JWT だけ。
+// 外の利用者に版の付かない内部の口を使わせず、BFF の JWT を外向けの口（回数の制限などの決まりが違う）に流さない
+func identify(cfg authConfig, st *store, keyEntry bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		if h := r.Header.Get("Authorization"); h != "" {
 			raw, _ := strings.CutPrefix(h, "Bearer ")
 			var p principal
 			var err error
-			if strings.HasPrefix(raw, apiKeyPrefix) {
+			isKey := strings.HasPrefix(raw, apiKeyPrefix)
+			switch {
+			case isKey != keyEntry:
+				err = errWrongEntry
+			case isKey:
 				p, err = st.apiKeyPrincipal(ctx, hashToken(raw))
-			} else {
+			default:
 				p, err = parseAccessToken(cfg, raw)
+			}
+			if errors.Is(err, errWrongEntry) {
+				detail := "API キーは /v1 の API で使ってください"
+				if keyEntry {
+					detail = "/v1 の API は API キーで呼んでください"
+				}
+				w.Header().Set("WWW-Authenticate", `Bearer realm="sns", error="invalid_token"`)
+				writeProblem(w, http.StatusUnauthorized, detail, nil)
+				return
 			}
 			if errors.Is(err, errKeyInvalid) || errors.Is(err, errTokenInvalid) {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="sns", error="invalid_token"`)

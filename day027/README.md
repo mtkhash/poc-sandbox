@@ -59,6 +59,34 @@ SNS の Go の API を、BFF を通らない外の利用者（自分のスクリ
 | 範囲 | 本人のすべて | read・write |
 | 漏れた時 | 5分で使えなくなる | 取り消すまで使える。接頭辞 `sns_` で secret scanning に見つけさせる（day30） |
 
+## ステップ2: 外向けの入口 `/v1`
+
+```
+BFF ──JWT──▶ /     ─ identify（JWT だけ）─ 検証（openapi.yaml）─┐
+                                                                 ├─▶ 同じハンドラー・同じ canSeeSQL
+外  ──キー─▶ /v1/  ─ identify（キーだけ）─ 検証（v1.yaml）──────┘
+```
+
+- **外に出す操作は、仕様に `x-public: true` を付けて選ぶ**（15個）。外向けの仕様 [api/oapi/v1.yaml](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/api/oapi/v1.yaml) は `redocly bundle v1` で openapi.yaml から作る。Redocly の組み込みの `filter-in` は「印の値が違うもの」を消し、印のない操作は残すので、付け忘れが外に出る。印のない操作を消し、`security` を `apiKey` だけにする decorator を書いた（[redocly/public.js](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/redocly/public.js) 40行）。使われなくなった部品（`TokenPair`・`ApiKey`・`Entry` など15個）は `--remove-unused-components` で消える。説明・`servers`（`/v1`）は外向けに差し替える
+- **Go は入口を2つにし、仕様だけを替える**（[api/main.go](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/api/main.go)）。`/v1/` は `StripPrefix` してから v1.yaml で検証するので、v1.yaml にない操作は検証が 404 で断り、ハンドラーに届かない。v1.yaml は `go:embed` で埋め込み、`go generate` で作り直す（`check-generated.sh` で生成し忘れも見る）
+- **入口ごとに受ける印を1つにする**: 内部は JWT だけ、`/v1` はキーだけ（[api/auth.go](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/api/auth.go) の `identify`）。外の利用者に版の付かない内部の口を使わせない（ステップ4で `/v2` を足しても、内部の口は BFF の都合で変えられる）
+- **ハンドラー（`server.go`）と SQL（`store.go`）は、day26 から1行も変えていない**。Go の手書きの変更は、入口・印・スパンの名前で約60行
+
+[step2.sh](step2.sh) の結果:
+
+| 試したこと | 結果 |
+|---|---|
+| 内部 `/timeline`（JWT）と `/v1/timeline`（キー） | 同じ本文。`nextCursor` で次のページも読める |
+| `/v1` で鍵アカウント（承認待ち）の投稿の一覧 | 403（内部と同じ文） |
+| `/v1/posts` に read のキー・read＋write のキー | 403（範囲）・201 |
+| `/v1/parts/timeline`・`POST /v1/tokens`・`POST /v1/users`・`/v1/me/api-keys` | どれも 404「このパスはありません」 |
+| `/v1/me` に JWT | 401「/v1 の API は API キーで呼んでください」 |
+| 内部の `/me` にキー | 401「API キーは /v1 の API で使ってください」 |
+| `/v1/users/{name}` に印なし | 401（内部では印なしで読める操作。`/v1` は全部キーが要る） |
+| 画面からの発行・取り消し（[step1.mjs](step1.mjs) をキーで `/v1/me` に直して） | 200 → 取り消して 401 |
+
+最初は、`/v1` に JWT を付けると 403（検証で「API キーではありません」）、内部の口にキーを付けると 401 で、扱いがずれていた。どちらも「この入口では受けない印」なので、`identify` で 401 にそろえた。
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |

@@ -18,6 +18,7 @@ info:
 security:
   - bearerJWT: []
   - apiKey: [read]
+# 外（/v1）に出す操作には x-public: true を付ける。付けなければ出ない（redocly/public.js で api/oapi/v1.yaml を作る。day27 ステップ2）
 servers:
   - url: http://localhost:8101
     description: 手元（Docker Compose）
@@ -128,6 +129,7 @@ paths:
     get:
       tags: [users]
       operationId: getMe
+      x-public: true
       summary: ログインしている自分
       responses:
         '200':
@@ -141,6 +143,7 @@ paths:
     patch:
       tags: [users]
       operationId: updateMe
+      x-public: true
       security:
         - bearerJWT: []
         - apiKey: [write]
@@ -170,6 +173,7 @@ paths:
     get:
       tags: [users]
       operationId: listFollowRequests
+      x-public: true
       summary: 自分への承認待ちのフォロー
       responses:
         '200':
@@ -189,6 +193,7 @@ paths:
     post:
       tags: [users]
       operationId: approveFollowRequest
+      x-public: true
       security:
         - bearerJWT: []
         - apiKey: [write]
@@ -205,6 +210,7 @@ paths:
     delete:
       tags: [users]
       operationId: rejectFollowRequest
+      x-public: true
       security:
         - bearerJWT: []
         - apiKey: [write]
@@ -292,6 +298,7 @@ paths:
     get:
       tags: [users]
       operationId: getProfile
+      x-public: true
       # ログインしていなくても読める。ログインしていれば、自分との関係（viewer）も返す
       security:
         - {}
@@ -316,6 +323,7 @@ paths:
     get:
       tags: [posts]
       operationId: listUserPosts
+      x-public: true
       security:
         - {}
         - bearerJWT: []
@@ -346,6 +354,7 @@ paths:
     put:
       tags: [users]
       operationId: follow
+      x-public: true
       security:
         - bearerJWT: []
         - apiKey: [write]
@@ -368,6 +377,7 @@ paths:
     delete:
       tags: [users]
       operationId: unfollow
+      x-public: true
       security:
         - bearerJWT: []
         - apiKey: [write]
@@ -386,6 +396,7 @@ paths:
     post:
       tags: [posts]
       operationId: createPost
+      x-public: true
       security:
         - bearerJWT: []
         - apiKey: [write]
@@ -416,6 +427,7 @@ paths:
     get:
       tags: [posts]
       operationId: getPost
+      x-public: true
       security:
         - {}
         - bearerJWT: []
@@ -437,6 +449,7 @@ paths:
     delete:
       tags: [posts]
       operationId: deletePost
+      x-public: true
       security:
         - bearerJWT: []
         - apiKey: [write]
@@ -459,6 +472,7 @@ paths:
     put:
       tags: [posts]
       operationId: likePost
+      x-public: true
       security:
         - bearerJWT: []
         - apiKey: [write]
@@ -477,6 +491,7 @@ paths:
     delete:
       tags: [posts]
       operationId: unlikePost
+      x-public: true
       security:
         - bearerJWT: []
         - apiKey: [write]
@@ -497,6 +512,7 @@ paths:
     get:
       tags: [posts]
       operationId: getTimeline
+      x-public: true
       summary: 自分とフォロー（承認済み）している人の投稿（新しい順）
       parameters:
         - $ref: '#/components/parameters/Limit'

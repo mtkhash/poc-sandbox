@@ -1,0 +1,647 @@
+openapi: 3.1.0
+info:
+  title: SNS API
+  version: 0.1.0
+  description: |
+    SNS の外向けの API（v1）。アカウントを持つ人が、自分のスクリプト・ボット・自分専用のクライアントから、自分として呼ぶためのもの。
+
+    - 印は API キーだけ（`Authorization: Bearer sns_…`）。キーは SNS の設定画面で発行し、範囲（`read`・`write`）を選ぶ。キーで見えるのは、その人に見えるものすべて（フォローを承認された鍵アカウントの投稿も含む）なので、公開のページに載せない
+    - 鍵アカウント（`isPrivate`）の投稿は、本人と、フォローを承認された人にだけ見える
+    - 日時はRFC 3339（UTC）。IDはUUIDv7（時刻順に並ぶ）
+    - 一覧はカーソル方式のページング。`nextCursor` を次の `cursor` に渡す。`null` なら最後のページ
+    - エラーはRFC 9457 Problem Details（`application/problem+json`）。`errors[].code` で、どの決まりに合わなかったかが分かる
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://localhost:8101/v1
+security:
+  - apiKey:
+      - read
+tags:
+  - name: users
+    description: プロフィールとフォロー
+  - name: posts
+    description: 投稿・いいね・タイムライン
+paths:
+  /me:
+    get:
+      tags:
+        - users
+      operationId: getMe
+      summary: ログインしている自分
+      responses:
+        '200':
+          description: 自分
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      security:
+        - apiKey:
+            - read
+    patch:
+      tags:
+        - users
+      operationId: updateMe
+      security:
+        - apiKey:
+            - write
+      summary: 自分のプロフィールを直す
+      description: '`isPrivate` を false にすると、承認待ちのフォローは全部承認される'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeUpdate'
+      responses:
+        '200':
+          description: 直した
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /me/follow-requests:
+    get:
+      tags:
+        - users
+      operationId: listFollowRequests
+      summary: 自分への承認待ちのフォロー
+      responses:
+        '200':
+          description: 承認待ちの人（古い順）
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      security:
+        - apiKey:
+            - read
+  /me/follow-requests/{name}:
+    parameters:
+      - $ref: '#/components/parameters/UserNameParam'
+    post:
+      tags:
+        - users
+      operationId: approveFollowRequest
+      security:
+        - apiKey:
+            - write
+      summary: フォローを承認する
+      responses:
+        '204':
+          description: 承認した
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+        - users
+      operationId: rejectFollowRequest
+      security:
+        - apiKey:
+            - write
+      summary: フォローを断る
+      responses:
+        '204':
+          description: 断った
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /users/{name}:
+    parameters:
+      - $ref: '#/components/parameters/UserNameParam'
+    get:
+      tags:
+        - users
+      operationId: getProfile
+      security:
+        - apiKey:
+            - read
+      summary: プロフィール（鍵アカウントでも、プロフィールと数は誰でも見える）
+      responses:
+        '200':
+          description: プロフィール
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /users/{name}/posts:
+    parameters:
+      - $ref: '#/components/parameters/UserNameParam'
+    get:
+      tags:
+        - posts
+      operationId: listUserPosts
+      security:
+        - apiKey:
+            - read
+      summary: その人の投稿（新しい順）
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 投稿の一覧
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /users/{name}/follow:
+    parameters:
+      - $ref: '#/components/parameters/UserNameParam'
+    put:
+      tags:
+        - users
+      operationId: follow
+      security:
+        - apiKey:
+            - write
+      summary: フォローする（鍵アカウントなら承認待ちになる。もうしていれば今の状態を返す）
+      responses:
+        '200':
+          description: フォローの状態
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowState'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+        - users
+      operationId: unfollow
+      security:
+        - apiKey:
+            - write
+      summary: フォローをやめる（承認待ちの取り下げも）
+      responses:
+        '204':
+          description: やめた（していなくても 204）
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /posts:
+    post:
+      tags:
+        - posts
+      operationId: createPost
+      security:
+        - apiKey:
+            - write
+      summary: 投稿する
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostCreate'
+      responses:
+        '201':
+          description: 投稿した
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /posts/{postId}:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+    get:
+      tags:
+        - posts
+      operationId: getPost
+      security:
+        - apiKey:
+            - read
+      summary: 投稿を1つ（見えない投稿は 404。あることも教えない）
+      responses:
+        '200':
+          description: 投稿
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+        - posts
+      operationId: deletePost
+      security:
+        - apiKey:
+            - write
+      summary: 自分の投稿を消す
+      responses:
+        '204':
+          description: 消した
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /posts/{postId}/like:
+    parameters:
+      - $ref: '#/components/parameters/PostId'
+    put:
+      tags:
+        - posts
+      operationId: likePost
+      security:
+        - apiKey:
+            - write
+      summary: いいねする（何回呼んでも1つ）
+      responses:
+        '204':
+          description: いいねした
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+        - posts
+      operationId: unlikePost
+      security:
+        - apiKey:
+            - write
+      summary: いいねを取り消す
+      responses:
+        '204':
+          description: 取り消した
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /timeline:
+    get:
+      tags:
+        - posts
+      operationId: getTimeline
+      summary: 自分とフォロー（承認済み）している人の投稿（新しい順）
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 投稿の一覧
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      security:
+        - apiKey:
+            - read
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      bearerFormat: sns_
+      description: |
+        `POST /me/api-keys` で発行した API キー（`sns_` で始まる）。本人の代わりに呼べる。範囲（scope）は次のとおり。
+        - `read`: 読む操作
+        - `write`: 書き込む操作（`read` は含まない。両方要るなら両方を付けて発行する）
+  parameters:
+    UserNameParam:
+      name: name
+      in: path
+      required: true
+      description: 利用者の名前
+      schema:
+        $ref: '#/components/schemas/UserName'
+    PostId:
+      name: postId
+      in: path
+      required: true
+      description: 投稿のID
+      schema:
+        $ref: '#/components/schemas/Id'
+    Limit:
+      name: limit
+      in: query
+      description: 1ページの件数
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      description: 前のページの `nextCursor`。最初のページでは付けない
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: リクエストが仕様に合わない
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: ログインしていない・トークンが正しくない・名前かパスワードが違う
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: ログインしているが、その操作をしてよい人ではない（鍵アカウントの投稿・他人の投稿の削除・API キーの範囲が足りない）
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: 利用者・投稿が見つからない（見えない投稿も）
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Id:
+      type: string
+      format: uuid
+      description: UUIDv7（時刻順に並ぶ）
+      examples:
+        - 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
+    UserName:
+      type: string
+      minLength: 1
+      maxLength: 30
+      pattern: ^[A-Za-z0-9_-]+$
+      description: ログインに使う名前（@の後ろ）。英数字と _ - だけ
+    DisplayName:
+      type: string
+      minLength: 1
+      maxLength: 50
+      pattern: \S
+    Bio:
+      type: string
+      maxLength: 160
+    PostBody:
+      type: string
+      minLength: 1
+      maxLength: 280
+      pattern: \S
+    UserSummary:
+      type: object
+      required:
+        - name
+        - displayName
+      properties:
+        name:
+          $ref: '#/components/schemas/UserName'
+        displayName:
+          $ref: '#/components/schemas/DisplayName'
+    Me:
+      type: object
+      required:
+        - id
+        - name
+        - displayName
+        - bio
+        - isPrivate
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          $ref: '#/components/schemas/UserName'
+        displayName:
+          $ref: '#/components/schemas/DisplayName'
+        bio:
+          $ref: '#/components/schemas/Bio'
+        isPrivate:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    MeUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        displayName:
+          $ref: '#/components/schemas/DisplayName'
+        bio:
+          $ref: '#/components/schemas/Bio'
+        isPrivate:
+          type: boolean
+    FollowStatus:
+      type: string
+      enum:
+        - none
+        - pending
+        - accepted
+      description: none = していない、pending = 承認待ち、accepted = フォローしている
+    FollowState:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: '#/components/schemas/FollowStatus'
+    Profile:
+      type: object
+      required:
+        - name
+        - displayName
+        - bio
+        - isPrivate
+        - followerCount
+        - followingCount
+        - postCount
+        - canSeePosts
+      properties:
+        name:
+          $ref: '#/components/schemas/UserName'
+        displayName:
+          $ref: '#/components/schemas/DisplayName'
+        bio:
+          $ref: '#/components/schemas/Bio'
+        isPrivate:
+          type: boolean
+        followerCount:
+          type: integer
+          minimum: 0
+        followingCount:
+          type: integer
+          minimum: 0
+        postCount:
+          type: integer
+          minimum: 0
+        canSeePosts:
+          type: boolean
+          description: 見ている人が、この人の投稿を読めるか（鍵アカウントで、承認されていなければ false）
+        viewer:
+          $ref: '#/components/schemas/ViewerRelation'
+    ViewerRelation:
+      type: object
+      required:
+        - following
+        - followedBy
+      properties:
+        following:
+          $ref: '#/components/schemas/FollowStatus'
+        followedBy:
+          $ref: '#/components/schemas/FollowStatus'
+    Post:
+      type: object
+      required:
+        - id
+        - author
+        - body
+        - likeCount
+        - likedByMe
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        author:
+          $ref: '#/components/schemas/UserSummary'
+        body:
+          $ref: '#/components/schemas/PostBody'
+        likeCount:
+          type: integer
+          minimum: 0
+        likedByMe:
+          type: boolean
+          description: 見ている人がいいねしているか（ログインしていなければ false）
+        createdAt:
+          type: string
+          format: date-time
+    PostCreate:
+      type: object
+      additionalProperties: false
+      required:
+        - body
+      properties:
+        body:
+          $ref: '#/components/schemas/PostBody'
+    PostPage:
+      type: object
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Post'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: 次のページの `cursor`。最後のページなら null
+    FieldError:
+      type: object
+      required:
+        - field
+        - code
+        - message
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+          enum:
+            - required
+            - minLength
+            - maxLength
+            - pattern
+            - format
+            - type
+            - unknownField
+            - invalid
+          description: |
+            required = ない、minLength・maxLength = 文字数（limit に上限・下限）、pattern = 形（空白だけ・使えない文字）、
+            format = 形式（UUID など）、type = 型、unknownField = 知らないフィールド、invalid = そのほか（message を見る）
+        limit:
+          type: integer
+          description: minLength・maxLength の時の、文字数の下限・上限
+        message:
+          type: string
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details
+      required:
+        - type
+        - title
+        - status
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'

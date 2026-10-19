@@ -19,6 +19,9 @@ const apiKeyPrefix = "sns_"
 
 var errKeyInvalid = errors.New("API キーが正しくありません（取り消された・知らないキー）")
 
+// errWrongEntry は、入口に合わない印（内部の口に API キー・/v1 に JWT）
+var errWrongEntry = errors.New("この入口では使えない印です")
+
 // newAPIKey は、印＋32バイトのランダムな値。DB には SHA-256 と、一覧で見分けるための先頭だけを置く
 func newAPIKey() (key, prefix string, hash []byte) {
 	raw, _ := newToken()

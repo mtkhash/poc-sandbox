@@ -82,22 +82,21 @@ func durationEnv(key string, def time.Duration) time.Duration {
 	return def
 }
 
-// newHandler は、外側から順に OTel のスパン（ステップ1）→ identify（誰かを調べる）→ 検証（仕様の security で止める）→ 生成したルーティング、と重ねる（day23 と同じ）
+// newHandler は、外側から順に OTel のスパン（ステップ1）→ identify（誰かを調べる）→ 検証（仕様の security で止める）→ 生成したルーティング、と重ねる（day23 と同じ）。
+// 入口は2つ（day27 ステップ2）。どちらも同じハンドラー（mux）に届き、違うのは「どの仕様で検証するか」と「どの印を受けるか」だけ
+//
+//	/     … 内部（BFF が JWT で呼ぶ）。仕様は openapi.yaml。API キーは断る
+//	/v1/  … 外向け（アカウントを持つ人が API キーで呼ぶ）。仕様は x-public の操作だけの v1.yaml。それ以外のパスは 404
 func newHandler(s *server) (http.Handler, error) {
+	openapi3.DefineStringFormatValidator("uuid", openapi3.NewRegexpFormatValidator(uuidPattern))
 	spec, err := oapi.GetSwagger()
 	if err != nil {
 		return nil, err
 	}
-	spec.Servers = nil
-	openapi3.DefineStringFormatValidator("uuid", openapi3.NewRegexpFormatValidator(uuidPattern))
-
-	validator := middleware.OapiRequestValidatorWithOptions(spec, &middleware.Options{
-		Options: openapi3filter.Options{
-			MultiError:         true,
-			AuthenticationFunc: authenticate,
-		},
-		ErrorHandlerWithOpts: validationErrorHandler,
-	})
+	v1, err := openapi3.NewLoader().LoadFromData(oapi.V1Spec)
+	if err != nil {
+		return nil, err
+	}
 
 	strict := oapi.NewStrictHandlerWithOptions(s, nil, oapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -118,5 +117,21 @@ func newHandler(s *server) (http.Handler, error) {
 			writeProblem(w, http.StatusBadRequest, err.Error(), nil)
 		},
 	})
-	return withOTel(labFaults(identify(s.cfg, s.store, validator(mux)))), nil
+
+	root := http.NewServeMux()
+	root.Handle("/", labFaults(identify(s.cfg, s.store, false, validator(spec, mux))))
+	root.Handle("/v1/", http.StripPrefix("/v1", withSurface("/v1", identify(s.cfg, s.store, true, validator(v1, mux)))))
+	return withOTel(root), nil
+}
+
+// validator は、仕様に合わないリクエストを止める。仕様にない操作は 404 なので、v1.yaml で検証すると、内部の操作には届かない
+func validator(spec *openapi3.T, next http.Handler) http.Handler {
+	spec.Servers = nil // servers の /v1 などのパスを、検証のルーティングに含めない（StripPrefix で外してから来る）
+	return middleware.OapiRequestValidatorWithOptions(spec, &middleware.Options{
+		Options: openapi3filter.Options{
+			MultiError:         true,
+			AuthenticationFunc: authenticate,
+		},
+		ErrorHandlerWithOpts: validationErrorHandler,
+	})(next)
 }
