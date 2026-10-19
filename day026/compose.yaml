@@ -67,6 +67,8 @@ services:
       LAB: ${LAB:-}
       # cookie の時の暗号化の鍵。手元だけの固定値
       SESSION_SECRET: local-only-session-secret-day25-0123456789
+      # トレースの送り先（ステップ2）
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://lgtm:4318}
     ports:
       # 開発中は、ホストで npm run dev（同じ 8100）を使う。こちらは本番のビルドで確かめる時
       - "127.0.0.1:8100:3000"

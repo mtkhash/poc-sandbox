@@ -34,6 +34,28 @@ Compose に `lgtm`（`grafana/otel-lgtm:0.35.0`。Grafana 3000・OTLP 4318・Tem
 - `POST /tokens`（108 ms）は、SELECT の後 75 ms ほど子のスパンがない。bcrypt の時間で、計装していない区間は空白になる
 - 直接の依存 7 → 13、イメージ 22.4 MB。day10 と同じく使わない gRPC のライブラリまで入る
 
+## ステップ2: Next.js の計装と traceparent
+
+[web/src/instrumentation.ts](web/src/instrumentation.ts) で `@vercel/otel` の `registerOTel` を呼ぶ（Next.js の手引きのやり方）。送り先は Go と同じ環境変数。Next.js 自身が、リクエスト・描画・`fetch` のスパンを最初から出す。
+
+**`traceparent` は既定では渡らなかった**。`@vercel/otel` は、`fetch` にトレースの文脈を付ける相手を既定で Vercel のデプロイの URL だけにしていて、Next.js の `fetch GET http://api:8080/timeline` と Go の `GET /timeline` が別々のトレースになった。`propagateContextUrls: [GO_API_URL]` を足すとつながった（外のサービスにトレースの ID を渡さないよう、Go だけにする）。BFF のセッションの表を引く所は出ないので、`@opentelemetry/instrumentation-pg` も足した（`NEXT_RUNTIME === "nodejs"` の時だけ読み込む）。
+
+ログイン中のホーム（`GET /`）:
+
+```text
+   0.0  29.9  web  GET /
+   2.0  25.9  web    render route (app) /
+   7.0   2.9  web      pg.query:SELECT bff        ← セッション（1回目）
+  11.0   5.6  web      fetch GET http://api:8080/timeline?limit=20
+  12.3   1.8  api        GET /timeline
+  12.6   1.3  api          SELECT
+  14.0   1.1  web      pg.query:SELECT bff        ← セッション（2回目）
+```
+
+- Next.js の `fetch` 5.6 ms のうち、Go の中は 1.8 ms。残りはコンテナの間の往復と Node.js の側
+- **セッションの SELECT が1回の表示で2回**。一時的にスタックを出すと、2回ともレイアウトの Nav からだった（ページの `requireLogin` は `cache` で1回目とまとまる）。day25 で「React の `cache` で1リクエストに1回」と書いたが、`cache` が効くのは描画1回の中だけで、Nav は1回の表示で2回描かれていた。数字だけでは気づけなかった
+- 1回の表示で、`GET /` のほかに、名前が `GET` だけの1スパンのトレース（`next.bubble=true`）と `middleware GET` のトレースが別にできる。proxy.ts を通す呼び出しで、`x-middleware-next` で抜けた後、描画は新しいトレースとして始まる（受け取った `traceparent` がないため）。proxy.ts の中の処理は、描画とは別のトレースになる
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
