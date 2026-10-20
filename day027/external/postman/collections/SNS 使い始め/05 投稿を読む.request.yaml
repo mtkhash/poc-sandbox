@@ -1,0 +1,17 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/posts/:postId'
+order: 5000
+pathVariables:
+  - key: postId
+    value: '{{postId}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("いいねが likes に入っている（v2 の形）", () => {
+        pm.response.to.have.status(200);
+        const p = pm.response.json();
+        pm.expect(p.likes).to.eql({ count: 1, byMe: true });
+        pm.expect(p).to.not.have.property("likeCount");
+      });

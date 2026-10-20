@@ -155,6 +155,25 @@ v1 の変換は応答を一度 JSON から読み直して書き直すので1割�
 
 **門**: [check-compat.sh](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/check-compat.sh) で、main にある v1.yaml・v2.yaml と今のものを oasdiff で比べ、互換を壊していれば止める（出した版は互換を壊さず、壊す変更は次の版として足す）。[check-generated.sh](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/check-generated.sh) は v2.yaml を生成し直して差を見る。
 
+## ステップ5: 外向けのドキュメントと Postman
+
+**ドキュメントは Go が出す**（[api/docs.go](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/api/docs.go)。印なし）: `/v1/openapi.yaml`・`/v2/openapi.yaml`（動いている版と同じ、埋め込んだ仕様）、`/docs/v1`・`/docs/v2`（それを Redoc 2.5.4 で表示。3.0 は公開から7日たっていない）、`/docs/v1-to-v2`（手で書いた移行の案内。v1 の `Link: rel="deprecation"` の先）。別の所に置くと、仕様を直してデプロイした時にずれる。[step5-docs.mjs](step5-docs.mjs) で開くと、v1・v2 とも15の操作、v1 は15個に Deprecated、`/parts`・`/tokens`・`api-keys`・`bearerJWT`・`password` は載っていない。
+
+書いていて2つ直した: 案内に「止めた後は v1 がエラーになる」と書いたのに Go がしていなかったので、`Sunset` を過ぎたら 410 Gone と移る先を返す（`V1_SUNSET_AT=2026-10-19` で 410、v2 は 200）。v2 の説明が v1 を写したまま「`limit` は100まで」だった。
+
+**Postman で外の利用者として**（Postman CLI 1.73.0。ログインせずにローカルだけで）:
+
+| 試したこと | 結果 |
+|---|---|
+| `/v2/openapi.yaml` を取り、`postman spec generate collection` | 15の操作・タグごとのフォルダー・`baseUrl`（`servers` から）・Bearer の `{{bearerToken}}`。エラーの応答は例になる。ファイル名は `summary` を約23文字で切ったもの（「投稿を1つ（見えない投稿は 404。あることも教」） |
+| そのままキーだけ渡して流す | 15本で `failed 0`。ただし 201 は投稿の1本だけで、ほかは 404（`{name}` に `pattern` から作ったでたらめな名前、`postId` に仕様の例の UUID）と 400（`cursor=string`）。`pm.test` がないので何も落ちない |
+| 流れを手で書いたコレクション（[external/postman/collections/SNS 使い始め](external/postman/collections/)）| 11本・13の確かめが全部通った: 自分 → 2回投稿 → いいね → `likes` の形 → カーソルで2ページ → `limit=51` は 400 の Problem Details → 消す → 404 → v1 は `Deprecation`・`Sunset`・`Link` |
+| 同じものを3回続けて（`-n 3`、33本を 0.54秒） | **11本が 429** で11の確かめが落ち、終了コード 1 |
+| 1本ごとに 250 ms 空けて（`--delay-request 250`） | 33本・39の確かめが全部通る（9.4秒。1秒に4本は補充の5枚より少ない） |
+| `postman spec ai-readiness` で v2.yaml | 50/100（Good）。キーの手に入れ方・カーソルの意味など、説明に書いたことも「書け」と出る。足りないのは、エラーごとに「やり直せるか・入力を直すか・印を付け直すか」と、応答の例 |
+
+仕様から作ったコレクションは「呼び方の見本」で、使えることの確かめにはならない（day14 と同じ）。API キーはファイルに置かず `--env-var "apiKey=…"` で渡す（環境のファイル [external/postman/environments/local.yaml](external/postman/environments/local.yaml) は空の `secret`）。仕様から作ったコレクションとダウンロードした仕様は、作り直せるのでコミットしない。
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |

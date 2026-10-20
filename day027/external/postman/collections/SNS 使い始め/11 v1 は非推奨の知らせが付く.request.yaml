@@ -1,0 +1,14 @@
+$kind: http-request
+method: GET
+url: '{{origin}}/v1/me'
+order: 11000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("v1 も同じキーで呼べ、終わりの日と移る先が分かる", () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.headers.get("Deprecation")).to.match(/^@\d+$/);
+        pm.expect(new Date(pm.response.headers.get("Sunset")).toISOString()).to.eql("2027-04-20T00:00:00.000Z");
+        pm.expect(pm.response.headers.all().filter((h) => h.key.toLowerCase() === "link").map((h) => h.value).join(",")).to.include('rel="successor-version"');
+      });

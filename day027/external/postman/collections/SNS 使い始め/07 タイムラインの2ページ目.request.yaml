@@ -1,0 +1,17 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/timeline?limit=1&cursor={{cursor}}'
+order: 7000
+queryParams:
+  - key: limit
+    value: '1'
+  - key: cursor
+    value: '{{cursor}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("1ページ目の次（1つ目の投稿）が来る", () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().items[0].id).to.eql(pm.collectionVariables.get("firstId"));
+      });

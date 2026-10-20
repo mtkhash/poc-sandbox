@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v1 から v2 へ</title>
+<style>
+  :root { --bg: #fff; --text: #1d1d1f; --muted: #6e6e73; --line: #e3e3e6; --code: #f4f4f6; --accent: #0a66c2; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111; --text: #f2f2f7; --muted: #9a9aa0; --line: #2c2c2e; --code: #1c1c1e; --accent: #4ea1ff; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; line-height: 1.7; }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.15rem; margin-top: 2em; }
+  table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  code, pre { background: var(--code); border-radius: 4px; } code { padding: 1px 4px; } pre { padding: 10px; overflow-x: auto; }
+  a { color: var(--accent); } .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<h1>SNS API: v1 から v2 へ</h1>
+<p><strong>v1 は 2026-10-20 から非推奨で、2027-04-20 に止めます。</strong>それまでに、呼び先を <code>/v1</code> から <code>/v2</code> に替え、下の2点を直してください。API キーはそのまま使えます（回数の上限も v1 と v2 で共通です）。</p>
+<p>仕様: <a href="/docs/v1">v1</a>・<a href="/docs/v2">v2</a>（<a href="/v1/openapi.yaml">v1.yaml</a>・<a href="/v2/openapi.yaml">v2.yaml</a>）</p>
+
+<h2>変わったこと</h2>
+<table>
+  <tr><th>どこ</th><th>v1</th><th>v2</th></tr>
+  <tr><td>投稿（<code>Post</code>）のいいね</td><td><code>likeCount</code>・<code>likedByMe</code></td><td><code>likes.count</code>・<code>likes.byMe</code></td></tr>
+  <tr><td>一覧の <code>limit</code> の上限</td><td>100</td><td>50（超えると 400）</td></tr>
+</table>
+<p>投稿は、<code>GET /posts/{postId}</code>・<code>POST /posts</code> の応答と、<code>GET /timeline</code>・<code>GET /users/{name}/posts</code> の <code>items</code> に入っています。</p>
+<pre>// v1
+{ "id": "…", "body": "こんにちは", "likeCount": 3, "likedByMe": true, … }
+// v2
+{ "id": "…", "body": "こんにちは", "likes": { "count": 3, "byMe": true }, … }</pre>
+
+<h2>v1 を使っているか確かめる</h2>
+<p>v1 の応答には、全部に次のヘッダーが付いています。ログに出しておくと、移し忘れに気づけます。</p>
+<pre>Deprecation: @1792454400
+Sunset: Tue, 20 Apr 2027 00:00:00 GMT
+Link: &lt;/v2&gt;; rel="successor-version"</pre>
+<p class="muted">2027-04-20 より後に v1 を呼ぶと、エラーになります。</p>
+</main>
+</body>
+</html>

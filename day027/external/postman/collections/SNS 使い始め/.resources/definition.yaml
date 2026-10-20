@@ -1,0 +1,13 @@
+$kind: collection
+name: SNS 使い始め
+description: |-
+  外の利用者が、ドキュメント（/docs/v2）と API キーだけで、SNS の v2 を使い始められるかを確かめる流れ（day27 ステップ5）。
+  API キーはファイルに置かず、実行時に渡す: postman collection run "postman/collections/SNS 使い始め" -e postman/environments/local.yaml --env-var "apiKey=sns_…"
+variables:
+  - key: baseUrl
+    value: '{{origin}}/v2'
+auth:
+  type: bearer
+  credentials:
+    - key: token
+      value: '{{apiKey}}'

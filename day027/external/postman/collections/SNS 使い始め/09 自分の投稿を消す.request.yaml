@@ -1,0 +1,12 @@
+$kind: http-request
+method: DELETE
+url: '{{baseUrl}}/posts/:postId'
+order: 9000
+pathVariables:
+  - key: postId
+    value: '{{postId}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("204", () => pm.response.to.have.status(204));

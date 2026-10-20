@@ -88,6 +88,11 @@ func version(spec *openapi3.T, changes []change, end *sunset, checkResponses boo
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if end != nil {
 			end.set(w.Header())
+			// 止めた後は 410 Gone（「もうない」。404 だとパスの書き間違いと区別できない）
+			if !time.Now().Before(end.sunset) {
+				writeProblem(w, http.StatusGone, "この版は "+end.sunset.Format(time.DateOnly)+" に止めました。"+end.successor+" に移ってください（"+end.docs+"）", nil)
+				return
+			}
 		}
 		if len(changes) == 0 && !checkResponses {
 			next.ServeHTTP(w, r)

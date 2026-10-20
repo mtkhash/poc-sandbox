@@ -3,7 +3,8 @@
 ルートの README の「主軸の構成」で組むアプリ。フォロー・鍵アカウント・いいね・タイムラインのある SNS。day25 で作り、以後の day はこのコードを直接育てる（day ごとに複製しない）。
 
 ```
-ブラウザ ──Cookie（sid）──▶ Next.js の BFF（web）──Bearer JWT──▶ Go の API（api）──▶ PostgreSQL（db）
+ブラウザ ──Cookie（sid）──▶ Next.js の BFF（web）──Bearer JWT──▶ Go の API（api）/     ──▶ PostgreSQL（db）
+外のスクリプト ─────────────── Bearer sns_…（API キー）──────▶ Go の API（api）/v2・/v1
 ```
 
 ## 動かす
@@ -12,12 +13,15 @@
 docker compose --profile web up -d --build   # db・api・web
 # トレースも見る時（lgtm 約 714 MiB）
 OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 docker compose --profile web --profile trace up -d --build
-products/sns/check-generated.sh              # 仕様から Go と TS を生成し直し、差がないか
+products/sns/check-generated.sh              # 仕様から Go・TS・v2.yaml を生成し直し、差がないか
+products/sns/check-compat.sh                 # 外向けの v1・v2 が、main から互換を壊していないか（oasdiff）
 ```
 
 - ポート（どれも `127.0.0.1`）: Next.js 8100・Go 8101・PostgreSQL 5436・Grafana 3000・OTLP 4318・Tempo 3200
 - Next.js を開発サーバーで動かす時は `cd web && npm run dev`（同じ 8100）
 - 実験用の口（`LAB_*`・`/lab/timeline`）は環境変数を付けた時だけ開く。値は [compose.yaml](compose.yaml) のコメント
+- 外向けのドキュメント: http://localhost:8101/docs/v2（v1・移行の案内 `/docs/v1-to-v2`、仕様は `/v2/openapi.yaml`）。API キーは画面の設定で発行する
+- 外向けの回数の制限・応答の確かめ・v1 の終わりの日は、Compose の `V1_*`・`CHECK_RESPONSES`
 - [tools/trace.mjs](tools/trace.mjs): Tempo のトレースを木の形で出す（`node tools/trace.mjs '{name="GET /timeline"}'`）
 
 ## 中身
@@ -25,7 +29,8 @@ products/sns/check-generated.sh              # 仕様から Go と TS を生成�
 | 場所 | 中身 |
 |---|---|
 | [openapi.yaml](openapi.yaml) | 約束。Go（[api/oapi/](api/oapi/)）と TS（[web/src/lib/api/schema.d.ts](web/src/lib/api/schema.d.ts)）をここから生成する |
-| [api/](api/) | Go の API。見える範囲の決まり（`canSeeSQL`）・認証・Problem Details・計装 |
+| [api/](api/) | Go の API。見える範囲の決まり（`canSeeSQL`）・認証（JWT・API キー）・Problem Details・計装・外向けの入口と版（`versions.go`）・上限（`limits.go`） |
+| [api/oapi/v1.yaml](api/oapi/v1.yaml)・[v2.yaml](api/oapi/v2.yaml) | 外向けの仕様。v1 は凍結（手でも形を変えない）、v2 は openapi.yaml の `x-public` の操作から [redocly/public.js](redocly/public.js) で作る |
 | [web/](web/) | Next.js の BFF。画面・ログインの状態（BFF の表）・作り置き・エラーの言葉 |
 | [db/migrations/](db/migrations/) | 表。初回の起動で番号順に流れる（作り直す時は `down -v`） |
 
@@ -37,5 +42,6 @@ products/sns/check-generated.sh              # 仕様から Go と TS を生成�
 |---|---|---|
 | [day25](../../day025/README.md) | 仕様と Go の API、Next.js の BFF、2段の認証、集約、作り置き、エラーの伝え方 | `day25` |
 | [day26](../../day026/README.md) | OpenTelemetry（Go・Next.js・pg）、ログとトレースをつなぐ、サンプリング | `day26` |
+| [day27](../../day027/README.md) | API キー、外向けの入口（`/v1`・`/v2`）、回数と本文の上限、版の管理（v1 の凍結・変換・終わりの知らせ）、外向けのドキュメント | `day27` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。

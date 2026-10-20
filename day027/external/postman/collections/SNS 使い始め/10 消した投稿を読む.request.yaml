@@ -1,0 +1,12 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/posts/:postId'
+order: 10000
+pathVariables:
+  - key: postId
+    value: '{{postId}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("404", () => pm.response.to.have.status(404));

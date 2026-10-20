@@ -164,6 +164,7 @@ func newHandler(s *server) (http.Handler, error) {
 	root.Handle("/", labFaults(identify(s.cfg, s.store, false, validator(spec, mux))))
 	root.Handle("/v1/", external("/v1", v1, v1h))
 	root.Handle("/v2/", external("/v2", v2, v2h))
+	docsHandler(root) // 外向けのドキュメントと仕様（印なし。ステップ5）
 	return withOTel(limitBody(root)), nil
 }
 

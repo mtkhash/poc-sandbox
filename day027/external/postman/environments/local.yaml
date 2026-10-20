@@ -1,0 +1,10 @@
+name: SNS（手元）
+values:
+  - key: origin
+    value: http://localhost:8101
+    enabled: true
+    type: default
+  - key: apiKey
+    value: ''
+    enabled: true
+    type: secret

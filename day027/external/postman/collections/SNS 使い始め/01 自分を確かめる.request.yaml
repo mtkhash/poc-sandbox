@@ -1,0 +1,19 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/me'
+order: 1000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("200 で自分が返る", () => {
+        pm.response.to.have.status(200);
+        pm.collectionVariables.set("myName", pm.response.json().name);
+      });
+      pm.test("回数の残りがヘッダーに出る", () => {
+        pm.expect(pm.response.headers.get("RateLimit")).to.match(/r=\d+/);
+        pm.expect(pm.response.headers.get("RateLimit-Policy")).to.include("q=20");
+      });
+      pm.test("v2 には非推奨の知らせがない", () => {
+        pm.expect(pm.response.headers.has("Deprecation")).to.be.false;
+      });
