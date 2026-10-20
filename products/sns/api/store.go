@@ -185,7 +185,7 @@ const postSelect = `
 
 func scanPost(row pgx.Row) (oapi.Post, error) {
 	var p oapi.Post
-	err := row.Scan(&p.Id, &p.Body, &p.CreatedAt, &p.Author.Name, &p.Author.DisplayName, &p.LikeCount, &p.LikedByMe)
+	err := row.Scan(&p.Id, &p.Body, &p.CreatedAt, &p.Author.Name, &p.Author.DisplayName, &p.Likes.Count, &p.Likes.ByMe)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return oapi.Post{}, errNotFound
 	}

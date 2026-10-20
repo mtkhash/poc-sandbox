@@ -116,6 +116,45 @@ BFF ──JWT──▶ /     ─ identify（JWT だけ）─ 検証（openapi.ya
 - **内部の口は数えない**: BFF は1つの場所から全員の分を呼ぶので、IP やキーでは数えられない。数えるなら利用者ごと（JWT の `sub`）に、画面の操作に合う大きな値で
 - **複数台**: 台数ぶん上限が増える。共有の置き場所（Redis などで数える）か、全部の台の前の1か所（API ゲートウェイ）で数える必要がある。day25・26 の「Next.js を複数台にする」の作り置きと同じ形の問題
 
+## ステップ4: 版の管理（`/v2`・oasdiff・古い版を残す）
+
+```
+openapi.yaml（最新）─ redocly bundle v2 ─▶ v2.yaml ──▶ /v2/ ─ 検証（v2.yaml）─────────────────┐
+                                                                                          ├─▶ 同じハンドラー（最新の形を返す）
+            凍結した v1.yaml（手でも形を変えない）──▶ /v1/ ─ 検証（v1.yaml）─ 古い形に戻す ─┘
+内部の口（BFF）は openapi.yaml のまま、最新に追従する
+```
+
+- **v1 を凍結**: ステップ2で生成した v1.yaml を、もう生成し直さない（[api/oapi/v1.yaml](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/api/oapi/v1.yaml)）。足したのは15の操作の `deprecated: true` と説明の1文だけで、oasdiff は info が15件・互換を壊す変更は0件。生成するのは v2.yaml（[redocly.yaml](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/redocly.yaml)）
+- **互換を壊す変更を2つ**: 投稿の `likeCount`・`likedByMe` を `likes: {count, byMe}` にまとめる、`limit` の上限を 100 → 50 にする。`oasdiff breaking v1.yaml v2.yaml`（v1.33.0）は**エラー10件**（応答から必須の項目が消えた8件・`limit` の上限を下げた2件）。`--fail-on ERR` で終了コード 1
+- **ハンドラーは最新の形だけを返し、v1 の入口で古い形に戻す**（[api/versions.go](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/api/versions.go)。Stripe の版の変換と同じ考え方）。版の変更ごとに「新しい形 → 前の版の形」の関数を持ち、v1 では全部を新しい順に当てる。`limit` は応答ではなくリクエストの決まりなので、v1 は凍結した v1.yaml で検証すれば 100 まで通る。古い版を残すと、絞りたかった決まり（50件まで）も古い版のために残る
+- **内部の口は追従させる**: BFF は同じリポジトリで直せるので、変換を挟まない。BFF を直す前は `tsc` が5か所で止めた（`Property 'likedByMe' does not exist`）
+- **終わりの知らせ**: v1 の全部の応答に `Deprecation: @1792454400`（RFC 9745。2026-10-20）・`Sunset: Tue, 20 Apr 2027 00:00:00 GMT`（RFC 8594）・`Link: </v2>; rel="successor-version"` と案内のページの `rel="deprecation"`
+- **回数のバケツは版で分けない**（版を替えれば2倍呼べる、にしない）
+
+[step4.sh](step4.sh)・[step4.mjs](step4.mjs) の結果:
+
+| 試したこと | 結果 |
+|---|---|
+| 同じ投稿を `/v1`・`/v2` で | `{"likeCount":1,"likedByMe":true}`・`{"likes":{"byMe":true,"count":1}}` |
+| `/v1/timeline` の項目・`POST /v1/posts` の応答 | どちらも `likeCount`・`likedByMe` の形 |
+| `limit=100` | v1 は 200（62件）、v2 と内部は 400 `maximum: got 100, want 50` |
+| BFF の画面でいいね | ♥ 0 → ♥ 1（内部は最新の形） |
+| **古い形に戻す変換を一時的に外す** | `CHECK_RESPONSES=1` なら 500、ログに `"/items/0/likeCount": property "likeCount" is missing`。外すと 201 で、新しい形が v1 の利用者にそのまま漏れた |
+
+**応答の確かめ**（`CHECK_RESPONSES=1`）: 外向けの応答を、その版の仕様で kin-openapi の `ValidateResponse` にかけ、合わなければ 500 にする。変換の書き忘れは、型にもビルドにも出ない（v1 の形の Go の型はもうない）ので、手元と CI で応答を確かめるしか気づく所がない。本番では切る前提で、Compose の既定だけを 1 にした。
+
+**費用**（20件のタイムライン、`ab -n 2000 -c 10` を3回、1秒あたりの件数）:
+
+| | 確かめなし | 確かめあり |
+|---|---|---|
+| v2（変換なし） | 3124・3617・3632 | 2523・2570・2537 |
+| v1（古い形に戻す） | 3237・3163・2757 | 2571・2468・2587 |
+
+v1 の変換は応答を一度 JSON から読み直して書き直すので1割ほど、応答の確かめは3割弱減る。版を残す費用は、この変換と、版ごとの仕様・確かめ・知らせを、止めるまで持ち続けること。
+
+**門**: [check-compat.sh](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/check-compat.sh) で、main にある v1.yaml・v2.yaml と今のものを oasdiff で比べ、互換を壊していれば止める（出した版は互換を壊さず、壊す変更は次の版として足す）。[check-generated.sh](https://github.com/mtkhash/poc-sandbox/blob/day27/products/sns/check-generated.sh) は v2.yaml を生成し直して差を見る。
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |

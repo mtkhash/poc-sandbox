@@ -688,10 +688,11 @@ components:
       name: limit
       in: query
       description: 1ページの件数
+      # v2 で上限を 100 → 50 に絞った（day27 ステップ4）。/v1 は凍結した v1.yaml で検証するので、100 まで通る
       schema:
         type: integer
         minimum: 1
-        maximum: 100
+        maximum: 50
         default: 20
     Ids:
       name: ids
@@ -933,9 +934,10 @@ components:
         followedBy:
           $ref: '#/components/schemas/FollowStatus'
 
+    # v2 で likeCount・likedByMe を likes にまとめた（day27 ステップ4。互換を壊す変更。/v1 は Go が古い形に戻して返す）
     Post:
       type: object
-      required: [id, author, body, likeCount, likedByMe, createdAt]
+      required: [id, author, body, likes, createdAt]
       properties:
         id:
           $ref: '#/components/schemas/Id'
@@ -943,15 +945,21 @@ components:
           $ref: '#/components/schemas/UserSummary'
         body:
           $ref: '#/components/schemas/PostBody'
-        likeCount:
-          type: integer
-          minimum: 0
-        likedByMe:
-          type: boolean
-          description: 見ている人がいいねしているか（ログインしていなければ false）
+        likes:
+          $ref: '#/components/schemas/PostLikes'
         createdAt:
           type: string
           format: date-time
+    PostLikes:
+      type: object
+      required: [count, byMe]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        byMe:
+          type: boolean
+          description: 見ている人がいいねしているか（ログインしていなければ false）
     PostCreate:
       type: object
       additionalProperties: false

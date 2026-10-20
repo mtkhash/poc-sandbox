@@ -76,6 +76,14 @@ func main() {
 // uuidPattern は RFC 9562 の UUID（版の桁 1〜8、Nil・Max も含める。day23 と同じ）
 const uuidPattern = `^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$`
 
+func dateEnv(key, def string) time.Time {
+	t, err := time.Parse(time.DateOnly, cmp.Or(os.Getenv(key), def))
+	if err != nil {
+		t, _ = time.Parse(time.DateOnly, def)
+	}
+	return t
+}
+
 func floatEnv(key string, def float64) float64 {
 	if f, err := strconv.ParseFloat(os.Getenv(key), 64); err == nil && f > 0 {
 		return f
@@ -105,6 +113,11 @@ func newHandler(s *server) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	v2, err := openapi3.NewLoader().LoadFromData(oapi.V2Spec)
+	if err != nil {
+		return nil, err
+	}
+	v1.Servers, v2.Servers = nil, nil // servers の /v1・/v2 を、検証のルーティングに含めない（StripPrefix で外してから来る）
 
 	strict := oapi.NewStrictHandlerWithOptions(s, nil, oapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -126,11 +139,31 @@ func newHandler(s *server) (http.Handler, error) {
 		},
 	})
 
-	// 回数の制限は /v1 だけ（ステップ3）。内部の口は BFF だけが呼び、BFF の1つの印で全員の分が来るので、キーごとには数えられない
+	// 回数の制限は外向けだけ（ステップ3）。内部の口は BFF だけが呼び、BFF の1つの印で全員の分が来るので、キーごとには数えられない。
+	// v1 と v2 で同じバケツを使う（版を替えれば2倍呼べる、にしない）
 	limiter := newKeyLimiter(floatEnv("V1_RATE_PER_SEC", 5), int(floatEnv("V1_BURST", 20)))
+	check := os.Getenv("CHECK_RESPONSES") == "1"
+	end := &sunset{
+		deprecated: dateEnv("V1_DEPRECATED_AT", "2026-10-20"),
+		sunset:     dateEnv("V1_SUNSET_AT", "2027-04-20"),
+		successor:  "/v2",
+		docs:       cmp.Or(os.Getenv("V1_SUNSET_DOCS"), "http://localhost:8101/docs/v1-to-v2"),
+	}
+	v1h, err := version(v1, v2Changes, end, check, mux)
+	if err != nil {
+		return nil, err
+	}
+	v2h, err := version(v2, nil, nil, check, mux)
+	if err != nil {
+		return nil, err
+	}
+	external := func(prefix string, spec *openapi3.T, h http.Handler) http.Handler {
+		return http.StripPrefix(prefix, withSurface(prefix, identify(s.cfg, s.store, true, limiter.middleware(validator(spec, h)))))
+	}
 	root := http.NewServeMux()
 	root.Handle("/", labFaults(identify(s.cfg, s.store, false, validator(spec, mux))))
-	root.Handle("/v1/", http.StripPrefix("/v1", withSurface("/v1", identify(s.cfg, s.store, true, limiter.middleware(validator(v1, mux))))))
+	root.Handle("/v1/", external("/v1", v1, v1h))
+	root.Handle("/v2/", external("/v2", v2, v2h))
 	return withOTel(limitBody(root)), nil
 }
 

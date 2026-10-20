@@ -1,8 +1,10 @@
 openapi: 3.1.0
 info:
   title: SNS API
-  version: 0.1.0
+  version: 1.0.0
   description: |
+    **v1 は非推奨です。2027-04-20 に止めます。v2 に移ってください**（応答の各ヘッダー `Deprecation`・`Sunset`・`Link` にも出ます）。
+
     SNS の外向けの API（v1）。アカウントを持つ人が、自分のスクリプト・ボット・自分専用のクライアントから、自分として呼ぶためのもの。
 
     - 印は API キーだけ（`Authorization: Bearer sns_…`）。キーは SNS の設定画面で発行し、範囲（`read`・`write`）を選ぶ。キーで見えるのは、その人に見えるものすべて（フォローを承認された鍵アカウントの投稿も含む）なので、公開のページに載せない
@@ -31,6 +33,7 @@ paths:
       tags:
         - users
       operationId: getMe
+      deprecated: true
       summary: ログインしている自分
       responses:
         '200':
@@ -50,6 +53,7 @@ paths:
       tags:
         - users
       operationId: updateMe
+      deprecated: true
       security:
         - apiKey:
             - write
@@ -83,6 +87,7 @@ paths:
       tags:
         - users
       operationId: listFollowRequests
+      deprecated: true
       summary: 自分への承認待ちのフォロー
       responses:
         '200':
@@ -107,6 +112,7 @@ paths:
       tags:
         - users
       operationId: approveFollowRequest
+      deprecated: true
       security:
         - apiKey:
             - write
@@ -126,6 +132,7 @@ paths:
       tags:
         - users
       operationId: rejectFollowRequest
+      deprecated: true
       security:
         - apiKey:
             - write
@@ -148,6 +155,7 @@ paths:
       tags:
         - users
       operationId: getProfile
+      deprecated: true
       security:
         - apiKey:
             - read
@@ -172,6 +180,7 @@ paths:
       tags:
         - posts
       operationId: listUserPosts
+      deprecated: true
       security:
         - apiKey:
             - read
@@ -203,6 +212,7 @@ paths:
       tags:
         - users
       operationId: follow
+      deprecated: true
       security:
         - apiKey:
             - write
@@ -228,6 +238,7 @@ paths:
       tags:
         - users
       operationId: unfollow
+      deprecated: true
       security:
         - apiKey:
             - write
@@ -248,6 +259,7 @@ paths:
       tags:
         - posts
       operationId: createPost
+      deprecated: true
       security:
         - apiKey:
             - write
@@ -282,6 +294,7 @@ paths:
       tags:
         - posts
       operationId: getPost
+      deprecated: true
       security:
         - apiKey:
             - read
@@ -305,6 +318,7 @@ paths:
       tags:
         - posts
       operationId: deletePost
+      deprecated: true
       security:
         - apiKey:
             - write
@@ -329,6 +343,7 @@ paths:
       tags:
         - posts
       operationId: likePost
+      deprecated: true
       security:
         - apiKey:
             - write
@@ -350,6 +365,7 @@ paths:
       tags:
         - posts
       operationId: unlikePost
+      deprecated: true
       security:
         - apiKey:
             - write
@@ -372,6 +388,7 @@ paths:
       tags:
         - posts
       operationId: getTimeline
+      deprecated: true
       summary: 自分とフォロー（承認済み）している人の投稿（新しい順）
       parameters:
         - $ref: '#/components/parameters/Limit'

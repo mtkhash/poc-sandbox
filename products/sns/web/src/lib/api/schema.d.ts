@@ -481,11 +481,14 @@ export interface components {
             id: components["schemas"]["Id"];
             author: components["schemas"]["UserSummary"];
             body: components["schemas"]["PostBody"];
-            likeCount: number;
-            /** @description 見ている人がいいねしているか（ログインしていなければ false） */
-            likedByMe: boolean;
+            likes: components["schemas"]["PostLikes"];
             /** Format: date-time */
             createdAt: string;
+        };
+        PostLikes: {
+            count: number;
+            /** @description 見ている人がいいねしているか（ログインしていなければ false） */
+            byMe: boolean;
         };
         PostCreate: {
             body: components["schemas"]["PostBody"];

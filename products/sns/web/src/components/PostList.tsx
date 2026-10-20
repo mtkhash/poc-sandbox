@@ -23,11 +23,11 @@ export function PostList({ page, me, moreHref }: {
             <p className="post-body">{p.body}</p>
             <div className="post-actions">
               {me ? (
-                <form action={setLike.bind(null, p.id, !p.likedByMe, p.author.name)}>
-                  <button className={p.likedByMe ? "liked" : ""} aria-pressed={p.likedByMe}>♥ {p.likeCount}</button>
+                <form action={setLike.bind(null, p.id, !p.likes.byMe, p.author.name)}>
+                  <button className={p.likes.byMe ? "liked" : ""} aria-pressed={p.likes.byMe}>♥ {p.likes.count}</button>
                 </form>
               ) : (
-                <span className="muted">♥ {p.likeCount}</span>
+                <span className="muted">♥ {p.likes.count}</span>
               )}
               {me === p.author.name && (
                 <form action={deletePost.bind(null, p.id)}>
