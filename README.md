@@ -82,8 +82,6 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 
 | 日 | day | 題材 | 中身 | 元の案 |
 |---|---|---|---|---|
-| 10/19（月） | 26 | トレースでつなぐ | day25 の SNS に OpenTelemetry。[day026/README.md](day026/README.md) に準備済み | 主軸の構成の論点「追いかけ方」 |
-| 10/20（火） | 27 | Go の API を外に出す | SNS の Go を API キーで外に開け、回数の制限・版の管理（`/v1`・`/v2` と oasdiff）・外向けのドキュメントを足して、BFF 経由の道と並べる。Postman で外の利用者として叩く | 主軸の構成の論点「Go の API を外にも出す」 |
 | 10/21（水） | 28 | Claude API を SNS に足す | 投稿の荒らしの判定と、タイムラインの要約。構造化した出力を OpenAPI のスキーマで受け、tool use で「投稿を検索する」を渡す。Go と BFF のどちらから呼ぶか、遅い・落ちた時の扱い | AIのAPI・MCPを使ったプロダクト |
 | 10/22（木） | 29 | Google でログイン（OIDC） | ID トークンを JWKS の公開鍵（RS256）で確かめる。PKCE・state・nonce が何を防ぐか、自前のアカウントとのひも付け。**前日までに Google に OAuth のクライアントを登録しておく**（ユーザーが行う） | 認証・認可「外部のIdPに任せる（OIDC）」 |
 | 10/23（金） | 30 | GitHub のセキュリティ機能・SBOM | secret scanning・CodeQL・イメージへの SBOM と provenance の添付。day25 の Go と Next.js のイメージを題材に。private リポジトリで有料の機能がないか、着手前に確かめる | セキュリティ・依存関係の管理 |
