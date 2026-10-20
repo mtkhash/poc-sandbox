@@ -2,7 +2,7 @@
 
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
 import { useActionState, useEffect, useRef } from "react";
-import { createPost, login, register, updateMe } from "~/app/actions";
+import { createApiKey, createPost, login, register, updateMe } from "~/app/actions";
 import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
@@ -58,6 +58,24 @@ export function SettingsForm({ me }: { me: Schemas["Me"] }) {
       <label className="check"><input type="checkbox" name="isPrivate" defaultChecked={me.isPrivate} /> 鍵アカウントにする</label>
       {state.message && <p className={state.ok ? "ok" : "error"}>{state.message}</p>}
       <button disabled={pending}>保存する</button>
+    </form>
+  );
+}
+
+// API キーの発行（day27 ステップ1）。発行したキーは、この時だけ表示する
+export function ApiKeyForm() {
+  const [state, action, pending] = useActionState(createApiKey, {});
+  return (
+    <form action={action} className="card">
+      <Field label="キーの名前" name="name" state={state} required maxLength={50} placeholder="例: 投稿のバックアップ" />
+      <div className="check">
+        <label className="check"><input type="checkbox" name="read" defaultChecked /> read（読む）</label>
+        <label className="check"><input type="checkbox" name="write" /> write（投稿・いいね・フォロー）</label>
+      </div>
+      {state.fields?.scopes && <small className="error">{state.fields.scopes}</small>}
+      {state.message && <p className={state.ok ? "ok" : "error"}>{state.message}</p>}
+      {state.key && <code className="secret">{state.key}</code>}
+      <button disabled={pending}>発行する</button>
     </form>
   );
 }

@@ -1,0 +1,16 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/timeline?limit=51'
+order: 8000
+queryParams:
+  - key: limit
+    value: '51'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("400 の Problem Details で、limit が悪いと分かる", () => {
+        pm.response.to.have.status(400);
+        pm.expect(pm.response.headers.get("Content-Type")).to.include("application/problem+json");
+        pm.expect(pm.response.json().errors[0].field).to.eql("limit");
+      });

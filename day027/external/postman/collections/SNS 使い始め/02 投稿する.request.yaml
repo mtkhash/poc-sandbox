@@ -1,0 +1,24 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/posts'
+order: 2000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "body": "Postman から（1つ目）"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("201 で、いいねは 0", () => {
+        pm.response.to.have.status(201);
+        const p = pm.response.json();
+        pm.expect(p.likes).to.eql({ count: 0, byMe: false });
+        pm.expect(p.author.name).to.eql(pm.collectionVariables.get("myName"));
+        pm.collectionVariables.set("firstId", p.id);
+      });

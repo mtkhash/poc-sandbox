@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"sns-api/oapi"
@@ -75,6 +76,21 @@ func main() {
 // uuidPattern は RFC 9562 の UUID（版の桁 1〜8、Nil・Max も含める。day23 と同じ）
 const uuidPattern = `^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$`
 
+func dateEnv(key, def string) time.Time {
+	t, err := time.Parse(time.DateOnly, cmp.Or(os.Getenv(key), def))
+	if err != nil {
+		t, _ = time.Parse(time.DateOnly, def)
+	}
+	return t
+}
+
+func floatEnv(key string, def float64) float64 {
+	if f, err := strconv.ParseFloat(os.Getenv(key), 64); err == nil && f > 0 {
+		return f
+	}
+	return def
+}
+
 func durationEnv(key string, def time.Duration) time.Duration {
 	if d, err := time.ParseDuration(os.Getenv(key)); err == nil {
 		return d
@@ -82,22 +98,26 @@ func durationEnv(key string, def time.Duration) time.Duration {
 	return def
 }
 
-// newHandler は、外側から順に OTel のスパン（ステップ1）→ identify（誰かを調べる）→ 検証（仕様の security で止める）→ 生成したルーティング、と重ねる（day23 と同じ）
+// newHandler は、外側から順に OTel のスパン（ステップ1）→ identify（誰かを調べる）→ 検証（仕様の security で止める）→ 生成したルーティング、と重ねる（day23 と同じ）。
+// 入口は2つ（day27 ステップ2）。どちらも同じハンドラー（mux）に届き、違うのは「どの仕様で検証するか」と「どの印を受けるか」だけ
+//
+//	/     … 内部（BFF が JWT で呼ぶ）。仕様は openapi.yaml。API キーは断る
+//	/v1/  … 外向け（アカウントを持つ人が API キーで呼ぶ）。仕様は x-public の操作だけの v1.yaml。それ以外のパスは 404
 func newHandler(s *server) (http.Handler, error) {
+	openapi3.DefineStringFormatValidator("uuid", openapi3.NewRegexpFormatValidator(uuidPattern))
 	spec, err := oapi.GetSwagger()
 	if err != nil {
 		return nil, err
 	}
-	spec.Servers = nil
-	openapi3.DefineStringFormatValidator("uuid", openapi3.NewRegexpFormatValidator(uuidPattern))
-
-	validator := middleware.OapiRequestValidatorWithOptions(spec, &middleware.Options{
-		Options: openapi3filter.Options{
-			MultiError:         true,
-			AuthenticationFunc: authenticate,
-		},
-		ErrorHandlerWithOpts: validationErrorHandler,
-	})
+	v1, err := openapi3.NewLoader().LoadFromData(oapi.V1Spec)
+	if err != nil {
+		return nil, err
+	}
+	v2, err := openapi3.NewLoader().LoadFromData(oapi.V2Spec)
+	if err != nil {
+		return nil, err
+	}
+	v1.Servers, v2.Servers = nil, nil // servers の /v1・/v2 を、検証のルーティングに含めない（StripPrefix で外してから来る）
 
 	strict := oapi.NewStrictHandlerWithOptions(s, nil, oapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -118,5 +138,44 @@ func newHandler(s *server) (http.Handler, error) {
 			writeProblem(w, http.StatusBadRequest, err.Error(), nil)
 		},
 	})
-	return withOTel(labFaults(identify(s.cfg, validator(mux)))), nil
+
+	// 回数の制限は外向けだけ（ステップ3）。内部の口は BFF だけが呼び、BFF の1つの印で全員の分が来るので、キーごとには数えられない。
+	// v1 と v2 で同じバケツを使う（版を替えれば2倍呼べる、にしない）
+	limiter := newKeyLimiter(floatEnv("V1_RATE_PER_SEC", 5), int(floatEnv("V1_BURST", 20)))
+	check := os.Getenv("CHECK_RESPONSES") == "1"
+	end := &sunset{
+		deprecated: dateEnv("V1_DEPRECATED_AT", "2026-10-20"),
+		sunset:     dateEnv("V1_SUNSET_AT", "2027-04-20"),
+		successor:  "/v2",
+		docs:       cmp.Or(os.Getenv("V1_SUNSET_DOCS"), "http://localhost:8101/docs/v1-to-v2"),
+	}
+	v1h, err := version(v1, v2Changes, end, check, mux)
+	if err != nil {
+		return nil, err
+	}
+	v2h, err := version(v2, nil, nil, check, mux)
+	if err != nil {
+		return nil, err
+	}
+	external := func(prefix string, spec *openapi3.T, h http.Handler) http.Handler {
+		return http.StripPrefix(prefix, withSurface(prefix, identify(s.cfg, s.store, true, limiter.middleware(validator(spec, h)))))
+	}
+	root := http.NewServeMux()
+	root.Handle("/", labFaults(identify(s.cfg, s.store, false, validator(spec, mux))))
+	root.Handle("/v1/", external("/v1", v1, v1h))
+	root.Handle("/v2/", external("/v2", v2, v2h))
+	docsHandler(root) // 外向けのドキュメントと仕様（印なし。ステップ5）
+	return withOTel(limitBody(root)), nil
+}
+
+// validator は、仕様に合わないリクエストを止める。仕様にない操作は 404 なので、v1.yaml で検証すると、内部の操作には届かない
+func validator(spec *openapi3.T, next http.Handler) http.Handler {
+	spec.Servers = nil // servers の /v1 などのパスを、検証のルーティングに含めない（StripPrefix で外してから来る）
+	return middleware.OapiRequestValidatorWithOptions(spec, &middleware.Options{
+		Options: openapi3filter.Options{
+			MultiError:         true,
+			AuthenticationFunc: authenticate,
+		},
+		ErrorHandlerWithOpts: validationErrorHandler,
+	})(next)
 }

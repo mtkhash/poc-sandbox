@@ -30,3 +30,5 @@ button.link { background: none; border: none; color: var(--muted); padding: 0; }
 .ok { color: var(--ok); margin: 0; }
 .more { display: block; text-align: center; padding: 10px; color: var(--accent); }
 h1 { font-size: 1.3rem; margin: 0 0 6px; }
+h2 { font-size: 1.1rem; margin: 20px 0 6px; }
+.secret { display: block; padding: 8px; border: 1px dashed var(--accent); border-radius: 6px; overflow-wrap: anywhere; user-select: all; }

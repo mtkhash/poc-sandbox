@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -38,18 +39,33 @@ func writeProblem(w http.ResponseWriter, status int, detail string, fieldErrors 
 
 // validationErrorHandler は、仕様に合わないリクエストを、フィールドごとの理由を付けた400にする。
 // 仕様にないパスは404、パスはあるがメソッドがないものは405（ミドルウェアの既定はどちらも404）。
-func validationErrorHandler(_ context.Context, err error, w http.ResponseWriter, _ *http.Request, opts middleware.ErrorHandlerOpts) {
+func validationErrorHandler(_ context.Context, err error, w http.ResponseWriter, r *http.Request, opts middleware.ErrorHandlerOpts) {
 	var secErr *openapi3filter.SecurityRequirementsError
 	switch {
+	case errors.As(err, new(*http.MaxBytesError)):
+		// 本文が上限を超えた（Content-Length がなく、読みながら止めた時。day27 ステップ3）。
+		// kin-openapi は security を確かめる時に本文を先に全部読む（AuthenticationFunc が本文を読む場合のため）ので、
+		// 読めなかった失敗は SecurityRequirementsError の中に入って届く。印の分岐より先に見る
+		writeProblem(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("本文は %d バイトまでです", maxBody), nil)
 	case errors.As(err, &secErr):
-		// 仕様の security を満たさない（ログインしていない・印が正しくない）。理由は方式ごとに並ぶので、最初の1つだけを返す
-		detail := "ログインしていません"
-		for _, e := range secErr.Errors {
-			detail = e.Error()
-			break
+		// 仕様の security を満たさない。理由は方式ごとに並ぶので、1つだけを返す
+		if _, ok := principalFrom(r.Context()); ok {
+			// 誰かは分かったが、その印ではできない操作（API キーの範囲が足りない・API キーでは使えない）。
+			// 401 だと「印を付け直せば通る」と読めるので 403（RFC 6750 の insufficient_scope。day27 ステップ1）
+			detail := secErr.Errors[0].Error()
+			var se *scopeError
+			for _, e := range secErr.Errors {
+				if errors.As(e, &se) {
+					detail = se.Error()
+					w.Header().Set("WWW-Authenticate", `Bearer realm="sns", error="insufficient_scope", scope="`+strings.Join(se.need, " ")+`"`)
+					break
+				}
+			}
+			writeProblem(w, http.StatusForbidden, detail, nil)
+			return
 		}
 		w.Header().Set("WWW-Authenticate", `Bearer realm="sns"`)
-		writeProblem(w, http.StatusUnauthorized, detail, nil)
+		writeProblem(w, http.StatusUnauthorized, "ログインしていません", nil)
 	case errors.Is(err, routers.ErrMethodNotAllowed):
 		writeProblem(w, http.StatusMethodNotAllowed, "このパスでは使えないメソッドです", nil)
 	case errors.Is(err, routers.ErrPathNotFound):

@@ -1,0 +1,12 @@
+$kind: http-request
+method: PUT
+url: '{{baseUrl}}/posts/:postId/like'
+order: 4000
+pathVariables:
+  - key: postId
+    value: '{{postId}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("204", () => pm.response.to.have.status(204));

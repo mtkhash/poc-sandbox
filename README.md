@@ -68,6 +68,7 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 | [day24](day024/README.md) | day1 トラッカーの React 化（Vite + React + TypeScript。day13 の Supabase の表と RLS を手元の Supabase に流し、innerHTML の作り直しと仮想 DOM を比べる） | 完了 |
 | [day25](day025/README.md) | Go の API ＋ Next.js の BFF で SNS（主軸の構成を初めて組む。フォロー・鍵アカウント・いいね・タイムライン。型の生成・2段の認証・集約・作り置き・エラーの伝え方） | 完了 |
 | [day26](day026/README.md) | トレースでつなぐ（day25 の SNS に OpenTelemetry。ブラウザ → Next.js → Go → PostgreSQL を1本のトレースに。day25 の結果をトレースで見直す・ログとつなぐ・載せてはいけないもの） | 完了 |
+| [day27](day027/README.md) | Go の API を外に出す（SNS の Go を API キーで外に開ける。回数の制限・版の管理〔`/v1`・`/v2` と oasdiff〕・外向けのドキュメント。BFF 経由の道と並べ、Postman で外の利用者として叩く） | 完了 |
 
 ## 今後のアイデアメモ
 

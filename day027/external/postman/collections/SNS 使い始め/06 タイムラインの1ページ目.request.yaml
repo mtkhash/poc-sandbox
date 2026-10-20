@@ -1,0 +1,18 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/timeline?limit=1'
+order: 6000
+queryParams:
+  - key: limit
+    value: '1'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("新しい順で、続きのカーソルがある", () => {
+        pm.response.to.have.status(200);
+        const page = pm.response.json();
+        pm.expect(page.items[0].id).to.eql(pm.collectionVariables.get("postId"));
+        pm.expect(page.nextCursor).to.be.a("string");
+        pm.collectionVariables.set("cursor", page.nextCursor);
+      });

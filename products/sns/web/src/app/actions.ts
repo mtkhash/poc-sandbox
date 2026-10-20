@@ -116,3 +116,25 @@ export async function updateMe(_: FormState, f: FormData): Promise<FormState> {
     return { ok: true, message: "保存しました" };
   });
 }
+
+// ---- API キー（day27 ステップ1） ----
+
+// キーそのものは、発行の応答で1回だけ Go から返る。BFF は保存せず、そのまま本人の画面に1回だけ出す
+export type KeyState = FormState & { key?: string };
+
+export async function createApiKey(_: KeyState, f: FormData): Promise<KeyState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const scopes = (["read", "write"] as const).filter((s) => f.get(s) === "on");
+    const r = await go.POST("/me/api-keys", { body: { name: str(f, "name"), scopes } });
+    if (!r.data) return toFormState(r);
+    refresh();
+    return { ok: true, key: r.data.key, message: "発行しました。キーはこの画面を離れると二度と表示されません" };
+  });
+}
+
+export async function revokeApiKey(keyId: string) {
+  const { go } = await requireLogin();
+  await go.DELETE("/me/api-keys/{keyId}", { params: { path: { keyId } } });
+  refresh();
+}

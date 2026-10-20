@@ -93,12 +93,11 @@ func withOTel(next http.Handler) http.Handler {
 // そこで、生成したルーティングの Middlewares（ルートごとに mux の内側で動く）として付ける
 func withRoute(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		route := r.Pattern
-		if _, path, ok := strings.Cut(route, " "); ok {
-			route = path // "GET /posts/{postId}" → "/posts/{postId}"（http.route にはメソッドを含めない）
-		}
+		// /v1 から来た時は、StripPrefix で外した分を戻す（同じハンドラーなので、そのままだと内部の呼び出しと見分けられない。day27）
+		method, route, _ := strings.Cut(r.Pattern, " ") // "GET /posts/{postId}" → "/posts/{postId}"（http.route にはメソッドを含めない）
+		route = surfaceFrom(r.Context()) + route
 		span := trace.SpanFromContext(r.Context())
-		span.SetName(r.Pattern)
+		span.SetName(method + " " + route)
 		span.SetAttributes(attribute.String("http.route", route))
 		next.ServeHTTP(w, r)
 	})

@@ -1,0 +1,7 @@
+# This file instructs Redocly's linter to ignore the rules contained for specific parts of your API.
+# See https://redocly.com/docs/cli/ for more information.
+# day27 ステップ3: TooManyRequests・PayloadTooLarge は外向けの v1.yaml だけで使う（redocly/public.js が足す）ので、元の仕様では使われていない
+openapi.yaml:
+  no-unused-components:
+    - '#/components/responses/TooManyRequests'
+    - '#/components/responses/PayloadTooLarge'

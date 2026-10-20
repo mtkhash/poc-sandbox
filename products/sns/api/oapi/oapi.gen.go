@@ -24,6 +24,24 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for ApiKeyScope.
+const (
+	Read  ApiKeyScope = "read"
+	Write ApiKeyScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the ApiKeyScope enum.
+func (e ApiKeyScope) Valid() bool {
+	switch e {
+	case Read:
+		return true
+	case Write:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FieldErrorCode.
 const (
 	Format       FieldErrorCode = "format"
@@ -95,6 +113,57 @@ func (e TokenPairTokenType) Valid() bool {
 		return false
 	}
 }
+
+// ApiKey defines model for ApiKey.
+type ApiKey struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id UUIDv7（時刻順に並ぶ）
+	//
+	// Examples: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
+	Id Id `json:"id"`
+
+	// LastUsedAt 最後に使われた時刻（1分より細かくは記録しない）
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+	Name       string     `json:"name"`
+
+	// Prefix キーの先頭（見分ける用。例 sns_AbCd1234）
+	Prefix    string        `json:"prefix"`
+	RevokedAt *time.Time    `json:"revokedAt"`
+	Scopes    []ApiKeyScope `json:"scopes"`
+}
+
+// ApiKeyCreate defines model for ApiKeyCreate.
+type ApiKeyCreate struct {
+	// Name 見分けるための名前（例 投稿のバックアップ）
+	Name   string        `json:"name"`
+	Scopes []ApiKeyScope `json:"scopes"`
+}
+
+// ApiKeyCreated defines model for ApiKeyCreated.
+type ApiKeyCreated struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id UUIDv7（時刻順に並ぶ）
+	//
+	// Examples: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
+	Id Id `json:"id"`
+
+	// Key キーそのもの。この応答のあとは二度と返さない
+	Key string `json:"key"`
+
+	// LastUsedAt 最後に使われた時刻（1分より細かくは記録しない）
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+	Name       string     `json:"name"`
+
+	// Prefix キーの先頭（見分ける用。例 sns_AbCd1234）
+	Prefix    string        `json:"prefix"`
+	RevokedAt *time.Time    `json:"revokedAt"`
+	Scopes    []ApiKeyScope `json:"scopes"`
+}
+
+// ApiKeyScope defines model for ApiKeyScope.
+type ApiKeyScope string
 
 // Bio defines model for Bio.
 type Bio = string
@@ -208,11 +277,8 @@ type Post struct {
 	// Id UUIDv7（時刻順に並ぶ）
 	//
 	// Examples: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
-	Id        Id  `json:"id"`
-	LikeCount int `json:"likeCount"`
-
-	// LikedByMe 見ている人がいいねしているか（ログインしていなければ false）
-	LikedByMe bool `json:"likedByMe"`
+	Id    Id        `json:"id"`
+	Likes PostLikes `json:"likes"`
 }
 
 // PostBody defines model for PostBody.
@@ -221,6 +287,13 @@ type PostBody = string
 // PostCreate defines model for PostCreate.
 type PostCreate struct {
 	Body PostBody `json:"body"`
+}
+
+// PostLikes defines model for PostLikes.
+type PostLikes struct {
+	// ByMe 見ている人がいいねしているか（ログインしていなければ false）
+	ByMe  bool `json:"byMe"`
+	Count int  `json:"count"`
 }
 
 // PostPage defines model for PostPage.
@@ -396,6 +469,9 @@ type ListUserPostsParams struct {
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = MeUpdate
 
+// CreateApiKeyJSONRequestBody defines body for CreateApiKey for application/json ContentType.
+type CreateApiKeyJSONRequestBody = ApiKeyCreate
+
 // CreatePostJSONRequestBody defines body for CreatePost for application/json ContentType.
 type CreatePostJSONRequestBody = PostCreate
 
@@ -419,6 +495,15 @@ type ServerInterface interface {
 	// UpdateMe 自分のプロフィールを直す
 	// (PATCH /me)
 	UpdateMe(w http.ResponseWriter, r *http.Request)
+	// ListApiKeys 自分の API キーの一覧（キーそのものは返さない）
+	// (GET /me/api-keys)
+	ListApiKeys(w http.ResponseWriter, r *http.Request)
+	// CreateApiKey API キーを発行する（キーそのものは、この応答で1回だけ返す）
+	// (POST /me/api-keys)
+	CreateApiKey(w http.ResponseWriter, r *http.Request)
+	// RevokeApiKey API キーを取り消す（次のリクエストから使えない）
+	// (DELETE /me/api-keys/{keyId})
+	RevokeApiKey(w http.ResponseWriter, r *http.Request, keyId Id)
 	// ListFollowRequests 自分への承認待ちのフォロー
 	// (GET /me/follow-requests)
 	ListFollowRequests(w http.ResponseWriter, r *http.Request)
@@ -515,6 +600,60 @@ func (siw *ServerInterfaceWrapper) UpdateMe(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListApiKeys operation middleware
+func (siw *ServerInterfaceWrapper) ListApiKeys(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListApiKeys(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateApiKey operation middleware
+func (siw *ServerInterfaceWrapper) CreateApiKey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateApiKey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeApiKey operation middleware
+func (siw *ServerInterfaceWrapper) RevokeApiKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "keyId" -------------
+	var keyId Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "keyId", r.PathValue("keyId"), &keyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "keyId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeApiKey(w, r, keyId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1236,6 +1375,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/follow-requests", wrapper.ListFollowRequests)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/follow-requests/{name}", wrapper.RejectFollowRequest)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/follow-requests/{name}", wrapper.ApproveFollowRequest)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/api-keys", wrapper.ListApiKeys)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/api-keys", wrapper.CreateApiKey)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/api-keys/{keyId}", wrapper.RevokeApiKey)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{name}", wrapper.GetProfile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{name}/posts", wrapper.ListUserPosts)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{name}/follow", wrapper.Unfollow)
@@ -1356,6 +1498,177 @@ func (response UpdateMe401ApplicationProblemPlusJSONResponse) VisitUpdateMeRespo
 	return err
 }
 
+type UpdateMe403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response UpdateMe403ApplicationProblemPlusJSONResponse) VisitUpdateMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListApiKeysRequestObject struct {
+}
+
+type ListApiKeysResponseObject interface {
+	VisitListApiKeysResponse(w http.ResponseWriter) error
+}
+
+type ListApiKeys200JSONResponse []ApiKey
+
+func (response ListApiKeys200JSONResponse) VisitListApiKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListApiKeys401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListApiKeys401ApplicationProblemPlusJSONResponse) VisitListApiKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateApiKeyRequestObject struct {
+	Body *CreateApiKeyJSONRequestBody
+}
+
+type CreateApiKeyResponseObject interface {
+	VisitCreateApiKeyResponse(w http.ResponseWriter) error
+}
+
+type CreateApiKey201JSONResponse ApiKeyCreated
+
+func (response CreateApiKey201JSONResponse) VisitCreateApiKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateApiKey400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateApiKey400ApplicationProblemPlusJSONResponse) VisitCreateApiKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateApiKey401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateApiKey401ApplicationProblemPlusJSONResponse) VisitCreateApiKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeApiKeyRequestObject struct {
+	KeyId Id `json:"keyId"`
+}
+
+type RevokeApiKeyResponseObject interface {
+	VisitRevokeApiKeyResponse(w http.ResponseWriter) error
+}
+
+type RevokeApiKey204Response struct {
+}
+
+func (response RevokeApiKey204Response) VisitRevokeApiKeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RevokeApiKey400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response RevokeApiKey400ApplicationProblemPlusJSONResponse) VisitRevokeApiKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeApiKey401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response RevokeApiKey401ApplicationProblemPlusJSONResponse) VisitRevokeApiKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeApiKey404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response RevokeApiKey404ApplicationProblemPlusJSONResponse) VisitRevokeApiKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListFollowRequestsRequestObject struct {
 }
 
@@ -1425,6 +1738,22 @@ func (response RejectFollowRequest401ApplicationProblemPlusJSONResponse) VisitRe
 	return err
 }
 
+type RejectFollowRequest403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response RejectFollowRequest403ApplicationProblemPlusJSONResponse) VisitRejectFollowRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RejectFollowRequest404ApplicationProblemPlusJSONResponse struct {
 	NotFoundApplicationProblemPlusJSONResponse
 }
@@ -1469,6 +1798,22 @@ func (response ApproveFollowRequest401ApplicationProblemPlusJSONResponse) VisitA
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveFollowRequest403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ApproveFollowRequest403ApplicationProblemPlusJSONResponse) VisitApproveFollowRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1845,6 +2190,22 @@ func (response CreatePost401ApplicationProblemPlusJSONResponse) VisitCreatePostR
 	return err
 }
 
+type CreatePost403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePost403ApplicationProblemPlusJSONResponse) VisitCreatePostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeletePostRequestObject struct {
 	PostId PostId `json:"postId"`
 }
@@ -2043,6 +2404,22 @@ func (response UnlikePost401ApplicationProblemPlusJSONResponse) VisitUnlikePostR
 	return err
 }
 
+type UnlikePost403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response UnlikePost403ApplicationProblemPlusJSONResponse) VisitUnlikePostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UnlikePost404ApplicationProblemPlusJSONResponse struct {
 	NotFoundApplicationProblemPlusJSONResponse
 }
@@ -2103,6 +2480,22 @@ func (response LikePost401ApplicationProblemPlusJSONResponse) VisitLikePostRespo
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LikePost403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response LikePost403ApplicationProblemPlusJSONResponse) VisitLikePostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2457,6 +2850,22 @@ func (response Unfollow401ApplicationProblemPlusJSONResponse) VisitUnfollowRespo
 	return err
 }
 
+type Unfollow403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response Unfollow403ApplicationProblemPlusJSONResponse) VisitUnfollowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type Unfollow404ApplicationProblemPlusJSONResponse struct {
 	NotFoundApplicationProblemPlusJSONResponse
 }
@@ -2523,6 +2932,22 @@ func (response Follow401ApplicationProblemPlusJSONResponse) VisitFollowResponse(
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type Follow403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response Follow403ApplicationProblemPlusJSONResponse) VisitFollowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2638,6 +3063,15 @@ type StrictServerInterface interface {
 	// UpdateMe 自分のプロフィールを直す
 	// (PATCH /me)
 	UpdateMe(ctx context.Context, request UpdateMeRequestObject) (UpdateMeResponseObject, error)
+	// ListApiKeys 自分の API キーの一覧（キーそのものは返さない）
+	// (GET /me/api-keys)
+	ListApiKeys(ctx context.Context, request ListApiKeysRequestObject) (ListApiKeysResponseObject, error)
+	// CreateApiKey API キーを発行する（キーそのものは、この応答で1回だけ返す）
+	// (POST /me/api-keys)
+	CreateApiKey(ctx context.Context, request CreateApiKeyRequestObject) (CreateApiKeyResponseObject, error)
+	// RevokeApiKey API キーを取り消す（次のリクエストから使えない）
+	// (DELETE /me/api-keys/{keyId})
+	RevokeApiKey(ctx context.Context, request RevokeApiKeyRequestObject) (RevokeApiKeyResponseObject, error)
 	// ListFollowRequests 自分への承認待ちのフォロー
 	// (GET /me/follow-requests)
 	ListFollowRequests(ctx context.Context, request ListFollowRequestsRequestObject) (ListFollowRequestsResponseObject, error)
@@ -2793,6 +3227,87 @@ func (sh *strictHandler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateMeResponseObject); ok {
 		if err := validResponse.VisitUpdateMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListApiKeys operation middleware
+func (sh *strictHandler) ListApiKeys(w http.ResponseWriter, r *http.Request) {
+	var request ListApiKeysRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListApiKeys(ctx, request.(ListApiKeysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListApiKeys")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListApiKeysResponseObject); ok {
+		if err := validResponse.VisitListApiKeysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateApiKey operation middleware
+func (sh *strictHandler) CreateApiKey(w http.ResponseWriter, r *http.Request) {
+	var request CreateApiKeyRequestObject
+
+	var body CreateApiKeyJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateApiKey(ctx, request.(CreateApiKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateApiKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateApiKeyResponseObject); ok {
+		if err := validResponse.VisitCreateApiKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeApiKey operation middleware
+func (sh *strictHandler) RevokeApiKey(w http.ResponseWriter, r *http.Request, keyId Id) {
+	var request RevokeApiKeyRequestObject
+
+	request.KeyId = keyId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RevokeApiKey(ctx, request.(RevokeApiKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeApiKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevokeApiKeyResponseObject); ok {
+		if err := validResponse.VisitRevokeApiKeyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -3401,78 +3916,92 @@ func (sh *strictHandler) ListUserPosts(w http.ResponseWriter, r *http.Request, n
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"5669byy4p4fS/zcA",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

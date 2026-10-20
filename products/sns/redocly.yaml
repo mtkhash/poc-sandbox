@@ -1,6 +1,26 @@
-# Redocly CLI の lint の設定（npx @redocly/cli lint）
+# Redocly CLI の設定（npx @redocly/cli lint・bundle）
 extends:
   - recommended
 rules:
   # 手元（Docker Compose）だけで動かすAPIなので、servers の localhost を許す
   no-server-example.com: off
+plugins:
+  - ./redocly/public.js
+apis:
+  # 内部（BFF が呼ぶ）。元の仕様そのもの
+  internal:
+    root: openapi.yaml
+  # 外向けの v1（day27 ステップ2で openapi.yaml から作り、ステップ4で凍結した）。もう生成し直さない。外の人との約束なので、手でも中身を変えない
+  v1:
+    root: api/oapi/v1.yaml
+  # 外向けの最新（day27 ステップ4）。x-public の操作だけ・API キーだけにして api/oapi/v2.yaml に書く（Go が埋め込んで /v2 の検証に使う）
+  v2:
+    root: openapi.yaml
+    output: api/oapi/v2.yaml
+    decorators:
+      sns/public-only:
+        server: http://localhost:8101/v2
+      info-override:
+        version: 2.0.0
+      info-description-override:
+        filePath: redocly/v2.md
