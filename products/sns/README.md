@@ -36,7 +36,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 
 ## day ごとの変更
 
-各 day の終わりの状態に、タグ `dayNN` を付けている。その day に足したものは `git diff <前のタグ>..<タグ> -- products/sns/` で見られる。コードのコメントの「ステップN」は、day の名前がなければ day25 のステップ。
+各 day の終わりの状態に、タグ `dayNN` を付けている。その day に足したものは `git diff <前のタグ>..<タグ> -- products/sns/` で見られる（day28 から）。day26 → day27 は、タグ `day26` ではコードが `day026/` にあるので、中身どうしを比べる: `git diff day26:day026 day27:products/sns`。コードのコメントの「ステップN」は、day の名前がなければ day25 のステップ。
 
 | day | 足したもの | タグ |
 |---|---|---|
