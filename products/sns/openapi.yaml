@@ -31,6 +31,8 @@ tags:
     description: 投稿・いいね・タイムライン
   - name: apiKeys
     description: 外の利用者が本人の代わりに呼ぶための API キー
+  - name: ai
+    description: Claude API を使う操作（day28）
   - name: parts
     description: 画面の形にせず、部品ごとに返す（ステップ4で、BFF が組み立てる形と比べるため）
 
@@ -401,6 +403,7 @@ paths:
         - bearerJWT: []
         - apiKey: [write]
       summary: 投稿する
+      description: 載せる前に荒らしかどうかを判定し、block なら 422 で断る（day28）
       requestBody:
         required: true
         content:
@@ -420,6 +423,12 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          description: 荒らしと判定したので載せない。`detail` に理由
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   /posts/{postId}:
     parameters:
@@ -528,6 +537,64 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+
+  # AI（day28）。内部（BFF）だけ。外（/v2）には出さない（料金が呼ぶ回数に比例するので、出すなら回数の制限を別に考える）
+  /moderations:
+    post:
+      tags: [ai]
+      operationId: moderate
+      security:
+        - bearerJWT: []
+      summary: 文を荒らしかどうか判定する（投稿はしない。投稿の前の確かめ・試し用）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostCreate'
+      responses:
+        '200':
+          description: 判定
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Moderation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/AIUnavailable'
+
+  /timeline/summary:
+    post:
+      tags: [ai]
+      operationId: summarizeTimeline
+      security:
+        - bearerJWT: []
+      summary: タイムラインを要約する・タイムラインについての問いに答える
+      description: |
+        最近のタイムラインを Claude に渡し、要約させる。`question` があれば、それに答えさせる。
+        Claude は必要なら「投稿を検索する」道具を呼ぶ。検索は呼んだ人に見える投稿だけを返す（見える範囲の決まりは Go が持つ）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SummaryRequest'
+      responses:
+        '200':
+          description: 要約
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimelineSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/AIUnavailable'
 
   /parts/timeline:
     get:
@@ -769,6 +836,12 @@ components:
             $ref: '#/components/schemas/Problem'
     Conflict:
       description: その名前はもう使われている
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    AIUnavailable:
+      description: AI（Claude API）を呼べない（キーがない・遅すぎる・落ちている）。時間をおいてやり直せる
       content:
         application/problem+json:
           schema:
@@ -1078,6 +1151,51 @@ components:
             key:
               type: string
               description: キーそのもの。この応答のあとは二度と返さない
+
+    # 荒らしの判定（day28）。この形を JSON Schema として Claude API に渡し、この形でしか返せないようにする（構造化した出力）。
+    # Claude に渡すので、$ref を使わず、object には additionalProperties: false を付け、文字数・数の制約は書かない（受け付けない）
+    Moderation:
+      type: object
+      additionalProperties: false
+      required: [verdict, categories, reason]
+      properties:
+        verdict:
+          type: string
+          enum: [ok, review, block]
+          description: ok = 問題なし、review = 人が確かめる（文脈しだい・きわどい）、block = 載せない（はっきりした攻撃・脅し・個人情報の晒し・宣伝の連投）
+        categories:
+          type: array
+          description: 当てはまる種類（ok なら空）
+          items:
+            type: string
+            enum: [harassment, hate, threat, sexual, self_harm, spam, personal_info]
+        reason:
+          type: string
+          description: 判定の理由（日本語で1文。投稿した人に見せてよい言い方で）
+
+    SummaryRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        question:
+          type: string
+          maxLength: 200
+          description: 問い（なければ最近のタイムラインの要約）
+    # 要約（day28）。Moderation と同じく、Claude にこの形で返させる
+    TimelineSummary:
+      type: object
+      additionalProperties: false
+      required: [summary, postIds]
+      properties:
+        summary:
+          type: string
+          description: 要約・答え（日本語。3〜5文）
+        postIds:
+          type: array
+          description: 要約・答えの元にした投稿の id（渡した投稿と、検索で見つけた投稿の中から）
+          items:
+            type: string
+            format: uuid
 
     # どのフィールドの何が悪いか。message は開発者向けの説明（英語のこともある）で、利用者に見せる文は
     # 画面を持つ側（BFF）が code と limit から作る（ステップ6）

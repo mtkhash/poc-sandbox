@@ -47,6 +47,16 @@ services:
       # データが変わった時に、BFF の作り置きを消す知らせの宛先（ステップ5）。空なら知らせない
       BFF_REVALIDATE_URL: ${BFF_REVALIDATE_URL-http://web:3000/api/revalidate}
       REVALIDATE_SECRET: local-only-revalidate-secret-sns
+      # Claude API（day28）。キーは products/sns/.env に書く（コミットしない）。なければ AI の機能は 503、投稿は判定せずに載せる
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-claude-haiku-5-5}
+      AI_EFFORT: ${AI_EFFORT:-low}
+      # 1回ごとの上限（要約向けに長め）と、やり直しの回数。判定はやり直しを含めた全体を AI_MODERATION_BUDGET で縛る（ステップ4）
+      AI_TIMEOUT: ${AI_TIMEOUT:-20s}
+      AI_MAX_RETRIES: ${AI_MAX_RETRIES:-2}
+      AI_MODERATION_BUDGET: ${AI_MODERATION_BUDGET:-4s}
+      # 実験用（ステップ4）。宛先を偽の Claude に替える
+      AI_BASE_URL: ${AI_BASE_URL:-}
       # トレースの送り先（day26 ステップ1）。既定は空で送らない。見る時は OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 と profile trace で起動する（day27）
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: api

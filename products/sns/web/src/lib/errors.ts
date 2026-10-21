@@ -42,7 +42,8 @@ export function toFormState(r: { error?: Problem; response?: Response }): FormSt
     return { message: "入力を確かめてください", fields };
   }
   if (status === 401) return { message: "名前かパスワードが違うか、ログインが切れています" };
-  // 403・404・409 の detail は、Go のハンドラーが利用者向けに書いた日本語（他人の投稿は消せない、など）
-  if (status === 403 || status === 404 || status === 409) return { message: p?.detail ?? p?.title };
+  // 403・404・409 の detail は、Go のハンドラーが利用者向けに書いた日本語（他人の投稿は消せない、など）。
+  // 422 は荒らしの判定で載せなかった時（day28）。detail は Claude が書いた理由（投稿した人に見せてよい言い方にさせている）
+  if (status === 403 || status === 404 || status === 409 || status === 422) return { message: p?.detail ?? p?.title };
   return { message: UNAVAILABLE };
 }

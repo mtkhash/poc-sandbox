@@ -138,3 +138,18 @@ export async function revokeApiKey(keyId: string) {
   await go.DELETE("/me/api-keys/{keyId}", { params: { path: { keyId } } });
   refresh();
 }
+
+// ---- AI（day28） ----
+
+// タイムラインの要約。Claude を呼ぶのは Go で、BFF は問いを渡して結果を出すだけ（キーも道具も BFF は持たない）
+export type SummaryState = FormState & { summary?: string; sources?: number };
+
+export async function summarize(_: SummaryState, f: FormData): Promise<SummaryState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const question = str(f, "question").trim();
+    const r = await go.POST("/timeline/summary", { body: question ? { question } : {} });
+    if (!r.data) return toFormState(r);
+    return { ok: true, summary: r.data.summary, sources: r.data.postIds.length };
+  });
+}

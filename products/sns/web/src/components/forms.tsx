@@ -2,7 +2,7 @@
 
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
 import { useActionState, useEffect, useRef } from "react";
-import { createApiKey, createPost, login, register, updateMe } from "~/app/actions";
+import { createApiKey, createPost, login, register, summarize, updateMe } from "~/app/actions";
 import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
@@ -76,6 +76,19 @@ export function ApiKeyForm() {
       {state.message && <p className={state.ok ? "ok" : "error"}>{state.message}</p>}
       {state.key && <code className="secret">{state.key}</code>}
       <button disabled={pending}>発行する</button>
+    </form>
+  );
+}
+
+// タイムラインの要約（day28）。1回に数秒かかり料金も出るので、ボタンを押した時だけ呼ぶ（表示のたびには呼ばない）
+export function SummaryForm() {
+  const [state, action, pending] = useActionState(summarize, {});
+  return (
+    <form action={action} className="card">
+      <input name="question" maxLength={200} placeholder="タイムラインについて聞く（空なら最近の要約）" />
+      {state.message && <p className="error">{state.message}</p>}
+      {state.summary && <p className="summary">{state.summary} <small className="muted">（元にした投稿 {state.sources} 件）</small></p>}
+      <button disabled={pending}>{pending ? "考えています…" : "AI に聞く"}</button>
     </form>
   );
 }
