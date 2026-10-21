@@ -137,7 +137,8 @@ func (s *store) usePasswordReset(ctx context.Context, tokenHash []byte, password
 		return uuid.Nil, "", 0, err
 	}
 	var email string
-	if err := tx.QueryRow(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1 RETURNING email`, id, passwordHash).Scan(&email); err != nil {
+	// 世代を進めて、ほかの端末のアクセストークンも次のリクエストから断る（day32 ステップ4）
+	if err := tx.QueryRow(ctx, `UPDATE users SET password_hash = $2, token_generation = token_generation + 1 WHERE id = $1 RETURNING email`, id, passwordHash).Scan(&email); err != nil {
 		return uuid.Nil, "", 0, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, id); err != nil {

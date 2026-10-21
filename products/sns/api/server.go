@@ -103,8 +103,13 @@ func (s *server) CreateUser(ctx context.Context, req oapi.CreateUserRequestObjec
 	return oapi.CreateUser201JSONResponse(u), nil
 }
 
-func (s *server) tokenPair(u oapi.Me, refresh string) (oapi.TokenPair, error) {
-	access, err := issueAccessToken(s.cfg, u)
+// tokenPair は、今の世代（day32 ステップ4）を入れたアクセストークンと、リフレッシュトークンの組
+func (s *server) tokenPair(ctx context.Context, u oapi.Me, refresh string) (oapi.TokenPair, error) {
+	gen, err := s.store.tokenGeneration(ctx, u.Id)
+	if err != nil {
+		return oapi.TokenPair{}, err
+	}
+	access, err := issueAccessToken(s.cfg, u, gen)
 	if err != nil {
 		return oapi.TokenPair{}, err
 	}
@@ -132,7 +137,7 @@ func (s *server) CreateToken(ctx context.Context, req oapi.CreateTokenRequestObj
 	if err := s.store.createRefresh(ctx, hash, u.Id, uuid.New(), time.Now().Add(s.cfg.refreshTTL)); err != nil {
 		return nil, err
 	}
-	pair, err := s.tokenPair(u, refresh)
+	pair, err := s.tokenPair(ctx, u, refresh)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +158,7 @@ func (s *server) RefreshToken(ctx context.Context, req oapi.RefreshTokenRequestO
 	if err != nil {
 		return nil, err
 	}
-	pair, err := s.tokenPair(u, refresh)
+	pair, err := s.tokenPair(ctx, u, refresh)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +200,7 @@ func (s *server) login(ctx context.Context, u oapi.Me) (oapi.TokenPair, error) {
 	if err := s.store.createRefresh(ctx, hash, u.Id, uuid.New(), time.Now().Add(s.cfg.refreshTTL)); err != nil {
 		return oapi.TokenPair{}, err
 	}
-	return s.tokenPair(u, refresh)
+	return s.tokenPair(ctx, u, refresh)
 }
 
 // CreateTokenWithGoogle は、Google の ID トークンでログインする。ひも付いた利用者がいなければ 404（BFF が名前を選ぶ画面へ送る）

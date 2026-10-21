@@ -18,6 +18,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/text/unicode/norm"
 )
@@ -45,6 +46,7 @@ type principal struct {
 	viaKey bool      // API キーで来たか（false なら JWT）
 	keyID  uuid.UUID // API キーの id（回数の制限で数える単位。ステップ3）
 	scopes []string  // API キーの範囲。JWT の時は空
+	gen    int       // JWT の世代（day32 ステップ4。DB の token_generation と比べる）
 }
 
 type ctxKey int
@@ -102,6 +104,9 @@ func identify(cfg authConfig, st *store, keyEntry bool, next http.Handler) http.
 				p, err = st.apiKeyPrincipal(ctx, hashToken(raw))
 			default:
 				p, err = parseAccessToken(cfg, raw)
+				if err == nil {
+					err = st.checkNotRevoked(ctx, p)
+				}
 			}
 			if errors.Is(err, errWrongEntry) {
 				detail := "API キーは /v1 の API で使ってください"
@@ -212,16 +217,19 @@ func hashToken(t string) []byte {
 
 var errTokenInvalid = errors.New("アクセストークンが正しくありません")
 
-// accessClaims は、id（sub）と名前だけ。day23 のステップ3で、役割を入れると外しても期限まで残ったので、権限に関わる値は入れない
+// accessClaims は、id（sub）と名前と世代だけ。day23 のステップ3で、役割を入れると外しても期限まで残ったので、権限に関わる値は入れない。
+// 世代（gen）は、止めた時に DB の世代と比べる（day32 ステップ4）
 type accessClaims struct {
 	Name string `json:"name"`
+	Gen  int    `json:"gen"`
 	jwt.RegisteredClaims
 }
 
-func issueAccessToken(cfg authConfig, u oapi.Me) (string, error) {
+func issueAccessToken(cfg authConfig, u oapi.Me, gen int) (string, error) {
 	now := time.Now()
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims{
 		Name: u.Name,
+		Gen:  gen,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   u.Id.String(),
 			Issuer:    jwtIssuer,
@@ -247,7 +255,31 @@ func parseAccessToken(cfg authConfig, raw string) (principal, error) {
 	if err != nil {
 		return principal{}, errTokenInvalid
 	}
-	return principal{id: id, name: c.Name}, nil
+	return principal{id: id, name: c.Name, gen: c.Gen}, nil
+}
+
+// checkNotRevoked は、トークンの世代が DB の世代と違えば断る（day32 ステップ4）。リセットなどで世代を進めると、前のトークンは次のリクエストから断られる。
+// 署名を確かめるだけなら DB を引かずに済むのが JWT の良さだったが、それだと止めても期限（5分）まで使えた（day31 で約 276 秒）。
+// ここで毎リクエスト1回 DB を引く。消された利用者のトークンも、ここで断る。
+// 時刻で比べる形（tokens_valid_after）を先に試すと、iat が秒の単位のため、リセットと同じ秒にログインし直したトークンも断られた
+func (s *store) checkNotRevoked(ctx context.Context, p principal) error {
+	gen, err := s.tokenGeneration(ctx, p.id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errTokenInvalid
+	}
+	if err != nil {
+		return err
+	}
+	if p.gen != gen {
+		return fmt.Errorf("%w: 止められたトークンです", errTokenInvalid)
+	}
+	return nil
+}
+
+func (s *store) tokenGeneration(ctx context.Context, userID uuid.UUID) (int, error) {
+	var gen int
+	err := s.pool.QueryRow(ctx, `SELECT token_generation FROM users WHERE id = $1`, userID).Scan(&gen)
+	return gen, err
 }
 
 // ---- 端末の印（day31 ステップ2） ----
