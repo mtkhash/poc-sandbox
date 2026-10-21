@@ -1,13 +1,15 @@
 import { Suspense } from "react";
-import { revokeApiKey } from "~/app/actions";
+import { revokeApiKey, unlinkGoogle } from "~/app/actions";
 import { ApiKeyForm, SettingsForm } from "~/components/forms";
 import { requireLogin } from "~/lib/bff";
 
-export default function Settings() {
+export default function Settings({ searchParams }: { searchParams: Promise<{ google?: string }> }) {
   return (
     <>
       <h1>設定</h1>
       <Suspense fallback={<p className="muted">読み込んでいます…</p>}><Form /></Suspense>
+      <h2>Google アカウント</h2>
+      <Suspense fallback={<p className="muted">読み込んでいます…</p>}><Identities searchParams={searchParams} /></Suspense>
       <h2>API キー</h2>
       <p className="muted">自分のスクリプトなどから、あなたとして API を呼ぶためのキー。漏れたらすぐ取り消してください。</p>
       <ApiKeyForm />
@@ -21,6 +23,46 @@ async function Form() {
   const { data } = await go.GET("/me");
   if (!data) throw new Error("me");
   return <SettingsForm me={data} />;
+}
+
+// つなぐ・外すの結果（day29 ステップ3）。戻り先の Route Handler から ?google= で届く
+const GOOGLE_RESULT: Record<string, [string, string]> = {
+  linked: ["ok", "Google のアカウントをつなぎました"],
+  unlinked: ["ok", "Google のアカウントを外しました"],
+  conflict: ["error", "つなげませんでした。この Google のアカウントは別の利用者にひも付いているか、別の Google のアカウントがもうつながっています"],
+  last: ["error", "パスワードがないので、外すとログインできなくなります"],
+  denied: ["error", "Google でのログインを取りやめました"],
+  state: ["error", "途中の情報が見つかりません。もう一度やり直してください"],
+  failed: ["error", "つなげませんでした。もう一度やり直してください"],
+};
+
+async function Identities({ searchParams }: { searchParams: Promise<{ google?: string }> }) {
+  const { go } = await requireLogin();
+  const [{ data }, { google }] = await Promise.all([go.GET("/me/identities"), searchParams]);
+  if (!data) throw new Error("identities");
+  const result = google ? GOOGLE_RESULT[google] : undefined;
+  const linked = data.identities.find((i) => i.provider === "google");
+  return (
+    <div className="card">
+      {result && <p className={result[0]}>{result[1]}</p>}
+      {linked ? (
+        <>
+          <p>つないでいます: {linked.email ?? "（メールなし）"}（{at(linked.createdAt)}）</p>
+          {data.hasPassword ? (
+            <form action={unlinkGoogle}><button className="link">外す</button></form>
+          ) : (
+            <p className="muted">パスワードがないので外せません（外すとログインできなくなります）</p>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="muted">つなぐと、Google でもログインできます。メールが同じでも、自動ではつながりません。</p>
+          {/* Route Handler へのふつうの移動（Link にすると先読みされる） */}
+          <a className="button" href="/auth/google?mode=link">Google をつなぐ</a>
+        </>
+      )}
+    </div>
+  );
 }
 
 const at = (t: string | null) => (t ? new Date(t).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }) : "—");

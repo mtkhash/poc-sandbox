@@ -39,3 +39,18 @@ export function unseal(v: string): Session | null {
     return null; // 書き換えられた・別の鍵で作られた
   }
 }
+
+// ---- 短い間だけ Cookie に預ける値（day29 の Google でのログインの state・nonce・PKCE の verifier）----
+
+// purpose を aad にし、別の用途の Cookie に写しても読めないようにする
+export function sealValue(purpose: string, v: unknown): string {
+  return encrypt(cookieKey, JSON.stringify(v), Buffer.from(purpose)).toString("base64url");
+}
+
+export function unsealValue<T>(purpose: string, raw: string): T | null {
+  try {
+    return JSON.parse(decrypt(cookieKey, Buffer.from(raw, "base64url"), Buffer.from(purpose))) as T;
+  } catch {
+    return null;
+  }
+}

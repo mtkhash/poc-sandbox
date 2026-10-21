@@ -57,6 +57,10 @@ services:
       AI_MODERATION_BUDGET: ${AI_MODERATION_BUDGET:-4s}
       # 実験用（ステップ4）。宛先を偽の Claude に替える
       AI_BASE_URL: ${AI_BASE_URL:-}
+      # Google でのログイン（day29）。Go が持つのはクライアント ID だけ（ID トークンの aud を確かめる）。値は products/sns/.env に書く
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # ID トークンの発行元。ディスカバリーで公開鍵（JWKS）の場所を知る
+      OIDC_ISSUER: ${OIDC_ISSUER:-https://accounts.google.com}
       # トレースの送り先（day26 ステップ1）。既定は空で送らない。見る時は OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 と profile trace で起動する（day27）
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: api
@@ -86,6 +90,13 @@ services:
       LAB: ${LAB:-}
       # cookie の時の暗号化の鍵。手元だけの固定値
       SESSION_SECRET: local-only-session-secret-sns-0123456789
+      # Google でのログイン（day29）。BFF は OAuth のクライアントで、秘密の値（コードの交換に使う）を持つのはここだけ。値は products/sns/.env に書く
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:8100/auth/google/callback}
+      OIDC_ISSUER: ${OIDC_ISSUER:-https://accounts.google.com}
+      # 実験用（day29 ステップ4）。wrong = 別の verifier、omit = verifier なしでコードを交換する
+      LAB_PKCE: ${LAB_PKCE:-}
       # トレースの送り先（ステップ2）
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       # 記録する割合を入口で決める（ステップ5）。Go はこの判断に従う

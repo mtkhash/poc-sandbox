@@ -22,6 +22,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 - 実験用の口（`LAB_*`・`/lab/timeline`）は環境変数を付けた時だけ開く。値は [compose.yaml](compose.yaml) のコメント
 - 外向けのドキュメント: http://localhost:8101/docs/v2（v1・移行の案内 `/docs/v1-to-v2`、仕様は `/v2/openapi.yaml`）。API キーは画面の設定で発行する
 - 外向けの回数の制限・応答の確かめ・v1 の終わりの日は、Compose の `V1_*`・`CHECK_RESPONSES`
+- Google でのログイン（day29）: Google Cloud で OAuth のクライアント（ウェブ アプリケーション、戻り先 `http://localhost:8100/auth/google/callback`）を作り、`products/sns/.env` に `GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET` を置く（コミットしない）。なければ「Google でログイン」は使えない。DB のボリュームが day28 以前のものなら、`db/migrations/005_identities.sql` を手で流すか `down -v` で作り直す
 - Claude API（day28）: キーを `products/sns/.env` に `ANTHROPIC_API_KEY=...` で置く（コミットしない）。なければ AI の機能は 503、投稿は判定せずに載せる。モデル・持ち時間は Compose の `AI_*`
 - [tools/trace.mjs](tools/trace.mjs): Tempo のトレースを木の形で出す（`node tools/trace.mjs '{name="GET /timeline"}'`）
 
@@ -30,9 +31,9 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | 場所 | 中身 |
 |---|---|
 | [openapi.yaml](openapi.yaml) | 約束。Go（[api/oapi/](api/oapi/)）と TS（[web/src/lib/api/schema.d.ts](web/src/lib/api/schema.d.ts)）をここから生成する |
-| [api/](api/) | Go の API。見える範囲の決まり（`canSeeSQL`）・認証（JWT・API キー）・Problem Details・計装・外向けの入口と版（`versions.go`）・上限（`limits.go`）・Claude API（`ai.go`） |
+| [api/](api/) | Go の API。見える範囲の決まり（`canSeeSQL`）・認証（JWT・API キー・Google の ID トークン〔`oidc.go`〕）・Problem Details・計装・外向けの入口と版（`versions.go`）・上限（`limits.go`）・Claude API（`ai.go`） |
 | [api/oapi/v1.yaml](api/oapi/v1.yaml)・[v2.yaml](api/oapi/v2.yaml) | 外向けの仕様。v1 は凍結（手でも形を変えない）、v2 は openapi.yaml の `x-public` の操作から [redocly/public.js](redocly/public.js) で作る |
-| [web/](web/) | Next.js の BFF。画面・ログインの状態（BFF の表）・作り置き・エラーの言葉 |
+| [web/](web/) | Next.js の BFF。画面・ログインの状態（BFF の表）・作り置き・エラーの言葉・Google との往復（`lib/oidc.ts`・`app/auth/google/`） |
 | [db/migrations/](db/migrations/) | 表。初回の起動で番号順に流れる（作り直す時は `down -v`） |
 
 ## day ごとの変更
@@ -45,5 +46,6 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | [day26](../../day026/README.md) | OpenTelemetry（Go・Next.js・pg）、ログとトレースをつなぐ、サンプリング | `day26` |
 | [day27](../../day027/README.md) | API キー、外向けの入口（`/v1`・`/v2`）、回数と本文の上限、版の管理（v1 の凍結・変換・終わりの知らせ）、外向けのドキュメント | `day27` |
 | [day28](../../day028/README.md) | Claude API（Haiku 5.5）: 投稿の荒らしの判定（`moderations` の表・422）、タイムラインの要約（道具 `search_posts`）、判定の持ち時間、v1 で 422 を 400 に戻す | `day28` |
+| [day29](../../day029/README.md) | Google でログイン（OIDC）: BFF の認可コードフロー＋PKCE・state・nonce、Go での ID トークンの確かめ（JWKS・鍵のキャッシュ）、`identities` の表・名前を選ぶ登録・設定でつなぐ／外す | `day29` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。

@@ -70,6 +70,7 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 | [day26](day026/README.md) | トレースでつなぐ（day25 の SNS に OpenTelemetry。ブラウザ → Next.js → Go → PostgreSQL を1本のトレースに。day25 の結果をトレースで見直す・ログとつなぐ・載せてはいけないもの） | 完了 |
 | [day27](day027/README.md) | Go の API を外に出す（SNS の Go を API キーで外に開ける。回数の制限・版の管理〔`/v1`・`/v2` と oasdiff〕・外向けのドキュメント。BFF 経由の道と並べ、Postman で外の利用者として叩く） | 完了 |
 | [day28](day028/README.md) | Claude API を SNS に足す（Go から Haiku 5.5 を呼び、投稿の荒らしの判定〔構造化した出力を OpenAPI のスキーマで受ける〕とタイムラインの要約〔tool use で投稿の検索を渡す〕。どこから呼ぶか・遅い・落ちた時） | 完了 |
+| [day29](day029/README.md) | Google でログイン（OIDC。SNS に足す。ID トークンを Go が JWKS の公開鍵〔RS256〕で確かめる・PKCE・state・nonce が何を防ぐか・`sub` でのひも付けと先回りの乗っ取り・偽の IdP で崩して試す） | 完了 |
 
 ## 今後のアイデアメモ
 
@@ -83,7 +84,6 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 
 | 日 | day | 題材 | 中身 | 元の案 |
 |---|---|---|---|---|
-| 10/22（木） | 29 | Google でログイン（OIDC） | ID トークンを JWKS の公開鍵（RS256）で確かめる。PKCE・state・nonce が何を防ぐか、自前のアカウントとのひも付け。**前日までに Google に OAuth のクライアントを登録しておく**（ユーザーが行う） | 認証・認可「外部のIdPに任せる（OIDC）」 |
 | 10/23（金） | 30 | GitHub のセキュリティ機能・SBOM | secret scanning・CodeQL・イメージへの SBOM と provenance の添付。day25 の Go と Next.js のイメージを題材に。private リポジトリで有料の機能がないか、着手前に確かめる | セキュリティ・依存関係の管理 |
 
 ### コンテナ
@@ -114,13 +114,9 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 
 ### 認証・認可（day13・day14・day23の続き）
 
-day23 で、自前のパスワード・セッションと JWT（リフレッシュトークン）・持ち主と管理者の認可・GitHub の OAuth・仕様の `securitySchemes` を行った。残りは次の2つ。
+day23 で、自前のパスワード・セッションと JWT（リフレッシュトークン）・持ち主と管理者の認可・GitHub の OAuth・仕様の `securitySchemes` を、day29 で Google の OIDC を行った。残りは次の2つ。
 
-- **外部のIdPに任せる（OIDC）**: GitHub は OAuth 2.0 だけで OIDC に対応しておらず、「誰か」はもらったトークンで GitHub の API（`/user`）を呼んで聞くしかない（day23）。OIDC（OAuth 2.0 の上に「ログインした人は誰か」の証明を足したもの）の Google でログインし、比べる
-  - ID トークン（署名付きの JWT）を受け取り、Google の公開鍵（JWKS）で署名を確かめる。day23 の JWT は自分で HS256 の鍵で署名したが、ここでは**外から受け取って公開鍵（RS256）で確かめる側**になる。`iss`・`aud`（自分のクライアントID）・`exp`・`nonce` を確かめる
-  - 認可コードフロー＋PKCE・`state`・`nonce` が、それぞれ何を防ぐか。ディスカバリー（`/.well-known/openid-configuration`）と、公開鍵の入れ替え（鍵のキャッシュ）
-  - 自前のアカウントとのひも付け: 同じメールで、パスワードと Google の両方から来た時に1人にするか（メールの確認済みの印 `email_verified` を信じてよいか）
-  - Google に OAuth のクライアントを登録する手続きが要る（クライアントID・秘密の値。チャットとリポジトリには出さない）
+- **外部の IdP の残り**: day29 で、Google の OIDC（ID トークンを JWKS で確かめる・PKCE・state・nonce・`sub` でのひも付け）を行った。残りは、nonce を使用済みにする（今は同じ ID トークン＋nonce の組が2回通る）、Google のログアウトや口座の削除を知る（ID トークンは1回確かめるだけで、その後に Google で止められても SNS のセッションは7日続く。OpenID の Back-Channel Logout・RISC）、ほかの IdP（Apple・Microsoft。Apple はメールを隠す中継のアドレスを出す）
 - **自前で持つ場合の残り**: day23 は名前とパスワードで登録・ログインできるところまで。実際のサービスで足すものを、それぞれ何に対する解決策かとあわせて試す
   - メールの確認（他人のメールで登録される）、パスワードのリセット（リセットの仕組み自体が乗っ取りの入口になりやすい。トークンの期限と1回限り）
   - 漏えい済みのパスワードの拒否（Have I Been Pwned の k-匿名性の API で、パスワードを送らずに照らす）、パスワードの決まり（NIST SP 800-63B: 長さを重視し、記号の強制や定期的な変更はしない）

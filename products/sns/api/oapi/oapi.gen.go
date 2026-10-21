@@ -99,6 +99,21 @@ func (e FollowStatus) Valid() bool {
 	}
 }
 
+// Defines values for IdentityProvider.
+const (
+	Google IdentityProvider = "google"
+)
+
+// Valid indicates whether the value is a known member of the IdentityProvider enum.
+func (e IdentityProvider) Valid() bool {
+	switch e {
+	case Google:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ModerationCategories.
 const (
 	Harassment   ModerationCategories = "harassment"
@@ -280,10 +295,48 @@ type FollowState struct {
 // FollowStatus none = していない、pending = 承認待ち、accepted = フォローしている
 type FollowStatus string
 
+// GoogleCredentials defines model for GoogleCredentials.
+type GoogleCredentials struct {
+	// IdToken Google のトークンのエンドポイントから受け取った ID トークン（JWT）
+	IdToken string `json:"idToken"`
+
+	// Nonce BFF がログインの始めに作り、認可のリクエストに付けた値。ID トークンの `nonce` と同じでなければ断る
+	Nonce string `json:"nonce"`
+}
+
+// GoogleSignup defines model for GoogleSignup.
+type GoogleSignup struct {
+	DisplayName DisplayName `json:"displayName"`
+	IdToken     string      `json:"idToken"`
+
+	// Name ログインに使う名前（@の後ろ）。英数字と _ - だけ
+	Name  UserName `json:"name"`
+	Nonce string   `json:"nonce"`
+}
+
 // Id UUIDv7（時刻順に並ぶ）
 //
 // Examples: 019a1b2c-3d4e-7f00-8a1b-2c3d4e5f6a7b
 type Id = openapi_types.UUID
+
+// Identities defines model for Identities.
+type Identities struct {
+	// HasPassword 名前とパスワードでもログインできるか。false の時は、最後のひも付けを外せない
+	HasPassword bool       `json:"hasPassword"`
+	Identities  []Identity `json:"identities"`
+}
+
+// Identity defines model for Identity.
+type Identity struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Email ひも付けた時の IdP のメール（本人に見せる控え。ログインの判断には使わない）
+	Email    *string          `json:"email"`
+	Provider IdentityProvider `json:"provider"`
+}
+
+// IdentityProvider defines model for Identity.Provider.
+type IdentityProvider string
 
 // LikePart defines model for LikePart.
 type LikePart struct {
@@ -511,6 +564,9 @@ type Conflict = Problem
 // Forbidden RFC 9457 Problem Details
 type Forbidden = Problem
 
+// IdPUnavailable RFC 9457 Problem Details
+type IdPUnavailable = Problem
+
 // NotFound RFC 9457 Problem Details
 type NotFound = Problem
 
@@ -562,6 +618,9 @@ type UpdateMeJSONRequestBody = MeUpdate
 // CreateApiKeyJSONRequestBody defines body for CreateApiKey for application/json ContentType.
 type CreateApiKeyJSONRequestBody = ApiKeyCreate
 
+// LinkGoogleJSONRequestBody defines body for LinkGoogle for application/json ContentType.
+type LinkGoogleJSONRequestBody = GoogleCredentials
+
 // ModerateJSONRequestBody defines body for Moderate for application/json ContentType.
 type ModerateJSONRequestBody = PostCreate
 
@@ -574,6 +633,9 @@ type SummarizeTimelineJSONRequestBody = SummaryRequest
 // CreateTokenJSONRequestBody defines body for CreateToken for application/json ContentType.
 type CreateTokenJSONRequestBody = Credentials
 
+// CreateTokenWithGoogleJSONRequestBody defines body for CreateTokenWithGoogle for application/json ContentType.
+type CreateTokenWithGoogleJSONRequestBody = GoogleCredentials
+
 // RefreshTokenJSONRequestBody defines body for RefreshToken for application/json ContentType.
 type RefreshTokenJSONRequestBody = RefreshRequest
 
@@ -582,6 +644,9 @@ type RevokeTokenJSONRequestBody = RefreshRequest
 
 // CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
 type CreateUserJSONRequestBody = UserCreate
+
+// CreateUserWithGoogleJSONRequestBody defines body for CreateUserWithGoogle for application/json ContentType.
+type CreateUserWithGoogleJSONRequestBody = GoogleSignup
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -609,6 +674,15 @@ type ServerInterface interface {
 	// ApproveFollowRequest フォローを承認する
 	// (POST /me/follow-requests/{name})
 	ApproveFollowRequest(w http.ResponseWriter, r *http.Request, name UserNameParam)
+	// ListIdentities 自分にひも付いた外の IdP のアカウント（day29 ステップ3）
+	// (GET /me/identities)
+	ListIdentities(w http.ResponseWriter, r *http.Request)
+	// UnlinkGoogle Google のアカウントのひも付けを外す（パスワードがなければ、ログインできなくなるので断る）
+	// (DELETE /me/identities/google)
+	UnlinkGoogle(w http.ResponseWriter, r *http.Request)
+	// LinkGoogle Google のアカウントを、ログインしている自分にひも付ける
+	// (PUT /me/identities/google)
+	LinkGoogle(w http.ResponseWriter, r *http.Request)
 	// Moderate 文を荒らしかどうか判定する（投稿はしない。投稿の前の確かめ・試し用）
 	// (POST /moderations)
 	Moderate(w http.ResponseWriter, r *http.Request)
@@ -651,6 +725,9 @@ type ServerInterface interface {
 	// CreateToken 名前とパスワードで、アクセストークンとリフレッシュトークンを受け取る
 	// (POST /tokens)
 	CreateToken(w http.ResponseWriter, r *http.Request)
+	// CreateTokenWithGoogle Google の ID トークンで、アクセストークンとリフレッシュトークンを受け取る（day29）
+	// (POST /tokens/google)
+	CreateTokenWithGoogle(w http.ResponseWriter, r *http.Request)
 	// RefreshToken リフレッシュトークンを、新しい組に替える（古いものは使えなくなる）
 	// (POST /tokens/refresh)
 	RefreshToken(w http.ResponseWriter, r *http.Request)
@@ -660,6 +737,9 @@ type ServerInterface interface {
 	// CreateUser 利用者を登録する
 	// (POST /users)
 	CreateUser(w http.ResponseWriter, r *http.Request)
+	// CreateUserWithGoogle Google のアカウントで利用者を登録し、そのままログインする（パスワードなし。day29 ステップ3）
+	// (POST /users/google)
+	CreateUserWithGoogle(w http.ResponseWriter, r *http.Request)
 	// GetProfile プロフィール（鍵アカウントでも、プロフィールと数は誰でも見える）
 	// (GET /users/{name})
 	GetProfile(w http.ResponseWriter, r *http.Request, name UserNameParam)
@@ -822,6 +902,48 @@ func (siw *ServerInterfaceWrapper) ApproveFollowRequest(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ApproveFollowRequest(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListIdentities operation middleware
+func (siw *ServerInterfaceWrapper) ListIdentities(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListIdentities(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnlinkGoogle operation middleware
+func (siw *ServerInterfaceWrapper) UnlinkGoogle(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnlinkGoogle(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// LinkGoogle operation middleware
+func (siw *ServerInterfaceWrapper) LinkGoogle(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LinkGoogle(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1201,6 +1323,20 @@ func (siw *ServerInterfaceWrapper) CreateToken(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// CreateTokenWithGoogle operation middleware
+func (siw *ServerInterfaceWrapper) CreateTokenWithGoogle(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTokenWithGoogle(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RefreshToken operation middleware
 func (siw *ServerInterfaceWrapper) RefreshToken(w http.ResponseWriter, r *http.Request) {
 
@@ -1234,6 +1370,20 @@ func (siw *ServerInterfaceWrapper) CreateUser(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateUser(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateUserWithGoogle operation middleware
+func (siw *ServerInterfaceWrapper) CreateUserWithGoogle(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateUserWithGoogle(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1498,6 +1648,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users", wrapper.CreateUser)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tokens", wrapper.CreateToken)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tokens/google", wrapper.CreateTokenWithGoogle)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users/google", wrapper.CreateUserWithGoogle)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tokens/refresh", wrapper.RefreshToken)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tokens/revoke", wrapper.RevokeToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetMe)
@@ -1505,6 +1657,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/follow-requests", wrapper.ListFollowRequests)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/follow-requests/{name}", wrapper.RejectFollowRequest)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/follow-requests/{name}", wrapper.ApproveFollowRequest)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/identities", wrapper.ListIdentities)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/identities/google", wrapper.UnlinkGoogle)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/identities/google", wrapper.LinkGoogle)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/api-keys", wrapper.ListApiKeys)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/api-keys", wrapper.CreateApiKey)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/api-keys/{keyId}", wrapper.RevokeApiKey)
@@ -1536,6 +1691,8 @@ type BadRequestApplicationProblemPlusJSONResponse Problem
 type ConflictApplicationProblemPlusJSONResponse Problem
 
 type ForbiddenApplicationProblemPlusJSONResponse Problem
+
+type IdPUnavailableApplicationProblemPlusJSONResponse Problem
 
 type NotFoundApplicationProblemPlusJSONResponse Problem
 
@@ -1964,6 +2121,170 @@ func (response ApproveFollowRequest404ApplicationProblemPlusJSONResponse) VisitA
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIdentitiesRequestObject struct {
+}
+
+type ListIdentitiesResponseObject interface {
+	VisitListIdentitiesResponse(w http.ResponseWriter) error
+}
+
+type ListIdentities200JSONResponse Identities
+
+func (response ListIdentities200JSONResponse) VisitListIdentitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIdentities401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListIdentities401ApplicationProblemPlusJSONResponse) VisitListIdentitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkGoogleRequestObject struct {
+}
+
+type UnlinkGoogleResponseObject interface {
+	VisitUnlinkGoogleResponse(w http.ResponseWriter) error
+}
+
+type UnlinkGoogle204Response struct {
+}
+
+func (response UnlinkGoogle204Response) VisitUnlinkGoogleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UnlinkGoogle401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response UnlinkGoogle401ApplicationProblemPlusJSONResponse) VisitUnlinkGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkGoogle409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response UnlinkGoogle409ApplicationProblemPlusJSONResponse) VisitUnlinkGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkGoogleRequestObject struct {
+	Body *LinkGoogleJSONRequestBody
+}
+
+type LinkGoogleResponseObject interface {
+	VisitLinkGoogleResponse(w http.ResponseWriter) error
+}
+
+type LinkGoogle204Response struct {
+}
+
+func (response LinkGoogle204Response) VisitLinkGoogleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type LinkGoogle400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response LinkGoogle400ApplicationProblemPlusJSONResponse) VisitLinkGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkGoogle401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response LinkGoogle401ApplicationProblemPlusJSONResponse) VisitLinkGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkGoogle409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response LinkGoogle409ApplicationProblemPlusJSONResponse) VisitLinkGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkGoogle503ApplicationProblemPlusJSONResponse struct {
+	IdPUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response LinkGoogle503ApplicationProblemPlusJSONResponse) VisitLinkGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2912,6 +3233,92 @@ func (response CreateToken401ApplicationProblemPlusJSONResponse) VisitCreateToke
 	return err
 }
 
+type CreateTokenWithGoogleRequestObject struct {
+	Body *CreateTokenWithGoogleJSONRequestBody
+}
+
+type CreateTokenWithGoogleResponseObject interface {
+	VisitCreateTokenWithGoogleResponse(w http.ResponseWriter) error
+}
+
+type CreateTokenWithGoogle200JSONResponse TokenPair
+
+func (response CreateTokenWithGoogle200JSONResponse) VisitCreateTokenWithGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTokenWithGoogle400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateTokenWithGoogle400ApplicationProblemPlusJSONResponse) VisitCreateTokenWithGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTokenWithGoogle401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateTokenWithGoogle401ApplicationProblemPlusJSONResponse) VisitCreateTokenWithGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTokenWithGoogle404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response CreateTokenWithGoogle404ApplicationProblemPlusJSONResponse) VisitCreateTokenWithGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTokenWithGoogle503ApplicationProblemPlusJSONResponse struct {
+	IdPUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response CreateTokenWithGoogle503ApplicationProblemPlusJSONResponse) VisitCreateTokenWithGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RefreshTokenRequestObject struct {
 	Body *RefreshTokenJSONRequestBody
 }
@@ -3048,6 +3455,92 @@ func (response CreateUser409ApplicationProblemPlusJSONResponse) VisitCreateUserR
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUserWithGoogleRequestObject struct {
+	Body *CreateUserWithGoogleJSONRequestBody
+}
+
+type CreateUserWithGoogleResponseObject interface {
+	VisitCreateUserWithGoogleResponse(w http.ResponseWriter) error
+}
+
+type CreateUserWithGoogle201JSONResponse TokenPair
+
+func (response CreateUserWithGoogle201JSONResponse) VisitCreateUserWithGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUserWithGoogle400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateUserWithGoogle400ApplicationProblemPlusJSONResponse) VisitCreateUserWithGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUserWithGoogle401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateUserWithGoogle401ApplicationProblemPlusJSONResponse) VisitCreateUserWithGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUserWithGoogle409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreateUserWithGoogle409ApplicationProblemPlusJSONResponse) VisitCreateUserWithGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUserWithGoogle503ApplicationProblemPlusJSONResponse struct {
+	IdPUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response CreateUserWithGoogle503ApplicationProblemPlusJSONResponse) VisitCreateUserWithGoogleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3369,6 +3862,15 @@ type StrictServerInterface interface {
 	// ApproveFollowRequest フォローを承認する
 	// (POST /me/follow-requests/{name})
 	ApproveFollowRequest(ctx context.Context, request ApproveFollowRequestRequestObject) (ApproveFollowRequestResponseObject, error)
+	// ListIdentities 自分にひも付いた外の IdP のアカウント（day29 ステップ3）
+	// (GET /me/identities)
+	ListIdentities(ctx context.Context, request ListIdentitiesRequestObject) (ListIdentitiesResponseObject, error)
+	// UnlinkGoogle Google のアカウントのひも付けを外す（パスワードがなければ、ログインできなくなるので断る）
+	// (DELETE /me/identities/google)
+	UnlinkGoogle(ctx context.Context, request UnlinkGoogleRequestObject) (UnlinkGoogleResponseObject, error)
+	// LinkGoogle Google のアカウントを、ログインしている自分にひも付ける
+	// (PUT /me/identities/google)
+	LinkGoogle(ctx context.Context, request LinkGoogleRequestObject) (LinkGoogleResponseObject, error)
 	// Moderate 文を荒らしかどうか判定する（投稿はしない。投稿の前の確かめ・試し用）
 	// (POST /moderations)
 	Moderate(ctx context.Context, request ModerateRequestObject) (ModerateResponseObject, error)
@@ -3411,6 +3913,9 @@ type StrictServerInterface interface {
 	// CreateToken 名前とパスワードで、アクセストークンとリフレッシュトークンを受け取る
 	// (POST /tokens)
 	CreateToken(ctx context.Context, request CreateTokenRequestObject) (CreateTokenResponseObject, error)
+	// CreateTokenWithGoogle Google の ID トークンで、アクセストークンとリフレッシュトークンを受け取る（day29）
+	// (POST /tokens/google)
+	CreateTokenWithGoogle(ctx context.Context, request CreateTokenWithGoogleRequestObject) (CreateTokenWithGoogleResponseObject, error)
 	// RefreshToken リフレッシュトークンを、新しい組に替える（古いものは使えなくなる）
 	// (POST /tokens/refresh)
 	RefreshToken(ctx context.Context, request RefreshTokenRequestObject) (RefreshTokenResponseObject, error)
@@ -3420,6 +3925,9 @@ type StrictServerInterface interface {
 	// CreateUser 利用者を登録する
 	// (POST /users)
 	CreateUser(ctx context.Context, request CreateUserRequestObject) (CreateUserResponseObject, error)
+	// CreateUserWithGoogle Google のアカウントで利用者を登録し、そのままログインする（パスワードなし。day29 ステップ3）
+	// (POST /users/google)
+	CreateUserWithGoogle(ctx context.Context, request CreateUserWithGoogleRequestObject) (CreateUserWithGoogleResponseObject, error)
 	// GetProfile プロフィール（鍵アカウントでも、プロフィールと数は誰でも見える）
 	// (GET /users/{name})
 	GetProfile(ctx context.Context, request GetProfileRequestObject) (GetProfileResponseObject, error)
@@ -3678,6 +4186,85 @@ func (sh *strictHandler) ApproveFollowRequest(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ApproveFollowRequestResponseObject); ok {
 		if err := validResponse.VisitApproveFollowRequestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListIdentities operation middleware
+func (sh *strictHandler) ListIdentities(w http.ResponseWriter, r *http.Request) {
+	var request ListIdentitiesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListIdentities(ctx, request.(ListIdentitiesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListIdentities")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListIdentitiesResponseObject); ok {
+		if err := validResponse.VisitListIdentitiesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UnlinkGoogle operation middleware
+func (sh *strictHandler) UnlinkGoogle(w http.ResponseWriter, r *http.Request) {
+	var request UnlinkGoogleRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UnlinkGoogle(ctx, request.(UnlinkGoogleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnlinkGoogle")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UnlinkGoogleResponseObject); ok {
+		if err := validResponse.VisitUnlinkGoogleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// LinkGoogle operation middleware
+func (sh *strictHandler) LinkGoogle(w http.ResponseWriter, r *http.Request) {
+	var request LinkGoogleRequestObject
+
+	var body LinkGoogleJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.LinkGoogle(ctx, request.(LinkGoogleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LinkGoogle")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(LinkGoogleResponseObject); ok {
+		if err := validResponse.VisitLinkGoogleResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -4069,6 +4656,37 @@ func (sh *strictHandler) CreateToken(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// CreateTokenWithGoogle operation middleware
+func (sh *strictHandler) CreateTokenWithGoogle(w http.ResponseWriter, r *http.Request) {
+	var request CreateTokenWithGoogleRequestObject
+
+	var body CreateTokenWithGoogleJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateTokenWithGoogle(ctx, request.(CreateTokenWithGoogleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTokenWithGoogle")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTokenWithGoogleResponseObject); ok {
+		if err := validResponse.VisitCreateTokenWithGoogleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // RefreshToken operation middleware
 func (sh *strictHandler) RefreshToken(w http.ResponseWriter, r *http.Request) {
 	var request RefreshTokenRequestObject
@@ -4155,6 +4773,37 @@ func (sh *strictHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateUserResponseObject); ok {
 		if err := validResponse.VisitCreateUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateUserWithGoogle operation middleware
+func (sh *strictHandler) CreateUserWithGoogle(w http.ResponseWriter, r *http.Request) {
+	var request CreateUserWithGoogleRequestObject
+
+	var body CreateUserWithGoogleJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateUserWithGoogle(ctx, request.(CreateUserWithGoogleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateUserWithGoogle")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateUserWithGoogleResponseObject); ok {
+		if err := validResponse.VisitCreateUserWithGoogleResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -4272,107 +4921,123 @@ func (sh *strictHandler) ListUserPosts(w http.ResponseWriter, r *http.Request, n
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"owTOV6xu3BMXieAeXfDwsqPMUOb/BgA=",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

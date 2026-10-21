@@ -3,10 +3,13 @@
 // Server Actions。ブラウザからは Next.js の POST として届き、ここから Go を呼ぶ。
 // Next.js は Server Action の POST の Origin と Host を比べ、違えば断る（別のサイトからのフォーム送信を止める。ステップ3で確かめる）
 import { refresh, updateTag } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { goClient } from "~/lib/api/client";
 import { requireLogin, toFormState, type FormState } from "~/lib/bff";
 import { UNAVAILABLE } from "~/lib/errors";
+import { SIGNUP_COOKIE, SIGNUP_PATH, type Signup } from "~/lib/oidc";
+import { unsealValue } from "~/lib/seal";
 import { endSession, startSession } from "~/lib/session";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
@@ -53,6 +56,29 @@ export async function register(_: FormState, f: FormData): Promise<FormState> {
     await startSession(body.name, r.data);
     redirect("/");
   });
+}
+
+// Google で登録する（day29 ステップ3）。ID トークンは、戻り先で預けた Cookie から。Go がもう一度確かめる
+export async function registerWithGoogle(_: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const jar = await cookies();
+    const raw = jar.get(SIGNUP_COOKIE)?.value;
+    const s = raw ? unsealValue<Signup>("oidc-signup", raw) : null;
+    if (!s) return { message: "登録の途中の情報が見つかりません。もう一度 Google でログインしてください" };
+    const name = str(f, "name");
+    const r = await goClient().POST("/users/google", { body: { ...s, name, displayName: str(f, "displayName") } });
+    if (r.response.status === 401) return { message: "時間がたちすぎました。もう一度 Google でログインしてください" };
+    if (!r.data) return toFormState(r);
+    jar.delete({ name: SIGNUP_COOKIE, path: SIGNUP_PATH });
+    await startSession(name, r.data);
+    redirect("/");
+  });
+}
+
+export async function unlinkGoogle() {
+  const { go } = await requireLogin();
+  const r = await go.DELETE("/me/identities/google");
+  redirect(`/settings?google=${r.response.status === 204 ? "unlinked" : r.response.status === 409 ? "last" : "failed"}`);
 }
 
 export async function logout() {
