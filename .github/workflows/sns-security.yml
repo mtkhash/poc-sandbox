@@ -1,0 +1,142 @@
+name: sns-security
+
+# SNS（products/sns）のセキュリティの確かめ（day30）。day25 から SNS には CI がなかった
+# private リポジトリでは secret scanning・CodeQL・GitHub の artifact attestations が使えない（Team/Enterprise の組織か public だけ）ので、
+# 無料の道具で同じ役割を受け持つ: gitleaks（秘密）・Semgrep（コードの静的解析）・govulncheck（Go の依存）・BuildKit の SBOM と provenance・Trivy（イメージ）
+on:
+  push:
+    branches: [main]
+    paths:
+      - "products/sns/**"
+      - ".github/workflows/sns-security.yml"
+      - ".gitleaks.toml"
+      - ".gitleaksignore"
+  pull_request:
+    paths:
+      - "products/sns/**"
+      - ".github/workflows/sns-security.yml"
+      - ".gitleaks.toml"
+      - ".gitleaksignore"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # リポジトリの全部の履歴から、トークン・鍵の形の文字列を探す（秘密ではないものは .gitleaksignore・.gitleaks.toml で除く）
+  secrets:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # 全部の履歴（既定の 1 だと、最新のコミットしか見ない）
+      # gitleaks-action ではなく、版とチェックサムを固定したバイナリを使う（day7 の trivy-action の事件）
+      - name: gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -sSfLo gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks git --redact --no-banner .
+
+  # コードの静的解析（CodeQL の代わり）。規則は実行の時に Semgrep の registry から取る
+  sast:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: semgrep
+        working-directory: products/sns
+        # use-tls は、TLS を手前（リバースプロキシ・Cloud Run など）で終える前提なので除く
+        run: >
+          pipx run semgrep==1.181.0 scan --metrics=off --error
+          --config p/golang --config p/typescript --config p/react --config p/nextjs
+          --exclude oapi.gen.go --exclude schema.d.ts
+          --exclude-rule go.lang.security.audit.net.use-tls.use-tls
+          .
+
+  # Go の依存と標準ライブラリの脆弱性のうち、呼び出しの経路があるもの
+  govulncheck:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # go.mod の `go 1.27.1` は最低の版。go-version-file にすると 1.27.1 が入り、標準ライブラリの直った脆弱性まで出る。
+      # イメージ（golang:1.27-alpine）と同じく、1.27 の最新を使う
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache-dependency-path: products/sns/api/go.sum
+      - working-directory: products/sns/api
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+
+  # イメージに SBOM と provenance を付けてビルドし、Trivy で調べる。置き場所はジョブの中だけのレジストリ（外には push しない）
+  image:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, web]
+    services:
+      registry:
+        image: registry:2
+        ports:
+          - 5000:5000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 添付（attestation）は docker の既定のドライバーでは保存できないので、コンテナのビルダーを使う。
+      # ホストのネットワークに置き、services のレジストリ（localhost:5000）へ届くようにする
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: network=host
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: products/sns/${{ matrix.app }}
+          push: true
+          tags: localhost:5000/sns-${{ matrix.app }}:ci
+          sbom: true
+          # max は Dockerfile の全文と build-arg を入れる。build-arg に秘密を渡すと残る（秘密は --secret で渡す）
+          provenance: mode=max
+      - name: SBOM と provenance を取り出す
+        env:
+          IMAGE: localhost:5000/sns-${{ matrix.app }}:ci
+        run: |
+          docker buildx imagetools inspect "$IMAGE" --format '{{ json .SBOM }}' | jq .SPDX > sbom.spdx.json
+          docker buildx imagetools inspect "$IMAGE" --format '{{ json .Provenance }}' | jq .SLSA > provenance.json
+          jq '.packages | length' sbom.spdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sns-${{ matrix.app }}-attestations
+          path: |
+            sbom.spdx.json
+            provenance.json
+      # SBOM ではなくイメージそのものを調べる。syft の SPDX を渡すと OS を判定できず、apk のパッケージを調べなかった（day30 ステップ3）
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_INSECURE: "true" # services のレジストリは http
+        with:
+          image-ref: localhost:5000/sns-${{ matrix.app }}:ci
+          version: v0.74.0
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

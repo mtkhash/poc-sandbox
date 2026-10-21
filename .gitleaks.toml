@@ -1,0 +1,10 @@
+# gitleaks の設定（day30 ステップ2）。既定の規則に、除くものを足す
+[extend]
+useDefault = true
+
+# oapi-codegen が埋め込む仕様（gzip ＋ base64 の文字列）が generic-api-key に当たる。仕様を変えるたびに作り直されるので、
+# コミットごとの指紋（.gitleaksignore）ではなく、このファイルのこの規則だけを除く。ほかの規則（ghp_ などの形の決まったもの）は見る
+[[allowlists]]
+description = "生成した Go に埋め込んだ仕様"
+targetRules = ["generic-api-key"]
+paths = ['''^products/sns/api/oapi/oapi\.gen\.go$''']

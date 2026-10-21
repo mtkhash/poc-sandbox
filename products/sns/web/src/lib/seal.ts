@@ -13,8 +13,9 @@ export function encrypt(key: Buffer, plain: string, aad?: Buffer): Buffer {
 }
 
 // decrypt は、鍵・aad が違う・書き換えられた時に例外を投げる
+// authTagLength を書かないと、Node 24 は 4 バイトに切ったタグでも通す（28 バイト未満の値で起きる）。16 に固定する（day30 ステップ4。Semgrep の gcm-no-tag-length）
 export function decrypt(key: Buffer, b: Buffer, aad?: Buffer): string {
-  const d = createDecipheriv("aes-256-gcm", key, b.subarray(0, 12));
+  const d = createDecipheriv("aes-256-gcm", key, b.subarray(0, 12), { authTagLength: 16 });
   d.setAuthTag(b.subarray(12, 28));
   if (aad) d.setAAD(aad);
   return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString("utf8");
