@@ -6,8 +6,8 @@ tool github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
 
 require (
 	github.com/anthropics/anthropic-sdk-go v1.82.0
-	github.com/exaring/otelpgx v0.12.0
-	github.com/getkin/kin-openapi v0.149.0
+	github.com/exaring/otelpgx v0.13.0
+	github.com/getkin/kin-openapi v0.150.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
