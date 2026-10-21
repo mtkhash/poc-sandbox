@@ -71,6 +71,7 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 | [day27](day027/README.md) | Go の API を外に出す（SNS の Go を API キーで外に開ける。回数の制限・版の管理〔`/v1`・`/v2` と oasdiff〕・外向けのドキュメント。BFF 経由の道と並べ、Postman で外の利用者として叩く） | 完了 |
 | [day28](day028/README.md) | Claude API を SNS に足す（Go から Haiku 5.5 を呼び、投稿の荒らしの判定〔構造化した出力を OpenAPI のスキーマで受ける〕とタイムラインの要約〔tool use で投稿の検索を渡す〕。どこから呼ぶか・遅い・落ちた時） | 完了 |
 | [day29](day029/README.md) | Google でログイン（OIDC。SNS に足す。ID トークンを Go が JWKS の公開鍵〔RS256〕で確かめる・PKCE・state・nonce が何を防ぐか・`sub` でのひも付けと先回りの乗っ取り・偽の IdP で崩して試す） | 完了 |
+| [day30](day030/README.md) | GitHub のセキュリティ機能・SBOM（private では secret scanning・CodeQL・attestations が使えないので、gitleaks・Semgrep・BuildKit の SBOM と provenance で代わりを CI に入れ、本物は使い捨ての public で比べる。SNS に初めて CI と Dependabot） | 完了 |
 
 ## 今後のアイデアメモ
 
@@ -84,7 +85,6 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 
 | 日 | day | 題材 | 中身 | 元の案 |
 |---|---|---|---|---|
-| 10/23（金） | 30 | GitHub のセキュリティ機能・SBOM | secret scanning・CodeQL・イメージへの SBOM と provenance の添付。day25 の Go と Next.js のイメージを題材に。private リポジトリで有料の機能がないか、着手前に確かめる | セキュリティ・依存関係の管理 |
 
 ### コンテナ
 
@@ -92,8 +92,6 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 
 ### セキュリティ・依存関係の管理（day7の続き）
 
-- **SBOM / provenance（来歴証明）**: `docker/build-push-action`の`sbom`・`provenance`オプションで、イメージに「何が入っているか」「どこでどうビルドされたか」を添付する
-- **GitHubのセキュリティ機能**: secret scanning（トークン等のコミット検知）、CodeQL（コードの静的解析）。privateリポジトリでは有料プランが必要な機能があるので利用条件を確認してから
 - **依存の棚卸し**: 更新が止まっているライブラリ（例: QR生成の`skip2/go-qrcode`は2020年から更新なし）の見直し、GHCRに溜まる古いイメージの削除（保持ルール）、手元の認証情報の整理（`docker login ghcr.io`に使ったgh CLIトークンや、追加した`read:packages`スコープ）
 
 ### 計測・監視（day9・day10の続き）
