@@ -73,6 +73,7 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 | [day29](day029/README.md) | Google でログイン（OIDC。SNS に足す。ID トークンを Go が JWKS の公開鍵〔RS256〕で確かめる・PKCE・state・nonce が何を防ぐか・`sub` でのひも付けと先回りの乗っ取り・偽の IdP で崩して試す） | 完了 |
 | [day30](day030/README.md) | GitHub のセキュリティ機能・SBOM（private では secret scanning・CodeQL・attestations が使えないので、gitleaks・Semgrep・BuildKit の SBOM と provenance で代わりを CI に入れ、本物は使い捨ての public で比べる。SNS に初めて CI と Dependabot） | 完了 |
 | [day31](day031/README.md) | パスワードのアカウントを守る（SNS に、ログインの回数の制限〔IP ごと・名前ごと・端末の印〕、一番外側の nginx で本当の IP を書く、漏えい済みのパスワードを断る〔HIBP の k-匿名性・NIST SP 800-63B-4 の15文字〕、メールでのパスワードのリセット〔Mailpit・1回限り・Host の書き換え・API キーも止める〕） | 完了 |
+| [day32](day032/README.md) | メールの確認と、止めたらすぐ効くようにする（SNS に、リンクとログインの両方で確かめるメールの確認・パスワードで再確認するメールの変更・JWT の世代でリセットの後のトークンを次のリクエストから断る。時刻で比べると本人まで締め出した） | 完了 |
 
 ## 今後のアイデアメモ
 
@@ -113,11 +114,10 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 
 ### 認証・認可（day13・day14・day23の続き）
 
-day23 で、自前のパスワード・セッションと JWT（リフレッシュトークン）・持ち主と管理者の認可・GitHub の OAuth・仕様の `securitySchemes` を、day29 で Google の OIDC を、day31 でログインの回数の制限・漏えい済みのパスワード・パスワードのリセットを行った。残りは次の3つ。
+day23 で、自前のパスワード・セッションと JWT（リフレッシュトークン）・持ち主と管理者の認可・GitHub の OAuth・仕様の `securitySchemes` を、day29 で Google の OIDC を、day31 でログインの回数の制限・漏えい済みのパスワード・パスワードのリセットを、day32 でメールの確認・メールの変更・アクセストークンの世代を行った。残りは次の2つ。
 
-- **メールの確認**（day31 の続き。公開する前に要る）: 今の SNS は他人のメールで登録でき、打ち間違えると、打ち間違えた先の人がリセットでアカウントを取れる。登録の 409 でメールの登録の有無も分かる。確認のメールを送り、開くまでリセットに使わない。メールを変えた時の再確認・Google の `email_verified`（day29）とのそろえ方・確認待ちの間の扱いも。手元の Mailpit で作れる。本番で初めて要るもの（メールの業者・送り元のドメインと SPF・DKIM・DMARC・跳ね返り）は、動かす時に足す
 - **外部の IdP の残り**: day29 で、Google の OIDC（ID トークンを JWKS で確かめる・PKCE・state・nonce・`sub` でのひも付け）を行った。残りは、nonce を使用済みにする（今は同じ ID トークン＋nonce の組が2回通る）、Google のログアウトや口座の削除を知る（ID トークンは1回確かめるだけで、その後に Google で止められても SNS のセッションは7日続く。OpenID の Back-Channel Logout・RISC）、ほかの IdP（Apple・Microsoft。Apple はメールを隠す中継のアドレスを出す）
-- **2段階の認証**: TOTP・パスキー（WebAuthn）。NIST SP 800-63B-4 では、パスワードだけなら15文字、MFA の一部なら8文字でよい（day31）。bcrypt と argon2id の比較。リセット（day31）の後もほかの端末のアクセストークンが期限まで残るのを、利用者ごとの「この時刻より前のトークンは断る」で縮める
+- **2段階の認証**: TOTP・パスキー（WebAuthn）。NIST SP 800-63B-4 では、パスワードだけなら15文字、MFA の一部なら8文字でよい（day31）。bcrypt と argon2id の比較。Google だけで登録した人の再確認（パスワードがないのでメールを変えられない。day32）
 - 合わせて使う: **Postman** の認証（Bearer・OAuth 2.0のフロー）。トークンは環境変数の「現在の値」（ローカルだけでクラウドに同期されない）か Postman Vault に置き、共有される「初期値」には入れない
 
 ### CI

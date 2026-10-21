@@ -2,7 +2,7 @@
 
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
 import { useActionState, useEffect, useRef, useState } from "react";
-import { confirmReset, createApiKey, createPost, login, register, registerWithGoogle, requestReset, summarize, updateMe } from "~/app/actions";
+import { changeEmail, confirmEmail, confirmReset, createApiKey, createPost, login, register, registerWithGoogle, requestReset, summarize, updateMe } from "~/app/actions";
 import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
@@ -22,7 +22,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     <form action={action} className="card">
       <Field label="名前（@の後ろ）" name="name" state={state} required autoComplete="username" />
       {mode === "register" && <Field label="表示名" name="displayName" state={state} required />}
-      {mode === "register" && <Field label="メール（任意。パスワードを忘れた時のリセットに使う）" name="email" type="email" state={state} autoComplete="email" />}
+      {mode === "register" && <Field label="メール（任意。確認のメールを送ります。確かめた後、パスワードを忘れた時のリセットに使う）" name="email" type="email" state={state} autoComplete="email" />}
       {/* 登録は15文字から、文字の種類の決まりはない（day31 ステップ3。NIST SP 800-63B-4）。長い1文のような言葉でよい */}
       <Field label={mode === "login" ? "パスワード" : "パスワード（15文字以上。記号や数字は要りません）"} name="password" type="password" state={state} required
         autoComplete={mode === "login" ? "current-password" : "new-password"} />
@@ -63,6 +63,50 @@ export function ResetConfirmForm() {
       <Field label="新しいパスワード（15文字以上。記号や数字は要りません）" name="password" type="password" state={state} required autoComplete="new-password" />
       {(state.fields?.token || state.message) && <p className="error">{state.fields?.token ?? state.message}</p>}
       <button disabled={pending || !token}>パスワードを替える</button>
+    </form>
+  );
+}
+
+// メールの確認（day32 ステップ2）。トークンは # の後ろ。ログインしていなければ、名前とパスワードも受け取る
+// （確認は、そのアカウントでログインしている人にしか通せない。リンクを開けるのは受信箱を持つ人で、アカウントの持ち主とは限らない）
+export function ConfirmEmailForm({ userName }: { userName?: string }) {
+  const [state, action, pending] = useActionState(confirmEmail, {});
+  const [token, setToken] = useState("");
+  useEffect(() => {
+    const t = new URLSearchParams(location.hash.slice(1)).get("token");
+    if (t) {
+      setToken(t);
+      history.replaceState(null, "", location.pathname);
+    }
+  }, []);
+  if (state.ok) return <p className="card">{state.message}</p>;
+  return (
+    <form action={action} className="card">
+      <input type="hidden" name="token" value={token} />
+      {userName ? (
+        <p>@{userName} のメールとして確かめます。</p>
+      ) : (
+        <>
+          <p className="muted">メールを確かめるには、そのアカウントでログインしてください。</p>
+          <Field label="名前（@の後ろ）" name="name" state={state} required autoComplete="username" />
+          <Field label="パスワード" name="password" type="password" state={state} required autoComplete="current-password" />
+        </>
+      )}
+      {(state.fields?.token || state.message) && <p className="error">{state.fields?.token ?? state.message}</p>}
+      <button disabled={pending || !token}>{userName ? "確かめる" : "ログインして確かめる"}</button>
+    </form>
+  );
+}
+
+// メールを変える（day32 ステップ3）。パスワードも求める（盗まれたセッションだけでは、リセットの宛先を替えられないように）
+export function ChangeEmailForm() {
+  const [state, action, pending] = useActionState(changeEmail, {});
+  return (
+    <form action={action} className="card">
+      <Field label="新しいメール" name="email" type="email" state={state} required autoComplete="email" />
+      <Field label="今のパスワード" name="password" type="password" state={state} required autoComplete="current-password" />
+      {state.message && <p className={state.ok ? "muted" : "error"}>{state.message}</p>}
+      <button disabled={pending}>確認のリンクを送る</button>
     </form>
   );
 }

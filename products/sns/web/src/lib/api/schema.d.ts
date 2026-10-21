@@ -13,7 +13,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 利用者を登録する */
+        /**
+         * 利用者を登録する
+         * @description email があれば、確認のメールを送る（day32）。そのメールがほかの人で確認済みでも、同じ 201 を返し（登録の有無を言わない）、
+         *     そのメールの持ち主に「このメールで登録しようとした人がいます」と知らせる。409 は名前が使われている時だけ
+         */
         post: operations["createUser"];
         delete?: never;
         options?: never;
@@ -32,6 +36,55 @@ export interface paths {
         put?: never;
         /** 名前とパスワードで、アクセストークンとリフレッシュトークンを受け取る */
         post: operations["createToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 自分のメール（確認済みと、確認待ち）（day32）
+         * @description API キーでは読めない（外のスクリプトに、持ち主のメールを渡さない）
+         */
+        get: operations["getMyEmail"];
+        put?: never;
+        /**
+         * メールを変える（day32）
+         * @description パスワードでもう一度本人を確かめる（盗まれたセッションだけで、リセットの宛先を攻撃者のメールに替えられないように）。
+         *     違えば 403（401 だと、BFF はアクセストークンが切れたと読んで、更新して呼び直す）。
+         *     新しいメールに確認のリンクを送り、確かめるまでは古いメールのまま。古いメールが確認済みなら、変更を頼まれたことを知らせる。
+         *     API キーでは呼べない
+         */
+        post: operations["changeMyEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/email-verifications/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 確認のメールのリンクの値で、メールを確認済みにする（day32）
+         * @description 通すのは、リンクを送った利用者としてログインしている時だけ。受信箱を持っているだけでは通らない
+         *     （打ち間違えたメールの先の人が、確認を通してからリセットで取る、を止める）。
+         *     確認が済むと、そのメールがリセットの宛先になる。ほかの確認待ちのリンクは使えなくなる
+         */
+        post: operations["confirmEmailVerification"];
         delete?: never;
         options?: never;
         head?: never;
@@ -573,8 +626,25 @@ export interface components {
         Bio: string;
         /** @description ログインの時。8〜64文字（day31 で登録は15文字からにしたが、前に8〜14文字で登録した人も入れるように、ここは8のまま） */
         Password: string;
-        /** @description パスワードのリセットの宛先（day31）。任意。同じメールは1人まで（大文字・小文字は区別しない）。まだ確かめていない */
+        /**
+         * @description パスワードのリセットの宛先（day31）。任意。登録では、確認のメールを送るだけで、確認が済むまで使わない（day32）。
+         *     同じメールを確認できるのは1人まで（大文字・小文字は区別しない）
+         */
         Email: string;
+        MyEmail: {
+            /** @description 確認済みのメール。リセットはここに送る。なければ付かない */
+            email?: string;
+            /** @description 確認待ちのメール（いちばん新しいもの）。打ち間違いに気づけるように見せる */
+            pending?: string;
+        };
+        MyEmailChange: {
+            email: components["schemas"]["Email"];
+            password: components["schemas"]["Password"];
+        };
+        EmailVerificationConfirm: {
+            /** @description メールのリンクに入っていた値 */
+            token: string;
+        };
         PasswordResetRequest: {
             email: components["schemas"]["Email"];
         };
@@ -979,6 +1049,78 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["LoginTooManyRequests"];
+        };
+    };
+    getMyEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 自分のメール */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyEmail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    changeMyEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MyEmailChange"];
+            };
+        };
+        responses: {
+            /** @description 確認のリンクを送った（新しいメールがほかの人で確認済みでも、同じ 202） */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["LoginTooManyRequests"];
+        };
+    };
+    confirmEmailVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailVerificationConfirm"];
+            };
+        };
+        responses: {
+            /** @description 確認した */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
         };
     };
     requestPasswordReset: {

@@ -43,6 +43,9 @@ paths:
       operationId: createUser
       security: []   # 誰でも呼べる
       summary: 利用者を登録する
+      description: |
+        email があれば、確認のメールを送る（day32）。そのメールがほかの人で確認済みでも、同じ 201 を返し（登録の有無を言わない）、
+        そのメールの持ち主に「このメールで登録しようとした人がいます」と知らせる。409 は名前が使われている時だけ
       requestBody:
         required: true
         content:
@@ -88,6 +91,79 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/LoginTooManyRequests'
+
+  /me/email:
+    get:
+      tags: [users]
+      operationId: getMyEmail
+      security:
+        - bearerJWT: []
+      summary: 自分のメール（確認済みと、確認待ち）（day32）
+      description: API キーでは読めない（外のスクリプトに、持ち主のメールを渡さない）
+      responses:
+        '200':
+          description: 自分のメール
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyEmail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [users]
+      operationId: changeMyEmail
+      security:
+        - bearerJWT: []
+      summary: メールを変える（day32）
+      description: |
+        パスワードでもう一度本人を確かめる（盗まれたセッションだけで、リセットの宛先を攻撃者のメールに替えられないように）。
+        違えば 403（401 だと、BFF はアクセストークンが切れたと読んで、更新して呼び直す）。
+        新しいメールに確認のリンクを送り、確かめるまでは古いメールのまま。古いメールが確認済みなら、変更を頼まれたことを知らせる。
+        API キーでは呼べない
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MyEmailChange'
+      responses:
+        '202':
+          description: 確認のリンクを送った（新しいメールがほかの人で確認済みでも、同じ 202）
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
+  /email-verifications/confirm:
+    post:
+      tags: [auth]
+      operationId: confirmEmailVerification
+      security:
+        - bearerJWT: []
+      summary: 確認のメールのリンクの値で、メールを確認済みにする（day32）
+      description: |
+        通すのは、リンクを送った利用者としてログインしている時だけ。受信箱を持っているだけでは通らない
+        （打ち間違えたメールの先の人が、確認を通してからリセットで取る、を止める）。
+        確認が済むと、そのメールがリセットの宛先になる。ほかの確認待ちのリンクは使えなくなる
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailVerificationConfirm'
+      responses:
+        '204':
+          description: 確認した
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
   /password-resets:
     post:
@@ -1067,7 +1143,36 @@ components:
       type: string
       maxLength: 254
       pattern: '^[^@\s]+@[^@\s]+$'
-      description: パスワードのリセットの宛先（day31）。任意。同じメールは1人まで（大文字・小文字は区別しない）。まだ確かめていない
+      description: |
+        パスワードのリセットの宛先（day31）。任意。登録では、確認のメールを送るだけで、確認が済むまで使わない（day32）。
+        同じメールを確認できるのは1人まで（大文字・小文字は区別しない）
+    MyEmail:
+      type: object
+      properties:
+        email:
+          type: string
+          description: 確認済みのメール。リセットはここに送る。なければ付かない
+        pending:
+          type: string
+          description: 確認待ちのメール（いちばん新しいもの）。打ち間違いに気づけるように見せる
+    MyEmailChange:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          $ref: '#/components/schemas/Email'
+        password:
+          $ref: '#/components/schemas/Password'
+    EmailVerificationConfirm:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          maxLength: 128
+          description: メールのリンクに入っていた値
     PasswordResetRequest:
       type: object
       additionalProperties: false

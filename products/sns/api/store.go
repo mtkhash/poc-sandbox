@@ -17,7 +17,6 @@ import (
 var (
 	errNotFound       = errors.New("not found")
 	errNameTaken      = errors.New("name taken")
-	errEmailTaken     = errors.New("email taken") // day31。登録で「使われています」と返すと、そのメールの人がいると分かる（確かめのメールを送る形にすれば隠せる）
 	errRefreshInvalid = errors.New("refresh token invalid")
 )
 
@@ -48,13 +47,10 @@ func scanMe(row pgx.Row, extra ...any) (oapi.Me, error) {
 
 func (s *store) createUser(ctx context.Context, in oapi.UserCreate, passwordHash string) (oapi.Me, error) {
 	u, err := scanMe(s.pool.QueryRow(ctx,
-		`INSERT INTO users (name, display_name, password_hash, email) VALUES ($1, $2, $3, $4) RETURNING `+meColumns,
-		in.Name, in.DisplayName, passwordHash, in.Email))
+		`INSERT INTO users (name, display_name, password_hash) VALUES ($1, $2, $3) RETURNING `+meColumns,
+		in.Name, in.DisplayName, passwordHash))
 	if isUnique(err, "users_name_key") {
 		return oapi.Me{}, errNameTaken
-	}
-	if isUnique(err, "users_email") {
-		return oapi.Me{}, errEmailTaken
 	}
 	return u, err
 }

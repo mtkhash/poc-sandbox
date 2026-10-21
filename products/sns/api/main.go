@@ -87,9 +87,9 @@ func main() {
 	}
 	slog.Info("pwned passwords", "enabled", pwned != nil)
 	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg, notify: notify, ai: claude, google: google, logins: logins, pwned: pwned,
-		// パスワードのリセット（day31 ステップ4）。依頼はメールごとに続けて3回、その後は10分に1回。IP ごとに続けて10回、その後は1分に1回
+		// メールを送る回数（day31 ステップ4・day32）。宛先ごとに続けて3回、その後は10分に1回。IP ごとに続けて10回、その後は1分に1回
 		mail:   &mailer{addr: cmp.Or(os.Getenv("SMTP_ADDR"), "mailpit:1025"), from: cmp.Or(os.Getenv("MAIL_FROM"), "no-reply@sns.localhost")},
-		resets: newLoginLimiter(time.Minute, 10, 10*time.Minute, 3),
+		mails:  newLoginLimiter(time.Minute, 10, 10*time.Minute, 3),
 		appURL: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"),
 	})
 	if err != nil {
