@@ -43,6 +43,9 @@ paths:
       operationId: createUser
       security: []   # 誰でも呼べる
       summary: 利用者を登録する
+      description: |
+        email があれば、確認のメールを送る（day32）。そのメールがほかの人で確認済みでも、同じ 201 を返し（登録の有無を言わない）、
+        そのメールの持ち主に「このメールで登録しようとした人がいます」と知らせる。409 は名前が使われている時だけ
       requestBody:
         required: true
         content:
@@ -88,6 +91,33 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/LoginTooManyRequests'
+
+  /email-verifications/confirm:
+    post:
+      tags: [auth]
+      operationId: confirmEmailVerification
+      security:
+        - bearerJWT: []
+      summary: 確認のメールのリンクの値で、メールを確認済みにする（day32）
+      description: |
+        通すのは、リンクを送った利用者としてログインしている時だけ。受信箱を持っているだけでは通らない
+        （打ち間違えたメールの先の人が、確認を通してからリセットで取る、を止める）。
+        確認が済むと、そのメールがリセットの宛先になる。ほかの確認待ちのリンクは使えなくなる
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailVerificationConfirm'
+      responses:
+        '204':
+          description: 確認した
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
   /password-resets:
     post:
@@ -1067,7 +1097,18 @@ components:
       type: string
       maxLength: 254
       pattern: '^[^@\s]+@[^@\s]+$'
-      description: パスワードのリセットの宛先（day31）。任意。同じメールは1人まで（大文字・小文字は区別しない）。まだ確かめていない
+      description: |
+        パスワードのリセットの宛先（day31）。任意。登録では、確認のメールを送るだけで、確認が済むまで使わない（day32）。
+        同じメールを確認できるのは1人まで（大文字・小文字は区別しない）
+    EmailVerificationConfirm:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          maxLength: 128
+          description: メールのリンクに入っていた値
     PasswordResetRequest:
       type: object
       additionalProperties: false

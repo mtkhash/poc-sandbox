@@ -5,7 +5,7 @@
 import { refresh, updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { goClient } from "~/lib/api/client";
+import { goClient, type Schemas } from "~/lib/api/client";
 import { clientIPHeaders, deviceToken, rememberDevice, requireLogin, toFormState, type FormState } from "~/lib/bff";
 import { UNAVAILABLE } from "~/lib/errors";
 import { SIGNUP_COOKIE, SIGNUP_PATH, type Signup } from "~/lib/oidc";
@@ -36,17 +36,42 @@ const touch = (...tags: string[]) => {
 
 // ---- 登録・ログイン ----
 
+// passwordLogin は、名前とパスワードで Go にログインし、BFF のセッションを始める。だめなら画面に出す文を返す（login・confirmEmail で使う）
+async function passwordLogin(f: FormData): Promise<{ error: FormState } | { pair: Schemas["TokenPair"] }> {
+  const name = str(f, "name");
+  const r = await goClient().POST("/tokens", {
+    body: { name, password: str(f, "password"), deviceToken: await deviceToken() },
+    headers: await clientIPHeaders(),
+  });
+  if (!r.data) return { error: toFormState(r) };
+  await rememberDevice(r.data.deviceToken);
+  await startSession(name, r.data);
+  return { pair: r.data };
+}
+
 export async function login(_: FormState, f: FormData): Promise<FormState> {
   return guard(async () => {
-    const name = str(f, "name");
-    const r = await goClient().POST("/tokens", {
-      body: { name, password: str(f, "password"), deviceToken: await deviceToken() },
-      headers: await clientIPHeaders(),
-    });
-    if (!r.data) return toFormState(r);
-    await rememberDevice(r.data.deviceToken);
-    await startSession(name, r.data);
+    const r = await passwordLogin(f);
+    if ("error" in r) return r.error;
     redirect("/");
+  });
+}
+
+// メールの確認（day32 ステップ2）。Go は、リンクを送った利用者としてログインしている時だけ通す。
+// ログインしていなければ、同じフォームで名前とパスワードを受け取り、ログインしてから確かめる
+export async function confirmEmail(_: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    let go;
+    if (f.get("name")) {
+      const r = await passwordLogin(f);
+      if ("error" in r) return r.error;
+      go = goClient(r.pair.accessToken);
+    } else {
+      go = (await requireLogin()).go;
+    }
+    const r = await go.POST("/email-verifications/confirm", { body: { token: str(f, "token") } });
+    if (r.response.status !== 204) return toFormState(r);
+    return { ok: true, message: "メールを確かめました。パスワードを忘れた時は、このメールにリセットのリンクを送ります" };
   });
 }
 

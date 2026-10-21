@@ -29,8 +29,9 @@ export function fieldMessage(e: Schemas["FieldError"]): string {
     case "pattern":
       return PATTERN[e.field] ?? `${label}の形が正しくありません`;
     default:
-      // リセットのリンクの値（day31）。正しくない・期限切れ・使用済みを分けて言わない
-      if (e.field === "token") return "リンクが正しくないか、期限が切れたか、もう使われています。もう一度リセットを頼んでください";
+      // リセット（day31）・確認（day32）のリンクの値。正しくない・期限切れ・使用済み（・ほかのアカウントのもの）を分けて言わない。
+      // Go の message は利用者向けに書いてある
+      if (e.field === "token") return e.message;
       // パスワードの72バイト（bcrypt の上限）は、Go のハンドラーが invalid で返す
       return e.field === "password" ? "パスワードが長すぎます（絵文字などは1文字を数文字分に数えます）" : `${label}を確かめてください`;
   }

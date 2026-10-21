@@ -2,7 +2,8 @@ package main
 
 // パスワードのリセット（day31 ステップ4）。
 // リセットの口は、パスワードを知らない人がアカウントを取り戻す道なので、そのまま乗っ取りの入口にもなる。
-// 守ること: 登録の有無を言わない（応答も時間も）・リンクは推測できず、期限内に1回だけ・宛先は設定から作る・替えたら古いログインを止める
+// 守ること: 登録の有無を言わない（応答も時間も）・リンクは推測できず、期限内に1回だけ・宛先は設定から作る・替えたら古いログインを止める。
+// 宛先は users.email（確認が済んだメールだけ。day32）
 
 import (
 	"context"
@@ -51,7 +52,7 @@ func (s *server) sendLater(ctx context.Context, to, subject, body string) {
 func (s *server) RequestPasswordReset(ctx context.Context, req oapi.RequestPasswordResetRequestObject) (oapi.RequestPasswordResetResponseObject, error) {
 	email := strings.ToLower(strings.TrimSpace(req.Body.Email))
 	// 同じメール・同じ IP から続けて頼まれたら、黙って送らない（相手のメールを埋める嫌がらせを止める。いない人でも同じに数える）
-	if wait := s.resets.allow(email, clientIP(ctx), false); wait > 0 {
+	if wait := s.mails.allow(email, clientIP(ctx), false); wait > 0 {
 		slog.WarnContext(ctx, "reset limited", "ip", clientIP(ctx))
 		return oapi.RequestPasswordReset202Response{}, nil
 	}

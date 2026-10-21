@@ -25,9 +25,9 @@ type server struct {
 	google *oidcVerifier // Google でのログイン（day29）。クライアント ID がなければ nil
 	logins *loginLimiter // ログインの試行の回数（day31 ステップ2）
 	pwned  *pwnedChecker // 漏えい済みのパスワード（day31 ステップ3）。PWNED_PASSWORDS_URL が off なら nil
-	// パスワードのリセット（day31 ステップ4）
+	// パスワードのリセット（day31 ステップ4）・メールの確認（day32）
 	mail   *mailer
-	resets *loginLimiter // リセットの依頼の回数（メールごと・IP ごと）
+	mails  *loginLimiter // メールを送る回数（宛先ごと・IP ごと）。リセットと確認で同じバケツ
 	appURL string        // リンクの宛先（画面の場所）
 }
 
@@ -90,11 +90,15 @@ func (s *server) CreateUser(ctx context.Context, req oapi.CreateUserRequestObjec
 	if errors.Is(err, errNameTaken) {
 		return oapi.CreateUser409ApplicationProblemPlusJSONResponse{ConflictApplicationProblemPlusJSONResponse: oapi.ConflictApplicationProblemPlusJSONResponse(problem(409, "Conflict", "その名前はもう使われています"))}, nil
 	}
-	if errors.Is(err, errEmailTaken) {
-		return oapi.CreateUser409ApplicationProblemPlusJSONResponse{ConflictApplicationProblemPlusJSONResponse: oapi.ConflictApplicationProblemPlusJSONResponse(problem(409, "Conflict", "そのメールはもう使われています"))}, nil
-	}
 	if err != nil {
 		return nil, err
+	}
+	// メールは確認が済むまで使わない（day32 ステップ2）。day31 は、そのまま users.email に入れ、使われていれば 409 を返したので、
+	// 打ち間違えた先の人がリセットで取れ、先に他人のメールで登録すれば本人が登録できず、409 で登録の有無も分かった
+	if req.Body.Email != nil {
+		if err := s.startVerification(ctx, u, *req.Body.Email); err != nil {
+			return nil, err
+		}
 	}
 	return oapi.CreateUser201JSONResponse(u), nil
 }
