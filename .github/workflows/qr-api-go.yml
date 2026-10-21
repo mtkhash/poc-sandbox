@@ -46,9 +46,12 @@ jobs:
           # GITHUB_TOKENを .git/config に残さない（後続のステップや成果物から漏れないように）。git pushしないので不要
           persist-credentials: false
 
+      # go.mod の go 行は最低の版。go-version-file だとその版が入り、標準ライブラリの直った脆弱性まで govulncheck で出る。
+      # sns-security と同じく、1.27 の最新を使う
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: ${{ env.APP_DIR }}/go.mod
+          go-version: "1.27"
+          check-latest: true
           cache-dependency-path: ${{ env.APP_DIR }}/go.sum
 
       # gofmtで整形されていないファイルがあれば失敗させる
