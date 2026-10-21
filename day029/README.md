@@ -123,5 +123,5 @@ challenge を付けて始めたら、verifier を省いても交換できない�
 
 ## 後片付け
 
-- 手元の Compose は、確かめが済むまで残す（終えたら `docker compose --profile web down -v`）
+- 手元: `docker compose --profile web down -v`（コンテナと DB のボリューム）、`sns-api`・`sns-web` のイメージを消した
 - Google の OAuth のクライアントと `products/sns/.env` の値は、後の day で使うので残す
