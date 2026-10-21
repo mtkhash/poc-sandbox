@@ -85,6 +85,69 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /tokens/google:
+    post:
+      tags: [auth]
+      operationId: createTokenWithGoogle
+      security: []
+      summary: Google の ID トークンで、アクセストークンとリフレッシュトークンを受け取る（day29）
+      description: |
+        BFF が Google と認可コードを交換して受け取った ID トークンを渡す。この API は BFF を信じず、Google の公開鍵（JWKS）で署名を確かめ、
+        `iss`・`aud`（この SNS のクライアント ID）・`exp`・`nonce` を確かめる。
+        Google のアカウント（`sub`）にひも付いた利用者がいなければ 404。BFF は名前を選ぶ画面へ送り、`POST /users/google` で登録する（ステップ3）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleCredentials'
+      responses:
+        '200':
+          description: ログインした
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/IdPUnavailable'
+
+  /users/google:
+    post:
+      tags: [auth]
+      operationId: createUserWithGoogle
+      security: []
+      summary: Google のアカウントで利用者を登録し、そのままログインする（パスワードなし。day29 ステップ3）
+      description: |
+        名前は本人が選ぶ（メールの @ の前から作ると、誰でも見られる名前からメールが分かる）。
+        ID トークンは `POST /tokens/google` と同じく、ここでもう一度確かめる（BFF が預かっていた値を信じない）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleSignup'
+      responses:
+        '201':
+          description: 登録してログインした
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/IdPUnavailable'
+
   /tokens/refresh:
     post:
       tags: [auth]
@@ -226,6 +289,61 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /me/identities:
+    get:
+      tags: [auth]
+      operationId: listIdentities
+      security:
+        - bearerJWT: []
+      summary: 自分にひも付いた外の IdP のアカウント（day29 ステップ3）
+      responses:
+        '200':
+          description: ひも付き（なければ空）と、パスワードを持っているか
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Identities'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/identities/google:
+    put:
+      tags: [auth]
+      operationId: linkGoogle
+      # つなぐのは、ログインしている本人（JWT）が、Google でもう一度ログインして出した ID トークンでだけ。メールが同じでも自動ではつながない
+      security:
+        - bearerJWT: []
+      summary: Google のアカウントを、ログインしている自分にひも付ける
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleCredentials'
+      responses:
+        '204':
+          description: ひも付けた（同じアカウントがもう自分にひも付いていても 204）
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/IdPUnavailable'
+    delete:
+      tags: [auth]
+      operationId: unlinkGoogle
+      security:
+        - bearerJWT: []
+      summary: Google のアカウントのひも付けを外す（パスワードがなければ、ログインできなくなるので断る）
+      responses:
+        '204':
+          description: 外した（ひも付いていなくても 204）
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
   /me/api-keys:
     get:
@@ -846,6 +964,12 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    IdPUnavailable:
+      description: 外の IdP（Google）を使う設定がない・公開鍵を取りに行けない。時間をおいてやり直せる（day29）
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
 
   schemas:
     Id:
@@ -914,6 +1038,62 @@ components:
         expiresIn:
           type: integer
           description: アクセストークンの残りの秒数
+    GoogleCredentials:
+      type: object
+      additionalProperties: false
+      required: [idToken, nonce]
+      properties:
+        idToken:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Google のトークンのエンドポイントから受け取った ID トークン（JWT）
+        nonce:
+          type: string
+          minLength: 16
+          maxLength: 200
+          description: BFF がログインの始めに作り、認可のリクエストに付けた値。ID トークンの `nonce` と同じでなければ断る
+    GoogleSignup:
+      type: object
+      additionalProperties: false
+      required: [idToken, nonce, name, displayName]
+      properties:
+        idToken:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        nonce:
+          type: string
+          minLength: 16
+          maxLength: 200
+        name:
+          $ref: '#/components/schemas/UserName'
+        displayName:
+          $ref: '#/components/schemas/DisplayName'
+    Identities:
+      type: object
+      required: [hasPassword, identities]
+      properties:
+        hasPassword:
+          type: boolean
+          description: 名前とパスワードでもログインできるか。false の時は、最後のひも付けを外せない
+        identities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Identity'
+    Identity:
+      type: object
+      required: [provider, email, createdAt]
+      properties:
+        provider:
+          type: string
+          enum: [google]
+        email:
+          type: ['string', 'null']
+          description: ひも付けた時の IdP のメール（本人に見せる控え。ログインの判断には使わない）
+        createdAt:
+          type: string
+          format: date-time
     RefreshRequest:
       type: object
       additionalProperties: false

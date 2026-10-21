@@ -19,7 +19,8 @@ type server struct {
 	store  *store
 	cfg    authConfig
 	notify *notifier
-	ai     *ai // Claude API（day28）。キーがなければ nil
+	ai     *ai           // Claude API（day28）。キーがなければ nil
+	google *oidcVerifier // Google でのログイン（day29）。クライアント ID がなければ nil
 }
 
 var _ oapi.StrictServerInterface = (*server)(nil)
@@ -125,6 +126,142 @@ func (s *server) RevokeToken(ctx context.Context, req oapi.RevokeTokenRequestObj
 		return nil, err
 	}
 	return oapi.RevokeToken204Response{}, nil
+}
+
+// verifyGoogle は、ID トークンを確かめる。だめな時は、仕様の 401・503 にそのまま入れられる Problem を返す（day29）。
+// 確かめるのは BFF ではなくここ。BFF が乗っ取られても、Google が署名していない ID トークンではログインできない
+func (s *server) verifyGoogle(ctx context.Context, idToken, nonce string) (googleClaims, *oapi.Problem) {
+	if s.google == nil {
+		p := problem(503, "Service Unavailable", "Google でのログインは設定されていません")
+		return googleClaims{}, &p
+	}
+	c, err := s.google.verify(ctx, idToken, nonce)
+	if errors.Is(err, errIdPUnavailable) {
+		slog.WarnContext(ctx, "google", "err", err)
+		p := problem(503, "Service Unavailable", "Google の公開鍵を取得できません")
+		return googleClaims{}, &p
+	}
+	if err != nil {
+		// 何が違ったかはログにだけ残す（外に詳しく返すと、偽造の手がかりになる）
+		slog.InfoContext(ctx, "google id token rejected", "err", err)
+		p := problem(401, "Unauthorized", "Google でのログインを確かめられませんでした")
+		return googleClaims{}, &p
+	}
+	return c, nil
+}
+
+// login は、利用者にリフレッシュトークンの鎖を新しく作り、組を返す（名前とパスワード・Google で同じ）
+func (s *server) login(ctx context.Context, u oapi.Me) (oapi.TokenPair, error) {
+	refresh, hash := newToken()
+	if err := s.store.createRefresh(ctx, hash, u.Id, uuid.New(), time.Now().Add(s.cfg.refreshTTL)); err != nil {
+		return oapi.TokenPair{}, err
+	}
+	return s.tokenPair(u, refresh)
+}
+
+// CreateTokenWithGoogle は、Google の ID トークンでログインする。ひも付いた利用者がいなければ 404（BFF が名前を選ぶ画面へ送る）
+func (s *server) CreateTokenWithGoogle(ctx context.Context, req oapi.CreateTokenWithGoogleRequestObject) (oapi.CreateTokenWithGoogleResponseObject, error) {
+	c, p := s.verifyGoogle(ctx, req.Body.IdToken, req.Body.Nonce)
+	if p != nil && p.Status == 503 {
+		return oapi.CreateTokenWithGoogle503ApplicationProblemPlusJSONResponse{IdPUnavailableApplicationProblemPlusJSONResponse: oapi.IdPUnavailableApplicationProblemPlusJSONResponse(*p)}, nil
+	}
+	if p != nil {
+		return oapi.CreateTokenWithGoogle401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: oapi.UnauthorizedApplicationProblemPlusJSONResponse(*p)}, nil
+	}
+	// ひも付けは sub で引く。メールでは引かない（メールが同じでも、別の人の口座かもしれない。ステップ3）
+	u, err := s.store.userByIdentity(ctx, "google", c.Subject)
+	if errors.Is(err, errNotFound) {
+		return oapi.CreateTokenWithGoogle404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("この Google のアカウントは、まだ登録されていません")}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	pair, err := s.login(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	return oapi.CreateTokenWithGoogle200JSONResponse(pair), nil
+}
+
+func (s *server) CreateUserWithGoogle(ctx context.Context, req oapi.CreateUserWithGoogleRequestObject) (oapi.CreateUserWithGoogleResponseObject, error) {
+	c, p := s.verifyGoogle(ctx, req.Body.IdToken, req.Body.Nonce)
+	if p != nil && p.Status == 503 {
+		return oapi.CreateUserWithGoogle503ApplicationProblemPlusJSONResponse{IdPUnavailableApplicationProblemPlusJSONResponse: oapi.IdPUnavailableApplicationProblemPlusJSONResponse(*p)}, nil
+	}
+	if p != nil {
+		return oapi.CreateUserWithGoogle401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: oapi.UnauthorizedApplicationProblemPlusJSONResponse(*p)}, nil
+	}
+	u, err := s.store.createUserWithIdentity(ctx, "google", c.Subject, req.Body.Name, req.Body.DisplayName, c.Email, c.EmailVerified)
+	if errors.Is(err, errNameTaken) {
+		return oapi.CreateUserWithGoogle409ApplicationProblemPlusJSONResponse{ConflictApplicationProblemPlusJSONResponse: conflict("その名前はもう使われています")}, nil
+	}
+	if errors.Is(err, errIdentityTaken) {
+		return oapi.CreateUserWithGoogle409ApplicationProblemPlusJSONResponse{ConflictApplicationProblemPlusJSONResponse: conflict("この Google のアカウントは、もう登録されています。ログインしてください")}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	pair, err := s.login(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	return oapi.CreateUserWithGoogle201JSONResponse(pair), nil
+}
+
+func (s *server) ListIdentities(ctx context.Context, _ oapi.ListIdentitiesRequestObject) (oapi.ListIdentitiesResponseObject, error) {
+	me, err := mustPrincipal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.store.identities(ctx, me.id)
+	if err != nil {
+		return nil, err
+	}
+	return oapi.ListIdentities200JSONResponse(out), nil
+}
+
+// LinkGoogle は、ログインしている本人に Google のアカウントをつなぐ。ID トークンは、つなぐために本人が Google でもう一度ログインして出したもの
+func (s *server) LinkGoogle(ctx context.Context, req oapi.LinkGoogleRequestObject) (oapi.LinkGoogleResponseObject, error) {
+	me, err := mustPrincipal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, p := s.verifyGoogle(ctx, req.Body.IdToken, req.Body.Nonce)
+	if p != nil && p.Status == 503 {
+		return oapi.LinkGoogle503ApplicationProblemPlusJSONResponse{IdPUnavailableApplicationProblemPlusJSONResponse: oapi.IdPUnavailableApplicationProblemPlusJSONResponse(*p)}, nil
+	}
+	if p != nil {
+		return oapi.LinkGoogle401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: oapi.UnauthorizedApplicationProblemPlusJSONResponse(*p)}, nil
+	}
+	err = s.store.linkIdentity(ctx, me.id, "google", c.Subject, c.Email, c.EmailVerified)
+	switch {
+	case errors.Is(err, errIdentityTaken):
+		return oapi.LinkGoogle409ApplicationProblemPlusJSONResponse{ConflictApplicationProblemPlusJSONResponse: conflict("この Google のアカウントは、別の利用者にひも付いています")}, nil
+	case errors.Is(err, errHasIdentity):
+		return oapi.LinkGoogle409ApplicationProblemPlusJSONResponse{ConflictApplicationProblemPlusJSONResponse: conflict("別の Google のアカウントがひも付いています。先に外してください")}, nil
+	case err != nil:
+		return nil, err
+	}
+	return oapi.LinkGoogle204Response{}, nil
+}
+
+func (s *server) UnlinkGoogle(ctx context.Context, _ oapi.UnlinkGoogleRequestObject) (oapi.UnlinkGoogleResponseObject, error) {
+	me, err := mustPrincipal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = s.store.unlinkIdentity(ctx, me.id, "google")
+	if errors.Is(err, errLastLogin) {
+		return oapi.UnlinkGoogle409ApplicationProblemPlusJSONResponse{ConflictApplicationProblemPlusJSONResponse: conflict("パスワードがないので、外すとログインできなくなります")}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return oapi.UnlinkGoogle204Response{}, nil
+}
+
+func conflict(detail string) oapi.ConflictApplicationProblemPlusJSONResponse {
+	return oapi.ConflictApplicationProblemPlusJSONResponse(problem(409, "Conflict", detail))
 }
 
 // ---- 自分 ----

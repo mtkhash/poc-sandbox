@@ -2,7 +2,7 @@
 
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
 import { useActionState, useEffect, useRef } from "react";
-import { createApiKey, createPost, login, register, summarize, updateMe } from "~/app/actions";
+import { createApiKey, createPost, login, register, registerWithGoogle, summarize, updateMe } from "~/app/actions";
 import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
@@ -26,6 +26,19 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
         autoComplete={mode === "login" ? "current-password" : "new-password"} />
       {state.message && <p className="error">{state.message}</p>}
       <button disabled={pending}>{mode === "login" ? "ログイン" : "登録する"}</button>
+    </form>
+  );
+}
+
+// Google で登録する時の名前（day29 ステップ3）。表示名の初期値は Google の名前
+export function GoogleSignupForm({ displayName }: { displayName: string }) {
+  const [state, action, pending] = useActionState(registerWithGoogle, {});
+  return (
+    <form action={action} className="card">
+      <Field label="名前（@の後ろ）" name="name" state={state} required autoComplete="username" />
+      <Field label="表示名" name="displayName" state={state} required defaultValue={displayName} />
+      {state.message && <p className="error">{state.message}</p>}
+      <button disabled={pending}>登録する</button>
     </form>
   );
 }

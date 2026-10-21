@@ -181,6 +181,10 @@ func checkPassword(ctx context.Context, st *store, name, pw string) (oapi.Me, bo
 	if err != nil {
 		return oapi.Me{}, false, err
 	}
+	if hash == "" { // Google だけで登録した人（day29）。パスワードがないので、いない名前と同じに扱う
+		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(pw))
+		return oapi.Me{}, false, nil
+	}
 	return u, bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) == nil, nil
 }
 

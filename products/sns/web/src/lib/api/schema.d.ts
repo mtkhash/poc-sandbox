@@ -38,6 +38,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tokens/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Google の ID トークンで、アクセストークンとリフレッシュトークンを受け取る（day29）
+         * @description BFF が Google と認可コードを交換して受け取った ID トークンを渡す。この API は BFF を信じず、Google の公開鍵（JWKS）で署名を確かめ、
+         *     `iss`・`aud`（この SNS のクライアント ID）・`exp`・`nonce` を確かめる。
+         *     Google のアカウント（`sub`）にひも付いた利用者がいなければ 404。BFF は名前を選ぶ画面へ送り、`POST /users/google` で登録する（ステップ3）
+         */
+        post: operations["createTokenWithGoogle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Google のアカウントで利用者を登録し、そのままログインする（パスワードなし。day29 ステップ3）
+         * @description 名前は本人が選ぶ（メールの @ の前から作ると、誰でも見られる名前からメールが分かる）。
+         *     ID トークンは `POST /tokens/google` と同じく、ここでもう一度確かめる（BFF が預かっていた値を信じない）
+         */
+        post: operations["createUserWithGoogle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tokens/refresh": {
         parameters: {
             query?: never;
@@ -126,6 +169,41 @@ export interface paths {
         post: operations["approveFollowRequest"];
         /** フォローを断る */
         delete: operations["rejectFollowRequest"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 自分にひも付いた外の IdP のアカウント（day29 ステップ3） */
+        get: operations["listIdentities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/identities/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Google のアカウントを、ログインしている自分にひも付ける */
+        put: operations["linkGoogle"];
+        post?: never;
+        /** Google のアカウントのひも付けを外す（パスワードがなければ、ログインできなくなるので断る） */
+        delete: operations["unlinkGoogle"];
         options?: never;
         head?: never;
         patch?: never;
@@ -473,6 +551,31 @@ export interface components {
             /** @description アクセストークンの残りの秒数 */
             expiresIn: number;
         };
+        GoogleCredentials: {
+            /** @description Google のトークンのエンドポイントから受け取った ID トークン（JWT） */
+            idToken: string;
+            /** @description BFF がログインの始めに作り、認可のリクエストに付けた値。ID トークンの `nonce` と同じでなければ断る */
+            nonce: string;
+        };
+        GoogleSignup: {
+            idToken: string;
+            nonce: string;
+            name: components["schemas"]["UserName"];
+            displayName: components["schemas"]["DisplayName"];
+        };
+        Identities: {
+            /** @description 名前とパスワードでもログインできるか。false の時は、最後のひも付けを外せない */
+            hasPassword: boolean;
+            identities: components["schemas"]["Identity"][];
+        };
+        Identity: {
+            /** @enum {string} */
+            provider: "google";
+            /** @description ひも付けた時の IdP のメール（本人に見せる控え。ログインの判断には使わない） */
+            email: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
         RefreshRequest: {
             refreshToken: string;
         };
@@ -714,6 +817,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description 外の IdP（Google）を使う設定がない・公開鍵を取りに行けない。時間をおいてやり直せる（day29） */
+        IdPUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
     };
     parameters: {
         /** @description 利用者の名前 */
@@ -783,6 +895,62 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    createTokenWithGoogle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleCredentials"];
+            };
+        };
+        responses: {
+            /** @description ログインした */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["IdPUnavailable"];
+        };
+    };
+    createUserWithGoogle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleSignup"];
+            };
+        };
+        responses: {
+            /** @description 登録してログインした */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["IdPUnavailable"];
         };
     };
     refreshToken: {
@@ -949,6 +1117,73 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listIdentities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ひも付き（なければ空）と、パスワードを持っているか */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identities"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    linkGoogle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleCredentials"];
+            };
+        };
+        responses: {
+            /** @description ひも付けた（同じアカウントがもう自分にひも付いていても 204） */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["IdPUnavailable"];
+        };
+    };
+    unlinkGoogle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 外した（ひも付いていなくても 204） */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
         };
     };
     listApiKeys: {

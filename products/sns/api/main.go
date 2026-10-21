@@ -71,7 +71,13 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("ai", "enabled", claude != nil)
-	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg, notify: notify, ai: claude})
+	// Google でのログイン（day29）。Go が持つのはクライアント ID（aud を確かめる）だけで、秘密の値は BFF が持つ
+	var google *oidcVerifier
+	if id := os.Getenv("GOOGLE_CLIENT_ID"); id != "" {
+		google = newOIDCVerifier(cmp.Or(os.Getenv("OIDC_ISSUER"), "https://accounts.google.com"), id, &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)})
+	}
+	slog.Info("google", "enabled", google != nil)
+	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg, notify: notify, ai: claude, google: google})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)
 		os.Exit(1)
