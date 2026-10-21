@@ -1,9 +1,31 @@
 import "server-only";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { goClient } from "./api/client";
 import { readSession, renewAfter401, type Session } from "./session";
+import { COOKIE_OPTIONS } from "./session-shared";
 
 export { toFormState, type FormState } from "./errors";
+
+// clientIPHeaders は、利用者の IP を Go に伝えるヘッダー（day31 ステップ2）。Go はログインの試行を IP ごとに数えるが、
+// Go から見た接続の相手は BFF なので、ここで伝える。X-Forwarded-For の最後（いちばん近い中継が付けた値）を使う。
+// Next.js は X-Forwarded-For が届かなかった時だけ接続の相手の IP を入れるので、利用者が付けて送った値は残る。前に置く中継が上書きする前提
+export async function clientIPHeaders(): Promise<Record<string, string>> {
+  const ip = (await headers()).get("x-forwarded-for")?.split(",").at(-1)?.trim() ?? "";
+  return { "X-Client-IP": ip, "X-Proxy-Secret": process.env.PROXY_SECRET ?? "" };
+}
+
+// 端末の印（day31 ステップ2）。Go がログインに成功した時に返す。次のログインで渡すと、名前ごとの試行の上限で止められない
+// （他人がわざと間違えて締め出しても、前に成功したこのブラウザからは入れる）。ログアウトしても消さない（端末についての印なので）
+const DEVICE_COOKIE = "device";
+
+export async function deviceToken() {
+  return (await cookies()).get(DEVICE_COOKIE)?.value;
+}
+
+export async function rememberDevice(token: string | undefined) {
+  if (token) (await cookies()).set(DEVICE_COOKIE, token, { ...COOKIE_OPTIONS, maxAge: 90 * 24 * 60 * 60 });
+}
 
 // api は、ログインしていればその人のトークンで、していなければトークンなしで Go を呼ぶクライアント
 export async function api() {

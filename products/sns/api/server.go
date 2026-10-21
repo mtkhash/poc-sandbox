@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"math"
 	"time"
 
 	"sns-api/oapi"
@@ -21,6 +23,12 @@ type server struct {
 	notify *notifier
 	ai     *ai           // Claude API（day28）。キーがなければ nil
 	google *oidcVerifier // Google でのログイン（day29）。クライアント ID がなければ nil
+	logins *loginLimiter // ログインの試行の回数（day31 ステップ2）
+	pwned  *pwnedChecker // 漏えい済みのパスワード（day31 ステップ3）。PWNED_PASSWORDS_URL が off なら nil
+	// パスワードのリセット（day31 ステップ4）
+	mail   *mailer
+	resets *loginLimiter // リセットの依頼の回数（メールごと・IP ごと）
+	appURL string        // リンクの宛先（画面の場所）
 }
 
 var _ oapi.StrictServerInterface = (*server)(nil)
@@ -61,6 +69,16 @@ func mustPrincipal(ctx context.Context) (principal, error) {
 // ---- 登録・ログイン ----
 
 func (s *server) CreateUser(ctx context.Context, req oapi.CreateUserRequestObject) (oapi.CreateUserResponseObject, error) {
+	// 漏えい済みのパスワードを断る（day31 ステップ3）。HIBP に届かない時は、登録を止めずに通し、ログに残す（よそが落ちると登録も止まる、にしない）
+	if s.pwned != nil {
+		n, err := s.pwned.count(ctx, normalizePassword(req.Body.Password))
+		if err != nil {
+			slog.WarnContext(ctx, "pwned passwords unavailable", "err", err)
+		} else if n > 0 {
+			return oapi.CreateUser422ApplicationProblemPlusJSONResponse{PasswordBreachedApplicationProblemPlusJSONResponse: oapi.PasswordBreachedApplicationProblemPlusJSONResponse(
+				problem(422, "Unprocessable Content", fmt.Sprintf("このパスワードは、過去の漏えいのデータに %d 回出ています。ほかの人も試せるので、別のものにしてください", n)))}, nil
+		}
+	}
 	hash, err := hashPassword(req.Body.Password)
 	if errors.Is(err, bcrypt.ErrPasswordTooLong) {
 		return oapi.CreateUser400ApplicationProblemPlusJSONResponse{BadRequestApplicationProblemPlusJSONResponse: badRequest("password", "UTF-8 で72バイト以内にしてください")}, nil
@@ -71,6 +89,9 @@ func (s *server) CreateUser(ctx context.Context, req oapi.CreateUserRequestObjec
 	u, err := s.store.createUser(ctx, *req.Body, hash)
 	if errors.Is(err, errNameTaken) {
 		return oapi.CreateUser409ApplicationProblemPlusJSONResponse{ConflictApplicationProblemPlusJSONResponse: oapi.ConflictApplicationProblemPlusJSONResponse(problem(409, "Conflict", "その名前はもう使われています"))}, nil
+	}
+	if errors.Is(err, errEmailTaken) {
+		return oapi.CreateUser409ApplicationProblemPlusJSONResponse{ConflictApplicationProblemPlusJSONResponse: oapi.ConflictApplicationProblemPlusJSONResponse(problem(409, "Conflict", "そのメールはもう使われています"))}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -87,6 +108,15 @@ func (s *server) tokenPair(u oapi.Me, refresh string) (oapi.TokenPair, error) {
 }
 
 func (s *server) CreateToken(ctx context.Context, req oapi.CreateTokenRequestObject) (oapi.CreateTokenResponseObject, error) {
+	trusted := trustedDevice(s.cfg, req.Body.DeviceToken, req.Body.Name)
+	if wait := s.logins.allow(req.Body.Name, clientIP(ctx), trusted); wait > 0 {
+		secs := int(math.Ceil(wait.Seconds()))
+		slog.WarnContext(ctx, "login limited", "name", req.Body.Name, "ip", clientIP(ctx), "trusted_device", trusted, "retry_after", secs)
+		return oapi.CreateToken429ApplicationProblemPlusJSONResponse{LoginTooManyRequestsApplicationProblemPlusJSONResponse: oapi.LoginTooManyRequestsApplicationProblemPlusJSONResponse{
+			Body:    problem(429, "Too Many Requests", fmt.Sprintf("ログインの試行が多すぎます。%d 秒待ってください", secs)),
+			Headers: oapi.LoginTooManyRequestsResponseHeaders{RetryAfter: &secs},
+		}}, nil
+	}
 	u, ok, err := checkPassword(ctx, s.store, req.Body.Name, req.Body.Password)
 	if err != nil {
 		return nil, err
@@ -102,6 +132,11 @@ func (s *server) CreateToken(ctx context.Context, req oapi.CreateTokenRequestObj
 	if err != nil {
 		return nil, err
 	}
+	device, err := issueDeviceToken(s.cfg, u.Name)
+	if err != nil {
+		return nil, err
+	}
+	pair.DeviceToken = &device
 	return oapi.CreateToken200JSONResponse(pair), nil
 }
 

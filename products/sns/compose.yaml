@@ -39,6 +39,18 @@ services:
       # /v1 の API キーごとの回数の制限（day27 ステップ3）。続けて V1_BURST 回まで、その後は1秒に V1_RATE_PER_SEC 回ずつ戻る
       V1_RATE_PER_SEC: ${V1_RATE_PER_SEC:-5}
       V1_BURST: ${V1_BURST:-20}
+      # BFF が利用者の IP（X-Client-IP）を伝える時の合言葉（day31 ステップ2）。合う時だけ、その IP で数える。web と同じ値
+      PROXY_SECRET: local-only-proxy-secret-sns
+      # 漏えい済みのパスワードを断る先（day31 ステップ3）。off で照らさない。届かない時は登録を止めずに通す
+      PWNED_PASSWORDS_URL: ${PWNED_PASSWORDS_URL:-https://api.pwnedpasswords.com}
+      # パスワードのリセット（day31 ステップ4）。メールは mailpit に送る。リンクは APP_URL から作る（リクエストの Host からは作らない）
+      SMTP_ADDR: mailpit:1025
+      APP_URL: ${APP_URL:-http://localhost:8100}
+      # ログインの試行の回数（day31 ステップ2）。IP ごとに続けて LOGIN_IP_BURST 回、その後は LOGIN_IP_EVERY に1回。名前ごとも同じ形
+      LOGIN_IP_BURST: ${LOGIN_IP_BURST:-20}
+      LOGIN_IP_EVERY: ${LOGIN_IP_EVERY:-10s}
+      LOGIN_NAME_BURST: ${LOGIN_NAME_BURST:-10}
+      LOGIN_NAME_EVERY: ${LOGIN_NAME_EVERY:-1m}
       # 外向けの応答を、その版の仕様で確かめ、合わなければ 500 にする（day27 ステップ4。手元では既定で入れる）
       CHECK_RESPONSES: ${CHECK_RESPONSES:-1}
       # v1 の終わりの知らせ（Deprecation・Sunset ヘッダー）
@@ -72,6 +84,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      mailpit:
+        condition: service_started
 
   web:
     build:
@@ -86,6 +100,8 @@ services:
       BFF_SESSION_STORE: ${BFF_SESSION_STORE:-db}
       # Go からの知らせ（/api/revalidate）を確かめる値。Go と同じ
       REVALIDATE_SECRET: local-only-revalidate-secret-sns
+      # 利用者の IP を Go に伝える時の合言葉（day31 ステップ2）。api と同じ値
+      PROXY_SECRET: local-only-proxy-secret-sns
       # 実験用の入口（/lab/timeline。ステップ4）を開く
       LAB: ${LAB:-}
       # cookie の時の暗号化の鍵。手元だけの固定値
@@ -102,13 +118,29 @@ services:
       # 記録する割合を入口で決める（ステップ5）。Go はこの判断に従う
       OTEL_TRACES_SAMPLER: ${WEB_TRACES_SAMPLER:-always_on}
       OTEL_TRACES_SAMPLER_ARG: ${WEB_TRACES_SAMPLER_ARG:-}
-    ports:
-      # 開発中は、ホストで npm run dev（同じ 8100）を使う。こちらは本番のビルドで確かめる時
-      - "127.0.0.1:8100:3000"
+    # ホストには出さず、前の edge（nginx）からだけ受ける（day31 ステップ2）。直に見せると、利用者が名乗った X-Forwarded-For がそのまま残る
     depends_on:
       api:
         condition: service_started
     profiles: [web]
+
+  # いちばん外側の中継（day31 ステップ2）。X-Forwarded-For を接続の相手の IP で上書きしてから web に渡す。設定は edge/default.conf
+  edge:
+    image: nginx:1.29-alpine
+    volumes:
+      - ./edge/default.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      # 開発中は、ホストで npm run dev（同じ 8100）を使う。こちらは本番のビルドで確かめる時
+      - "127.0.0.1:8100:8100"
+    depends_on:
+      - web
+    profiles: [web]
+
+  # メールを受けるだけの SMTP（day31 ステップ4）。外には送らない。受けたメールは http://127.0.0.1:8025 か、その API（/api/v1/messages）で見る
+  mailpit:
+    image: axllent/mailpit:v1.31.4
+    ports:
+      - "127.0.0.1:8025:8025"
 
   # トレースを見る道具（ステップ1）。Grafana・Tempo・Loki・Prometheus と OTel Collector を1つにまとめた学習用のイメージ（day10 と同じ）。
   # データのボリュームは付けないので、作り直すと消える
