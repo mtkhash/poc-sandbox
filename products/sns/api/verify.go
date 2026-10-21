@@ -37,8 +37,8 @@ func (s *server) startVerification(ctx context.Context, u oapi.Me, email string)
 	owner, err := s.store.userByEmail(ctx, email)
 	switch {
 	case err == nil && owner.Id != u.Id:
-		s.sendLater(context.WithoutCancel(ctx), email, "このメールで登録しようとした人がいます",
-			fmt.Sprintf("このメールで、新しい登録（@%s）がありました。このメールはもう @%s で確認済みなので、新しい登録には使いません。\n\n心当たりがなければ、このメールは無視してください。\n", u.Name, owner.Name))
+		s.sendLater(context.WithoutCancel(ctx), email, "このメールを使おうとした人がいます",
+			fmt.Sprintf("@%s が、このメールを登録・変更に使おうとしました。このメールはもう @%s で確認済みなので、使いません。\n\n心当たりがなければ、このメールは無視してください。\n", u.Name, owner.Name))
 		return nil
 	case err == nil:
 		return nil // もう自分のメールとして確認済み
@@ -75,8 +75,10 @@ func (s *server) ConfirmEmailVerification(ctx context.Context, req oapi.ConfirmE
 
 // ---- 表 ----
 
+// createEmailVerification は、確認待ちを作る。その人の前の確認待ちは使えなくする（打ち間違えて頼み直した時、古い方のリンクで確かめられないように。day32 ステップ3）
 func (s *store) createEmailVerification(ctx context.Context, tokenHash []byte, userID uuid.UUID, email string, expires time.Time) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO email_verifications (token_hash, user_id, email, expires_at) VALUES ($1, $2, $3, $4)`, tokenHash, userID, email, expires)
+	_, err := s.pool.Exec(ctx, `WITH old AS (UPDATE email_verifications SET used_at = now() WHERE user_id = $2 AND used_at IS NULL)
+		INSERT INTO email_verifications (token_hash, user_id, email, expires_at) VALUES ($1, $2, $3, $4)`, tokenHash, userID, email, expires)
 	return err
 }
 
@@ -108,4 +110,73 @@ func (s *store) useEmailVerification(ctx context.Context, tokenHash []byte, user
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// ---- メールを変える（day32 ステップ3） ----
+
+// ChangeMyEmail は、パスワードでもう一度本人を確かめてから、新しいメールに確認のリンクを送る。
+// メールはリセットの宛先なので、ログインの状態だけで変えられると、盗まれたセッションから攻撃者のメールに替え、
+// その後はリセットでいつでもパスワードを決め直せる（セッションの期限が切れても、乗っ取りが続く）
+func (s *server) ChangeMyEmail(ctx context.Context, req oapi.ChangeMyEmailRequestObject) (oapi.ChangeMyEmailResponseObject, error) {
+	p, err := mustPrincipal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// パスワードの試行は、ログインと同じバケツで数える（盗んだセッションから、パスワードを総当たりされないように）
+	if wait := s.logins.allow(p.name, clientIP(ctx), false); wait > 0 {
+		secs := int(wait.Seconds()) + 1
+		return oapi.ChangeMyEmail429ApplicationProblemPlusJSONResponse{LoginTooManyRequestsApplicationProblemPlusJSONResponse: oapi.LoginTooManyRequestsApplicationProblemPlusJSONResponse{
+			Body:    problem(429, "Too Many Requests", fmt.Sprintf("試行が多すぎます。%d 秒待ってください", secs)),
+			Headers: oapi.LoginTooManyRequestsResponseHeaders{RetryAfter: &secs},
+		}}, nil
+	}
+	u, ok, err := checkPassword(ctx, s.store, p.name, req.Body.Password)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return oapi.ChangeMyEmail403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden("パスワードが違います")}, nil
+	}
+	old, _, err := s.store.myEmail(ctx, p.id)
+	if err != nil {
+		return nil, err
+	}
+	next := strings.ToLower(strings.TrimSpace(req.Body.Email))
+	if err := s.startVerification(ctx, u, next); err != nil {
+		return nil, err
+	}
+	if old != "" && old != next {
+		s.sendLater(context.WithoutCancel(ctx), old, "メールの変更が頼まれました",
+			fmt.Sprintf("@%s のメールを %s に変える依頼がありました。新しいメールで確かめるまでは、このメールのままです。\n\n心当たりがなければ、パスワードを替えてください。\n", u.Name, next))
+	}
+	return oapi.ChangeMyEmail202Response{}, nil
+}
+
+func (s *server) GetMyEmail(ctx context.Context, _ oapi.GetMyEmailRequestObject) (oapi.GetMyEmailResponseObject, error) {
+	p, err := mustPrincipal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	email, pending, err := s.store.myEmail(ctx, p.id)
+	if err != nil {
+		return nil, err
+	}
+	var out oapi.MyEmail
+	if email != "" {
+		out.Email = &email
+	}
+	if pending != "" {
+		out.Pending = &pending
+	}
+	return oapi.GetMyEmail200JSONResponse(out), nil
+}
+
+// myEmail は、確認済みのメールと、いちばん新しい確認待ち（期限内・未使用）
+func (s *store) myEmail(ctx context.Context, userID uuid.UUID) (string, string, error) {
+	var email, pending string
+	err := s.pool.QueryRow(ctx, `SELECT COALESCE(u.email, ''), COALESCE((
+		SELECT v.email FROM email_verifications v
+		 WHERE v.user_id = u.id AND v.used_at IS NULL AND v.expires_at > now() ORDER BY v.created_at DESC LIMIT 1), '')
+		FROM users u WHERE u.id = $1`, userID).Scan(&email, &pending)
+	return email, pending, err
 }

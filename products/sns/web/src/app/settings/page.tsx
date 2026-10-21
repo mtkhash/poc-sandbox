@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { revokeApiKey, unlinkGoogle } from "~/app/actions";
-import { ApiKeyForm, SettingsForm } from "~/components/forms";
+import { ApiKeyForm, ChangeEmailForm, SettingsForm } from "~/components/forms";
 import { requireLogin } from "~/lib/bff";
 
 export default function Settings({ searchParams }: { searchParams: Promise<{ google?: string }> }) {
@@ -8,6 +8,9 @@ export default function Settings({ searchParams }: { searchParams: Promise<{ goo
     <>
       <h1>設定</h1>
       <Suspense fallback={<p className="muted">読み込んでいます…</p>}><Form /></Suspense>
+      <h2>メール</h2>
+      <Suspense fallback={<p className="muted">読み込んでいます…</p>}><Email /></Suspense>
+      <ChangeEmailForm />
       <h2>Google アカウント</h2>
       <Suspense fallback={<p className="muted">読み込んでいます…</p>}><Identities searchParams={searchParams} /></Suspense>
       <h2>API キー</h2>
@@ -23,6 +26,19 @@ async function Form() {
   const { data } = await go.GET("/me");
   if (!data) throw new Error("me");
   return <SettingsForm me={data} />;
+}
+
+// メール（day32 ステップ3）。確認待ちも見せる（打ち間違えたまま気づかない、を減らす）
+async function Email() {
+  const { go } = await requireLogin();
+  const { data } = await go.GET("/me/email");
+  if (!data) throw new Error("me/email");
+  return (
+    <div className="card">
+      <p>確かめたメール: {data.email ?? "なし（パスワードを忘れると、リセットできません）"}</p>
+      {data.pending && <p className="muted">確認待ち: {data.pending}（届いたリンクを開いて確かめてください。届かなければ、打ち間違いかもしれません）</p>}
+    </div>
+  );
 }
 
 // つなぐ・外すの結果（day29 ステップ3）。戻り先の Route Handler から ?google= で届く

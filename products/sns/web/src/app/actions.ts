@@ -105,6 +105,17 @@ export async function confirmReset(_: FormState, f: FormData): Promise<FormState
   });
 }
 
+// メールを変える（day32 ステップ3）。Go がパスワードでもう一度確かめ、新しいメールに確認のリンクを送る
+export async function changeEmail(_: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.POST("/me/email", { body: { email: str(f, "email"), password: str(f, "password") }, headers: await clientIPHeaders() });
+    if (r.response.status !== 202) return toFormState(r);
+    refresh();
+    return { ok: true, message: "新しいメールに確認のリンクを送りました。開いて確かめるまでは、今のメールのままです" };
+  });
+}
+
 // Google で登録する（day29 ステップ3）。ID トークンは、戻り先で預けた Cookie から。Go がもう一度確かめる
 export async function registerWithGoogle(_: FormState, f: FormData): Promise<FormState> {
   return guard(async () => {

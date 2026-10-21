@@ -42,6 +42,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 自分のメール（確認済みと、確認待ち）（day32）
+         * @description API キーでは読めない（外のスクリプトに、持ち主のメールを渡さない）
+         */
+        get: operations["getMyEmail"];
+        put?: never;
+        /**
+         * メールを変える（day32）
+         * @description パスワードでもう一度本人を確かめる（盗まれたセッションだけで、リセットの宛先を攻撃者のメールに替えられないように）。
+         *     違えば 403（401 だと、BFF はアクセストークンが切れたと読んで、更新して呼び直す）。
+         *     新しいメールに確認のリンクを送り、確かめるまでは古いメールのまま。古いメールが確認済みなら、変更を頼まれたことを知らせる。
+         *     API キーでは呼べない
+         */
+        post: operations["changeMyEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/email-verifications/confirm": {
         parameters: {
             query?: never;
@@ -604,6 +631,16 @@ export interface components {
          *     同じメールを確認できるのは1人まで（大文字・小文字は区別しない）
          */
         Email: string;
+        MyEmail: {
+            /** @description 確認済みのメール。リセットはここに送る。なければ付かない */
+            email?: string;
+            /** @description 確認待ちのメール（いちばん新しいもの）。打ち間違いに気づけるように見せる */
+            pending?: string;
+        };
+        MyEmailChange: {
+            email: components["schemas"]["Email"];
+            password: components["schemas"]["Password"];
+        };
         EmailVerificationConfirm: {
             /** @description メールのリンクに入っていた値 */
             token: string;
@@ -1011,6 +1048,53 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["LoginTooManyRequests"];
+        };
+    };
+    getMyEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 自分のメール */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyEmail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    changeMyEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MyEmailChange"];
+            };
+        };
+        responses: {
+            /** @description 確認のリンクを送った（新しいメールがほかの人で確認済みでも、同じ 202） */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["LoginTooManyRequests"];
         };
     };

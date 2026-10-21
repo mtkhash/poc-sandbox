@@ -2,7 +2,7 @@
 
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
 import { useActionState, useEffect, useRef, useState } from "react";
-import { confirmEmail, confirmReset, createApiKey, createPost, login, register, registerWithGoogle, requestReset, summarize, updateMe } from "~/app/actions";
+import { changeEmail, confirmEmail, confirmReset, createApiKey, createPost, login, register, registerWithGoogle, requestReset, summarize, updateMe } from "~/app/actions";
 import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
@@ -94,6 +94,19 @@ export function ConfirmEmailForm({ userName }: { userName?: string }) {
       )}
       {(state.fields?.token || state.message) && <p className="error">{state.fields?.token ?? state.message}</p>}
       <button disabled={pending || !token}>{userName ? "確かめる" : "ログインして確かめる"}</button>
+    </form>
+  );
+}
+
+// メールを変える（day32 ステップ3）。パスワードも求める（盗まれたセッションだけでは、リセットの宛先を替えられないように）
+export function ChangeEmailForm() {
+  const [state, action, pending] = useActionState(changeEmail, {});
+  return (
+    <form action={action} className="card">
+      <Field label="新しいメール" name="email" type="email" state={state} required autoComplete="email" />
+      <Field label="今のパスワード" name="password" type="password" state={state} required autoComplete="current-password" />
+      {state.message && <p className={state.ok ? "muted" : "error"}>{state.message}</p>}
+      <button disabled={pending}>確認のリンクを送る</button>
     </form>
   );
 }
