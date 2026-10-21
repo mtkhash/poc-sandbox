@@ -47,5 +47,6 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | [day27](../../day027/README.md) | API キー、外向けの入口（`/v1`・`/v2`）、回数と本文の上限、版の管理（v1 の凍結・変換・終わりの知らせ）、外向けのドキュメント | `day27` |
 | [day28](../../day028/README.md) | Claude API（Haiku 5.5）: 投稿の荒らしの判定（`moderations` の表・422）、タイムラインの要約（道具 `search_posts`）、判定の持ち時間、v1 で 422 を 400 に戻す | `day28` |
 | [day29](../../day029/README.md) | Google でログイン（OIDC）: BFF の認可コードフロー＋PKCE・state・nonce、Go での ID トークンの確かめ（JWKS・鍵のキャッシュ）、`identities` の表・名前を選ぶ登録・設定でつなぐ／外す | `day29` |
+| [day30](../../day030/README.md) | CI（`sns-security`: gitleaks・Semgrep・govulncheck・SBOM と provenance を付けたイメージを Trivy で）と Dependabot の対象に入れる、GCM の `authTagLength` を固定、web のイメージから npm・yarn を消す | `day30` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。
