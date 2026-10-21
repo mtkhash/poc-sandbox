@@ -74,6 +74,7 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 | [day30](day030/README.md) | GitHub のセキュリティ機能・SBOM（private では secret scanning・CodeQL・attestations が使えないので、gitleaks・Semgrep・BuildKit の SBOM と provenance で代わりを CI に入れ、本物は使い捨ての public で比べる。SNS に初めて CI と Dependabot） | 完了 |
 | [day31](day031/README.md) | パスワードのアカウントを守る（SNS に、ログインの回数の制限〔IP ごと・名前ごと・端末の印〕、一番外側の nginx で本当の IP を書く、漏えい済みのパスワードを断る〔HIBP の k-匿名性・NIST SP 800-63B-4 の15文字〕、メールでのパスワードのリセット〔Mailpit・1回限り・Host の書き換え・API キーも止める〕） | 完了 |
 | [day32](day032/README.md) | メールの確認と、止めたらすぐ効くようにする（SNS に、リンクとログインの両方で確かめるメールの確認・パスワードで再確認するメールの変更・JWT の世代でリセットの後のトークンを次のリクエストから断る。時刻で比べると本人まで締め出した） | 完了 |
+| [day33](day033/README.md) | Docusaurus で SNS の開発者向けドキュメント（PoC。外向けの仕様からのリファレンス・手引き・版の管理・日本語の検索。Astro Starlight と day27 の Redoc と比べる） | 進行中 |
 
 ## 今後のアイデアメモ
 
