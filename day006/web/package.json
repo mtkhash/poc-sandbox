@@ -10,7 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@sentry/react": "^11.6.0",
+    "@sentry/react": "^11.7.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },
@@ -20,7 +20,7 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.2",
-    "oxlint": "^1.87.0",
+    "oxlint": "^1.88.0",
     "typescript": "~7.0.2",
     "vite": "^8.3.4"
   }
