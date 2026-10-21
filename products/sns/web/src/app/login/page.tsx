@@ -23,6 +23,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ er
       <AuthForm mode="login" />
       {/* Route Handler へのふつうの移動（Link にすると先読みされ、押していないのにログインが始まる） */}
       <p><a className="button" href="/auth/google">Google でログイン</a></p>
+      <p className="muted"><Link href="/reset">パスワードを忘れた</Link></p>
       <p className="muted">はじめての人は <Link href="/register">登録</Link></p>
     </>
   );

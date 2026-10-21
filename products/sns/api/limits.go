@@ -1,10 +1,14 @@
 package main
 
-// 外に出すと要る上限（day27 ステップ3）。本文の大きさ（両方の入口）と、API キーごとの回数（/v1 だけ）
+// 外に出すと要る上限（day27 ステップ3）。本文の大きさ（両方の入口）と、API キーごとの回数（/v1 だけ）。
+// ログインの試行の回数（day31 ステップ2）
 
 import (
+	"context"
+	"crypto/subtle"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -32,14 +36,14 @@ func limitBody(next http.Handler) http.Handler {
 
 // ---- 回数の制限（トークンバケット） ----
 
-// keyLimiter は、API キーごとのバケツ。バケツには最大 burst 個のトークンがあり、毎秒 perSec 個ずつ溜まる。
-// 1リクエストで1個使い、空なら 429。続けて呼ぶと burst 回までは通り、その後は perSec 回/秒に均される。
-// バケツは Go のメモリにあるので、Go を複数台にすると台ごとに数える（ステップ3で確かめる）
-type keyLimiter struct {
+// buckets は、キーごとのバケツ。バケツには最大 burst 個のトークンがあり、毎秒 perSec 個ずつ溜まる。
+// 1回で1個使い、空なら断る。続けて呼ぶと burst 回までは通り、その後は perSec 回/秒に均される。
+// バケツは Go のメモリにあるので、Go を複数台にすると台ごとに数える（day27 ステップ3で確かめる）
+type buckets[K comparable] struct {
 	perSec float64
 	burst  int
 	mu     sync.Mutex
-	keys   map[uuid.UUID]*keyBucket
+	keys   map[K]*keyBucket
 }
 
 type keyBucket struct {
@@ -47,36 +51,43 @@ type keyBucket struct {
 	seen time.Time
 }
 
-func newKeyLimiter(perSec float64, burst int) *keyLimiter {
-	l := &keyLimiter{perSec: perSec, burst: burst, keys: map[uuid.UUID]*keyBucket{}}
-	go l.sweep()
-	return l
+func newBuckets[K comparable](perSec float64, burst int) *buckets[K] {
+	b := &buckets[K]{perSec: perSec, burst: burst, keys: map[K]*keyBucket{}}
+	go b.sweep()
+	return b
 }
 
-func (l *keyLimiter) bucket(id uuid.UUID) *rate.Limiter {
+func (l *buckets[K]) bucket(k K) *rate.Limiter {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	b, ok := l.keys[id]
+	b, ok := l.keys[k]
 	if !ok {
 		b = &keyBucket{lim: rate.NewLimiter(rate.Limit(l.perSec), l.burst)}
-		l.keys[id] = b
+		l.keys[k] = b
 	}
 	b.seen = time.Now()
 	return b.lim
 }
 
 // sweep は、満タンに戻るより長く使われていないバケツを捨てる（作り直しても満タンなので同じ）
-func (l *keyLimiter) sweep() {
+func (l *buckets[K]) sweep() {
 	full := time.Duration(float64(l.burst)/l.perSec*float64(time.Second)) + time.Minute
 	for range time.Tick(time.Minute) {
 		l.mu.Lock()
-		for id, b := range l.keys {
+		for k, b := range l.keys {
 			if time.Since(b.seen) > full {
-				delete(l.keys, id)
+				delete(l.keys, k)
 			}
 		}
 		l.mu.Unlock()
 	}
+}
+
+// keyLimiter は、API キーごとのバケツ（day27 ステップ3）
+type keyLimiter struct{ *buckets[uuid.UUID] }
+
+func newKeyLimiter(perSec float64, burst int) *keyLimiter {
+	return &keyLimiter{newBuckets[uuid.UUID](perSec, burst)}
 }
 
 // middleware は、identify の後（キーが分かってから）、検証の前に置く。キーのないリクエストは検証が 401 で断るので数えない。
@@ -107,4 +118,71 @@ func (l *keyLimiter) middleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// ---- ログインの試行の回数（day31 ステップ2） ----
+
+// loginLimiter は、ログインの試行を IP ごと・名前ごとに数える。bcrypt の前に断るので、総当たりで CPU を使い切られることも防ぐ。
+//
+//	IP ごと   … 1つの IP から、多くの名前やパスワードを試すのを止める
+//	名前ごと … 多くの IP から、1人に試すのを止める
+//
+// いない名前も同じに数える（429 になるかどうかで、登録の有無が分からないように）。
+// 成功も失敗も、試す前に1つ使う（失敗だけを後で数えると、同時に送った分は、数える前に全部 bcrypt まで届く）
+type loginLimiter struct {
+	ip, name *buckets[string]
+}
+
+func newLoginLimiter(ipEvery time.Duration, ipBurst int, nameEvery time.Duration, nameBurst int) *loginLimiter {
+	return &loginLimiter{
+		ip:   newBuckets[string](1/ipEvery.Seconds(), ipBurst),
+		name: newBuckets[string](1/nameEvery.Seconds(), nameBurst),
+	}
+}
+
+// allow は、試してよければ 0、だめなら次に試せるまでの時間を返す。断った方のバケツは減らさない。
+// trusted（前にこの端末で成功した印がある）なら、名前ごとのバケツは見ない。IP ごとは見る
+func (l *loginLimiter) allow(name, ip string, trusted bool) time.Duration {
+	now := time.Now()
+	var wait time.Duration
+	lims := []*rate.Limiter{l.ip.bucket(ip)}
+	if !trusted {
+		lims = append(lims, l.name.bucket(name))
+	}
+	for _, lim := range lims {
+		res := lim.ReserveN(now, 1)
+		if d := res.DelayFrom(now); d > 0 {
+			res.CancelAt(now)
+			wait = max(wait, d)
+		}
+	}
+	return wait
+}
+
+// ---- 相手の IP ----
+
+const clientIPKey ctxKey = principalKey + 2
+
+// withClientIP は、相手の IP をリクエストに付ける（ハンドラーは http.Request を受け取らないので、ctx で渡す）。
+// BFF を通ると接続の相手は BFF なので、BFF が利用者の IP を X-Client-IP で伝える。信じるのは X-Proxy-Secret が secret と合う時だけ。
+// 名乗っただけの IP を信じると、毎回違う IP を名乗って IP ごとの制限をすり抜けられる。ネットワークの範囲（172.23.0.0/16）でも信じない。
+// ホストから 8101 への直の接続も、Docker の出入り口の 172.23.0.1 に見えるため（day31 ステップ2）
+func withClientIP(secret string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			ip = r.RemoteAddr
+		}
+		if secret != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Proxy-Secret")), []byte(secret)) == 1 {
+			if c := net.ParseIP(r.Header.Get("X-Client-IP")); c != nil {
+				ip = c.String()
+			}
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), clientIPKey, ip)))
+	})
+}
+
+func clientIP(ctx context.Context) string {
+	ip, _ := ctx.Value(clientIPKey).(string)
+	return ip
 }

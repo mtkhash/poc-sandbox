@@ -19,6 +19,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
+	"golang.org/x/text/unicode/norm"
 )
 
 // authConfig は認証の設定。値は環境変数から（main.go）
@@ -167,8 +168,12 @@ func (e *scopeError) Error() string {
 // dummyHash は、いない名前でも bcrypt を1回まわすためのハッシュ（まわさないと、登録された名前が時間で分かる。day23 のステップ1）
 var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("dummy-password-for-timing"), bcryptCost)
 
+// normalizePassword は、Unicode の NFC にそろえる（day31 ステップ3。NIST SP 800-63B-4）。
+// 「が」を1文字（U+304C）で打つ端末と、「か」＋濁点（U+304B U+3099）で打つ端末があり、見た目が同じでもバイトが違うと bcrypt は別物として扱う
+func normalizePassword(pw string) string { return norm.NFC.String(pw) }
+
 func hashPassword(pw string) (string, error) {
-	h, err := bcrypt.GenerateFromPassword([]byte(pw), bcryptCost) // 72バイトを超えると bcrypt.ErrPasswordTooLong
+	h, err := bcrypt.GenerateFromPassword([]byte(normalizePassword(pw)), bcryptCost) // 72バイトを超えると bcrypt.ErrPasswordTooLong
 	return string(h), err
 }
 
@@ -185,7 +190,7 @@ func checkPassword(ctx context.Context, st *store, name, pw string) (oapi.Me, bo
 		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(pw))
 		return oapi.Me{}, false, nil
 	}
-	return u, bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) == nil, nil
+	return u, bcrypt.CompareHashAndPassword([]byte(hash), []byte(normalizePassword(pw))) == nil, nil
 }
 
 // ---- リフレッシュトークン ----
@@ -243,4 +248,39 @@ func parseAccessToken(cfg authConfig, raw string) (principal, error) {
 		return principal{}, errTokenInvalid
 	}
 	return principal{id: id, name: c.Name}, nil
+}
+
+// ---- 端末の印（day31 ステップ2） ----
+
+// 名前ごとの試行の上限は、他人が名前を知っていれば、わざと間違えて本人を締め出せる。前にその端末で成功した印があれば、名前ごとの上限で止めない。
+// 印は「この名前で、この端末が成功した」だけを言う JWT。aud を分けて、アクセストークン（aud = sns）として使えないようにする
+const (
+	deviceAudience = "sns-device"
+	deviceTTL      = 90 * 24 * time.Hour
+)
+
+func issueDeviceToken(cfg authConfig, name string) (string, error) {
+	now := time.Now()
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		Subject:   name,
+		Issuer:    jwtIssuer,
+		Audience:  jwt.ClaimStrings{deviceAudience},
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(now.Add(deviceTTL)),
+	}).SignedString(cfg.jwtSecret)
+}
+
+// trustedDevice は、印が正しく、その名前のものか
+func trustedDevice(cfg authConfig, raw *string, name string) bool {
+	if raw == nil {
+		return false
+	}
+	var c jwt.RegisteredClaims
+	_, err := jwt.ParseWithClaims(*raw, &c, func(*jwt.Token) (any, error) { return cfg.jwtSecret, nil },
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithIssuer(jwtIssuer),
+		jwt.WithAudience(deviceAudience),
+		jwt.WithExpirationRequired(),
+	)
+	return err == nil && c.Subject == name
 }

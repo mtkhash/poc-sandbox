@@ -38,6 +38,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/password-resets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * パスワードのリセットのメールを送ってもらう（day31）
+         * @description そのメールの人がいてもいなくても、同じ 202 を返す（登録の有無を言わない）。いれば、30分だけ1回使えるリンクを送る。
+         *     メールは応答の後に送る（送る時間の差で、いるかどうかが分からないように）。同じメール・同じ IP から続けて頼むと、黙って送らない
+         */
+        post: operations["requestPasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/password-resets/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * メールのリンクの値で、パスワードを替える（day31）
+         * @description 替えると、その人のリフレッシュトークンと API キーを全部止める（ほかの端末のログインは、アクセストークンの期限で切れる）。
+         *     ほかのリセットのリンクも使えなくし、「パスワードが変わりました」のメールを送る
+         */
+        post: operations["confirmPasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tokens/google": {
         parameters: {
             query?: never;
@@ -529,17 +571,35 @@ export interface components {
         UserName: string;
         DisplayName: string;
         Bio: string;
-        /** @description 8〜64文字。UTF-8 で72バイトを超えるものは、サーバーが400にする（bcrypt の上限） */
+        /** @description ログインの時。8〜64文字（day31 で登録は15文字からにしたが、前に8〜14文字で登録した人も入れるように、ここは8のまま） */
         Password: string;
+        /** @description パスワードのリセットの宛先（day31）。任意。同じメールは1人まで（大文字・小文字は区別しない）。まだ確かめていない */
+        Email: string;
+        PasswordResetRequest: {
+            email: components["schemas"]["Email"];
+        };
+        PasswordResetConfirm: {
+            /** @description メールのリンクに入っていた値 */
+            token: string;
+            password: components["schemas"]["NewPassword"];
+        };
+        /**
+         * @description 登録の時（day31 ステップ3）。NIST SP 800-63B-4 に合わせ、パスワードだけでログインするので15文字から。文字の種類の決まりは置かない。
+         *     UTF-8 で72バイトを超えるもの（bcrypt の上限）はサーバーが400に、漏えいのデータにあるもの（Have I Been Pwned）は422にする
+         */
+        NewPassword: string;
         PostBody: string;
         UserCreate: {
             name: components["schemas"]["UserName"];
-            password: components["schemas"]["Password"];
+            password: components["schemas"]["NewPassword"];
             displayName: components["schemas"]["DisplayName"];
+            email?: components["schemas"]["Email"];
         };
         Credentials: {
             name: components["schemas"]["UserName"];
             password: components["schemas"]["Password"];
+            /** @description 前にこの端末でログインに成功した時に受け取った印（day31）。正しければ、名前ごとの試行の上限で止めない（他人がわざと間違えて締め出すのを防ぐ） */
+            deviceToken?: string;
         };
         TokenPair: {
             /** @description JWT。`Authorization: Bearer` に付ける */
@@ -550,6 +610,8 @@ export interface components {
             tokenType: "Bearer";
             /** @description アクセストークンの残りの秒数 */
             expiresIn: number;
+            /** @description 名前とパスワードでログインした時だけ付く、この端末の印（day31）。次のログインの `deviceToken` に渡す。90日で切れる */
+            deviceToken?: string;
         };
         GoogleCredentials: {
             /** @description Google のトークンのエンドポイントから受け取った ID トークン（JWT） */
@@ -790,6 +852,26 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description パスワードが漏えいのデータにある（Have I Been Pwned）。形は正しいが、使わせない。detail は利用者に見せてよい文 */
+        PasswordBreached: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description ログインの試行が多すぎる。`Retry-After` の秒数だけ待つ */
+        LoginTooManyRequests: {
+            headers: {
+                /** @description 次に試せるまでの秒数 */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description 本文が大きすぎる（16 KiB まで） */
         PayloadTooLarge: {
             headers: {
@@ -869,6 +951,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["PasswordBreached"];
         };
     };
     createToken: {
@@ -895,6 +978,54 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["LoginTooManyRequests"];
+        };
+    };
+    requestPasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetRequest"];
+            };
+        };
+        responses: {
+            /** @description 受け付けた（送ったかどうかは言わない） */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    confirmPasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetConfirm"];
+            };
+        };
+        responses: {
+            /** @description 替えた */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            422: components["responses"]["PasswordBreached"];
         };
     };
     createTokenWithGoogle: {

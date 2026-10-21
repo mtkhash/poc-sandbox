@@ -77,7 +77,21 @@ func main() {
 		google = newOIDCVerifier(cmp.Or(os.Getenv("OIDC_ISSUER"), "https://accounts.google.com"), id, &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)})
 	}
 	slog.Info("google", "enabled", google != nil)
-	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg, notify: notify, ai: claude, google: google})
+	// ログインの試行（day31 ステップ2）。IP ごとに続けて LOGIN_IP_BURST 回、その後は LOGIN_IP_EVERY に1回。名前ごとも同じ形
+	logins := newLoginLimiter(durationEnv("LOGIN_IP_EVERY", 10*time.Second), int(floatEnv("LOGIN_IP_BURST", 20)),
+		durationEnv("LOGIN_NAME_EVERY", time.Minute), int(floatEnv("LOGIN_NAME_BURST", 10)))
+	// 漏えい済みのパスワード（day31 ステップ3）
+	var pwned *pwnedChecker
+	if u := cmp.Or(os.Getenv("PWNED_PASSWORDS_URL"), "https://api.pwnedpasswords.com"); u != "off" {
+		pwned = &pwnedChecker{base: u, client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
+	}
+	slog.Info("pwned passwords", "enabled", pwned != nil)
+	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg, notify: notify, ai: claude, google: google, logins: logins, pwned: pwned,
+		// パスワードのリセット（day31 ステップ4）。依頼はメールごとに続けて3回、その後は10分に1回。IP ごとに続けて10回、その後は1分に1回
+		mail:   &mailer{addr: cmp.Or(os.Getenv("SMTP_ADDR"), "mailpit:1025"), from: cmp.Or(os.Getenv("MAIL_FROM"), "no-reply@sns.localhost")},
+		resets: newLoginLimiter(time.Minute, 10, 10*time.Minute, 3),
+		appURL: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"),
+	})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)
 		os.Exit(1)
@@ -178,7 +192,7 @@ func newHandler(s *server) (http.Handler, error) {
 		return http.StripPrefix(prefix, withSurface(prefix, identify(s.cfg, s.store, true, limiter.middleware(validator(spec, h)))))
 	}
 	root := http.NewServeMux()
-	root.Handle("/", labFaults(identify(s.cfg, s.store, false, validator(spec, mux))))
+	root.Handle("/", labFaults(withClientIP(os.Getenv("PROXY_SECRET"), identify(s.cfg, s.store, false, validator(spec, mux)))))
 	root.Handle("/v1/", external("/v1", v1, v1h))
 	root.Handle("/v2/", external("/v2", v2, v2h))
 	docsHandler(root) // 外向けのドキュメントと仕様（印なし。ステップ5）

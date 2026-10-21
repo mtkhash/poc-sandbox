@@ -6,7 +6,7 @@ import { refresh, updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { goClient } from "~/lib/api/client";
-import { requireLogin, toFormState, type FormState } from "~/lib/bff";
+import { clientIPHeaders, deviceToken, rememberDevice, requireLogin, toFormState, type FormState } from "~/lib/bff";
 import { UNAVAILABLE } from "~/lib/errors";
 import { SIGNUP_COOKIE, SIGNUP_PATH, type Signup } from "~/lib/oidc";
 import { unsealValue } from "~/lib/seal";
@@ -39,8 +39,12 @@ const touch = (...tags: string[]) => {
 export async function login(_: FormState, f: FormData): Promise<FormState> {
   return guard(async () => {
     const name = str(f, "name");
-    const r = await goClient().POST("/tokens", { body: { name, password: str(f, "password") } });
+    const r = await goClient().POST("/tokens", {
+      body: { name, password: str(f, "password"), deviceToken: await deviceToken() },
+      headers: await clientIPHeaders(),
+    });
     if (!r.data) return toFormState(r);
+    await rememberDevice(r.data.deviceToken);
     await startSession(name, r.data);
     redirect("/");
   });
@@ -48,13 +52,31 @@ export async function login(_: FormState, f: FormData): Promise<FormState> {
 
 export async function register(_: FormState, f: FormData): Promise<FormState> {
   return guard(async () => {
-    const body = { name: str(f, "name"), password: str(f, "password"), displayName: str(f, "displayName") };
+    const body = { name: str(f, "name"), password: str(f, "password"), displayName: str(f, "displayName"), email: str(f, "email") || undefined };
     const created = await goClient().POST("/users", { body });
     if (!created.data) return toFormState(created);
-    const r = await goClient().POST("/tokens", { body: { name: body.name, password: body.password } });
+    const r = await goClient().POST("/tokens", { body: { name: body.name, password: body.password }, headers: await clientIPHeaders() });
     if (!r.data) return toFormState(r);
+    await rememberDevice(r.data.deviceToken);
     await startSession(body.name, r.data);
     redirect("/");
+  });
+}
+
+// パスワードのリセット（day31 ステップ4）。Go はいてもいなくても 202 を返すので、ここも同じ言葉を出す
+export async function requestReset(_: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const r = await goClient().POST("/password-resets", { body: { email: str(f, "email") }, headers: await clientIPHeaders() });
+    if (r.response.status !== 202) return toFormState(r);
+    return { ok: true, message: "そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください" };
+  });
+}
+
+export async function confirmReset(_: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const r = await goClient().POST("/password-resets/confirm", { body: { token: str(f, "token"), password: str(f, "password") } });
+    if (r.response.status !== 204) return toFormState(r);
+    return { ok: true, message: "パスワードを替えました。ほかの端末のログインは止めました。新しいパスワードでログインしてください" };
   });
 }
 

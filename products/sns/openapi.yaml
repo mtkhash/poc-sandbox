@@ -60,6 +60,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/PasswordBreached'
 
   /tokens:
     post:
@@ -84,6 +86,52 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
+  /password-resets:
+    post:
+      tags: [auth]
+      operationId: requestPasswordReset
+      security: []
+      summary: パスワードのリセットのメールを送ってもらう（day31）
+      description: |
+        そのメールの人がいてもいなくても、同じ 202 を返す（登録の有無を言わない）。いれば、30分だけ1回使えるリンクを送る。
+        メールは応答の後に送る（送る時間の差で、いるかどうかが分からないように）。同じメール・同じ IP から続けて頼むと、黙って送らない
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      responses:
+        '202':
+          description: 受け付けた（送ったかどうかは言わない）
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /password-resets/confirm:
+    post:
+      tags: [auth]
+      operationId: confirmPasswordReset
+      security: []
+      summary: メールのリンクの値で、パスワードを替える（day31）
+      description: |
+        替えると、その人のリフレッシュトークンと API キーを全部止める（ほかの端末のログインは、アクセストークンの期限で切れる）。
+        ほかのリセットのリンクも使えなくし、「パスワードが変わりました」のメールを送る
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirm'
+      responses:
+        '204':
+          description: 替えた
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/PasswordBreached'
 
   /tokens/google:
     post:
@@ -946,6 +994,25 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    # 登録だけで返す（day31 ステップ3）。FieldError の code に足すと、外向けの v2 の応答の型も変わる（oasdiff が互換を壊すと止めた）ので、別の状態コードにする
+    PasswordBreached:
+      description: パスワードが漏えいのデータにある（Have I Been Pwned）。形は正しいが、使わせない。detail は利用者に見せてよい文
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    # ログインの試行の上限（day31 ステップ2）。IP ごと・名前ごとのどちらで止めたかは言わない（いない名前でも同じに数える）
+    LoginTooManyRequests:
+      description: ログインの試行が多すぎる。`Retry-After` の秒数だけ待つ
+      headers:
+        Retry-After:
+          description: 次に試せるまでの秒数
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
     PayloadTooLarge:
       description: 本文が大きすぎる（16 KiB まで）
       content:
@@ -995,7 +1062,37 @@ components:
       type: string
       minLength: 8
       maxLength: 64
-      description: 8〜64文字。UTF-8 で72バイトを超えるものは、サーバーが400にする（bcrypt の上限）
+      description: ログインの時。8〜64文字（day31 で登録は15文字からにしたが、前に8〜14文字で登録した人も入れるように、ここは8のまま）
+    Email:
+      type: string
+      maxLength: 254
+      pattern: '^[^@\s]+@[^@\s]+$'
+      description: パスワードのリセットの宛先（day31）。任意。同じメールは1人まで（大文字・小文字は区別しない）。まだ確かめていない
+    PasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          $ref: '#/components/schemas/Email'
+    PasswordResetConfirm:
+      type: object
+      additionalProperties: false
+      required: [token, password]
+      properties:
+        token:
+          type: string
+          maxLength: 128
+          description: メールのリンクに入っていた値
+        password:
+          $ref: '#/components/schemas/NewPassword'
+    NewPassword:
+      type: string
+      minLength: 15
+      maxLength: 64
+      description: |
+        登録の時（day31 ステップ3）。NIST SP 800-63B-4 に合わせ、パスワードだけでログインするので15文字から。文字の種類の決まりは置かない。
+        UTF-8 で72バイトを超えるもの（bcrypt の上限）はサーバーが400に、漏えいのデータにあるもの（Have I Been Pwned）は422にする
     PostBody:
       type: string
       minLength: 1
@@ -1010,9 +1107,11 @@ components:
         name:
           $ref: '#/components/schemas/UserName'
         password:
-          $ref: '#/components/schemas/Password'
+          $ref: '#/components/schemas/NewPassword'
         displayName:
           $ref: '#/components/schemas/DisplayName'
+        email:
+          $ref: '#/components/schemas/Email'
     Credentials:
       type: object
       additionalProperties: false
@@ -1022,6 +1121,10 @@ components:
           $ref: '#/components/schemas/UserName'
         password:
           $ref: '#/components/schemas/Password'
+        deviceToken:
+          type: string
+          maxLength: 1024
+          description: 前にこの端末でログインに成功した時に受け取った印（day31）。正しければ、名前ごとの試行の上限で止めない（他人がわざと間違えて締め出すのを防ぐ）
     TokenPair:
       type: object
       required: [accessToken, refreshToken, tokenType, expiresIn]
@@ -1038,6 +1141,9 @@ components:
         expiresIn:
           type: integer
           description: アクセストークンの残りの秒数
+        deviceToken:
+          type: string
+          description: 名前とパスワードでログインした時だけ付く、この端末の印（day31）。次のログインの `deviceToken` に渡す。90日で切れる
     GoogleCredentials:
       type: object
       additionalProperties: false

@@ -1,8 +1,8 @@
 "use client";
 
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
-import { useActionState, useEffect, useRef } from "react";
-import { createApiKey, createPost, login, register, registerWithGoogle, summarize, updateMe } from "~/app/actions";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { confirmReset, createApiKey, createPost, login, register, registerWithGoogle, requestReset, summarize, updateMe } from "~/app/actions";
 import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
@@ -22,10 +22,47 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     <form action={action} className="card">
       <Field label="名前（@の後ろ）" name="name" state={state} required autoComplete="username" />
       {mode === "register" && <Field label="表示名" name="displayName" state={state} required />}
-      <Field label="パスワード" name="password" type="password" state={state} required
+      {mode === "register" && <Field label="メール（任意。パスワードを忘れた時のリセットに使う）" name="email" type="email" state={state} autoComplete="email" />}
+      {/* 登録は15文字から、文字の種類の決まりはない（day31 ステップ3。NIST SP 800-63B-4）。長い1文のような言葉でよい */}
+      <Field label={mode === "login" ? "パスワード" : "パスワード（15文字以上。記号や数字は要りません）"} name="password" type="password" state={state} required
         autoComplete={mode === "login" ? "current-password" : "new-password"} />
       {state.message && <p className="error">{state.message}</p>}
       <button disabled={pending}>{mode === "login" ? "ログイン" : "登録する"}</button>
+    </form>
+  );
+}
+
+// パスワードのリセットを頼む（day31 ステップ4）
+export function ResetRequestForm() {
+  const [state, action, pending] = useActionState(requestReset, {});
+  return (
+    <form action={action} className="card">
+      <Field label="登録したメール" name="email" type="email" state={state} required autoComplete="email" />
+      {state.message && <p className={state.ok ? "muted" : "error"}>{state.message}</p>}
+      <button disabled={pending}>リセットのリンクを送る</button>
+    </form>
+  );
+}
+
+// メールのリンクから、新しいパスワードを決める（day31 ステップ4）。
+// トークンは URL の # の後ろにあり、サーバーには届かないので、ここで読んでフォームに入れる。読んだら、アドレスバーと履歴からも消す
+export function ResetConfirmForm() {
+  const [state, action, pending] = useActionState(confirmReset, {});
+  const [token, setToken] = useState("");
+  useEffect(() => {
+    const t = new URLSearchParams(location.hash.slice(1)).get("token");
+    if (t) {
+      setToken(t);
+      history.replaceState(null, "", location.pathname);
+    }
+  }, []);
+  if (state.ok) return <p className="card">{state.message} <a href="/login">ログイン</a></p>;
+  return (
+    <form action={action} className="card">
+      <input type="hidden" name="token" value={token} />
+      <Field label="新しいパスワード（15文字以上。記号や数字は要りません）" name="password" type="password" state={state} required autoComplete="new-password" />
+      {(state.fields?.token || state.message) && <p className="error">{state.fields?.token ?? state.message}</p>}
+      <button disabled={pending || !token}>パスワードを替える</button>
     </form>
   );
 }

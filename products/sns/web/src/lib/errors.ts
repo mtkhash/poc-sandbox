@@ -9,11 +9,12 @@ export type FormState = { message?: string; fields?: Record<string, string>; ok?
 
 export const UNAVAILABLE = "いま処理できません。時間をおいてもう一度試してください";
 
-const LABEL: Record<string, string> = { body: "本文", name: "名前", password: "パスワード", displayName: "表示名", bio: "自己紹介", scopes: "範囲" };
+const LABEL: Record<string, string> = { body: "本文", name: "名前", password: "パスワード", displayName: "表示名", bio: "自己紹介", scopes: "範囲", email: "メール" };
 const PATTERN: Record<string, string> = {
   body: "空白だけでは投稿できません",
   displayName: "空白だけにはできません",
   name: "英数字と _ - だけにしてください",
+  email: "メールの形が正しくありません",
 };
 
 export function fieldMessage(e: Schemas["FieldError"]): string {
@@ -28,6 +29,8 @@ export function fieldMessage(e: Schemas["FieldError"]): string {
     case "pattern":
       return PATTERN[e.field] ?? `${label}の形が正しくありません`;
     default:
+      // リセットのリンクの値（day31）。正しくない・期限切れ・使用済みを分けて言わない
+      if (e.field === "token") return "リンクが正しくないか、期限が切れたか、もう使われています。もう一度リセットを頼んでください";
       // パスワードの72バイト（bcrypt の上限）は、Go のハンドラーが invalid で返す
       return e.field === "password" ? "パスワードが長すぎます（絵文字などは1文字を数文字分に数えます）" : `${label}を確かめてください`;
   }
@@ -43,7 +46,10 @@ export function toFormState(r: { error?: Problem; response?: Response }): FormSt
   }
   if (status === 401) return { message: "名前かパスワードが違うか、ログインが切れています" };
   // 403・404・409 の detail は、Go のハンドラーが利用者向けに書いた日本語（他人の投稿は消せない、など）。
-  // 422 は荒らしの判定で載せなかった時（day28）。detail は Claude が書いた理由（投稿した人に見せてよい言い方にさせている）
+  // 422 は荒らしの判定で載せなかった時（day28）。detail は Claude が書いた理由（投稿した人に見せてよい言い方にさせている）。
+  // 漏えい済みのパスワードの時（day31）も 422 で、detail は Go が利用者向けに書いた文
   if (status === 403 || status === 404 || status === 409 || status === 422) return { message: p?.detail ?? p?.title };
+  // 429 はログインの試行が多すぎる時（day31）。detail に待つ秒数が入る
+  if (status === 429) return { message: p?.detail ?? "試行が多すぎます。時間をおいてください" };
   return { message: UNAVAILABLE };
 }

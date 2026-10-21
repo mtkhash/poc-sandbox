@@ -3,8 +3,9 @@
 ルートの README の「主軸の構成」で組むアプリ。フォロー・鍵アカウント・いいね・タイムラインのある SNS。day25 で作り、以後の day はこのコードを直接育てる（day ごとに複製しない）。
 
 ```
-ブラウザ ──Cookie（sid）──▶ Next.js の BFF（web）──Bearer JWT──▶ Go の API（api）/     ──▶ PostgreSQL（db）
-外のスクリプト ─────────────── Bearer sns_…（API キー）──────▶ Go の API（api）/v2・/v1
+ブラウザ ──Cookie（sid）──▶ nginx（edge）──▶ Next.js の BFF（web）──Bearer JWT──▶ Go の API（api）/     ──▶ PostgreSQL（db）
+外のスクリプト ─────────────── Bearer sns_…（API キー）─────────────────────▶ Go の API（api）/v2・/v1
+                                                                            Go ──SMTP──▶ Mailpit（mailpit）
 ```
 
 ## 動かす
@@ -17,7 +18,10 @@ products/sns/check-generated.sh              # 仕様から Go・TS・v2.yaml �
 products/sns/check-compat.sh                 # 外向けの v1・v2 が、main から互換を壊していないか（oasdiff）
 ```
 
-- ポート（どれも `127.0.0.1`）: Next.js 8100・Go 8101・PostgreSQL 5436・Grafana 3000・OTLP 4318・Tempo 3200
+- ポート（どれも `127.0.0.1`）: edge（nginx → Next.js）8100・Go 8101・PostgreSQL 5436・Mailpit 8025・Grafana 3000・OTLP 4318・Tempo 3200
+- web（Next.js）はホストに出さず、edge からだけ受ける。edge が `X-Forwarded-For` を接続の相手の IP で上書きし、BFF が合言葉（`PROXY_SECRET`）付きで Go に伝える（day31。ログインの回数を IP ごとに数えるため）
+- メール（パスワードのリセット）は Mailpit が受けるだけで、外には送らない。http://127.0.0.1:8025 で見る。DB のボリュームが day30 以前のものなら、`db/migrations/006_password_resets.sql` を手で流すか `down -v` で作り直す
+- ログインの回数の上限・漏えい済みのパスワードの照らし先は、Compose の `LOGIN_*`・`PWNED_PASSWORDS_URL`（`off` で照らさない）
 - Next.js を開発サーバーで動かす時は `cd web && npm run dev`（同じ 8100）
 - 実験用の口（`LAB_*`・`/lab/timeline`）は環境変数を付けた時だけ開く。値は [compose.yaml](compose.yaml) のコメント
 - 外向けのドキュメント: http://localhost:8101/docs/v2（v1・移行の案内 `/docs/v1-to-v2`、仕様は `/v2/openapi.yaml`）。API キーは画面の設定で発行する
@@ -31,7 +35,8 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | 場所 | 中身 |
 |---|---|
 | [openapi.yaml](openapi.yaml) | 約束。Go（[api/oapi/](api/oapi/)）と TS（[web/src/lib/api/schema.d.ts](web/src/lib/api/schema.d.ts)）をここから生成する |
-| [api/](api/) | Go の API。見える範囲の決まり（`canSeeSQL`）・認証（JWT・API キー・Google の ID トークン〔`oidc.go`〕）・Problem Details・計装・外向けの入口と版（`versions.go`）・上限（`limits.go`）・Claude API（`ai.go`） |
+| [api/](api/) | Go の API。見える範囲の決まり（`canSeeSQL`）・認証（JWT・API キー・Google の ID トークン〔`oidc.go`〕）・Problem Details・計装・外向けの入口と版（`versions.go`）・上限（`limits.go`。ログインの試行も）・Claude API（`ai.go`）・漏えい済みのパスワード（`pwned.go`）・リセット（`resets.go`） |
+| [edge/](edge/) | いちばん外側の nginx の設定（day31） |
 | [api/oapi/v1.yaml](api/oapi/v1.yaml)・[v2.yaml](api/oapi/v2.yaml) | 外向けの仕様。v1 は凍結（手でも形を変えない）、v2 は openapi.yaml の `x-public` の操作から [redocly/public.js](redocly/public.js) で作る |
 | [web/](web/) | Next.js の BFF。画面・ログインの状態（BFF の表）・作り置き・エラーの言葉・Google との往復（`lib/oidc.ts`・`app/auth/google/`） |
 | [db/migrations/](db/migrations/) | 表。初回の起動で番号順に流れる（作り直す時は `down -v`） |
@@ -48,5 +53,6 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | [day28](../../day028/README.md) | Claude API（Haiku 5.5）: 投稿の荒らしの判定（`moderations` の表・422）、タイムラインの要約（道具 `search_posts`）、判定の持ち時間、v1 で 422 を 400 に戻す | `day28` |
 | [day29](../../day029/README.md) | Google でログイン（OIDC）: BFF の認可コードフロー＋PKCE・state・nonce、Go での ID トークンの確かめ（JWKS・鍵のキャッシュ）、`identities` の表・名前を選ぶ登録・設定でつなぐ／外す | `day29` |
 | [day30](../../day030/README.md) | CI（`sns-security`: gitleaks・Semgrep・govulncheck・SBOM と provenance を付けたイメージを Trivy で）と Dependabot の対象に入れる、GCM の `authTagLength` を固定、web のイメージから npm・yarn を消す | `day30` |
+| [day31](../../day031/README.md) | ログインの回数の制限（IP ごと・名前ごと、bcrypt の前に 429）と端末の印、edge（nginx）と `X-Client-IP`、登録は15文字から・NFC・漏えい済みのパスワードを断る（HIBP、422）、パスワードのリセット（メール・Mailpit、1回限りのトークン、リフレッシュトークンと API キーを止める） | `day31` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。
