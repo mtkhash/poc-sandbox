@@ -60,7 +60,18 @@ func main() {
 		refreshTTL: durationEnv("REFRESH_TTL", 7*24*time.Hour),
 	}
 	notify := &notifier{url: os.Getenv("BFF_REVALIDATE_URL"), secret: os.Getenv("REVALIDATE_SECRET"), client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
-	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg, notify: notify})
+	spec, err := oapi.GetSwagger()
+	if err != nil {
+		slog.Error("仕様が読めません", "err", err)
+		os.Exit(1)
+	}
+	claude, err := newAI(spec)
+	if err != nil {
+		slog.Error("AI の設定に失敗しました", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("ai", "enabled", claude != nil)
+	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg, notify: notify, ai: claude})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)
 		os.Exit(1)

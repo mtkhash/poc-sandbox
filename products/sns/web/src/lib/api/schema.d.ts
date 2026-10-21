@@ -239,7 +239,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 投稿する */
+        /**
+         * 投稿する
+         * @description 載せる前に荒らしかどうかを判定し、block なら 422 で断る（day28）
+         */
         post: operations["createPost"];
         delete?: never;
         options?: never;
@@ -300,6 +303,44 @@ export interface paths {
         get: operations["getTimeline"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 文を荒らしかどうか判定する（投稿はしない。投稿の前の確かめ・試し用） */
+        post: operations["moderate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/timeline/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * タイムラインを要約する・タイムラインについての問いに答える
+         * @description 最近のタイムラインを Claude に渡し、要約させる。`question` があれば、それに答えさせる。
+         *     Claude は必要なら「投稿を検索する」道具を呼ぶ。検索は呼んだ人に見える投稿だけを返す（見える範囲の決まりは Go が持つ）
+         */
+        post: operations["summarizeTimeline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -546,6 +587,27 @@ export interface components {
             /** @description キーそのもの。この応答のあとは二度と返さない */
             key: string;
         };
+        Moderation: {
+            /**
+             * @description ok = 問題なし、review = 人が確かめる（文脈しだい・きわどい）、block = 載せない（はっきりした攻撃・脅し・個人情報の晒し・宣伝の連投）
+             * @enum {string}
+             */
+            verdict: "ok" | "review" | "block";
+            /** @description 当てはまる種類（ok なら空） */
+            categories: ("harassment" | "hate" | "threat" | "sexual" | "self_harm" | "spam" | "personal_info")[];
+            /** @description 判定の理由（日本語で1文。投稿した人に見せてよい言い方で） */
+            reason: string;
+        };
+        SummaryRequest: {
+            /** @description 問い（なければ最近のタイムラインの要約） */
+            question?: string;
+        };
+        TimelineSummary: {
+            /** @description 要約・答え（日本語。3〜5文） */
+            summary: string;
+            /** @description 要約・答えの元にした投稿の id（渡した投稿と、検索で見つけた投稿の中から） */
+            postIds: string[];
+        };
         FieldError: {
             field: string;
             /**
@@ -636,6 +698,15 @@ export interface components {
         };
         /** @description その名前はもう使われている */
         Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description AI（Claude API）を呼べない（キーがない・遅すぎる・落ちている）。時間をおいてやり直せる */
+        AIUnavailable: {
             headers: {
                 [name: string]: unknown;
             };
@@ -1084,6 +1155,15 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description 荒らしと判定したので載せない。`detail` に理由 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getPost: {
@@ -1212,6 +1292,60 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    moderate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostCreate"];
+            };
+        };
+        responses: {
+            /** @description 判定 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Moderation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            503: components["responses"]["AIUnavailable"];
+        };
+    };
+    summarizeTimeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SummaryRequest"];
+            };
+        };
+        responses: {
+            /** @description 要約 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimelineSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            503: components["responses"]["AIUnavailable"];
         };
     };
     getTimelineEntries: {

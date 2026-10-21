@@ -23,6 +23,8 @@ import (
 type change struct {
 	name string
 	down func(v any)
+	// downStatus は、古い版にない状態コードを、古い版にある形に直す（本文も合わせて直す。day28）
+	downStatus func(status int, v any) int
 }
 
 // v2Changes は、v1 → v2 で入れた変更。v1 で返す時は、これを全部（新しい順に）当てる。
@@ -37,6 +39,17 @@ var v2Changes = []change{
 		p["likeCount"], p["likedByMe"] = likes["count"], likes["byMe"]
 		delete(p, "likes")
 	})},
+	// day28 で投稿の前に荒らしの判定を入れ、載せない時は 422 にした。凍結した v1.yaml に 422 はないので（そのままだと
+	// 応答の確かめで 500）、v1 では v1 にもある「400・body が不正」に直し、理由は message に入れる
+	{name: "荒らしと判定した投稿を 422 で断る", downStatus: func(status int, v any) int {
+		p, ok := v.(map[string]any)
+		if status != http.StatusUnprocessableEntity || !ok {
+			return status
+		}
+		p["status"], p["title"] = http.StatusBadRequest, http.StatusText(http.StatusBadRequest)
+		p["errors"] = []any{map[string]any{"field": "body", "code": "invalid", "message": p["detail"]}}
+		return http.StatusBadRequest
+	}},
 }
 
 // walkPosts は、JSON の中の投稿（author と likes を持つもの）を全部たどる（1つ・一覧の items のどちらでも）
@@ -101,12 +114,18 @@ func version(spec *openapi3.T, changes []change, end *sunset, checkResponses boo
 		rec := &recorder{header: w.Header(), status: http.StatusOK}
 		next.ServeHTTP(rec, r)
 		body := rec.buf.Bytes()
-		isJSON := strings.HasPrefix(rec.header.Get("Content-Type"), "application/json")
+		ct := rec.header.Get("Content-Type")
+		isJSON := strings.HasPrefix(ct, "application/json") || strings.HasPrefix(ct, "application/problem+json")
 		if len(changes) > 0 && isJSON && len(body) > 0 {
 			var v any
 			if err := json.Unmarshal(body, &v); err == nil {
 				for i := len(changes) - 1; i >= 0; i-- {
-					changes[i].down(v)
+					if changes[i].down != nil {
+						changes[i].down(v)
+					}
+					if changes[i].downStatus != nil {
+						rec.status = changes[i].downStatus(rec.status, v)
+					}
 				}
 				body, _ = json.Marshal(v)
 			}

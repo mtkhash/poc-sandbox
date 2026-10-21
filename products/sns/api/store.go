@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"sns-api/oapi"
@@ -200,9 +201,25 @@ func collectPosts(rows pgx.Rows, err error) ([]oapi.Post, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (oapi.Post, error) { return scanPost(r) })
 }
 
-func (s *store) createPost(ctx context.Context, author uuid.UUID, body string) (oapi.Post, error) {
+// moderationRecord は、投稿の判定の結果（day28）。verdict は ok・review・unchecked
+type moderationRecord struct {
+	verdict    string
+	categories []oapi.ModerationCategories
+	reason     string
+	model      string
+}
+
+// createPost は、投稿と判定の結果を1つの文で入れる（判定のない投稿を残さない）
+func (s *store) createPost(ctx context.Context, author uuid.UUID, body string, mod moderationRecord) (oapi.Post, error) {
 	var id uuid.UUID
-	if err := s.pool.QueryRow(ctx, `INSERT INTO posts (author_id, body) VALUES ($1, $2) RETURNING id`, author, body).Scan(&id); err != nil {
+	categories := make([]string, len(mod.categories))
+	for i, c := range mod.categories {
+		categories[i] = string(c)
+	}
+	if err := s.pool.QueryRow(ctx, `
+		WITH p AS (INSERT INTO posts (author_id, body) VALUES ($1, $2) RETURNING id),
+		  m AS (INSERT INTO moderations (post_id, verdict, categories, reason, model) SELECT id, $3, $4, $5, $6 FROM p)
+		SELECT id FROM p`, author, body, mod.verdict, categories, mod.reason, mod.model).Scan(&id); err != nil {
 		return oapi.Post{}, err
 	}
 	return s.getPost(ctx, &author, id)
@@ -259,6 +276,15 @@ func (s *store) userPosts(ctx context.Context, viewer *uuid.UUID, author uuid.UU
 	return collectPosts(s.pool.Query(ctx, postSelect+`
 		WHERE p.author_id = $2 AND ($3::uuid IS NULL OR p.id < $3)
 		ORDER BY p.id DESC LIMIT $4`, viewer, author, before, limit+1))
+}
+
+// searchPosts は、見ている人に見える投稿を、本文に含まれる語で探す（day28 の要約の道具）。
+// AI に渡す道具も、ほかの操作と同じ canSeeSQL を通す。モデルが何を頼んでも、見えない投稿は返らない
+func (s *store) searchPosts(ctx context.Context, viewer uuid.UUID, query, author string, limit int) ([]oapi.Post, error) {
+	like := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query)
+	return collectPosts(s.pool.Query(ctx, postSelect+`
+		WHERE `+canSeeSQL+` AND p.body ILIKE '%' || $2 || '%' AND ($3 = '' OR u.name = $3)
+		ORDER BY p.id DESC LIMIT $4`, viewer, like, author, limit))
 }
 
 // ---- リフレッシュトークン（day23 と同じ） ----

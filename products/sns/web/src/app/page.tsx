@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { PostForm } from "~/components/forms";
+import { PostForm, SummaryForm } from "~/components/forms";
 import { PostList } from "~/components/PostList";
 import { requireLogin } from "~/lib/bff";
 
@@ -19,6 +19,7 @@ async function Timeline({ searchParams }: { searchParams: Promise<{ cursor?: str
   if (!data) throw new Error(`timeline: ${error?.status}`);
   return (
     <>
+      <SummaryForm />
       <PostForm />
       <PostList page={data} me={session.userName} moreHref={(c) => `/?cursor=${c}`} />
     </>

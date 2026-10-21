@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"sns-api/oapi"
@@ -18,6 +19,7 @@ type server struct {
 	store  *store
 	cfg    authConfig
 	notify *notifier
+	ai     *ai // Claude API（day28）。キーがなければ nil
 }
 
 var _ oapi.StrictServerInterface = (*server)(nil)
@@ -310,12 +312,73 @@ func (s *server) CreatePost(ctx context.Context, req oapi.CreatePostRequestObjec
 	if err != nil {
 		return oapi.CreatePost401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
 	}
-	post, err := s.store.createPost(ctx, p.id, req.Body.Body)
+	// 載せる前に判定する（day28 ステップ2）。AI を呼べない時は、判定せずに載せて unchecked で残す（ステップ4）
+	mod := moderationRecord{verdict: "unchecked"}
+	if s.ai != nil {
+		m, err := s.ai.moderate(ctx, req.Body.Body)
+		switch {
+		case err != nil:
+			slog.WarnContext(ctx, "判定せずに載せます", "err", err)
+		case m.Verdict == oapi.Block:
+			slog.InfoContext(ctx, "moderation block", "categories", m.Categories)
+			detail := m.Reason
+			return oapi.CreatePost422ApplicationProblemPlusJSONResponse(problem(422, "Unprocessable Content", detail)), nil
+		default:
+			mod = moderationRecord{verdict: string(m.Verdict), categories: m.Categories, reason: m.Reason, model: s.ai.model}
+		}
+	}
+	post, err := s.store.createPost(ctx, p.id, req.Body.Body, mod)
 	if err != nil {
 		return nil, err
 	}
 	s.notify.tags(ctx, userTag(p.name), postsTag(p.name))
 	return oapi.CreatePost201JSONResponse(post), nil
+}
+
+// ---- AI（day28） ----
+
+func aiUnavailable(detail string) oapi.AIUnavailableApplicationProblemPlusJSONResponse {
+	return oapi.AIUnavailableApplicationProblemPlusJSONResponse(problem(503, "Service Unavailable", detail))
+}
+
+func (s *server) SummarizeTimeline(ctx context.Context, req oapi.SummarizeTimelineRequestObject) (oapi.SummarizeTimelineResponseObject, error) {
+	p, err := mustPrincipal(ctx)
+	if err != nil {
+		return oapi.SummarizeTimeline401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
+	}
+	if s.ai == nil {
+		return oapi.SummarizeTimeline503ApplicationProblemPlusJSONResponse{AIUnavailableApplicationProblemPlusJSONResponse: aiUnavailable("AI の機能は使えません")}, nil
+	}
+	posts, err := s.store.timeline(ctx, p.id, 30, nil)
+	if err != nil {
+		return nil, err
+	}
+	question := ""
+	if req.Body.Question != nil {
+		question = *req.Body.Question
+	}
+	search := func(ctx context.Context, query, author string) ([]oapi.Post, error) {
+		return s.store.searchPosts(ctx, p.id, query, author, 20)
+	}
+	sum, err := s.ai.summarize(ctx, posts, question, search)
+	if errors.Is(err, errAIUnavailable) {
+		return oapi.SummarizeTimeline503ApplicationProblemPlusJSONResponse{AIUnavailableApplicationProblemPlusJSONResponse: aiUnavailable("いま要約できません。時間をおいてやり直してください")}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return oapi.SummarizeTimeline200JSONResponse(sum), nil
+}
+
+func (s *server) Moderate(ctx context.Context, req oapi.ModerateRequestObject) (oapi.ModerateResponseObject, error) {
+	if s.ai == nil {
+		return oapi.Moderate503ApplicationProblemPlusJSONResponse{AIUnavailableApplicationProblemPlusJSONResponse: aiUnavailable("AI の機能は使えません")}, nil
+	}
+	m, err := s.ai.moderate(ctx, req.Body.Body)
+	if err != nil {
+		return oapi.Moderate503ApplicationProblemPlusJSONResponse{AIUnavailableApplicationProblemPlusJSONResponse: aiUnavailable("いま判定できません。時間をおいてやり直してください")}, nil
+	}
+	return oapi.Moderate200JSONResponse(m), nil
 }
 
 func (s *server) GetPost(ctx context.Context, req oapi.GetPostRequestObject) (oapi.GetPostResponseObject, error) {
