@@ -1,0 +1,42 @@
+---
+title: 回数の制限
+sidebar:
+  order: 2
+---
+
+回数の上限は **API キーごと**です。
+
+- 続けて **20 回**まで呼べます
+- 使うと、**1 秒に 5 回**ずつ戻ります
+- 超えると、待たされずにすぐ **429 Too Many Requests** が返ります
+
+## ヘッダー
+
+全部の応答に、今の残りが付きます（IETF の草案の形）。
+
+| ヘッダー | 例 | 意味 |
+|---|---|---|
+| `RateLimit-Policy` | `"key";q=20;w=4` | 決まり。`q` = 続けて呼べる回数、`w` = 使い切ってから元に戻るまでの秒数 |
+| `RateLimit` | `"key";r=3;t=1` | 今の残り。`r` = 残りの回数、`t` = 元に戻るまでの秒数 |
+| `Retry-After` | `1` | 429 の時だけ。次に通るまでの秒数 |
+
+## 429 が返ったら
+
+`Retry-After` の秒数だけ待ってからやり直します。すぐ繰り返すと、そのぶん戻りが遅くなります。
+
+```js
+async function call(url, init) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const res = await fetch(url, init);
+    if (res.status !== 429) return res;
+    const wait = Number(res.headers.get('Retry-After') ?? 1);
+    await new Promise((r) => setTimeout(r, wait * 1000));
+  }
+  throw new Error('回数の制限が解けませんでした');
+}
+```
+
+## 気をつけること
+
+- 数えるのは**キーごと**です。キーを増やしても同じ人の分が増えるわけではありませんが、別のキーは別に数えます
+- 書き込みも読みも同じバケツから引きます

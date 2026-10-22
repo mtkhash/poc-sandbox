@@ -1,0 +1,52 @@
+---
+title: エラー
+sidebar:
+  order: 3
+---
+
+エラーは [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457)（`Content-Type: application/problem+json`）で返ります。
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "入力が決まりに合いません",
+  "errors": [
+    { "field": "body", "code": "maxLength", "limit": 280, "message": "280文字までです" }
+  ]
+}
+```
+
+| フィールド | 意味 |
+|---|---|
+| `status` | HTTP ステータス |
+| `title` | ステータスの名前 |
+| `detail` | 人が読む説明（あれば） |
+| `errors` | 入力の直す所（400 の時） |
+
+## ステータスと対応
+
+| ステータス | 意味 | どうするか |
+|---|---|---|
+| 400 | 入力が決まりに合わない | `errors` を見て入力を直す |
+| 401 | キーがない・でたらめ・取り消し済み | キーを付け直す。取り消したなら新しく発行する |
+| 403 | 範囲（scope）が足りない、または見えない相手 | `write` が要る操作なら、`write` 付きのキーを発行する |
+| 404 | ない（見えないものも同じ） | ID・名前を確かめる |
+| 413 | 本文が 16 KiB を超えた | 小さくする |
+| 422 | 荒らしと判定された投稿 | `detail` の理由を見て書き直す |
+| 429 | 回数の上限 | `Retry-After` の秒数だけ待つ → [回数の制限](/rate-limit/) |
+
+## `errors[].code`
+
+400 では、どの決まりに合わなかったかが `code` で分かります。
+
+| code | 意味 |
+|---|---|
+| `required` | ない |
+| `minLength` / `maxLength` | 文字数。`limit` に下限・上限 |
+| `pattern` | 形（空白だけ・使えない文字） |
+| `format` | 形式（UUID など） |
+| `type` | 型 |
+| `unknownField` | 知らないフィールド |
+| `invalid` | そのほか（`message` を見る） |

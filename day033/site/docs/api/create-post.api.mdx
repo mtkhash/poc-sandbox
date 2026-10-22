@@ -1,0 +1,67 @@
+---
+id: create-post
+title: "投稿する"
+description: "載せる前に荒らしかどうかを判定し、block なら 422 で断る（day28）"
+sidebar_label: "投稿する"
+hide_title: true
+hide_table_of_contents: true
+api: eJztWutv01gW/1csa79NM01TGKAIactLqoaZrWj5sm2XuMlt66njBNspdKJIsQNM+lpKty0UmOkAnT5pAztaVEiB/2VdJ+mn+Rf2nHPtxHlQdrSa/YAiIepcn3vuef7Oudc3JRrSqC52DYiJuG7o4lCbGE8wTTLkuNoTFbvEiMYkg/XCS7FN1FkkqcnGJNCnRCkhf83wUbwJY0wcSsPkKNMjmpzA6TC5fDBlm49ta8aZmrPNnfLcgm3ByAPbnLHNLdu8iw/WgpNbc/Ye4XjGHFbikXHBNreBUjgRCsHjRnF5F3j8dpCLSpOh078dTIEoGruRZLpxPh4FEVL0U9YYSGxoSdYmRuKqwVQDX0mJhCJHSKP273SUKyXqkTEWk/DJmEwwkDQ+/B2LoIpSNCojqaT0amgJQ2ZgnhFJ0Vmbb5UBcRhXBo0TPrIUH62y1Q1NVkeBbUxWrzB11BgTuzrgl3TL+xU6HQQekmEwDS02ONgH1IZsKDgdzU4aptO1gxfIKzCMLzSmJ+KqzgUIBTvwT60fitNLpc0PZPhV8X8wjl9/OYrWShpjcQ0eSO82UZHHQYw2N2qi3UajhWBeE/uMxLWYBBKJySQxrpX/2rWeixOnIACKK5aTKxz9DIGzc7i/bpuveTSwW1IsoTAK5GDHGaljOBQJdEZPsMCpkWAwcBoGAqEIDpwc+Uo6NYxiefaEME9XNPmE0qoUYyidrCcUafJb/NWgINH8nhDorImAvw10B/4qBb4PBs5cDwx98acGY9hZyIaXtrVmZ39FM7wDx9515ucgx8BCf7bNPef9rG3Bjyk7Y5VnXhWXXjq74PpN4boQgHz62Tbv+4Lsms400iRdq9jvUeHkMUF80cfTH8e4bl8yFpO0SVz6j8ocLyg/4dlIPKni2PDkN018yt9WWciQQKNM4+LJsWRM7Aqm3clVquF4XGGS2uDB8jrAHwTvbUC1w7dvbXMWn/HfLuWo+wrAERxa627vLeCjed+2YOJLgcAJ86AeJa6Q4ml/Oh6XelGgCRhynZsI+jnQnAgGG7HFzgJU521r07be2NkcKHNYWCpuPITQdOZztnWPZL39cdgBSw8rLPbFp+GnduGrly8IZ06cPCX0cgbCRWZIsqLXOZaYeOpACTMkI6k3epivVW+dqh2avHFZNUYFJhLJ0nQa07S45p8maZqE4AlFNPbJOB2RmRIlY0ZRnRjTdWm0ScRyumbr08wmccBUDOOB6mr+3PNnXjXrKsHT5pk5qY6r8ZvqZVdKWZ2QFAD0hs7AW0Q4J/D4gNJfWc3OFiqrAUFx+QfAL0AxyAZFjsmGQOg/fbQyD5SH+zPwQGBnunLBHOfdM6Aubb0trbzjiIekCJU5vh5nyqcNqlwNPs85uAdTseRw0bY4ESqIBD/NwA+/mjBYWv2FGhtSJLtkW8/t7IGd3bGzONM1Aqn6I8CzbRZ4arvOE6AFQkjAFmdqUOWQBWo2xZtaMzY3GawBhRJXypgV48FPbiqyGRoPF/LipzFQfBBAal7CsBXTNdDAE6+CDk06j4+jFxiqgHgBhgL4wLezxd3nRHOvQsDLGnaJ2fuEL3kyLJh69shcgrrXgpUWrLRg5fOGlc7/FlawZZoF4bg9iv+YO3z3BIzgEljgotvUbm3YZp5bFax1NPcv23pmWzu2tY7csIXZczdMoFJhmaZ4I9BcT4GSsG6hu7cHTLyLLjH3SvnbzuN/wvLl17/a1rTHfaqFTy18auHTZ41PHU3wqfjkBUgAcOCsAdhAA7Nim3/nZ1gdXwlfy+dB2PcARC2EaCFECyE+d4QIhRoRwncWvlk9/zZXyQwb7sG5GwBWmGdNGP1bmr9bWnzVQo0WarRQ4/NGjTONqOHfcywCcuB+5PFPnjjkQlD+9R3yyyoix1VmaJOB7hFwJMLHXmljgcjRh857IFwDK4wxKcp4Evnom7Q1L55CrBxlHtFW6z3tpFyOiAX1SFNJYFDnqmSwK+iGQG8csGqykXlFkeKrt8jcmgaf9lzqv4xil+emik9xZ0aRiB82wjfCGCqvH2EwmuvOfTDJG/zUyNlkzPBNJKAgve3koBl7TttECIwp504W9CjmCo16AGfnzuZRlkz74UlpdxGzo/DQNu81U9GHQ/wTFH6JEMfZ5KB49sa5UPDszXMnRL/6jXofFqZR6b0Z3DeCXlpzvVyCisNBQQMp/z+6aOeCZw1UJd0qPK3C0yo8n23hIV7GWBzvfiT4rQ/wxhj8auc3RPAWiDZB1WIgJSY1SA5xzDASXe3tSjwiKWNA1XW6I9jRPhES8UqId2mkD/GAB7V3daQiLDLwIIm+nDJJIzPxh8veJ0pd1a83GC/c+5e+fqE9xtqBbwDwSsdKt1FaeVt+Osu7aqFaOMFfYWRDNM4GYSZ5DNAStu38tO+w8By/XCLe7lQQGAj4MR+w0COQpDjJzFNR3KNiPM0hfFANCGENamq4Syhv79pWhp9F0jhdloEXxcf7tjlXfn9QeY2S0SyQLO/M7xCauzuAw/2nxeU35XWTUB4vx/ARCDkCdCwVnsIr1QgEbyIcX61elrnkQbt3V8WHKDLkDznFjYu+b/vQcGBw9Dc3dujL4JfBBhcgJRaZtWVn/j5Js4czQaOJEDdt/RmrtVCcNaH7cL9/Z8zyD9tO7i5a0npDX4S27ewD+kBUsLNP7GyWP3My56VVWtwkYqDcwoNg4O+e3mKF9zHc5Oe/5MbX2BVZJk3kiQXOQrc4c5BYecHfXyHYoEu66WaI/D1VuS7hPEWkgCH078x62NOOz8kLriXKm7uwpSstFo5+fFYTixmzEkPc2aCTGxPIylo4MvdRzirPDboukCPH7+HJtXfATabbqb7lGuFR0xvQl64OAIRt4Vk5fmRbKE59KG/P2eYS3RtYPe7g27Iw/qwMRfg235PCus6dF0fLJEb2EfHcRwF8e1U0ZSNf1FXWezV5QnLVrJ6nozpe2m2iasfKzFXmvqkojosWH/xCUJnHbqKzs/MMQn//Be6dnovw4vg7RMjjcD9TXqdvAyA7rv4OoB9yDApJjcqgk4W9VVhlt4wLSU2PY2sNshIQCOGINwRt2f5TdAjSJhXav2PqFp9k8IqOjycuj1coIJQpjD7WE6ElP9ZzuaEY5n3JwNCX2CAQylHEbPk769rLGTPUG6/SwyzlzIxr1vrNRV2K0BYEUNFrVkNBmMCbUBc1vVglffMd0JfC0ieJCuasuW1rkz4V7FjpmUGJ7ENCgAwtu+P1woQbfLeD2bEpwKZJwL/1257Z8odFL1Lco9m8UHcSm6vl1NHJ7elFBQikuMKY+ZNBPmsQeyfwBlN1Vr37JX7T049NUxS6ZBkaOM0dQjjGIhqTVB+xlwkI2/XAmqo223/kZUq3ChsQz+0JRZKpd6HSnnKrv+9+KBZ4HEilhiWdXdOUdBqHocJoeBsUHickTZaGsYQMDKW93SW1C+NY9cULXKdAP+81oatKUv9cfxcx3ebN6I5EWMI4lnbI17hgQyBWr5TFqFMWNekmNuHwf5co4j1XnE39CI2lREVSR5PURYmcZ9q9GOi/01XbmZBWXv+vTvokBPMQRX98nKlgojZXFQN/g7jA/D/BPJ7W
+sidebar_class_name: "post api-method"
+info_path: docs/api/sns-api
+custom_edit_url: null
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"投稿する"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"post"}
+  path={"/posts"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+載せる前に荒らしかどうかを判定し、block なら 422 で断る（day28）
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./create-post.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./create-post.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

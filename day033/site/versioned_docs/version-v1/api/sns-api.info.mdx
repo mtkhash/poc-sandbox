@@ -1,0 +1,108 @@
+---
+id: sns-api
+title: "SNS API"
+description: "**v1 は非推奨です。2027-04-20 に止めます。v2 に移ってください**（応答の各ヘッダー `Deprecation`・`Sunset`・`Link` にも出ます）。"
+sidebar_label: Introduction
+sidebar_position: 0
+hide_title: true
+custom_edit_url: null
+---
+
+import ApiLogo from "@theme/ApiLogo";
+import Heading from "@theme/Heading";
+import SchemaTabs from "@theme/SchemaTabs";
+import TabItem from "@theme/TabItem";
+import Export from "@theme/ApiExplorer/Export";
+
+<span
+  className={"theme-doc-version-badge badge badge--secondary"}
+  children={"Version: 1.0.0"}
+>
+</span>
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"SNS API"}
+>
+</Heading>
+
+
+
+**v1 は非推奨です。2027-04-20 に止めます。v2 に移ってください**（応答の各ヘッダー `Deprecation`・`Sunset`・`Link` にも出ます）。
+
+SNS の外向けの API（v1）。アカウントを持つ人が、自分のスクリプト・ボット・自分専用のクライアントから、自分として呼ぶためのもの。
+
+- 印は API キーだけ（`Authorization: Bearer sns_…`）。キーは SNS の設定画面で発行し、範囲（`read`・`write`）を選ぶ。キーで見えるのは、その人に見えるものすべて（フォローを承認された鍵アカウントの投稿も含む）なので、公開のページに載せない
+- 鍵アカウント（`isPrivate`）の投稿は、本人と、フォローを承認された人にだけ見える
+- 日時はRFC 3339（UTC）。IDはUUIDv7（時刻順に並ぶ）
+- 一覧はカーソル方式のページング。`nextCursor` を次の `cursor` に渡す。`null` なら最後のページ
+- エラーはRFC 9457 Problem Details（`application/problem+json`）。`errors[].code` で、どの決まりに合わなかったかが分かる
+- 回数の上限は API キーごと。続けて20回まで呼べ、その後は1秒に5回ずつ戻る。全部の応答の `RateLimit` ヘッダーに残りが、超えると 429 と `Retry-After` が返る
+- 本文は 16 KiB まで（超えると 413）。一覧の `limit` は100まで
+
+
+<div
+  style={{"marginBottom":"2rem"}}
+>
+  <Heading
+    id={"authentication"}
+    as={"h2"}
+    className={"openapi-tabs__heading"}
+    children={"Authentication"}
+  >
+  </Heading><SchemaTabs
+    className={"openapi-tabs__security-schemes"}
+  >
+    <TabItem
+      label={"HTTP: Bearer Auth"}
+      value={"apiKey"}
+    >
+      
+      
+      `POST /me/api-keys` で発行した API キー（`sns_` で始まる）。本人の代わりに呼べる。範囲（scope）は次のとおり。
+      - `read`: 読む操作
+      - `write`: 書き込む操作（`read` は含まない。両方要るなら両方を付けて発行する）
+      
+      
+      <div>
+        <table>
+          <tbody>
+            <tr>
+              <th>
+                Security Scheme Type:
+              </th><td>
+                http
+              </td>
+            </tr><tr>
+              <th>
+                HTTP Authorization Scheme:
+              </th><td>
+                bearer
+              </td>
+            </tr><tr>
+              <th>
+                Bearer format:
+              </th><td>
+                sns_
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </TabItem>
+  </SchemaTabs>
+</div><div
+  style={{"marginBottom":"var(--ifm-paragraph-margin-bottom)"}}
+>
+  <h3
+    style={{"marginBottom":"0.25rem"}}
+  >
+    License
+  </h3><a
+    href={"https://spdx.org/licenses/MIT.html"}
+  >
+    MIT
+  </a>
+</div>
+      

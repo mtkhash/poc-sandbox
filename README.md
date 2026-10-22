@@ -74,7 +74,7 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 | [day30](day030/README.md) | GitHub のセキュリティ機能・SBOM（private では secret scanning・CodeQL・attestations が使えないので、gitleaks・Semgrep・BuildKit の SBOM と provenance で代わりを CI に入れ、本物は使い捨ての public で比べる。SNS に初めて CI と Dependabot） | 完了 |
 | [day31](day031/README.md) | パスワードのアカウントを守る（SNS に、ログインの回数の制限〔IP ごと・名前ごと・端末の印〕、一番外側の nginx で本当の IP を書く、漏えい済みのパスワードを断る〔HIBP の k-匿名性・NIST SP 800-63B-4 の15文字〕、メールでのパスワードのリセット〔Mailpit・1回限り・Host の書き換え・API キーも止める〕） | 完了 |
 | [day32](day032/README.md) | メールの確認と、止めたらすぐ効くようにする（SNS に、リンクとログインの両方で確かめるメールの確認・パスワードで再確認するメールの変更・JWT の世代でリセットの後のトークンを次のリクエストから断る。時刻で比べると本人まで締め出した） | 完了 |
-| [day33](day033/README.md) | Docusaurus で SNS の開発者向けドキュメント（PoC。外向けの仕様からのリファレンス・手引き・版の管理・日本語の検索。Astro Starlight と day27 の Redoc と比べる） | 進行中 |
+| [day33](day033/README.md) | Docusaurus で SNS の開発者向けドキュメント（PoC。手引き3枚＋`v2.yaml` からのリファレンス〔docusaurus-openapi-docs〕・版の管理〔v1・v2〕・日本語の検索。Astro Starlight と同じものを作って比べ、Starlight の方が JS・構造・日本語検索で軽くて好み。生成のし忘れは CI で止める） | 完了 |
 
 ## 今後のアイデアメモ
 
@@ -88,8 +88,7 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 
 | 日 | day | 題材 | 中身 | 元の案 |
 |---|---|---|---|---|
-| 次回 | day33（続き） | Docusaurus で SNS の開発者向けドキュメント（PoC） | 準備のコミットまで済み（ブランチ `day33-docs-site`）。雛形 `day033/site/` は未コミット。手順1（見本のページを消し、日本語・名前・ナビ）から。手順は [day033/README.md](day033/README.md) | ドキュメントサイト |
-| その次 | day34 | Go を複数台にする | edge の nginx の `upstream` で api を2台に振り、ログインの総当たりが2倍通ることを day031 の `brute.mjs` で測る。回数のバケツを Redis に寄せて2台でも上限どおりになるかを測り、Redis を止めた時にログインを止めるか通すか（day31 の HIBP は通した）を決める。1台を止めた時にもう1台が受けるか | 主軸の構成の論点「Go を複数台にする」 |
+| 次回 | day34 | Go を複数台にする | edge の nginx の `upstream` で api を2台に振り、ログインの総当たりが2倍通ることを day031 の `brute.mjs` で測る。回数のバケツを Redis に寄せて2台でも上限どおりになるかを測り、Redis を止めた時にログインを止めるか通すか（day31 の HIBP は通した）を決める。1台を止めた時にもう1台が受けるか | 主軸の構成の論点「Go を複数台にする」 |
 | その次 | day35 | SNS の内部アーキテクチャ | 1日に収めず、理解を優先する。区切り（1つの day か、いくつかに分けるか）は前もって決めず、進めながら相談する。進め方の案は下の「アプリの中の構造」 | アプリの中の構造 |
 
 ### コンテナ

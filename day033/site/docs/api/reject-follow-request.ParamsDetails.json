@@ -1,0 +1,1 @@
+{"parameters":[{"name":"name","in":"path","required":true,"description":"利用者の名前","schema":{"type":"string","minLength":1,"maxLength":30,"pattern":"^[A-Za-z0-9_-]+$","description":"ログインに使う名前（@の後ろ）。英数字と _ - だけ","title":"UserName"}}]}

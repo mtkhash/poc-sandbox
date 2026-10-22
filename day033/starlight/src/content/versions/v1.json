@@ -1,0 +1,18 @@
+{
+  "sidebar": [
+    {
+      "label": "手引き",
+      "items": [
+        "index",
+        "rate-limit",
+        "errors"
+      ]
+    },
+    {
+      "label": "Symbol(openapi-v1)",
+      "collapsed": false,
+      "items": []
+    }
+  ],
+  "excluded": []
+}
