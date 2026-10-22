@@ -1,0 +1,94 @@
+---
+slug: /
+sidebar_position: 1
+title: はじめに
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# はじめに
+
+SNS の外向けの API（v2）は、アカウントを持つ人が、自分のスクリプト・ボット・自分専用のクライアントから、**自分として**呼ぶためのものです。
+
+## 1. API キーを発行する
+
+SNS の設定画面で API キーを発行します。キーは `sns_` で始まり、発行した時の1回しか表示されません。
+
+| 範囲（scope） | できること |
+|---|---|
+| `read` | 読む操作（`GET`） |
+| `write` | 書き込む操作（投稿・いいね・フォローなど）。`read` は含まれない |
+
+読んで書くなら、両方を付けて発行します。
+
+:::warning
+キーでは、あなたに見えるものがすべて見えます（承認されたフォロー先の鍵アカウントの投稿も含む）。コードやリポジトリ、公開のページに載せないでください。漏れたら設定画面で取り消します。取り消したキーは、次のリクエストから 401 になります。
+:::
+
+## 2. 最初の呼び出し
+
+ベースの URL は `http://localhost:8101/v2` です。キーは `Authorization: Bearer` に付けます。
+
+<Tabs groupId="lang">
+<TabItem value="curl" label="curl" default>
+
+```bash
+curl -s http://localhost:8101/v2/me \
+  -H "Authorization: Bearer $SNS_API_KEY"
+```
+
+</TabItem>
+<TabItem value="js" label="JavaScript">
+
+```js
+const res = await fetch('http://localhost:8101/v2/me', {
+  headers: { Authorization: `Bearer ${process.env.SNS_API_KEY}` },
+});
+console.log(await res.json());
+```
+
+</TabItem>
+</Tabs>
+
+## 3. 投稿する
+
+`POST /posts` には `write` の範囲のキーが要ります。`read` だけのキーだと 403 です。
+
+<Tabs groupId="lang">
+<TabItem value="curl" label="curl" default>
+
+```bash
+curl -s -X POST http://localhost:8101/v2/posts \
+  -H "Authorization: Bearer $SNS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"body":"はじめての API 投稿"}'
+```
+
+</TabItem>
+<TabItem value="js" label="JavaScript">
+
+```js
+const res = await fetch('http://localhost:8101/v2/posts', {
+  method: 'POST',
+  headers: {
+    Authorization: `Bearer ${process.env.SNS_API_KEY}`,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({ body: 'はじめての API 投稿' }),
+});
+console.log(res.status, await res.json());
+```
+
+</TabItem>
+</Tabs>
+
+本文は 1〜280 文字（空白だけは不可）です。荒らしと判定された投稿は 422 で断られ、`detail` に理由が入ります。
+
+## 決まり
+
+- 日時は RFC 3339（UTC）、ID は UUIDv7（時刻順に並ぶ）です
+- 一覧はカーソル方式です。`nextCursor` を次の `cursor` に渡し、`null` なら最後のページです。`limit` は 50 まで
+- 本文は 16 KiB まで（超えると 413）
+- 呼べる回数には上限があります → [回数の制限](./rate-limit)
+- エラーは Problem Details で返ります → [エラー](./errors)

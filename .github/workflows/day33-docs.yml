@@ -1,0 +1,99 @@
+name: day33-docs
+
+# SNS の開発者向けドキュメント（day033）か、その元の外向けの仕様（v1.yaml・v2.yaml）が変わった時に動かす
+# - Docusaurus: 壊れたリンク・MDX の書き間違いでビルドが止まる。仕様から作り直したリファレンスがコミット済みと違えば失敗させる
+# - Starlight: 壊れたリンクを starlight-links-validator が止める
+# 成果物に残すだけで、公開（デプロイ）はしない
+on:
+  push:
+    branches: [main]
+    paths:
+      - "day033/**"
+      - "products/sns/api/oapi/v1.yaml"
+      - "products/sns/api/oapi/v2.yaml"
+      - ".github/workflows/day33-docs.yml"
+  pull_request:
+    paths:
+      - "day033/**"
+      - "products/sns/api/oapi/v1.yaml"
+      - "products/sns/api/oapi/v2.yaml"
+      - ".github/workflows/day33-docs.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# ハードニングは day7 と同じ（Actions の SHA 固定・runs-on の固定・既定の権限ゼロ・checkout のトークン残し無効）
+permissions: {}
+
+jobs:
+  docusaurus:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: day033/site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: day033/site/package-lock.json
+
+      - run: npm ci
+
+      # 仕様から作り直し（clean → gen）、コミット済みの生成物と違えば失敗させる（SNS の check-generated.sh と同じ考え方）
+      # gen-api-docs は、もうあるファイルを上書きしないので、clean を先にする（npm run gen-api がその順）
+      # *.api.mdx の `api:` は圧縮された定義で、Node のバージョンで文字列が変わるため、scripts/check-generated.mjs が展開して比べる
+      - name: リファレンスの生成物がコミット済みと同じか
+        run: |
+          npm run gen-api
+          node scripts/check-generated.mjs
+
+      # onBrokenLinks: 'throw' なので、壊れたリンクでここで止まる。MDX の書き間違い（地の文の < や {）も止まる
+      - run: npm run build
+
+      - run: npx tsc
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docusaurus-build
+          path: day033/site/build
+          retention-days: 7
+
+  starlight:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: day033/starlight
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: day033/starlight/package-lock.json
+
+      - run: npm ci
+
+      # 仕様はビルドの時に直接読むので、生成物のコミットはない。壊れたリンクは starlight-links-validator が止める
+      - run: npm run build
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: starlight-dist
+          path: day033/starlight/dist
+          retention-days: 7
