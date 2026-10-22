@@ -51,15 +51,11 @@ jobs:
 
       # 仕様から作り直し（clean → gen）、コミット済みの生成物と違えば失敗させる（SNS の check-generated.sh と同じ考え方）
       # gen-api-docs は、もうあるファイルを上書きしないので、clean を先にする（npm run gen-api がその順）
+      # *.api.mdx の `api:` は圧縮された定義で、Node のバージョンで文字列が変わるため、scripts/check-generated.mjs が展開して比べる
       - name: リファレンスの生成物がコミット済みと同じか
         run: |
           npm run gen-api
-          if [ -n "$(git status --porcelain -- docs/api)" ]; then
-            echo "::error::docs/api が v2.yaml から作り直したものと違います。npm run gen-api して、コミットしてください"
-            git status --short -- docs/api
-            git diff --stat -- docs/api
-            exit 1
-          fi
+          node scripts/check-generated.mjs
 
       # onBrokenLinks: 'throw' なので、壊れたリンクでここで止まる。MDX の書き間違い（地の文の < や {）も止まる
       - run: npm run build

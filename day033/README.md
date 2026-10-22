@@ -145,9 +145,10 @@ MDX で壊れるかの試し（本文に書いた時）:
 | 手間 | ほぼゼロ | サイトの保守（ライブラリの更新・版の管理・見た目）がある |
 
 **CI**（[.github/workflows/day33-docs.yml](../.github/workflows/day33-docs.yml)。`day033/**` か `v1.yaml`・`v2.yaml` が変わった時だけ。成果物に残すだけで公開しない。zizmor は指摘なし）:
-- Docusaurus: `npm run gen-api`（clean → gen）をしてから、`docs/api/` に差分（未追跡も含む）があれば失敗。次に `npm run build`（壊れたリンク・MDX の書き間違いで止まる）、`tsc`
+- Docusaurus: `npm run gen-api`（clean → gen）をしてから、`scripts/check-generated.mjs` で `docs/api/` がコミット済みと違えば失敗（追加・削除も含む）。次に `npm run build`（壊れたリンク・MDX の書き間違いで止まる）、`tsc`
 - Starlight: `npm run build`（`starlight-links-validator` が止める）
-- 仕様を変えて作り直すと差が出ること（`clean` → `gen` の順で）は、手元の試しで確かめた。ワークフロー自体は GitHub 上ではまだ動かしていない（Docusaurus の生成物 `docs/api/`・`versioned_docs/`・`versioned_sidebars/` と `starlight/src/content/` をコミットしてから）
+- **最初の版は GitHub で落ちた**: `*.api.mdx` の frontmatter の `api:` は操作の定義を zlib で圧縮した base64 で、圧縮の出力が Node のバージョン（手元 26・CI 24）で変わり、中身が同じでも 15 ファイルが「違う」になった。`git diff` のような文字列の比べ方は、生成物に圧縮が混じると使えない → `scripts/check-generated.mjs` が `api:` を展開して比べる（圧縮だけの違いは通り、中身の変更・ファイルの追加は落ちる。手元で3通りを確かめた）
+- 仕様を変えて作り直すと差が出ること（`clean` → `gen` の順で）は、手元の試しで確かめた。ワークフローは PR で動かした（上の落ち方を踏んで直した）
 - Node は 24（Astro 7 は 22.23.4 以上が要る）
 
 **好み**（ダークモードで両方を見た感想）: 色味・構造ともに Starlight が好み。Docusaurus の色は `custom.css` の変数で寄せられるが、構造（ページの作り・サイドバー）は変えにくい。
