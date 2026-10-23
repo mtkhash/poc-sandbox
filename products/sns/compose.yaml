@@ -51,6 +51,11 @@ services:
       LOGIN_IP_EVERY: ${LOGIN_IP_EVERY:-10s}
       LOGIN_NAME_BURST: ${LOGIN_NAME_BURST:-10}
       LOGIN_NAME_EVERY: ${LOGIN_NAME_EVERY:-1m}
+      # 回数のバケツの置き場所（day34 ステップ3）。空 = 各台のメモリ、redis://redis:6379 = 共有の Redis（profile lb）。
+      # RATE_FAIL は Redis に聞けない時の振る舞い（open = 数えずに通す、closed = 断る）
+      RATE_REDIS_URL: ${RATE_REDIS_URL:-}
+      RATE_FAIL: ${RATE_FAIL:-open}
+      RATE_REDIS_TIMEOUT: ${RATE_REDIS_TIMEOUT:-200ms}
       # 外向けの応答を、その版の仕様で確かめ、合わなければ 500 にする（day27 ステップ4。手元では既定で入れる）
       CHECK_RESPONSES: ${CHECK_RESPONSES:-1}
       # v1 の終わりの知らせ（Deprecation・Sunset ヘッダー）
@@ -92,6 +97,14 @@ services:
     <<: *api
     ports:
       - "127.0.0.1:8102:8080"
+    profiles: [lb]
+
+  # 回数のバケツの共有の置き場所（day34 ステップ3）。BSD ライセンスの最後の版（7.2）。永続化はしない（落ちたらバケツは満タンに戻る）
+  redis:
+    image: redis:7.2-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
     profiles: [lb]
 
   # Go の前の負荷分散（day34 ステップ1）。api と api2 に順に振る。設定は lb/default.conf。ホストの口は 8103

@@ -30,7 +30,11 @@ var (
 func (s *server) startVerification(ctx context.Context, u oapi.Me, email string) error {
 	email = strings.ToLower(strings.TrimSpace(email))
 	// このメールへの送信は、リセットと同じバケツで数える（登録をくり返して、相手のメールを埋めるのを止める）
-	if wait := s.mails.allow(email, clientIP(ctx), false); wait > 0 {
+	wait, err := s.mails.allow(ctx, email, clientIP(ctx), false)
+	if err != nil {
+		return err
+	}
+	if wait > 0 {
 		slog.WarnContext(ctx, "mail limited", "ip", clientIP(ctx))
 		return nil
 	}
@@ -123,7 +127,11 @@ func (s *server) ChangeMyEmail(ctx context.Context, req oapi.ChangeMyEmailReques
 		return nil, err
 	}
 	// パスワードの試行は、ログインと同じバケツで数える（盗んだセッションから、パスワードを総当たりされないように）
-	if wait := s.logins.allow(p.name, clientIP(ctx), false); wait > 0 {
+	wait, err := s.logins.allow(ctx, p.name, clientIP(ctx), false)
+	if err != nil {
+		return nil, err
+	}
+	if wait > 0 {
 		secs := int(wait.Seconds()) + 1
 		return oapi.ChangeMyEmail429ApplicationProblemPlusJSONResponse{LoginTooManyRequestsApplicationProblemPlusJSONResponse: oapi.LoginTooManyRequestsApplicationProblemPlusJSONResponse{
 			Body:    problem(429, "Too Many Requests", fmt.Sprintf("試行が多すぎます。%d 秒待ってください", secs)),
