@@ -84,10 +84,14 @@ func (l *buckets[K]) sweep() {
 }
 
 // keyLimiter は、API キーごとのバケツ（day27 ステップ3）
-type keyLimiter struct{ *buckets[uuid.UUID] }
+type keyLimiter struct {
+	*buckets[uuid.UUID]
+	rs   *redisBuckets // nil ならメモリのバケツ（day34 ステップ3）
+	fail failMode
+}
 
-func newKeyLimiter(perSec float64, burst int) *keyLimiter {
-	return &keyLimiter{newBuckets[uuid.UUID](perSec, burst)}
+func newKeyLimiter(perSec float64, burst int, rs *redisBuckets, fail failMode) *keyLimiter {
+	return &keyLimiter{newBuckets[uuid.UUID](perSec, burst), rs, fail}
 }
 
 // middleware は、identify の後（キーが分かってから）、検証の前に置く。キーのないリクエストは検証が 401 で断るので数えない。
@@ -100,14 +104,35 @@ func (l *keyLimiter) middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		lim := l.bucket(p.keyID)
-		now := time.Now()
-		res := lim.ReserveN(now, 1)
-		wait := res.DelayFrom(now)
-		if wait > 0 {
-			res.CancelAt(now) // 待って通すのではなく断る。予約を戻さないと、断ったリクエストの分までトークンが減る
+		var wait time.Duration
+		var tokens float64
+		viaRedis := l.rs != nil
+		if viaRedis {
+			var err error
+			wait, tokens, err = l.rs.take(r.Context(), spec{"rl:key:" + p.keyID.String(), l.perSec, l.burst})
+			if err != nil {
+				logRedisErr("key", err, l.fail)
+				switch l.fail {
+				case "open":
+					next.ServeHTTP(w, r)
+					return
+				case "closed":
+					writeRateStoreDown(w)
+					return
+				}
+				viaRedis = false // local: この台のメモリで数える
+			}
 		}
-		tokens := lim.TokensAt(now)
+		if !viaRedis {
+			lim := l.bucket(p.keyID)
+			now := time.Now()
+			res := lim.ReserveN(now, 1)
+			wait = res.DelayFrom(now)
+			if wait > 0 {
+				res.CancelAt(now) // 待って通すのではなく断る。予約を戻さないと、断ったリクエストの分までトークンが減る
+			}
+			tokens = lim.TokensAt(now)
+		}
 		toFull := int(math.Ceil((float64(l.burst) - math.Max(tokens, 0)) / l.perSec))
 		w.Header().Set("RateLimit-Policy", fmt.Sprintf(`"key";q=%d;w=%d`, l.burst, window))
 		w.Header().Set("RateLimit", fmt.Sprintf(`"key";r=%d;t=%d`, int(math.Max(math.Floor(tokens), 0)), toFull))
@@ -131,18 +156,40 @@ func (l *keyLimiter) middleware(next http.Handler) http.Handler {
 // 成功も失敗も、試す前に1つ使う（失敗だけを後で数えると、同時に送った分は、数える前に全部 bcrypt まで届く）
 type loginLimiter struct {
 	ip, name *buckets[string]
+	kind     string        // Redis のキーの頭（login・mail）。同じ名前でも種類ごとに別のバケツ
+	rs       *redisBuckets // nil ならメモリのバケツ（day34 ステップ3）
+	fail     failMode
 }
 
-func newLoginLimiter(ipEvery time.Duration, ipBurst int, nameEvery time.Duration, nameBurst int) *loginLimiter {
+func newLoginLimiter(kind string, ipEvery time.Duration, ipBurst int, nameEvery time.Duration, nameBurst int, rs *redisBuckets, fail failMode) *loginLimiter {
 	return &loginLimiter{
 		ip:   newBuckets[string](1/ipEvery.Seconds(), ipBurst),
 		name: newBuckets[string](1/nameEvery.Seconds(), nameBurst),
+		kind: kind, rs: rs, fail: fail,
 	}
 }
 
 // allow は、試してよければ 0、だめなら次に試せるまでの時間を返す。断った方のバケツは減らさない。
 // trusted（前にこの端末で成功した印がある）なら、名前ごとのバケツは見ない。IP ごとは見る
-func (l *loginLimiter) allow(name, ip string, trusted bool) time.Duration {
+func (l *loginLimiter) allow(ctx context.Context, name, ip string, trusted bool) (time.Duration, error) {
+	if l.rs != nil {
+		specs := []spec{{"rl:" + l.kind + ":ip:" + ip, l.ip.perSec, l.ip.burst}}
+		if !trusted {
+			specs = append(specs, spec{"rl:" + l.kind + ":name:" + name, l.name.perSec, l.name.burst})
+		}
+		wait, _, err := l.rs.take(ctx, specs...)
+		if err == nil {
+			return wait, nil
+		}
+		logRedisErr(l.kind, err, l.fail)
+		switch l.fail {
+		case "open":
+			return 0, nil
+		case "closed":
+			return 0, errRateStore
+		}
+		// local: この台のメモリで数える
+	}
 	now := time.Now()
 	var wait time.Duration
 	lims := []*rate.Limiter{l.ip.bucket(ip)}
@@ -156,7 +203,7 @@ func (l *loginLimiter) allow(name, ip string, trusted bool) time.Duration {
 			wait = max(wait, d)
 		}
 	}
-	return wait
+	return wait, nil
 }
 
 // ---- 相手の IP ----
@@ -185,4 +232,10 @@ func withClientIP(secret string, next http.Handler) http.Handler {
 func clientIP(ctx context.Context) string {
 	ip, _ := ctx.Value(clientIPKey).(string)
 	return ip
+}
+
+// writeRateStoreDown は、closed の時に回数を数える所へ届かなかったことを 503 で返す。Retry-After は目安
+func writeRateStoreDown(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "5")
+	writeProblem(w, http.StatusServiceUnavailable, "回数を数える所に届きません。少し待ってからやり直してください", nil)
 }

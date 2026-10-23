@@ -52,7 +52,11 @@ func (s *server) sendLater(ctx context.Context, to, subject, body string) {
 func (s *server) RequestPasswordReset(ctx context.Context, req oapi.RequestPasswordResetRequestObject) (oapi.RequestPasswordResetResponseObject, error) {
 	email := strings.ToLower(strings.TrimSpace(req.Body.Email))
 	// 同じメール・同じ IP から続けて頼まれたら、黙って送らない（相手のメールを埋める嫌がらせを止める。いない人でも同じに数える）
-	if wait := s.mails.allow(email, clientIP(ctx), false); wait > 0 {
+	wait, err := s.mails.allow(ctx, email, clientIP(ctx), false)
+	if err != nil {
+		return nil, err
+	}
+	if wait > 0 {
 		slog.WarnContext(ctx, "reset limited", "ip", clientIP(ctx))
 		return oapi.RequestPasswordReset202Response{}, nil
 	}

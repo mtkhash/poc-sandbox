@@ -14,11 +14,13 @@
 docker compose --profile web up -d --build   # db・api・web
 # トレースも見る時（lgtm 約 714 MiB）
 OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 docker compose --profile web --profile trace up -d --build
+# api を2台にして Redis と lb（nginx、8103）を挟む時（day34）。RATE_REDIS_URL=redis://redis:6379 で回数のバケツを Redis に
+docker compose --profile lb up -d --build
 products/sns/check-generated.sh              # 仕様から Go・TS・v2.yaml を生成し直し、差がないか
 products/sns/check-compat.sh                 # 外向けの v1・v2 が、main から互換を壊していないか（oasdiff）
 ```
 
-- ポート（どれも `127.0.0.1`）: edge（nginx → Next.js）8100・Go 8101・PostgreSQL 5436・Mailpit 8025・Grafana 3000・OTLP 4318・Tempo 3200
+- ポート（どれも `127.0.0.1`）: edge（nginx → Next.js）8100・Go 8101（profile lb では 2台目 8102、lb 8103）・Redis 6379（lb）・PostgreSQL 5436・Mailpit 8025・Grafana 3000・OTLP 4318・Tempo 3200
 - web（Next.js）はホストに出さず、edge からだけ受ける。edge が `X-Forwarded-For` を接続の相手の IP で上書きし、BFF が合言葉（`PROXY_SECRET`）付きで Go に伝える（day31。ログインの回数を IP ごとに数えるため）
 - メール（パスワードのリセット・メールの確認）は Mailpit が受けるだけで、外には送らない。http://127.0.0.1:8025 で見る。DB のボリュームが古ければ、足りない `db/migrations/006〜008` を手で流すか `down -v` で作り直す
 - ログインの回数の上限・漏えい済みのパスワードの照らし先は、Compose の `LOGIN_*`・`PWNED_PASSWORDS_URL`（`off` で照らさない）
@@ -55,5 +57,6 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | [day30](../../day030/README.md) | CI（`sns-security`: gitleaks・Semgrep・govulncheck・SBOM と provenance を付けたイメージを Trivy で）と Dependabot の対象に入れる、GCM の `authTagLength` を固定、web のイメージから npm・yarn を消す | `day30` |
 | [day31](../../day031/README.md) | ログインの回数の制限（IP ごと・名前ごと、bcrypt の前に 429）と端末の印、edge（nginx）と `X-Client-IP`、登録は15文字から・NFC・漏えい済みのパスワードを断る（HIBP、422）、パスワードのリセット（メール・Mailpit、1回限りのトークン、リフレッシュトークンと API キーを止める） | `day31` |
 | [day32](../../day032/README.md) | メールの確認（確認待ちの表、ログインしている持ち主だけが確かめられる、登録はいつも 201）、メールを変える（パスワードで再確認・新旧に知らせる・設定に確認待ちを出す）、アクセストークンの世代（`token_generation`。リセットで進め、毎リクエスト DB と比べる） | `day32` |
+| [day34](../../day034/README.md) | Go を複数台に（profile `lb`: `api2`・nginx の lb・Redis）。回数のバケツを Redis に置ける（`RATE_REDIS_URL`。Lua で IP と名前を一度に判定）、Redis が止まった時の振る舞い（`RATE_FAIL`: open・closed・local、ブレーカー）、lb のつなぐ待ち 1 秒 | `day34` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。

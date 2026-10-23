@@ -23,6 +23,8 @@ type server struct {
 	notify *notifier
 	ai     *ai           // Claude API（day28）。キーがなければ nil
 	google *oidcVerifier // Google でのログイン（day29）。クライアント ID がなければ nil
+	rs     *redisBuckets // 回数のバケツの置き場所（day34 ステップ3）。nil ならメモリ
+	fail   failMode
 	logins *loginLimiter // ログインの試行の回数（day31 ステップ2）
 	pwned  *pwnedChecker // 漏えい済みのパスワード（day31 ステップ3）。PWNED_PASSWORDS_URL が off なら nil
 	// パスワードのリセット（day31 ステップ4）・メールの確認（day32）
@@ -118,7 +120,11 @@ func (s *server) tokenPair(ctx context.Context, u oapi.Me, refresh string) (oapi
 
 func (s *server) CreateToken(ctx context.Context, req oapi.CreateTokenRequestObject) (oapi.CreateTokenResponseObject, error) {
 	trusted := trustedDevice(s.cfg, req.Body.DeviceToken, req.Body.Name)
-	if wait := s.logins.allow(req.Body.Name, clientIP(ctx), trusted); wait > 0 {
+	wait, err := s.logins.allow(ctx, req.Body.Name, clientIP(ctx), trusted)
+	if err != nil {
+		return nil, err
+	}
+	if wait > 0 {
 		secs := int(math.Ceil(wait.Seconds()))
 		slog.WarnContext(ctx, "login limited", "name", req.Body.Name, "ip", clientIP(ctx), "trusted_device", trusted, "retry_after", secs)
 		return oapi.CreateToken429ApplicationProblemPlusJSONResponse{LoginTooManyRequestsApplicationProblemPlusJSONResponse: oapi.LoginTooManyRequestsApplicationProblemPlusJSONResponse{

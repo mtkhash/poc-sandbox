@@ -78,18 +78,31 @@ func main() {
 	}
 	slog.Info("google", "enabled", google != nil)
 	// ログインの試行（day31 ステップ2）。IP ごとに続けて LOGIN_IP_BURST 回、その後は LOGIN_IP_EVERY に1回。名前ごとも同じ形
-	logins := newLoginLimiter(durationEnv("LOGIN_IP_EVERY", 10*time.Second), int(floatEnv("LOGIN_IP_BURST", 20)),
-		durationEnv("LOGIN_NAME_EVERY", time.Minute), int(floatEnv("LOGIN_NAME_BURST", 10)))
+	// 回数のバケツの置き場所（day34 ステップ3）。RATE_REDIS_URL があれば Redis（台が何台でも上限は1つ）、空なら各台のメモリ。
+	// Redis に聞けない時の振る舞いは RATE_FAIL（open = 数えずに通す、closed = 断る）
+	rs, err := newRedisBuckets(os.Getenv("RATE_REDIS_URL"), durationEnv("RATE_REDIS_TIMEOUT", 200*time.Millisecond), durationEnv("RATE_REDIS_BREAK", 5*time.Second))
+	if err != nil {
+		slog.Error("RATE_REDIS_URL が読めません", "err", err)
+		os.Exit(1)
+	}
+	fail, err := parseFailMode(os.Getenv("RATE_FAIL"))
+	if err != nil {
+		slog.Error("設定が読めません", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("rate buckets", "redis", rs != nil, "onRedisDown", string(fail))
+	logins := newLoginLimiter("login", durationEnv("LOGIN_IP_EVERY", 10*time.Second), int(floatEnv("LOGIN_IP_BURST", 20)),
+		durationEnv("LOGIN_NAME_EVERY", time.Minute), int(floatEnv("LOGIN_NAME_BURST", 10)), rs, fail)
 	// 漏えい済みのパスワード（day31 ステップ3）
 	var pwned *pwnedChecker
 	if u := cmp.Or(os.Getenv("PWNED_PASSWORDS_URL"), "https://api.pwnedpasswords.com"); u != "off" {
 		pwned = &pwnedChecker{base: u, client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
 	}
 	slog.Info("pwned passwords", "enabled", pwned != nil)
-	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg, notify: notify, ai: claude, google: google, logins: logins, pwned: pwned,
+	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg, notify: notify, ai: claude, google: google, logins: logins, pwned: pwned, rs: rs, fail: fail,
 		// メールを送る回数（day31 ステップ4・day32）。宛先ごとに続けて3回、その後は10分に1回。IP ごとに続けて10回、その後は1分に1回
 		mail:   &mailer{addr: cmp.Or(os.Getenv("SMTP_ADDR"), "mailpit:1025"), from: cmp.Or(os.Getenv("MAIL_FROM"), "no-reply@sns.localhost")},
-		mails:  newLoginLimiter(time.Minute, 10, 10*time.Minute, 3),
+		mails:  newLoginLimiter("mail", time.Minute, 10, 10*time.Minute, 3, rs, fail),
 		appURL: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"),
 	})
 	if err != nil {
@@ -156,6 +169,11 @@ func newHandler(s *server) (http.Handler, error) {
 		},
 		// ハンドラーがエラーを返した時。中身は外に出さず、ログにだけ残す
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			if errors.Is(err, errRateStore) {
+				slog.WarnContext(r.Context(), "rate store unavailable", "method", r.Method, "path", r.URL.Path)
+				writeRateStoreDown(w)
+				return
+			}
 			slog.ErrorContext(r.Context(), "handler error", "method", r.Method, "path", r.URL.Path, "err", err)
 			writeProblem(w, http.StatusInternalServerError, "", nil)
 		},
@@ -172,7 +190,7 @@ func newHandler(s *server) (http.Handler, error) {
 
 	// 回数の制限は外向けだけ（ステップ3）。内部の口は BFF だけが呼び、BFF の1つの印で全員の分が来るので、キーごとには数えられない。
 	// v1 と v2 で同じバケツを使う（版を替えれば2倍呼べる、にしない）
-	limiter := newKeyLimiter(floatEnv("V1_RATE_PER_SEC", 5), int(floatEnv("V1_BURST", 20)))
+	limiter := newKeyLimiter(floatEnv("V1_RATE_PER_SEC", 5), int(floatEnv("V1_BURST", 20)), s.rs, s.fail)
 	check := os.Getenv("CHECK_RESPONSES") == "1"
 	end := &sunset{
 		deprecated: dateEnv("V1_DEPRECATED_AT", "2026-10-20"),

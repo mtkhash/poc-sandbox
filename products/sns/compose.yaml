@@ -22,7 +22,7 @@ services:
       timeout: 3s
       retries: 15
 
-  api:
+  api: &api
     build:
       context: ./api
     environment:
@@ -51,6 +51,13 @@ services:
       LOGIN_IP_EVERY: ${LOGIN_IP_EVERY:-10s}
       LOGIN_NAME_BURST: ${LOGIN_NAME_BURST:-10}
       LOGIN_NAME_EVERY: ${LOGIN_NAME_EVERY:-1m}
+      # 回数のバケツの置き場所（day34 ステップ3）。空 = 各台のメモリ、redis://redis:6379 = 共有の Redis（profile lb）。
+      # RATE_FAIL は Redis に聞けない時の振る舞い（open = 数えずに通す、closed = 503 で断る、local = その台のメモリで数える）
+      RATE_REDIS_URL: ${RATE_REDIS_URL:-}
+      RATE_FAIL: ${RATE_FAIL:-local}
+      RATE_REDIS_TIMEOUT: ${RATE_REDIS_TIMEOUT:-200ms}
+      # 失敗したら、この時間は Redis に聞かない（止まっている間、リクエストごとにタイムアウトを待たない。day34 ステップ4）。0 なら毎回聞く
+      RATE_REDIS_BREAK: ${RATE_REDIS_BREAK:-5s}
       # 外向けの応答を、その版の仕様で確かめ、合わなければ 500 にする（day27 ステップ4。手元では既定で入れる）
       CHECK_RESPONSES: ${CHECK_RESPONSES:-1}
       # v1 の終わりの知らせ（Deprecation・Sunset ヘッダー）
@@ -87,12 +94,40 @@ services:
       mailpit:
         condition: service_started
 
+  # 2台目の Go（day34 ステップ1）。1台目と同じ設定で、ホストの口だけ 8102。profile lb の時だけ起動する
+  api2:
+    <<: *api
+    ports:
+      - "127.0.0.1:8102:8080"
+    profiles: [lb]
+
+  # 回数のバケツの共有の置き場所（day34 ステップ3）。BSD ライセンスの最後の版（7.2）。永続化はしない（落ちたらバケツは満タンに戻る）
+  redis:
+    image: redis:7.2-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    profiles: [lb]
+
+  # Go の前の負荷分散（day34 ステップ1）。api と api2 に順に振る。設定は lb/default.conf。ホストの口は 8103
+  lb:
+    image: nginx:1.29-alpine
+    volumes:
+      - ./lb/default.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:8103:8080"
+    depends_on:
+      - api
+      - api2
+    profiles: [lb]
+
   web:
     build:
       context: ./web
     environment:
       # Go の API はコンテナの間の名前で呼ぶ。ブラウザには出さない
-      GO_API_URL: http://api:8080
+      # day34: 2台にする時は http://lb:8080（profile lb）にする。既定は1台に直に
+      GO_API_URL: ${GO_API_URL:-http://api:8080}
       BFF_DATABASE_URL: postgres://bff:bff@db:5432/bff
       # 表のトークンを暗号化する鍵（32バイトを base64 に）。手元だけの固定値。本番は秘密の置き場所から渡し、DB とは別に持つ
       BFF_TOKEN_KEY: ${BFF_TOKEN_KEY:-bG9jYWwtb25seS1iZmYtdG9rZW4ta2V5LWRheTI1ISE=}
