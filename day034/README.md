@@ -30,3 +30,14 @@
 | day32 のトークンの世代を覚えておく案は、2台だと止めてから効くまでがずれるか | |
 
 ## 記録
+
+### ステップ1 準備
+
+[products/sns/compose.yaml](../products/sns/compose.yaml) に、`api2`（`api` と同じ設定、ホストの口 8102）と `lb`（nginx、ホストの口 8103、設定は [products/sns/lb/default.conf](../products/sns/lb/default.conf)）を足した。どちらも profile `lb` の時だけ起動し、既定の1台の構成は変えない。web の宛先は `GO_API_URL`（既定は `http://api:8080`）で替えられる。ログに `$upstream_addr` を出し、どの台が答えたか分かる。
+
+`zone` がないと、振り分けが偏る。nginx のワーカーは8つで、ラウンドロビンの数え方がワーカーごとに別のため、新しい接続ごとにワーカーが替わると、各ワーカーが先頭の台から数え始める。`upstream` に `zone`（共有メモリ）を足すと、ワーカーの間で数え方が揃う。
+
+| リクエスト数 | zone なし（api : api2） | zone あり |
+|---|---|---|
+| 6 | 6 : 0 | 3 : 3 |
+| 40 | 24 : 16 | 20 : 20 |
