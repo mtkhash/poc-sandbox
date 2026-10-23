@@ -6,8 +6,11 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -46,10 +49,14 @@ return {wait, math.floor(tok[1] * 1000)}
 type redisBuckets struct {
 	rdb     *redis.Client
 	timeout time.Duration
+	// 失敗したら、この時間は Redis に聞かない（ブレーカー）。止まっている間、リクエストごとに timeout を待たないため。
+	// 0 なら毎回聞く。戻ったことに気づくのは最大でこの時間だけ遅れる
+	breakFor  time.Duration
+	downUntil atomic.Int64 // UnixNano。この時刻まで聞かない
 }
 
 // newRedisBuckets は、url が空なら nil（メモリ版を使う）。つながるかは最初の1回では確かめない（Redis が後から起きても動くように）
-func newRedisBuckets(url string, timeout time.Duration) (*redisBuckets, error) {
+func newRedisBuckets(url string, timeout, breakFor time.Duration) (*redisBuckets, error) {
 	if url == "" {
 		return nil, nil
 	}
@@ -60,7 +67,7 @@ func newRedisBuckets(url string, timeout time.Duration) (*redisBuckets, error) {
 	// 止まっている時に、リクエストごとに長く待たない。つなぐのも読み書きも同じ上限
 	opt.DialTimeout, opt.ReadTimeout, opt.WriteTimeout = timeout, timeout, timeout
 	opt.MaxRetries = -1
-	return &redisBuckets{rdb: redis.NewClient(opt), timeout: timeout}, nil
+	return &redisBuckets{rdb: redis.NewClient(opt), timeout: timeout, breakFor: breakFor}, nil
 }
 
 // spec は、1つのバケツ。key は Redis のキー
@@ -73,6 +80,9 @@ type spec struct {
 // take は、全部に空きがあれば全部から1つ減らして 0 を返す。なければ、次に全部通るまでの待ちを返し、何も減らさない。
 // left は先頭のバケツの残り。err は Redis に聞けなかった時
 func (r *redisBuckets) take(ctx context.Context, specs ...spec) (wait time.Duration, left float64, err error) {
+	if time.Now().UnixNano() < r.downUntil.Load() {
+		return 0, 0, errRedisBroken
+	}
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	keys := make([]string, len(specs))
@@ -83,14 +93,40 @@ func (r *redisBuckets) take(ctx context.Context, specs ...spec) (wait time.Durat
 	}
 	res, err := takeScript.Run(ctx, r.rdb, keys, args...).Int64Slice()
 	if err != nil {
+		if r.breakFor > 0 {
+			r.downUntil.Store(time.Now().Add(r.breakFor).UnixNano())
+		}
 		return 0, 0, err
 	}
 	return time.Duration(res[0]) * time.Millisecond, float64(res[1]) / 1000, nil
 }
 
-// failOpen は、Redis に聞けなかった時にどうするか。true = 数えずに通す（可用性を取る）、false = 断る（守りを取る）
-type failMode bool
+// failMode は、Redis に聞けなかった時にどうするか（day34 ステップ4）。
+//
+//	open   … 数えずに通す（使えることを取る。止まっている間は上限がない）
+//	closed … 断る（守りを取る。止まっている間はログインもできない）
+//	local  … その台のメモリのバケツで数える（止まっている間は台の数だけ増えるが、上限はある）
+type failMode string
 
-func logRedisErr(kind string, err error, open failMode) {
-	slog.Warn("回数のバケツ（Redis）に聞けません", "kind", kind, "err", err, "failOpen", bool(open))
+// errRateStore は、回数を数える所に届かなかったこと。closed の時に返し、503 にする
+var errRateStore = errors.New("rate store unavailable")
+
+// errRedisBroken は、ブレーカーが開いていて、Redis に聞かずに断ったこと
+var errRedisBroken = errors.New("redis skipped (breaker open)")
+
+func logRedisErr(kind string, err error, mode failMode) {
+	if errors.Is(err, errRedisBroken) {
+		return // ブレーカーが開いている間は、リクエストごとには書かない（最初の失敗で1回書いた）
+	}
+	slog.Warn("回数のバケツ（Redis）に聞けません", "kind", kind, "err", err, "mode", string(mode))
+}
+
+func parseFailMode(s string) (failMode, error) {
+	switch m := failMode(s); m {
+	case "open", "closed", "local":
+		return m, nil
+	case "":
+		return "local", nil
+	}
+	return "", fmt.Errorf("RATE_FAIL は open・closed・local のどれか: %q", s)
 }

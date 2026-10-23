@@ -80,13 +80,17 @@ func main() {
 	// ログインの試行（day31 ステップ2）。IP ごとに続けて LOGIN_IP_BURST 回、その後は LOGIN_IP_EVERY に1回。名前ごとも同じ形
 	// 回数のバケツの置き場所（day34 ステップ3）。RATE_REDIS_URL があれば Redis（台が何台でも上限は1つ）、空なら各台のメモリ。
 	// Redis に聞けない時の振る舞いは RATE_FAIL（open = 数えずに通す、closed = 断る）
-	rs, err := newRedisBuckets(os.Getenv("RATE_REDIS_URL"), durationEnv("RATE_REDIS_TIMEOUT", 200*time.Millisecond))
+	rs, err := newRedisBuckets(os.Getenv("RATE_REDIS_URL"), durationEnv("RATE_REDIS_TIMEOUT", 200*time.Millisecond), durationEnv("RATE_REDIS_BREAK", 5*time.Second))
 	if err != nil {
 		slog.Error("RATE_REDIS_URL が読めません", "err", err)
 		os.Exit(1)
 	}
-	fail := failMode(os.Getenv("RATE_FAIL") != "closed")
-	slog.Info("rate buckets", "redis", rs != nil, "failOpen", bool(fail))
+	fail, err := parseFailMode(os.Getenv("RATE_FAIL"))
+	if err != nil {
+		slog.Error("設定が読めません", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("rate buckets", "redis", rs != nil, "onRedisDown", string(fail))
 	logins := newLoginLimiter("login", durationEnv("LOGIN_IP_EVERY", 10*time.Second), int(floatEnv("LOGIN_IP_BURST", 20)),
 		durationEnv("LOGIN_NAME_EVERY", time.Minute), int(floatEnv("LOGIN_NAME_BURST", 10)), rs, fail)
 	// 漏えい済みのパスワード（day31 ステップ3）
@@ -165,6 +169,11 @@ func newHandler(s *server) (http.Handler, error) {
 		},
 		// ハンドラーがエラーを返した時。中身は外に出さず、ログにだけ残す
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			if errors.Is(err, errRateStore) {
+				slog.WarnContext(r.Context(), "rate store unavailable", "method", r.Method, "path", r.URL.Path)
+				writeRateStoreDown(w)
+				return
+			}
 			slog.ErrorContext(r.Context(), "handler error", "method", r.Method, "path", r.URL.Path, "err", err)
 			writeProblem(w, http.StatusInternalServerError, "", nil)
 		},

@@ -52,10 +52,12 @@ services:
       LOGIN_NAME_BURST: ${LOGIN_NAME_BURST:-10}
       LOGIN_NAME_EVERY: ${LOGIN_NAME_EVERY:-1m}
       # 回数のバケツの置き場所（day34 ステップ3）。空 = 各台のメモリ、redis://redis:6379 = 共有の Redis（profile lb）。
-      # RATE_FAIL は Redis に聞けない時の振る舞い（open = 数えずに通す、closed = 断る）
+      # RATE_FAIL は Redis に聞けない時の振る舞い（open = 数えずに通す、closed = 503 で断る、local = その台のメモリで数える）
       RATE_REDIS_URL: ${RATE_REDIS_URL:-}
-      RATE_FAIL: ${RATE_FAIL:-open}
+      RATE_FAIL: ${RATE_FAIL:-local}
       RATE_REDIS_TIMEOUT: ${RATE_REDIS_TIMEOUT:-200ms}
+      # 失敗したら、この時間は Redis に聞かない（止まっている間、リクエストごとにタイムアウトを待たない。day34 ステップ4）。0 なら毎回聞く
+      RATE_REDIS_BREAK: ${RATE_REDIS_BREAK:-5s}
       # 外向けの応答を、その版の仕様で確かめ、合わなければ 500 にする（day27 ステップ4。手元では既定で入れる）
       CHECK_RESPONSES: ${CHECK_RESPONSES:-1}
       # v1 の終わりの知らせ（Deprecation・Sunset ヘッダー）

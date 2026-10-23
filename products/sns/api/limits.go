@@ -106,20 +106,24 @@ func (l *keyLimiter) middleware(next http.Handler) http.Handler {
 		}
 		var wait time.Duration
 		var tokens float64
-		if l.rs != nil {
+		viaRedis := l.rs != nil
+		if viaRedis {
 			var err error
 			wait, tokens, err = l.rs.take(r.Context(), spec{"rl:key:" + p.keyID.String(), l.perSec, l.burst})
 			if err != nil {
 				logRedisErr("key", err, l.fail)
-				if l.fail {
+				switch l.fail {
+				case "open":
 					next.ServeHTTP(w, r)
 					return
+				case "closed":
+					writeRateStoreDown(w)
+					return
 				}
-				w.Header().Set("Retry-After", "1")
-				writeProblem(w, http.StatusServiceUnavailable, "回数を数える所に届きません。少し待ってからやり直してください", nil)
-				return
+				viaRedis = false // local: この台のメモリで数える
 			}
-		} else {
+		}
+		if !viaRedis {
 			lim := l.bucket(p.keyID)
 			now := time.Now()
 			res := lim.ReserveN(now, 1)
@@ -174,14 +178,17 @@ func (l *loginLimiter) allow(ctx context.Context, name, ip string, trusted bool)
 			specs = append(specs, spec{"rl:" + l.kind + ":name:" + name, l.name.perSec, l.name.burst})
 		}
 		wait, _, err := l.rs.take(ctx, specs...)
-		if err != nil {
-			logRedisErr(l.kind, err, l.fail)
-			if l.fail {
-				return 0, nil
-			}
-			return 0, err
+		if err == nil {
+			return wait, nil
 		}
-		return wait, nil
+		logRedisErr(l.kind, err, l.fail)
+		switch l.fail {
+		case "open":
+			return 0, nil
+		case "closed":
+			return 0, errRateStore
+		}
+		// local: この台のメモリで数える
 	}
 	now := time.Now()
 	var wait time.Duration
@@ -225,4 +232,10 @@ func withClientIP(secret string, next http.Handler) http.Handler {
 func clientIP(ctx context.Context) string {
 	ip, _ := ctx.Value(clientIPKey).(string)
 	return ip
+}
+
+// writeRateStoreDown は、closed の時に回数を数える所へ届かなかったことを 503 で返す。Retry-After は目安
+func writeRateStoreDown(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "5")
+	writeProblem(w, http.StatusServiceUnavailable, "回数を数える所に届きません。少し待ってからやり直してください", nil)
 }
