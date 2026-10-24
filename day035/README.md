@@ -109,9 +109,9 @@ api/
 
 SQL の決まりを1つずつ壊して流した（[mutate-pg.sh](mutate-pg.sh)）: 6つとも落ちた。最初の同時使用のテストは1回だけ流すと順番に動いて `FOR UPDATE` の有無が見えず、**ロックを外しても通った**。合図で一斉に始めて 20 回くり返して初めて落ちた。CI は [sns-api-test.yml](../.github/workflows/sns-api-test.yml)（PostgreSQL のサービスに `db/migrations` を流して `go test -race`）。手元では `-race` も含めて通ったが、ワークフローそのものは Actions でまだ流していない。
 
-### ステップ10 ASP.NET の典型的な構成との比較
+### ステップ10 参考: ASP.NET の一般的な構成
 
-仕事のコードではなく、一般的な構成（Clean Architecture のテンプレートや、よくある Controller → Service → Repository）との比較。ここで動かして測ったものではない。
+比べる対象としては、**仕事の構成（旧 .NET Framework の MVC に、ユースケース層の代わりの Facade を挟み、DI コンテナを使わず直接組み立てる。処理がコントローラーから Facade に移っただけのファットな状態）の方が近い**と分かった。ステップ1の状態（決まりと SQL と外への出力が1つのハンドラーに入る）と、`wire.go`（コンテナなしの手書きの組み立て）が、それぞれ対応する。下の表は、Clean Architecture のテンプレートなどの一般的な構成との比較で、追加の知識として置く。動かして測ったものではない。
 
 | 観点 | ASP.NET の典型 | 今回の Go |
 |---|---|---|
