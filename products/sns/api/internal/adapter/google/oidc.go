@@ -1,6 +1,8 @@
-package main
+package google
 
 import (
+	"sns-api/internal/core/identity"
+
 	"context"
 	"crypto/rsa"
 	"crypto/subtle"
@@ -25,13 +27,14 @@ import (
 // ここでは Google が秘密鍵で署名したものを、公開鍵（JWKS）で確かめる側になる（RS256。確かめられるが、作れない）。
 // BFF が Google から受け取ったトークンでも、BFF を信じず、ここで署名と中身を全部確かめる
 
+// 確かめられなかった理由は、core が見分けられる形（identity.ErrInvalid・identity.ErrUnavailable）に包む
 var (
-	errIDTokenInvalid = errors.New("ID トークンが正しくありません")
-	errIdPUnavailable = errors.New("IdP を使えません")
+	errIDTokenInvalid = fmt.Errorf("ID トークンが正しくありません: %w", identity.ErrInvalid)
+	errIdPUnavailable = fmt.Errorf("IdP を使えません: %w", identity.ErrUnavailable)
 )
 
-// oidcVerifier は1つの IdP（Google）の確かめ役。公開鍵は取りに行った時の Cache-Control の間だけ覚えておく
-type oidcVerifier struct {
+// Verifier は1つの IdP（Google）の確かめ役。公開鍵は取りに行った時の Cache-Control の間だけ覚えておく
+type Verifier struct {
 	issuer   string   // ディスカバリーの issuer。iss はこれと一致しなければならない
 	issuers  []string // iss として受ける値（Google は https なしの accounts.google.com も出す）
 	clientID string   // aud。この SNS が Google に登録したクライアント ID
@@ -48,12 +51,12 @@ type oidcVerifier struct {
 // refetchMinInterval は、知らない kid が来た時に取り直す間隔の下限。でたらめな kid を送り続けられても、Google に毎回取りに行かない
 const refetchMinInterval = time.Minute
 
-func newOIDCVerifier(issuer, clientID string, client *http.Client) *oidcVerifier {
+func New(issuer, clientID string, client *http.Client) *Verifier {
 	issuers := []string{issuer}
 	if issuer == "https://accounts.google.com" {
 		issuers = append(issuers, "accounts.google.com")
 	}
-	return &oidcVerifier{issuer: issuer, issuers: issuers, clientID: clientID, client: client, now: time.Now}
+	return &Verifier{issuer: issuer, issuers: issuers, clientID: clientID, client: client, now: time.Now}
 }
 
 // googleClaims は、ID トークンの中身のうち使うもの
@@ -65,8 +68,17 @@ type googleClaims struct {
 	jwt.RegisteredClaims
 }
 
+// Verify は、identity.IdP を満たす。ID トークンを確かめて、使う値だけを返す
+func (v *Verifier) Verify(ctx context.Context, idToken, nonce string) (identity.Claims, error) {
+	c, err := v.verify(ctx, idToken, nonce)
+	if err != nil {
+		return identity.Claims{}, err
+	}
+	return identity.Claims{Subject: c.Subject, Email: c.Email, EmailVerified: c.EmailVerified}, nil
+}
+
 // verify は、署名（RS256・JWKS の公開鍵）、iss、aud、exp、nonce を確かめる
-func (v *oidcVerifier) verify(ctx context.Context, raw, nonce string) (googleClaims, error) {
+func (v *Verifier) verify(ctx context.Context, raw, nonce string) (googleClaims, error) {
 	var c googleClaims
 	var keyErr error
 	_, err := jwt.ParseWithClaims(raw, &c, func(t *jwt.Token) (any, error) {
@@ -103,7 +115,7 @@ func (v *oidcVerifier) verify(ctx context.Context, raw, nonce string) (googleCla
 }
 
 // key は kid の公開鍵を返す。覚えている鍵が期限切れか、知らない kid なら取り直す（鍵の入れ替えの後に来たトークン）
-func (v *oidcVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
+func (v *Verifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	now := v.now()
@@ -126,7 +138,7 @@ func (v *oidcVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, err
 }
 
 // fetch は、ディスカバリー（/.well-known/openid-configuration）で jwks_uri を知り、公開鍵を取る
-func (v *oidcVerifier) fetch(ctx context.Context) error {
+func (v *Verifier) fetch(ctx context.Context) error {
 	v.lastFetch = v.now()
 	if v.jwksURI == "" {
 		var d struct {
@@ -176,7 +188,7 @@ func (v *oidcVerifier) fetch(ctx context.Context) error {
 }
 
 // getJSON は GET して JSON を読み、Cache-Control の max-age を返す（なければ1時間）
-func (v *oidcVerifier) getJSON(ctx context.Context, url string, out any) (time.Duration, error) {
+func (v *Verifier) getJSON(ctx context.Context, url string, out any) (time.Duration, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)

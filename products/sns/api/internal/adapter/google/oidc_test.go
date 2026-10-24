@@ -1,4 +1,4 @@
-package main
+package google
 
 import (
 	"context"
@@ -19,7 +19,7 @@ import (
 )
 
 // 偽の IdP（day29 ステップ4）。自分の RSA の鍵で ID トークンに署名し、ディスカバリーと JWKS を出す。
-// Google の本物の鍵では署名できないので、確かめる側（oidcVerifier）の振る舞いは、この偽物で1つずつ崩して試す
+// Google の本物の鍵では署名できないので、確かめる側（Verifier）の振る舞いは、この偽物で1つずつ崩して試す
 
 const testClientID = "sns-test.apps.googleusercontent.com"
 
@@ -98,7 +98,7 @@ const testNonce = "nonce-0123456789abcdef"
 func TestVerifyIDToken(t *testing.T) {
 	idp := newFakeIdP(t, "k1")
 	other := newFakeIdP(t, "k1") // 同じ kid を名乗る、別の鍵の IdP（攻撃者が自分で立てたもの）
-	v := newOIDCVerifier(idp.srv.URL, testClientID, idp.srv.Client())
+	v := New(idp.srv.URL, testClientID, idp.srv.Client())
 	ctx := context.Background()
 
 	pub := &idp.keys["k1"].PublicKey
@@ -173,7 +173,7 @@ func TestVerifyIDToken(t *testing.T) {
 func TestKeyRotation(t *testing.T) {
 	idp := newFakeIdP(t, "k1")
 	now := time.Now()
-	v := newOIDCVerifier(idp.srv.URL, testClientID, idp.srv.Client())
+	v := New(idp.srv.URL, testClientID, idp.srv.Client())
 	v.now = func() time.Time { return now }
 	ctx := context.Background()
 	verify := func(kid string) error {

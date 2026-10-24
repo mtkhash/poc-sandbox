@@ -205,3 +205,16 @@ api を再起動せずに続けて流すと、メールの IP ごとの上限（
 - 偽物の表のテスト: post 10本・ai 3本
 
 `compare.sh` は全部一致（特性テストの 100 を超える操作・DB の判定の記録・BFF への知らせのタグを含む）。
+
+### ステップ8 登録・ログイン・Google・API キー（全機能が core に）
+
+`core/account`（登録・ログイン・リフレッシュ・Google 用のログインの組）・`core/identity`（Google のログイン/登録/ひも付け/外す）・`core/apikey` を作り、`adapter/pg/account.go`・`identity.go`・`apikey.go`、`adapter/password`（bcrypt）、`adapter/hibp`（`pwned.go` を移した）、`adapter/google`（`oidc.go` とそのテストを移した）、`httpapi/account.go`・`identity.go`・`apikey.go` で満たした。`server.go` に残るのは、埋め込む9つの API と、`mustPrincipal` だけになった。
+
+- **使い捨てトークンの作り方を `core/token` に1つにした**。ステップ4で「3か所に同じ形」だった `newToken`・`hashToken`（リセット・メールの確認・リフレッシュ・API キー・認証のミドルウェア）が1つ
+- **リフレッシュトークンの鎖**（使用済みが再利用されたら鎖ごと止める）は、ステップ3の教訓どおり、SQL 1本ではなく 5 つの操作（`Find`・`RevokeChain`・`Use`・`Insert`・`User`）に割って core に出した。止めた記録を残すため、再利用を断る時もトランザクションはコミットする。偽物の表のテストで、鎖が止まること・取り消し済みでは止め直さないことを確かめる
+- **Google のひも付けを外す**（最後のログインの手段は外せない）も、1本の `DELETE ... WHERE (パスワードあり OR 他にひも付けあり)` から、`LockUser`・`Linked`・`HasPassword`・`CountIdentities`・`DeleteIdentity` に割った。同時に2つ外されて両方通らないよう、先にその人の行をロックする
+- **認証のミドルウェア・回数の制限・計装は package main に残した**（機能ではなく、全部の操作にかかる所）。`store`（世代の確認・API キーから持ち主を引く）も、ミドルウェア用の入れ物として `auth.go` に残る。core が宣言した口との間は、`wire.go` の薄い包み（`jwtTokens`・`loginRate`・`nameLimiter`・`loginSessions` など）
+- パスワードの NFC 化は、`adapter/password`（ハッシュ・照合）と `adapter/hibp`（漏えい照合）が別々に持つ。ライブラリの1行だが、同じ決まりが2か所にある
+- ログインの 429（11回目から、Retry-After 60）は特性テストに入れていないので、実機で確かめた。core のテストでは「パスワードを確かめる前に断る」「端末の印は名前ごとの上限の判断にだけ渡す」を見る
+
+`compare.sh` は全部一致。ここまでで、リセット・メールの確認・フォロー・自分とプロフィール・投稿・AI・アカウント・Google・API キーの 9 機能がすべて core + adapter になった。

@@ -11,6 +11,8 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+
+	"sns-api/internal/core/token"
 )
 
 const TTL = 30 * time.Minute
@@ -57,19 +59,19 @@ func (s *Service) Request(ctx context.Context, email, ip string) error {
 	if err != nil {
 		return err
 	}
-	token, hash := newToken()
+	tok, hash := token.New()
 	if err := s.Users.CreateReset(ctx, hash, u.ID, s.Clock.Now().Add(TTL)); err != nil {
 		return err
 	}
 	// リンクの宛先は設定の AppURL から作る。リクエストの Host から作ると、Host を書き換えた依頼で、攻撃者のサイトへのリンクが本人に届く。
 	// トークンは # の後ろ（フラグメント）に置く。ブラウザはフラグメントをサーバーに送らないので、nginx・Next.js のアクセスログに残らない
-	link := s.AppURL + "/reset/confirm#token=" + token
+	link := s.AppURL + "/reset/confirm#token=" + tok
 	s.sendLater(ctx, email, "パスワードのリセット",
 		fmt.Sprintf("@%s のパスワードを替えるには、%d分以内に次のリンクを開いてください（1回だけ使えます）。\n\n%s\n\n心当たりがなければ、このメールは無視してください。パスワードは変わりません。\n", u.Name, int(TTL.Minutes()), link))
 	return nil
 }
 
-func (s *Service) Confirm(ctx context.Context, token, password string) (Result, error) {
+func (s *Service) Confirm(ctx context.Context, tok, password string) (Result, error) {
 	if s.Pwned != nil {
 		n, err := s.Pwned.Count(ctx, password)
 		if err != nil {
@@ -86,7 +88,7 @@ func (s *Service) Confirm(ctx context.Context, token, password string) (Result, 
 	var u User
 	var keys int64
 	err = s.Users.Atomically(ctx, func(tx Tx) error {
-		id, ok, err := tx.UseReset(hashToken(token), now)
+		id, ok, err := tx.UseReset(token.Hash(tok), now)
 		if err != nil {
 			return err
 		}

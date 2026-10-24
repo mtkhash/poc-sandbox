@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"sns-api/internal/core/token"
+
 	"github.com/google/uuid"
 )
 
@@ -51,21 +53,21 @@ func (s *Service) Start(ctx context.Context, u User, email, ip string) error {
 	case !errors.Is(err, ErrNotFound):
 		return err
 	}
-	token, hash := newToken()
+	tok, hash := token.New()
 	now := s.Clock.Now()
 	if err := s.Emails.CreateVerification(ctx, hash, u.ID, email, now.Add(TTL), now); err != nil {
 		return err
 	}
 	s.sendLater(ctx, email, "メールの確認",
-		fmt.Sprintf("@%s のメールの確認です。%d時間以内に次のリンクを開き、@%s でログインして確かめてください。\n\n%s/verify-email#token=%s\n\n心当たりがなければ、このメールは無視してください。このメールは使われません。\n", u.Name, int(TTL.Hours()), u.Name, s.AppURL, token))
+		fmt.Sprintf("@%s のメールの確認です。%d時間以内に次のリンクを開き、@%s でログインして確かめてください。\n\n%s/verify-email#token=%s\n\n心当たりがなければ、このメールは無視してください。このメールは使われません。\n", u.Name, int(TTL.Hours()), u.Name, s.AppURL, tok))
 	return nil
 }
 
 // Confirm は、userID（リンクを開いてログインしている人）の確認待ちを確かめる。ErrInvalid・ErrEmailTaken を返しうる
-func (s *Service) Confirm(ctx context.Context, userID uuid.UUID, token string) error {
+func (s *Service) Confirm(ctx context.Context, userID uuid.UUID, tok string) error {
 	now := s.Clock.Now()
 	return s.Emails.Atomically(ctx, func(tx Tx) error {
-		email, ok, err := tx.UseVerification(hashToken(token), userID, now)
+		email, ok, err := tx.UseVerification(token.Hash(tok), userID, now)
 		if err != nil {
 			return err
 		}
