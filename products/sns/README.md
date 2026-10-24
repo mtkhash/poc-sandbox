@@ -18,6 +18,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 docker compose --profile web --prof
 docker compose --profile lb up -d --build
 products/sns/check-generated.sh              # 仕様から Go・TS・v2.yaml を生成し直し、差がないか
 products/sns/check-compat.sh                 # 外向けの v1・v2 が、main から互換を壊していないか（oasdiff）
+(cd products/sns/api && go test ./...)       # core のテスト（偽物の表）・依存の向きの検査。TEST_DATABASE_URL=postgres://app:app@127.0.0.1:5436/sns を付けると adapter/pg の本物の DB のテストも流れる（day35）
 ```
 
 - ポート（どれも `127.0.0.1`）: edge（nginx → Next.js）8100・Go 8101（profile lb では 2台目 8102、lb 8103）・Redis 6379（lb）・PostgreSQL 5436・Mailpit 8025・Grafana 3000・OTLP 4318・Tempo 3200
@@ -37,7 +38,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | 場所 | 中身 |
 |---|---|
 | [openapi.yaml](openapi.yaml) | 約束。Go（[api/oapi/](api/oapi/)）と TS（[web/src/lib/api/schema.d.ts](web/src/lib/api/schema.d.ts)）をここから生成する |
-| [api/](api/) | Go の API。見える範囲の決まり（`canSeeSQL`）・認証（JWT・API キー・Google の ID トークン〔`oidc.go`〕）・Problem Details・計装・外向けの入口と版（`versions.go`）・上限（`limits.go`。ログインの試行も）・Claude API（`ai.go`）・漏えい済みのパスワード（`pwned.go`）・リセット（`resets.go`）・メールの確認と変更（`verify.go`） |
+| [api/](api/) | Go の API。`internal/core`（機能ごとのパッケージ: 決まり・口〔インターフェース〕・偽物の表のテスト。HTTP・SQL・SMTP・oapi を import しない）と `internal/adapter`（口を満たす外側: `httpapi`・`pg`・`smtp`・`claude`・`google`・`hibp`・`password`・`nextjs`）。`main.go`・`wire.go` が組み立て、認証のミドルウェア（`auth.go`）・回数の制限（`limits.go`・`redislimit.go`）・計装（`otel.go`）・外向けの入口と版（`versions.go`）・外向けのドキュメント（`docs.go`）は package main に残る。依存の向きは `internal/archtest` が検査する |
 | [edge/](edge/) | いちばん外側の nginx の設定（day31） |
 | [api/oapi/v1.yaml](api/oapi/v1.yaml)・[v2.yaml](api/oapi/v2.yaml) | 外向けの仕様。v1 は凍結（手でも形を変えない）、v2 は openapi.yaml の `x-public` の操作から [redocly/public.js](redocly/public.js) で作る |
 | [web/](web/) | Next.js の BFF。画面・ログインの状態（BFF の表）・作り置き・エラーの言葉・Google との往復（`lib/oidc.ts`・`app/auth/google/`） |
@@ -58,5 +59,6 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | [day31](../../day031/README.md) | ログインの回数の制限（IP ごと・名前ごと、bcrypt の前に 429）と端末の印、edge（nginx）と `X-Client-IP`、登録は15文字から・NFC・漏えい済みのパスワードを断る（HIBP、422）、パスワードのリセット（メール・Mailpit、1回限りのトークン、リフレッシュトークンと API キーを止める） | `day31` |
 | [day32](../../day032/README.md) | メールの確認（確認待ちの表、ログインしている持ち主だけが確かめられる、登録はいつも 201）、メールを変える（パスワードで再確認・新旧に知らせる・設定に確認待ちを出す）、アクセストークンの世代（`token_generation`。リセットで進め、毎リクエスト DB と比べる） | `day32` |
 | [day34](../../day034/README.md) | Go を複数台に（profile `lb`: `api2`・nginx の lb・Redis）。回数のバケツを Redis に置ける（`RATE_REDIS_URL`。Lua で IP と名前を一度に判定）、Redis が止まった時の振る舞い（`RATE_FAIL`: open・closed・local、ブレーカー）、lb のつなぐ待ち 1 秒 | `day34` |
+| [day35](../../day035/README.md) | Go の API の内部構造: `internal/core`（機能ごと）と `internal/adapter` に分けて全9機能を移した。決まりは core に並べ、表への操作は1行ずつの口にして、偽物の表のテスト 63 本・本物の DB のテスト・依存の向きの検査を足した。動きは変えない（変えたのは時計・本文の期限・要約の件数の3つ） | `day35` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。

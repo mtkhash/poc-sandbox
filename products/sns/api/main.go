@@ -10,6 +10,10 @@ import (
 	"strconv"
 	"time"
 
+	"sns-api/internal/adapter/claude"
+	"sns-api/internal/adapter/google"
+	"sns-api/internal/adapter/hibp"
+	"sns-api/internal/adapter/nextjs"
 	"sns-api/oapi"
 
 	"github.com/exaring/otelpgx"
@@ -59,24 +63,29 @@ func main() {
 		accessTTL:  durationEnv("ACCESS_TTL", 5*time.Minute),
 		refreshTTL: durationEnv("REFRESH_TTL", 7*24*time.Hour),
 	}
-	notify := &notifier{url: os.Getenv("BFF_REVALIDATE_URL"), secret: os.Getenv("REVALIDATE_SECRET"), client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
+	notify := &nextjs.Notifier{URL: os.Getenv("BFF_REVALIDATE_URL"), Secret: os.Getenv("REVALIDATE_SECRET"), Client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
 	spec, err := oapi.GetSwagger()
 	if err != nil {
 		slog.Error("仕様が読めません", "err", err)
 		os.Exit(1)
 	}
-	claude, err := newAI(spec)
+	retries, _ := strconv.Atoi(cmp.Or(os.Getenv("AI_MAX_RETRIES"), "2"))
+	cl, err := claude.New(claude.Config{
+		APIKey: os.Getenv("ANTHROPIC_API_KEY"), BaseURL: os.Getenv("AI_BASE_URL"),
+		Model: cmp.Or(os.Getenv("AI_MODEL"), "claude-haiku-5-5"), Effort: cmp.Or(os.Getenv("AI_EFFORT"), "low"), Retries: retries,
+		Timeout: durationEnv("AI_TIMEOUT", 20*time.Second), ModerationBudget: durationEnv("AI_MODERATION_BUDGET", 4*time.Second),
+	}, spec)
 	if err != nil {
 		slog.Error("AI の設定に失敗しました", "err", err)
 		os.Exit(1)
 	}
-	slog.Info("ai", "enabled", claude != nil)
+	slog.Info("ai", "enabled", cl != nil)
 	// Google でのログイン（day29）。Go が持つのはクライアント ID（aud を確かめる）だけで、秘密の値は BFF が持つ
-	var google *oidcVerifier
+	var gv *google.Verifier
 	if id := os.Getenv("GOOGLE_CLIENT_ID"); id != "" {
-		google = newOIDCVerifier(cmp.Or(os.Getenv("OIDC_ISSUER"), "https://accounts.google.com"), id, &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)})
+		gv = google.New(cmp.Or(os.Getenv("OIDC_ISSUER"), "https://accounts.google.com"), id, &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)})
 	}
-	slog.Info("google", "enabled", google != nil)
+	slog.Info("google", "enabled", gv != nil)
 	// ログインの試行（day31 ステップ2）。IP ごとに続けて LOGIN_IP_BURST 回、その後は LOGIN_IP_EVERY に1回。名前ごとも同じ形
 	// 回数のバケツの置き場所（day34 ステップ3）。RATE_REDIS_URL があれば Redis（台が何台でも上限は1つ）、空なら各台のメモリ。
 	// Redis に聞けない時の振る舞いは RATE_FAIL（open = 数えずに通す、closed = 断る）
@@ -94,16 +103,16 @@ func main() {
 	logins := newLoginLimiter("login", durationEnv("LOGIN_IP_EVERY", 10*time.Second), int(floatEnv("LOGIN_IP_BURST", 20)),
 		durationEnv("LOGIN_NAME_EVERY", time.Minute), int(floatEnv("LOGIN_NAME_BURST", 10)), rs, fail)
 	// 漏えい済みのパスワード（day31 ステップ3）
-	var pwned *pwnedChecker
+	var pwned *hibp.Checker
 	if u := cmp.Or(os.Getenv("PWNED_PASSWORDS_URL"), "https://api.pwnedpasswords.com"); u != "off" {
-		pwned = &pwnedChecker{base: u, client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
+		pwned = &hibp.Checker{Base: u, Client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
 	}
 	slog.Info("pwned passwords", "enabled", pwned != nil)
-	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg, notify: notify, ai: claude, google: google, logins: logins, pwned: pwned, rs: rs, fail: fail,
-		// メールを送る回数（day31 ステップ4・day32）。宛先ごとに続けて3回、その後は10分に1回。IP ごとに続けて10回、その後は1分に1回
-		mail:   &mailer{addr: cmp.Or(os.Getenv("SMTP_ADDR"), "mailpit:1025"), from: cmp.Or(os.Getenv("MAIL_FROM"), "no-reply@sns.localhost")},
-		mails:  newLoginLimiter("mail", time.Minute, 10, 10*time.Minute, 3, rs, fail),
-		appURL: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"),
+	st := &store{pool: pool}
+	f := newFeatures(deps{pool: pool, cfg: cfg, notify: notify, pwned: pwned, google: gv, claude: cl, rs: rs, fail: fail, logins: logins})
+	handler, err := newHandler(&server{store: st, cfg: cfg, rs: rs, fail: fail,
+		ResetAPI: f.reset, VerifyAPI: f.verify, FollowAPI: f.follow, UserAPI: f.user, PostAPI: f.post, AIAPI: f.ai,
+		AccountAPI: f.account, IdentityAPI: f.identity, APIKeyAPI: f.apikey,
 	})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)

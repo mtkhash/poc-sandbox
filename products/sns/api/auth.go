@@ -2,26 +2,27 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"log/slog"
 	"net/http"
 	"slices"
+	"sns-api/internal/core/apikey"
+	"sns-api/internal/core/token"
 	"strings"
 	"time"
-
-	"sns-api/oapi"
 
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/crypto/bcrypt"
-	"golang.org/x/text/unicode/norm"
 )
+
+// store は、認証のミドルウェアが DB を引くための入れ物（世代の確認・API キーから持ち主を引く）。機能の表の読み書きは internal/adapter/pg にある
+type store struct {
+	pool *pgxpool.Pool
+}
 
 // authConfig は認証の設定。値は環境変数から（main.go）
 type authConfig struct {
@@ -96,12 +97,12 @@ func identify(cfg authConfig, st *store, keyEntry bool, next http.Handler) http.
 			raw, _ := strings.CutPrefix(h, "Bearer ")
 			var p principal
 			var err error
-			isKey := strings.HasPrefix(raw, apiKeyPrefix)
+			isKey := strings.HasPrefix(raw, apikey.Prefix)
 			switch {
 			case isKey != keyEntry:
 				err = errWrongEntry
 			case isKey:
-				p, err = st.apiKeyPrincipal(ctx, hashToken(raw))
+				p, err = st.apiKeyPrincipal(ctx, token.Hash(raw))
 			default:
 				p, err = parseAccessToken(cfg, raw)
 				if err == nil {
@@ -168,51 +169,6 @@ func (e *scopeError) Error() string {
 	return "API キーの範囲が足りません（要る範囲: " + strings.Join(e.need, ", ") + "）"
 }
 
-// ---- パスワード（day23 と同じ） ----
-
-// dummyHash は、いない名前でも bcrypt を1回まわすためのハッシュ（まわさないと、登録された名前が時間で分かる。day23 のステップ1）
-var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("dummy-password-for-timing"), bcryptCost)
-
-// normalizePassword は、Unicode の NFC にそろえる（day31 ステップ3。NIST SP 800-63B-4）。
-// 「が」を1文字（U+304C）で打つ端末と、「か」＋濁点（U+304B U+3099）で打つ端末があり、見た目が同じでもバイトが違うと bcrypt は別物として扱う
-func normalizePassword(pw string) string { return norm.NFC.String(pw) }
-
-func hashPassword(pw string) (string, error) {
-	h, err := bcrypt.GenerateFromPassword([]byte(normalizePassword(pw)), bcryptCost) // 72バイトを超えると bcrypt.ErrPasswordTooLong
-	return string(h), err
-}
-
-func checkPassword(ctx context.Context, st *store, name, pw string) (oapi.Me, bool, error) {
-	u, hash, err := st.userByName(ctx, name)
-	if errors.Is(err, errNotFound) {
-		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(pw))
-		return oapi.Me{}, false, nil
-	}
-	if err != nil {
-		return oapi.Me{}, false, err
-	}
-	if hash == "" { // Google だけで登録した人（day29）。パスワードがないので、いない名前と同じに扱う
-		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(pw))
-		return oapi.Me{}, false, nil
-	}
-	return u, bcrypt.CompareHashAndPassword([]byte(hash), []byte(normalizePassword(pw))) == nil, nil
-}
-
-// ---- リフレッシュトークン ----
-
-// newToken は 32バイトのランダムな値。DB には SHA-256 だけを置く
-func newToken() (string, []byte) {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b)
-	t := base64.RawURLEncoding.EncodeToString(b)
-	return t, hashToken(t)
-}
-
-func hashToken(t string) []byte {
-	h := sha256.Sum256([]byte(t))
-	return h[:]
-}
-
 // ---- JWT ----
 
 var errTokenInvalid = errors.New("アクセストークンが正しくありません")
@@ -225,13 +181,13 @@ type accessClaims struct {
 	jwt.RegisteredClaims
 }
 
-func issueAccessToken(cfg authConfig, u oapi.Me, gen int) (string, error) {
+func issueAccessToken(cfg authConfig, id uuid.UUID, name string, gen int) (string, error) {
 	now := time.Now()
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims{
-		Name: u.Name,
+		Name: name,
 		Gen:  gen,
 		RegisteredClaims: jwt.RegisteredClaims{
-			Subject:   u.Id.String(),
+			Subject:   id.String(),
 			Issuer:    jwtIssuer,
 			Audience:  jwt.ClaimStrings{jwtAudience},
 			IssuedAt:  jwt.NewNumericDate(now),
