@@ -1,30 +1,29 @@
-package main
+// Package claude は、Claude API を呼ぶ所（day28）。AI を呼ぶのはこのパッケージだけにし、core は結果（ai.Moderation・ai.Summary）だけを見る。
+// ほかの AI・Vertex AI の Claude に替える時は、ここのクライアントの作り方と呼び方を替える。day35 で adapter に移した
+package claude
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
-	"sns-api/oapi"
+	"sns-api/internal/core/ai"
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/google/uuid"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
-// ai は Claude API を呼ぶ所（day28）。AI を呼ぶのはこのファイルだけにし、ハンドラーは結果（仕様の型）だけを見る。
-// ほかの AI・Vertex AI の Claude に替える時は、ここのクライアントの作り方と呼び方を替える
-type ai struct {
+// Claude は、ai.Moderator と ai.Summarizer を満たす
+type Claude struct {
 	client anthropic.Client
 	model  string
 	effort anthropic.OutputConfigEffort
@@ -35,9 +34,20 @@ type ai struct {
 	summarySchema    map[string]any // TimelineSummary（ステップ3）
 }
 
-// newAI は、ANTHROPIC_API_KEY がなければ nil を返す（AI の機能は 503。投稿は判定せずに通す）
-func newAI(spec *openapi3.T) (*ai, error) {
-	if os.Getenv("ANTHROPIC_API_KEY") == "" {
+// Config は、環境変数から読んだ設定（main が作る）
+type Config struct {
+	APIKey           string // 空なら New は nil を返す（AI の機能は 503。投稿は判定せずに通す）
+	BaseURL          string // 偽の Claude に替える時（ステップ4）。SDK も ANTHROPIC_BASE_URL を読むが、空の値でも「ある」とみなして宛先が空になるので、別の名前にした
+	Model            string
+	Effort           string
+	Retries          int
+	Timeout          time.Duration // 1回ごとの上限
+	ModerationBudget time.Duration // 判定の持ち時間（やり直しを含めた全体）
+}
+
+// New は、仕様（openapi.yaml）の Moderation・TimelineSummary を JSON Schema にして、Claude の答えの形を縛る
+func New(cfg Config, spec *openapi3.T) (*Claude, error) {
+	if cfg.APIKey == "" {
 		return nil, nil
 	}
 	moderation, err := schemaOf(spec, "Moderation")
@@ -48,24 +58,22 @@ func newAI(spec *openapi3.T) (*ai, error) {
 	if err != nil {
 		return nil, err
 	}
-	retries, _ := strconv.Atoi(cmp.Or(os.Getenv("AI_MAX_RETRIES"), "2"))
-	// キーは環境変数 ANTHROPIC_API_KEY から SDK が読む
 	opts := []option.RequestOption{
+		option.WithAPIKey(cfg.APIKey),
 		option.WithHTTPClient(&http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}),
 		// 1回ごとの上限（SDK の既定は 10分）。時間切れ・5xx・529 は、SDK がこの上限ごとにやり直す（ステップ4）。
 		// 要約は1回で 3〜8秒かかるので長めにし、判定は全体の持ち時間（moderationBudget）で別に縛る
-		option.WithRequestTimeout(durationEnv("AI_TIMEOUT", 20*time.Second)),
-		option.WithMaxRetries(retries),
+		option.WithRequestTimeout(cfg.Timeout),
+		option.WithMaxRetries(cfg.Retries),
 	}
-	// 宛先を偽の Claude に替える（ステップ4）。SDK も ANTHROPIC_BASE_URL を読むが、空の値でも「ある」とみなして宛先が空になるので、別の名前にした
-	if u := os.Getenv("AI_BASE_URL"); u != "" {
-		opts = append(opts, option.WithBaseURL(u))
+	if cfg.BaseURL != "" {
+		opts = append(opts, option.WithBaseURL(cfg.BaseURL))
 	}
-	return &ai{
+	return &Claude{
 		client:           anthropic.NewClient(opts...),
-		model:            cmp.Or(os.Getenv("AI_MODEL"), "claude-haiku-5-5"),
-		effort:           anthropic.OutputConfigEffort(cmp.Or(os.Getenv("AI_EFFORT"), "low")),
-		moderationBudget: durationEnv("AI_MODERATION_BUDGET", 4*time.Second),
+		model:            cfg.Model,
+		effort:           anthropic.OutputConfigEffort(cfg.Effort),
+		moderationBudget: cfg.ModerationBudget,
 		moderationSchema: moderation,
 		summarySchema:    summary,
 	}, nil
@@ -96,7 +104,7 @@ const moderationPrompt = `あなたは日本語の SNS の投稿を確かめる�
 reason は投稿した人に見せる日本語の1文にしてください。`
 
 // usageLog は、呼び出しごとのトークンと時間をログに残す（料金の見積もりと、遅い・落ちたの切り分けに使う）
-func (a *ai) usageLog(ctx context.Context, op string, start time.Time, resp *anthropic.Message, err error) {
+func (a *Claude) usageLog(ctx context.Context, op string, start time.Time, resp *anthropic.Message, err error) {
 	if err != nil {
 		attrs := []any{"op", op, "model", a.model, "ms", time.Since(start).Milliseconds(), "err", err}
 		var apiErr *anthropic.Error
@@ -112,12 +120,21 @@ func (a *ai) usageLog(ctx context.Context, op string, start time.Time, resp *ant
 		"stop_reason", resp.StopReason)
 }
 
-// errAIUnavailable は、AI を呼べなかった・使える答えが返らなかった時。投稿の判定では「判定せずに通す」に、
-// 判定・要約の操作では 503 にする
-var errAIUnavailable = errors.New("AI を呼べません")
+// moderationJSON は、Claude が返す判定の形（仕様の Moderation）
+type moderationJSON struct {
+	Verdict    string   `json:"verdict"`
+	Categories []string `json:"categories"`
+	Reason     string   `json:"reason"`
+}
 
-// moderate は、本文を判定する。返る形は仕様の Moderation（JSON Schema で縛るので、形が崩れた答えは来ない）
-func (a *ai) moderate(ctx context.Context, body string) (oapi.Moderation, error) {
+// summaryJSON は、Claude が返す要約の形（仕様の TimelineSummary）
+type summaryJSON struct {
+	Summary string      `json:"summary"`
+	PostIds []uuid.UUID `json:"postIds"`
+}
+
+// Moderate は、本文を判定する。返る形は仕様の Moderation（JSON Schema で縛るので、形が崩れた答えは来ない）
+func (a *Claude) Moderate(ctx context.Context, body string) (ai.Moderation, error) {
 	// 1回ごとの上限だと、遅い時に「上限 × やり直しの回数」待たせる（10秒・2回で 31秒だった）。全体を context で縛る
 	ctx, cancel := context.WithTimeout(ctx, a.moderationBudget)
 	defer cancel()
@@ -137,17 +154,17 @@ func (a *ai) moderate(ctx context.Context, body string) (oapi.Moderation, error)
 	})
 	a.usageLog(ctx, "moderate", start, resp, err)
 	if err != nil {
-		return oapi.Moderation{}, fmt.Errorf("%w: %w", errAIUnavailable, err)
+		return ai.Moderation{}, fmt.Errorf("%w: %w", ai.ErrUnavailable, err)
 	}
 	// 断られた（refusal）・途中で切れた（max_tokens）時は、形が仕様どおりとは限らない
 	if resp.StopReason != anthropic.StopReasonEndTurn {
-		return oapi.Moderation{}, fmt.Errorf("%w: stop_reason=%s", errAIUnavailable, resp.StopReason)
+		return ai.Moderation{}, fmt.Errorf("%w: stop_reason=%s", ai.ErrUnavailable, resp.StopReason)
 	}
-	var m oapi.Moderation
+	var m moderationJSON
 	if err := json.Unmarshal([]byte(textOf(resp)), &m); err != nil {
-		return oapi.Moderation{}, fmt.Errorf("%w: %w", errAIUnavailable, err)
+		return ai.Moderation{}, fmt.Errorf("%w: %w", ai.ErrUnavailable, err)
 	}
-	return m, nil
+	return ai.Moderation{Verdict: m.Verdict, Categories: m.Categories, Reason: m.Reason, Model: a.model}, nil
 }
 
 // textOf は、答えの文をつなぐ。Haiku 5.5 は考える処理（thinking）が既定で入り、先頭が thinking のことがあるので、種類で選ぶ
@@ -186,12 +203,9 @@ var searchPostsTool = anthropic.ToolParam{
 	},
 }
 
-// searchFunc は、見ている人に見える投稿だけを検索する（見える範囲の決まりは store が持つ。モデルには決めさせない）
-type searchFunc func(ctx context.Context, query, author string) ([]oapi.Post, error)
-
 // postLine は、モデルに渡す投稿の形（1行の JSON）。Go の json は < > をエスケープするので、本文で <posts> を閉じられない
-func postLine(p oapi.Post) string {
-	b, _ := json.Marshal(map[string]any{"id": p.Id, "author": p.Author.Name, "createdAt": p.CreatedAt, "body": p.Body})
+func postLine(p ai.Post) string {
+	b, _ := json.Marshal(map[string]any{"id": p.ID, "author": p.Author, "createdAt": p.CreatedAt, "body": p.Body})
 	return string(b)
 }
 
@@ -200,13 +214,13 @@ const maxToolTurns = 5
 // userNamePattern は、仕様の UserName と同じ形
 var userNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,30}$`)
 
-// summarize は、道具を呼ぶループを自分で回す（SDK の tool runner でなく。呼ぶ回数・見た投稿を数えて、答えの id を確かめるため）
-func (a *ai) summarize(ctx context.Context, timeline []oapi.Post, question string, search searchFunc) (oapi.TimelineSummary, error) {
+// Summarize は、道具を呼ぶループを自分で回す（SDK の tool runner でなく。呼ぶ回数・見た投稿を数えて、答えの id を確かめるため）
+func (a *Claude) Summarize(ctx context.Context, timeline []ai.Post, question string, search ai.SearchFunc) (ai.Summary, error) {
 	seen := map[string]bool{} // モデルに見せた投稿の id。答えの postIds はこの中だけを通す
 	var in strings.Builder
 	in.WriteString("<posts>\n")
 	for _, p := range timeline {
-		seen[p.Id.String()] = true
+		seen[p.ID.String()] = true
 		in.WriteString(postLine(p) + "\n")
 	}
 	in.WriteString("</posts>\n")
@@ -219,7 +233,7 @@ func (a *ai) summarize(ctx context.Context, timeline []oapi.Post, question strin
 	toolCalls := 0
 	for turn := 0; ; turn++ {
 		if turn == maxToolTurns {
-			return oapi.TimelineSummary{}, fmt.Errorf("%w: 道具を %d 回呼んでも終わらない", errAIUnavailable, toolCalls)
+			return ai.Summary{}, fmt.Errorf("%w: 道具を %d 回呼んでも終わらない", ai.ErrUnavailable, toolCalls)
 		}
 		resp, err := a.client.Messages.New(ctx, anthropic.MessageNewParams{
 			Model:     a.model,
@@ -234,17 +248,17 @@ func (a *ai) summarize(ctx context.Context, timeline []oapi.Post, question strin
 		})
 		a.usageLog(ctx, "summarize", start, resp, err)
 		if err != nil {
-			return oapi.TimelineSummary{}, fmt.Errorf("%w: %w", errAIUnavailable, err)
+			return ai.Summary{}, fmt.Errorf("%w: %w", ai.ErrUnavailable, err)
 		}
 		inTokens += resp.Usage.InputTokens
 		outTokens += resp.Usage.OutputTokens
 		if resp.StopReason != anthropic.StopReasonToolUse {
 			if resp.StopReason != anthropic.StopReasonEndTurn {
-				return oapi.TimelineSummary{}, fmt.Errorf("%w: stop_reason=%s", errAIUnavailable, resp.StopReason)
+				return ai.Summary{}, fmt.Errorf("%w: stop_reason=%s", ai.ErrUnavailable, resp.StopReason)
 			}
-			var sum oapi.TimelineSummary
+			var sum summaryJSON
 			if err := json.Unmarshal([]byte(textOf(resp)), &sum); err != nil {
-				return oapi.TimelineSummary{}, fmt.Errorf("%w: %w", errAIUnavailable, err)
+				return ai.Summary{}, fmt.Errorf("%w: %w", ai.ErrUnavailable, err)
 			}
 			// 見せていない id（作り話・見えない投稿の id）を落とす。形は JSON Schema が守るが、中身の正しさは守らない
 			ids := sum.PostIds[:0]
@@ -256,8 +270,7 @@ func (a *ai) summarize(ctx context.Context, timeline []oapi.Post, question strin
 			slog.InfoContext(ctx, "summary done", "turns", turn+1, "tool_calls", toolCalls,
 				"input_tokens", inTokens, "output_tokens", outTokens, "ms", time.Since(start).Milliseconds(),
 				"post_ids", len(sum.PostIds), "dropped_ids", len(sum.PostIds)-len(ids))
-			sum.PostIds = ids
-			return sum, nil
+			return ai.Summary{Text: sum.Summary, PostIDs: ids}, nil
 		}
 		// 考えた分（thinking）も含めて、答えをそのまま履歴に足す
 		messages = append(messages, resp.ToParam())
@@ -284,12 +297,12 @@ func (a *ai) summarize(ctx context.Context, timeline []oapi.Post, question strin
 			}
 			found, err := search(ctx, query, author)
 			if err != nil {
-				return oapi.TimelineSummary{}, err
+				return ai.Summary{}, err
 			}
 			slog.InfoContext(ctx, "tool search_posts", "query", args.Query, "author", args.Author, "hits", len(found))
 			lines := make([]string, len(found))
 			for i, p := range found {
-				seen[p.Id.String()] = true
+				seen[p.ID.String()] = true
 				lines[i] = postLine(p)
 			}
 			text := strings.Join(lines, "\n")

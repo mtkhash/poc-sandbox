@@ -1,0 +1,153 @@
+package pg
+
+import (
+	"context"
+	"errors"
+
+	"sns-api/internal/core/post"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Post は、post.Posts を満たす
+type Post struct{ Pool *pgxpool.Pool }
+
+// postSelect は、投稿に書いた人・いいねの数・自分がいいねしたかを添える（$1 は見ている人）
+const postSelect = `
+	SELECT p.id, p.body, p.created_at, u.name, u.display_name,
+	  (SELECT count(*) FROM likes l WHERE l.post_id = p.id),
+	  COALESCE(EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $1), false)
+	FROM posts p JOIN users u ON u.id = p.author_id`
+
+func scanPost(row pgx.Row) (post.Post, error) {
+	var p post.Post
+	err := row.Scan(&p.ID, &p.Body, &p.CreatedAt, &p.Author.Name, &p.Author.DisplayName, &p.Likes.Count, &p.Likes.ByMe)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return post.Post{}, post.ErrNotFound
+	}
+	p.CreatedAt = p.CreatedAt.UTC()
+	return p, err
+}
+
+func collectPosts(rows pgx.Rows, err error) ([]post.Post, error) {
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (post.Post, error) { return scanPost(r) })
+}
+
+func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, mod post.Moderation) (post.Post, error) {
+	var id uuid.UUID
+	categories := mod.Categories
+	if categories == nil {
+		categories = []string{}
+	}
+	if err := p.Pool.QueryRow(ctx, `
+		WITH p AS (INSERT INTO posts (author_id, body) VALUES ($1, $2) RETURNING id),
+		  m AS (INSERT INTO moderations (post_id, verdict, categories, reason, model) SELECT id, $3, $4, $5, $6 FROM p)
+		SELECT id FROM p`, author, body, mod.Verdict, categories, mod.Reason, mod.Model).Scan(&id); err != nil {
+		return post.Post{}, err
+	}
+	return p.Get(ctx, &author, id)
+}
+
+// Get は、見ている人に見える投稿だけを返す。見えなければ、ない時と同じ ErrNotFound
+func (p *Post) Get(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (post.Post, error) {
+	return scanPost(p.Pool.QueryRow(ctx, postSelect+` WHERE p.id = $2 AND `+canSeeSQL, viewer, id))
+}
+
+func (p *Post) Author(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (uuid.UUID, error) {
+	var author uuid.UUID
+	err := p.Pool.QueryRow(ctx, `SELECT u.id FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $2 AND `+canSeeSQL, viewer, id).Scan(&author)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, post.ErrNotFound
+	}
+	return author, err
+}
+
+func (p *Post) Delete(ctx context.Context, id uuid.UUID) error {
+	_, err := p.Pool.Exec(ctx, `DELETE FROM posts WHERE id = $1`, id)
+	return err
+}
+
+// Like は、見える投稿にだけできる（見えない投稿の id を知っていても ErrNotFound）。書いた人の名前を返す
+func (p *Post) Like(ctx context.Context, viewer, id uuid.UUID, on bool) (string, error) {
+	var author string
+	err := p.Pool.QueryRow(ctx, `SELECT u.name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $2 AND `+canSeeSQL, viewer, id).Scan(&author)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", post.ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	q := `INSERT INTO likes (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`
+	if !on {
+		q = `DELETE FROM likes WHERE user_id = $1 AND post_id = $2`
+	}
+	_, err = p.Pool.Exec(ctx, q, viewer, id)
+	return author, err
+}
+
+// Timeline は、自分とフォロー（承認済み）している人の投稿を新しい順に。before（前のページの最後の id）より古いものだけ。
+// フォローしている = 承認済みなので、鍵アカウントでも見える（canSeeSQL を重ねなくても同じ結果になる）
+func (p *Post) Timeline(ctx context.Context, viewer uuid.UUID, limit int, before *uuid.UUID) ([]post.Post, error) {
+	return collectPosts(p.Pool.Query(ctx, postSelect+`
+		WHERE (p.author_id = $1 OR p.author_id IN (
+		  SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'))
+		  AND ($2::uuid IS NULL OR p.id < $2)
+		ORDER BY p.id DESC LIMIT $3`, viewer, before, limit+1))
+}
+
+func (p *Post) UserPosts(ctx context.Context, viewer *uuid.UUID, author uuid.UUID, limit int, before *uuid.UUID) ([]post.Post, error) {
+	return collectPosts(p.Pool.Query(ctx, postSelect+`
+		WHERE p.author_id = $2 AND ($3::uuid IS NULL OR p.id < $3)
+		ORDER BY p.id DESC LIMIT $4`, viewer, author, before, limit+1))
+}
+
+func (p *Post) Visibility(ctx context.Context, viewer *uuid.UUID, name string) (uuid.UUID, bool, error) {
+	var id uuid.UUID
+	var canSee bool
+	err := p.Pool.QueryRow(ctx, `SELECT u.id, COALESCE(`+canSeeSQL+`, false) FROM users u WHERE u.name = $2`, viewer, name).Scan(&id, &canSee)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, post.ErrNotFound
+	}
+	return id, canSee, err
+}
+
+// Entries は、タイムラインと同じ絞り込みで、投稿の列だけを返す
+func (p *Post) Entries(ctx context.Context, viewer uuid.UUID, limit int, before *uuid.UUID) ([]post.Entry, error) {
+	rows, err := p.Pool.Query(ctx, `
+		SELECT p.id, p.author_id, p.body, p.created_at FROM posts p
+		WHERE (p.author_id = $1 OR p.author_id IN (
+		  SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'))
+		  AND ($2::uuid IS NULL OR p.id < $2)
+		ORDER BY p.id DESC LIMIT $3`, viewer, before, limit+1)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (post.Entry, error) {
+		var e post.Entry
+		err := r.Scan(&e.ID, &e.AuthorID, &e.Body, &e.CreatedAt)
+		e.CreatedAt = e.CreatedAt.UTC()
+		return e, err
+	})
+}
+
+// LikeParts は、見ている人に見える投稿だけ、いいねの数と自分がいいねしたかを返す
+func (p *Post) LikeParts(ctx context.Context, viewer *uuid.UUID, ids []uuid.UUID) ([]post.LikePart, error) {
+	rows, err := p.Pool.Query(ctx, `
+		SELECT p.id,
+		  (SELECT count(*) FROM likes l WHERE l.post_id = p.id),
+		  COALESCE(EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $1), false)
+		FROM posts p JOIN users u ON u.id = p.author_id
+		WHERE p.id = ANY($2) AND `+canSeeSQL, viewer, ids)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (post.LikePart, error) {
+		var l post.LikePart
+		return l, r.Scan(&l.PostID, &l.Count, &l.ByMe)
+	})
+}

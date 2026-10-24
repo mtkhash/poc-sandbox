@@ -17,14 +17,11 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-const defaultLimit = 20 // 仕様の Limit の default。生成したコードも検証のミドルウェアも、既定値を入れてくれない（day23 と同じ）
-
 // server は生成した StrictServerInterface を満たす。返せるのは、仕様に書いた状態コードの型だけ。
 type server struct {
 	store  *store
 	cfg    authConfig
 	notify *nextjs.Notifier
-	ai     *ai           // Claude API（day28）。キーがなければ nil
 	google *oidcVerifier // Google でのログイン（day29）。クライアント ID がなければ nil
 	rs     *redisBuckets // 回数のバケツの置き場所（day34 ステップ3）。nil ならメモリ
 	fail   failMode
@@ -35,6 +32,8 @@ type server struct {
 	*httpapi.VerifyAPI                 // メールの確認と変更（day32）
 	*httpapi.FollowAPI                 // フォローと承認
 	*httpapi.UserAPI                   // 自分・プロフィール・部品としての利用者
+	*httpapi.PostAPI                   // 投稿・いいね・タイムライン・部品としての投稿
+	*httpapi.AIAPI                     // 判定・要約
 	verifySvc          *verify.Service // 登録の時に、メールの確認を始める
 }
 
@@ -325,216 +324,6 @@ func conflict(detail string) oapi.ConflictApplicationProblemPlusJSONResponse {
 
 // ---- 投稿 ----
 
-func (s *server) ListUserPosts(ctx context.Context, req oapi.ListUserPostsRequestObject) (oapi.ListUserPostsResponseObject, error) {
-	limit, before, err := page(req.Params.Limit, req.Params.Cursor)
-	if err != nil {
-		return oapi.ListUserPosts400ApplicationProblemPlusJSONResponse{BadRequestApplicationProblemPlusJSONResponse: badRequest("cursor", err.Error())}, nil
-	}
-	viewer := viewerID(ctx)
-	prof, err := s.store.profile(ctx, viewer, req.Name)
-	if errors.Is(err, errNotFound) {
-		return oapi.ListUserPosts404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("その利用者はいません")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	// 鍵アカウントがあること自体はプロフィールで誰でも分かるので、404 で隠さず 403（day23 のステップ3と同じ考え方）
-	if !prof.CanSeePosts {
-		return oapi.ListUserPosts403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden("鍵アカウントです。フォローが承認されると見られます")}, nil
-	}
-	id, _, err := s.store.userRef(ctx, req.Name)
-	if err != nil {
-		return nil, err
-	}
-	posts, err := s.store.userPosts(ctx, viewer, id, limit, before)
-	if err != nil {
-		return nil, err
-	}
-	items, next := nextCursor(posts, limit)
-	return oapi.ListUserPosts200JSONResponse{Items: items, NextCursor: next}, nil
-}
-
-func (s *server) GetTimeline(ctx context.Context, req oapi.GetTimelineRequestObject) (oapi.GetTimelineResponseObject, error) {
-	p, err := mustPrincipal(ctx)
-	if err != nil {
-		return oapi.GetTimeline401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
-	}
-	limit, before, err := page(req.Params.Limit, req.Params.Cursor)
-	if err != nil {
-		return oapi.GetTimeline400ApplicationProblemPlusJSONResponse{BadRequestApplicationProblemPlusJSONResponse: badRequest("cursor", err.Error())}, nil
-	}
-	posts, err := s.store.timeline(ctx, p.id, limit, before)
-	if err != nil {
-		return nil, err
-	}
-	items, next := nextCursor(posts, limit)
-	return oapi.GetTimeline200JSONResponse{Items: items, NextCursor: next}, nil
-}
-
-func (s *server) CreatePost(ctx context.Context, req oapi.CreatePostRequestObject) (oapi.CreatePostResponseObject, error) {
-	p, err := mustPrincipal(ctx)
-	if err != nil {
-		return oapi.CreatePost401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
-	}
-	// 載せる前に判定する（day28 ステップ2）。AI を呼べない時は、判定せずに載せて unchecked で残す（ステップ4）
-	mod := moderationRecord{verdict: "unchecked"}
-	if s.ai != nil {
-		m, err := s.ai.moderate(ctx, req.Body.Body)
-		switch {
-		case err != nil:
-			slog.WarnContext(ctx, "判定せずに載せます", "err", err)
-		case m.Verdict == oapi.Block:
-			slog.InfoContext(ctx, "moderation block", "categories", m.Categories)
-			detail := m.Reason
-			return oapi.CreatePost422ApplicationProblemPlusJSONResponse(problem(422, "Unprocessable Content", detail)), nil
-		default:
-			mod = moderationRecord{verdict: string(m.Verdict), categories: m.Categories, reason: m.Reason, model: s.ai.model}
-		}
-	}
-	post, err := s.store.createPost(ctx, p.id, req.Body.Body, mod)
-	if err != nil {
-		return nil, err
-	}
-	s.notify.Invalidate(ctx, []string{p.name}, []string{p.name})
-	return oapi.CreatePost201JSONResponse(post), nil
-}
-
 // ---- AI（day28） ----
 
-func aiUnavailable(detail string) oapi.AIUnavailableApplicationProblemPlusJSONResponse {
-	return oapi.AIUnavailableApplicationProblemPlusJSONResponse(problem(503, "Service Unavailable", detail))
-}
-
-func (s *server) SummarizeTimeline(ctx context.Context, req oapi.SummarizeTimelineRequestObject) (oapi.SummarizeTimelineResponseObject, error) {
-	p, err := mustPrincipal(ctx)
-	if err != nil {
-		return oapi.SummarizeTimeline401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
-	}
-	if s.ai == nil {
-		return oapi.SummarizeTimeline503ApplicationProblemPlusJSONResponse{AIUnavailableApplicationProblemPlusJSONResponse: aiUnavailable("AI の機能は使えません")}, nil
-	}
-	posts, err := s.store.timeline(ctx, p.id, 30, nil)
-	if err != nil {
-		return nil, err
-	}
-	question := ""
-	if req.Body.Question != nil {
-		question = *req.Body.Question
-	}
-	search := func(ctx context.Context, query, author string) ([]oapi.Post, error) {
-		return s.store.searchPosts(ctx, p.id, query, author, 20)
-	}
-	sum, err := s.ai.summarize(ctx, posts, question, search)
-	if errors.Is(err, errAIUnavailable) {
-		return oapi.SummarizeTimeline503ApplicationProblemPlusJSONResponse{AIUnavailableApplicationProblemPlusJSONResponse: aiUnavailable("いま要約できません。時間をおいてやり直してください")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return oapi.SummarizeTimeline200JSONResponse(sum), nil
-}
-
-func (s *server) Moderate(ctx context.Context, req oapi.ModerateRequestObject) (oapi.ModerateResponseObject, error) {
-	if s.ai == nil {
-		return oapi.Moderate503ApplicationProblemPlusJSONResponse{AIUnavailableApplicationProblemPlusJSONResponse: aiUnavailable("AI の機能は使えません")}, nil
-	}
-	m, err := s.ai.moderate(ctx, req.Body.Body)
-	if err != nil {
-		return oapi.Moderate503ApplicationProblemPlusJSONResponse{AIUnavailableApplicationProblemPlusJSONResponse: aiUnavailable("いま判定できません。時間をおいてやり直してください")}, nil
-	}
-	return oapi.Moderate200JSONResponse(m), nil
-}
-
-func (s *server) GetPost(ctx context.Context, req oapi.GetPostRequestObject) (oapi.GetPostResponseObject, error) {
-	post, err := s.store.getPost(ctx, viewerID(ctx), req.PostId)
-	if errors.Is(err, errNotFound) {
-		// 鍵アカウントの投稿は id だけでは「ある」ことも教えない（一覧と違い、id は推測・転送で手に入りうる）
-		return oapi.GetPost404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("投稿が見つかりません")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return oapi.GetPost200JSONResponse(post), nil
-}
-
-func (s *server) DeletePost(ctx context.Context, req oapi.DeletePostRequestObject) (oapi.DeletePostResponseObject, error) {
-	p, err := mustPrincipal(ctx)
-	if err != nil {
-		return oapi.DeletePost401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
-	}
-	author, err := s.store.postAuthor(ctx, &p.id, req.PostId)
-	if errors.Is(err, errNotFound) {
-		return oapi.DeletePost404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("投稿が見つかりません")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if author != p.id {
-		return oapi.DeletePost403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden("自分の投稿だけ消せます")}, nil
-	}
-	if err := s.store.deletePost(ctx, req.PostId); err != nil {
-		return nil, err
-	}
-	s.notify.Invalidate(ctx, []string{p.name}, []string{p.name})
-	return oapi.DeletePost204Response{}, nil
-}
-
-func (s *server) LikePost(ctx context.Context, req oapi.LikePostRequestObject) (oapi.LikePostResponseObject, error) {
-	p, err := mustPrincipal(ctx)
-	if err != nil {
-		return oapi.LikePost401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
-	}
-	author, err := s.store.like(ctx, p.id, req.PostId, true)
-	if errors.Is(err, errNotFound) {
-		return oapi.LikePost404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("投稿が見つかりません")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	s.notify.Invalidate(ctx, nil, []string{author})
-	return oapi.LikePost204Response{}, nil
-}
-
-func (s *server) UnlikePost(ctx context.Context, req oapi.UnlikePostRequestObject) (oapi.UnlikePostResponseObject, error) {
-	p, err := mustPrincipal(ctx)
-	if err != nil {
-		return oapi.UnlikePost401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
-	}
-	author, err := s.store.like(ctx, p.id, req.PostId, false)
-	if errors.Is(err, errNotFound) {
-		return oapi.UnlikePost404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("投稿が見つかりません")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	s.notify.Invalidate(ctx, nil, []string{author})
-	return oapi.UnlikePost204Response{}, nil
-}
-
 // ---- ページング ----
-
-// page は、件数と「この id より古いもの」を読む。カーソルは前のページの最後の投稿の id（UUIDv7 なので id の順 = 時刻の順）
-func page(limit *int, cursor *string) (int, *uuid.UUID, error) {
-	n := defaultLimit
-	if limit != nil {
-		n = *limit
-	}
-	if cursor == nil {
-		return n, nil, nil
-	}
-	id, err := uuid.Parse(*cursor)
-	if err != nil {
-		return 0, nil, errors.New("前のページの nextCursor をそのまま渡してください")
-	}
-	return n, &id, nil
-}
-
-// nextCursor は、limit+1 件読んで、余りがあれば次のページがあるとみなす
-func nextCursor(items []oapi.Post, limit int) ([]oapi.Post, *string) {
-	if len(items) <= limit {
-		return items, nil
-	}
-	items = items[:limit]
-	c := items[limit-1].Id.String()
-	return items, &c
-}

@@ -193,3 +193,15 @@ api を再起動せずに続けて流すと、メールの IP ごとの上限（
 - 表の偽物のテスト: follow 6本・user 5本（DB なし）
 
 `compare.sh`（特性テスト・リセット・day32 の3本を流してベースラインと突き合わせる）は全部一致。`change-email.mjs` の「リセットの宛先」の2行は、直前に送ったメールが窓に入るかの揺れで、**元のコードでも実行ごとに変わる**（元のイメージを別に動かして3回流して確かめた）ので、比べる所から外した。
+
+### ステップ7 投稿・いいね・タイムライン・部品・AI
+
+`core/post`（投稿を載せる前の判定・取得・消す・いいね・タイムライン・その人の投稿・部品としての投稿とカーソル）と `core/ai`（判定・要約。AI を呼べない設定では `ErrDisabled`）を作った。Claude を呼ぶ `ai.go`（305 行）は `adapter/claude` に移し、`ai.Moderator`・`ai.Summarizer` を満たす。`adapter/pg/post.go`・`ai.go` と `httpapi/post.go`・`ai.go` を足した。
+
+- 判定は `post.Service` が `ai.Service` を `Moderator` として受け、`ErrDisabled`（設定なし）は黙って unchecked、それ以外の失敗は警告して unchecked、block は `BlockedError`（422）。AI を呼ぶ口は、設定がなくても nil にせず、`*ai.Service` を差す
+- ページ送り（limit+1 件読んで余りがあれば次がある）は、`post.Page[T]` の `paginate` に出した。カーソルの読み書き（UUID の文字列）は `httpapi`
+- Claude の答えの形は、仕様の JSON Schema で縛る（`claude.New` に仕様を渡す）。答えを読む型は adapter の中だけ（oapi を import しない）
+- 要約に見せるタイムラインの件数: 元は 30 を頼むと 31 件（ページ取りの余りの1件を含めていた）を AI に渡していた。**30 件にした**（唯一の意図した変えた動き。偽の Claude では差が出ない）
+- 偽物の表のテスト: post 10本・ai 3本
+
+`compare.sh` は全部一致（特性テストの 100 を超える操作・DB の判定の記録・BFF への知らせのタグを含む）。

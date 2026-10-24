@@ -9,12 +9,15 @@ import (
 	"os"
 	"time"
 
+	"sns-api/internal/adapter/claude"
 	"sns-api/internal/adapter/httpapi"
 	"sns-api/internal/adapter/nextjs"
 	"sns-api/internal/adapter/pg"
 	"sns-api/internal/adapter/smtp"
+	"sns-api/internal/core/ai"
 	"sns-api/internal/core/caller"
 	"sns-api/internal/core/follow"
+	"sns-api/internal/core/post"
 	"sns-api/internal/core/reset"
 	"sns-api/internal/core/user"
 	"sns-api/internal/core/verify"
@@ -68,6 +71,8 @@ func verifyCaller(ctx context.Context) (verify.User, error) {
 
 // features は、core に移した機能の組み立ての結果
 type features struct {
+	post      *httpapi.PostAPI
+	ai        *httpapi.AIAPI
 	reset     *httpapi.ResetAPI
 	verify    *httpapi.VerifyAPI
 	follow    *httpapi.FollowAPI
@@ -75,7 +80,20 @@ type features struct {
 	verifySvc *verify.Service // 登録の時に、メールの確認を始める
 }
 
-func newFeatures(pool *pgxpool.Pool, st *store, notify *nextjs.Notifier, pwned *pwnedChecker, rs *redisBuckets, fail failMode, logins *loginLimiter) *features {
+// deps は、組み立てに要る部品（package main が持つもの）
+type deps struct {
+	pool   *pgxpool.Pool
+	st     *store
+	notify *nextjs.Notifier
+	pwned  *pwnedChecker
+	rs     *redisBuckets
+	fail   failMode
+	logins *loginLimiter
+	claude *claude.Claude // AI を使わない設定なら nil
+}
+
+func newFeatures(d deps) *features {
+	pool, st, notify, pwned, rs, fail, logins := d.pool, d.st, d.notify, d.pwned, d.rs, d.fail, d.logins
 	env := httpapi.Env{Caller: callerOf, Viewer: viewerID, ClientIP: clientIP}
 	mailer := &smtp.Mailer{Addr: cmp.Or(os.Getenv("SMTP_ADDR"), "mailpit:1025"), From: cmp.Or(os.Getenv("MAIL_FROM"), "no-reply@sns.localhost")}
 	appURL := cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100")
@@ -91,11 +109,19 @@ func newFeatures(pool *pgxpool.Pool, st *store, notify *nextjs.Notifier, pwned *
 		Clock: systemClock{}, AppURL: appURL}
 	followSvc := &follow.Service{Follows: &pg.Follow{Pool: pool}, Notify: notify}
 	userSvc := &user.Service{Users: &pg.User{Pool: pool}, Notify: notify}
+	// claude が nil の時は口を nil のままにする（nil の *claude.Claude を入れると、nil でない口になる）
+	aiSvc := &ai.Service{Posts: &pg.AIPosts{Pool: pool}}
+	if d.claude != nil {
+		aiSvc.Moderator, aiSvc.Summarizer = d.claude, d.claude
+	}
+	postSvc := &post.Service{Posts: &pg.Post{Pool: pool}, Moderator: aiSvc, Notify: notify}
 	return &features{
 		reset:     &httpapi.ResetAPI{Core: resetSvc, ClientIP: clientIP},
 		verify:    &httpapi.VerifyAPI{Core: verifySvc, Caller: verifyCaller, ClientIP: clientIP},
 		follow:    &httpapi.FollowAPI{Core: followSvc, Env: env},
 		user:      &httpapi.UserAPI{Core: userSvc, Env: env},
+		post:      &httpapi.PostAPI{Core: postSvc, Env: env},
+		ai:        &httpapi.AIAPI{Core: aiSvc, Env: env},
 		verifySvc: verifySvc,
 	}
 }

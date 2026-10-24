@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"sns-api/internal/adapter/claude"
 	"sns-api/internal/adapter/nextjs"
 	"sns-api/oapi"
 
@@ -66,12 +67,17 @@ func main() {
 		slog.Error("仕様が読めません", "err", err)
 		os.Exit(1)
 	}
-	claude, err := newAI(spec)
+	retries, _ := strconv.Atoi(cmp.Or(os.Getenv("AI_MAX_RETRIES"), "2"))
+	cl, err := claude.New(claude.Config{
+		APIKey: os.Getenv("ANTHROPIC_API_KEY"), BaseURL: os.Getenv("AI_BASE_URL"),
+		Model: cmp.Or(os.Getenv("AI_MODEL"), "claude-haiku-5-5"), Effort: cmp.Or(os.Getenv("AI_EFFORT"), "low"), Retries: retries,
+		Timeout: durationEnv("AI_TIMEOUT", 20*time.Second), ModerationBudget: durationEnv("AI_MODERATION_BUDGET", 4*time.Second),
+	}, spec)
 	if err != nil {
 		slog.Error("AI の設定に失敗しました", "err", err)
 		os.Exit(1)
 	}
-	slog.Info("ai", "enabled", claude != nil)
+	slog.Info("ai", "enabled", cl != nil)
 	// Google でのログイン（day29）。Go が持つのはクライアント ID（aud を確かめる）だけで、秘密の値は BFF が持つ
 	var google *oidcVerifier
 	if id := os.Getenv("GOOGLE_CLIENT_ID"); id != "" {
@@ -101,9 +107,9 @@ func main() {
 	}
 	slog.Info("pwned passwords", "enabled", pwned != nil)
 	st := &store{pool: pool}
-	f := newFeatures(pool, st, notify, pwned, rs, fail, logins)
-	handler, err := newHandler(&server{store: st, cfg: cfg, notify: notify, ai: claude, google: google, logins: logins, pwned: pwned, rs: rs, fail: fail,
-		ResetAPI: f.reset, VerifyAPI: f.verify, FollowAPI: f.follow, UserAPI: f.user, verifySvc: f.verifySvc,
+	f := newFeatures(deps{pool: pool, st: st, notify: notify, pwned: pwned, rs: rs, fail: fail, logins: logins, claude: cl})
+	handler, err := newHandler(&server{store: st, cfg: cfg, notify: notify, google: google, logins: logins, pwned: pwned, rs: rs, fail: fail,
+		ResetAPI: f.reset, VerifyAPI: f.verify, FollowAPI: f.follow, UserAPI: f.user, PostAPI: f.post, AIAPI: f.ai, verifySvc: f.verifySvc,
 	})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)

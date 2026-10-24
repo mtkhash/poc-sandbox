@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"sns-api/oapi"
@@ -24,12 +23,6 @@ var (
 type store struct {
 	pool *pgxpool.Pool
 }
-
-// canSeeSQL は「見ている人（$1。ログインしていなければ NULL）が、u の投稿を読めるか」。
-// 見える範囲の決まりはここだけに書き、タイムライン・その人の投稿・投稿1つ・いいねで同じものを使う。
-// $1 が NULL だと u.id = $1 も EXISTS の中も NULL・false になり、鍵アカウントは見えない
-const canSeeSQL = `(NOT u.is_private OR u.id = $1 OR EXISTS (
-	SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followee_id = u.id AND f.status = 'accepted'))`
 
 // ---- 利用者 ----
 
@@ -59,159 +52,6 @@ func (s *store) userByName(ctx context.Context, name string) (oapi.Me, string, e
 	var hash string
 	u, err := scanMe(s.pool.QueryRow(ctx, `SELECT `+meColumns+`, COALESCE(password_hash, '') FROM users WHERE name = $1`, name), &hash)
 	return u, hash, err
-}
-
-// userRef は、名前から id と鍵の有無を引く（フォロー・投稿の一覧の前に）
-func (s *store) userRef(ctx context.Context, name string) (uuid.UUID, bool, error) {
-	var id uuid.UUID
-	var private bool
-	err := s.pool.QueryRow(ctx, `SELECT id, is_private FROM users WHERE name = $1`, name).Scan(&id, &private)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, false, errNotFound
-	}
-	return id, private, err
-}
-
-// profile は、プロフィールと数、見ている人（viewer。nil ならログインしていない）が投稿を読めるか、お互いのフォローの状態
-func (s *store) profile(ctx context.Context, viewer *uuid.UUID, name string) (oapi.Profile, error) {
-	var p oapi.Profile
-	var id uuid.UUID
-	var following, followedBy string
-	err := s.pool.QueryRow(ctx, `
-		SELECT u.id, u.name, u.display_name, u.bio, u.is_private,
-		  (SELECT count(*) FROM follows WHERE followee_id = u.id AND status = 'accepted'),
-		  (SELECT count(*) FROM follows WHERE follower_id = u.id AND status = 'accepted'),
-		  (SELECT count(*) FROM posts WHERE author_id = u.id),
-		  COALESCE(`+canSeeSQL+`, false),
-		  COALESCE((SELECT status FROM follows WHERE follower_id = $1 AND followee_id = u.id), 'none'),
-		  COALESCE((SELECT status FROM follows WHERE follower_id = u.id AND followee_id = $1), 'none')
-		FROM users u WHERE u.name = $2`, viewer, name).Scan(
-		&id, &p.Name, &p.DisplayName, &p.Bio, &p.IsPrivate, &p.FollowerCount, &p.FollowingCount, &p.PostCount,
-		&p.CanSeePosts, &following, &followedBy)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return oapi.Profile{}, errNotFound
-	}
-	if err != nil {
-		return oapi.Profile{}, err
-	}
-	if viewer != nil && *viewer != id {
-		p.Viewer = &oapi.ViewerRelation{Following: oapi.FollowStatus(following), FollowedBy: oapi.FollowStatus(followedBy)}
-	}
-	return p, nil
-}
-
-// ---- フォロー ----
-
-// ---- 投稿 ----
-
-// postSelect は、投稿に書いた人・いいねの数・自分がいいねしたかを添える（$1 は見ている人）
-const postSelect = `
-	SELECT p.id, p.body, p.created_at, u.name, u.display_name,
-	  (SELECT count(*) FROM likes l WHERE l.post_id = p.id),
-	  COALESCE(EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $1), false)
-	FROM posts p JOIN users u ON u.id = p.author_id`
-
-func scanPost(row pgx.Row) (oapi.Post, error) {
-	var p oapi.Post
-	err := row.Scan(&p.Id, &p.Body, &p.CreatedAt, &p.Author.Name, &p.Author.DisplayName, &p.Likes.Count, &p.Likes.ByMe)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return oapi.Post{}, errNotFound
-	}
-	p.CreatedAt = p.CreatedAt.UTC()
-	return p, err
-}
-
-func collectPosts(rows pgx.Rows, err error) ([]oapi.Post, error) {
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (oapi.Post, error) { return scanPost(r) })
-}
-
-// moderationRecord は、投稿の判定の結果（day28）。verdict は ok・review・unchecked
-type moderationRecord struct {
-	verdict    string
-	categories []oapi.ModerationCategories
-	reason     string
-	model      string
-}
-
-// createPost は、投稿と判定の結果を1つの文で入れる（判定のない投稿を残さない）
-func (s *store) createPost(ctx context.Context, author uuid.UUID, body string, mod moderationRecord) (oapi.Post, error) {
-	var id uuid.UUID
-	categories := make([]string, len(mod.categories))
-	for i, c := range mod.categories {
-		categories[i] = string(c)
-	}
-	if err := s.pool.QueryRow(ctx, `
-		WITH p AS (INSERT INTO posts (author_id, body) VALUES ($1, $2) RETURNING id),
-		  m AS (INSERT INTO moderations (post_id, verdict, categories, reason, model) SELECT id, $3, $4, $5, $6 FROM p)
-		SELECT id FROM p`, author, body, mod.verdict, categories, mod.reason, mod.model).Scan(&id); err != nil {
-		return oapi.Post{}, err
-	}
-	return s.getPost(ctx, &author, id)
-}
-
-// getPost は、見ている人に見える投稿だけを返す。見えなければ、ない時と同じ errNotFound
-func (s *store) getPost(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (oapi.Post, error) {
-	return scanPost(s.pool.QueryRow(ctx, postSelect+` WHERE p.id = $2 AND `+canSeeSQL, viewer, id))
-}
-
-func (s *store) postAuthor(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (uuid.UUID, error) {
-	var author uuid.UUID
-	err := s.pool.QueryRow(ctx, `SELECT u.id FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $2 AND `+canSeeSQL, viewer, id).Scan(&author)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, errNotFound
-	}
-	return author, err
-}
-
-func (s *store) deletePost(ctx context.Context, id uuid.UUID) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM posts WHERE id = $1`, id)
-	return err
-}
-
-// like は、見える投稿にだけいいねできる（見えない投稿の id を知っていても 404）。書いた人の名前を返す（作り置きを消す札に使う）
-func (s *store) like(ctx context.Context, viewer uuid.UUID, post uuid.UUID, on bool) (string, error) {
-	var author string
-	err := s.pool.QueryRow(ctx, `SELECT u.name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $2 AND `+canSeeSQL, viewer, post).Scan(&author)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", errNotFound
-	}
-	if err != nil {
-		return "", err
-	}
-	q := `INSERT INTO likes (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`
-	if !on {
-		q = `DELETE FROM likes WHERE user_id = $1 AND post_id = $2`
-	}
-	_, err = s.pool.Exec(ctx, q, viewer, post)
-	return author, err
-}
-
-// timeline は、自分とフォロー（承認済み）している人の投稿を新しい順に。before（前のページの最後の id）より古いものだけ。
-// フォローしている = 承認済みなので、鍵アカウントでも見える（canSeeSQL を重ねなくても同じ結果になる）
-func (s *store) timeline(ctx context.Context, viewer uuid.UUID, limit int, before *uuid.UUID) ([]oapi.Post, error) {
-	return collectPosts(s.pool.Query(ctx, postSelect+`
-		WHERE (p.author_id = $1 OR p.author_id IN (
-		  SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'))
-		  AND ($2::uuid IS NULL OR p.id < $2)
-		ORDER BY p.id DESC LIMIT $3`, viewer, before, limit+1))
-}
-
-func (s *store) userPosts(ctx context.Context, viewer *uuid.UUID, author uuid.UUID, limit int, before *uuid.UUID) ([]oapi.Post, error) {
-	return collectPosts(s.pool.Query(ctx, postSelect+`
-		WHERE p.author_id = $2 AND ($3::uuid IS NULL OR p.id < $3)
-		ORDER BY p.id DESC LIMIT $4`, viewer, author, before, limit+1))
-}
-
-// searchPosts は、見ている人に見える投稿を、本文に含まれる語で探す（day28 の要約の道具）。
-// AI に渡す道具も、ほかの操作と同じ canSeeSQL を通す。モデルが何を頼んでも、見えない投稿は返らない
-func (s *store) searchPosts(ctx context.Context, viewer uuid.UUID, query, author string, limit int) ([]oapi.Post, error) {
-	like := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query)
-	return collectPosts(s.pool.Query(ctx, postSelect+`
-		WHERE `+canSeeSQL+` AND p.body ILIKE '%' || $2 || '%' AND ($3 = '' OR u.name = $3)
-		ORDER BY p.id DESC LIMIT $4`, viewer, like, author, limit))
 }
 
 // ---- リフレッシュトークン（day23 と同じ） ----
