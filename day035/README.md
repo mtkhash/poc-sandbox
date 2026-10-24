@@ -76,7 +76,7 @@ api/
 
 | スクリプト | 見るもの |
 |---|---|
-| [behavior.mjs](behavior.mjs)（[run-behavior.sh](run-behavior.sh) が api を偽の相手に向けて流す） | 100 を超える操作の状態コードと本文（uuid・時刻・トークンは別名に置き換え）。偽の BFF で**作り置きを消す知らせのタグ**、偽の Google（RS256 の JWKS）、偽の Claude（判定は本文で変わる・道具を呼ぶ要約）、DB の判定の記録も。2回流して同じ出力 |
+| [behavior.mjs](behavior.mjs)（[run-behavior.sh](run-behavior.sh) が api を偽の相手に向けて流す） | 100 を超える操作の状態コードと本文（uuid・時刻・トークンは別名に置き換え）。偽の BFF で**作り置きを消す知らせのタグ**、偽の Google（RS256 の JWKS）、偽の Claude（判定は本文で変わる・道具を呼ぶ要約）、DB の判定の記録も。2回流して同じ出力（day36 の準備で、部品の「まとめて」の並び順だけは SQL に `ORDER BY` がなく実行ごとに変わると分かり、名前でそろえるようにした） |
 | [reset-api.mjs](reset-api.mjs)・day032 の `holes`・`edges`・`change-email` | リセットとメールの確認の最後まで |
 
 `change-email.mjs` の「リセットの宛先」の2行は、直前に送ったメールが窓に入るかの揺れで、**元のコードでも実行ごとに変わる**（元のイメージを別に動かして3回流して確かめた）ので、比べる所から外した。ログインの 429（11回目から、Retry-After 60）は実機で確かめた。
