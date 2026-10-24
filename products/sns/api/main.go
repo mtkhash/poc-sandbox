@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"time"
 
-	"sns-api/internal/adapter/claude"
-	"sns-api/internal/adapter/google"
+	"sns-api/internal/account"
 	"sns-api/internal/adapter/hibp"
 	"sns-api/internal/adapter/nextjs"
+	"sns-api/internal/social"
 	"sns-api/oapi"
 
 	"github.com/exaring/otelpgx"
@@ -70,20 +70,15 @@ func main() {
 		os.Exit(1)
 	}
 	retries, _ := strconv.Atoi(cmp.Or(os.Getenv("AI_MAX_RETRIES"), "2"))
-	cl, err := claude.New(claude.Config{
+	aiCfg := social.AIConfig{
 		APIKey: os.Getenv("ANTHROPIC_API_KEY"), BaseURL: os.Getenv("AI_BASE_URL"),
 		Model: cmp.Or(os.Getenv("AI_MODEL"), "claude-haiku-5-5"), Effort: cmp.Or(os.Getenv("AI_EFFORT"), "low"), Retries: retries,
 		Timeout: durationEnv("AI_TIMEOUT", 20*time.Second), ModerationBudget: durationEnv("AI_MODERATION_BUDGET", 4*time.Second),
-	}, spec)
-	if err != nil {
-		slog.Error("AI の設定に失敗しました", "err", err)
-		os.Exit(1)
 	}
-	slog.Info("ai", "enabled", cl != nil)
 	// Google でのログイン（day29）。Go が持つのはクライアント ID（aud を確かめる）だけで、秘密の値は BFF が持つ
-	var gv *google.Verifier
+	var gv *account.Google
 	if id := os.Getenv("GOOGLE_CLIENT_ID"); id != "" {
-		gv = google.New(cmp.Or(os.Getenv("OIDC_ISSUER"), "https://accounts.google.com"), id, &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)})
+		gv = &account.Google{Issuer: cmp.Or(os.Getenv("OIDC_ISSUER"), "https://accounts.google.com"), ClientID: id, HTTP: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
 	}
 	slog.Info("google", "enabled", gv != nil)
 	// ログインの試行（day31 ステップ2）。IP ごとに続けて LOGIN_IP_BURST 回、その後は LOGIN_IP_EVERY に1回。名前ごとも同じ形
@@ -108,12 +103,13 @@ func main() {
 		pwned = &hibp.Checker{Base: u, Client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
 	}
 	slog.Info("pwned passwords", "enabled", pwned != nil)
-	st := &store{pool: pool}
-	f := newFeatures(deps{pool: pool, cfg: cfg, notify: notify, pwned: pwned, google: gv, claude: cl, rs: rs, fail: fail, logins: logins})
-	handler, err := newHandler(&server{store: st, cfg: cfg, rs: rs, fail: fail,
-		ResetAPI: f.reset, VerifyAPI: f.verify, FollowAPI: f.follow, UserAPI: f.user, PostAPI: f.post, AIAPI: f.ai,
-		AccountAPI: f.account, IdentityAPI: f.identity, APIKeyAPI: f.apikey,
-	})
+	f, err := newFeatures(deps{pool: pool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, spec: spec, rs: rs, fail: fail, logins: logins})
+	if err != nil {
+		slog.Error("AI の設定に失敗しました", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("ai", "enabled", f.social.AIEnabled)
+	handler, err := newHandler(&server{store: &store{acc: f.account}, cfg: cfg, rs: rs, fail: fail, accountModule: f.account, socialModule: f.social})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)
 		os.Exit(1)

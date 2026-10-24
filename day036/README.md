@@ -4,7 +4,7 @@
 
 ## ステータス
 
-ステップ1 完了（境界の確認と横断の一覧）。次はステップ2
+ステップ2 完了（モジュールの置き場所と `internal` の境界）。次はステップ3
 
 ## 何に対する解決策か
 
@@ -78,6 +78,46 @@ day35 で、API の中は機能ごと（`internal/core/*`）に分かれ、依�
 
 ベースライン（移す前の動き）は、`day035/compare.sh` を `BASE` なしで流して取った。
 
+## ステップ2: モジュールの置き場所と `internal` の境界
+
+`core`・`adapter` を機能ごとの分け方から、モジュールごと（account・social）に組み替えた。モジュールの中身は `<module>/internal/` の下に置き、外には口のパッケージ（`internal/account`・`internal/social`）だけを出す。
+
+**置き場所**
+
+| 場所 | 中身 | 外から見えるか |
+|---|---|---|
+| `internal/account/account.go` | 口: `Deps`・`Module`・`New`、認証のミドルウェア用の `AuthenticateKey`・`TokenGeneration` | 見える（package main が使う） |
+| `internal/account/internal/core/` | account・apikey・identity・reset・verify・token | account の中だけ |
+| `internal/account/internal/adapter/` | `pg`（5 ファイル）・`httpapi`・`google`・`password` | account の中だけ |
+| `internal/social/social.go` | 口: `Deps`・`Module`・`New`（AI の設定と有効かどうかを持つ） | 見える |
+| `internal/social/internal/core/` | follow・user・post・ai | social の中だけ |
+| `internal/social/internal/adapter/` | `pg`（follow・user・post・ai・visibility）・`httpapi`・`claude` | social の中だけ |
+| `internal/shared/` | `caller`（共有の「誰か」）・`httpenv`（`Env`）・`fake`（テストの偽物） | どちらからも |
+| `internal/adapter/` | `smtp`・`hibp`・`nextjs`（どのモジュールの口も満たさない外の相手） | package main が作って渡す |
+| package main | `wire.go`（口に部品を渡す）・`auth.go`（ミドルウェア）・`limits.go` など | — |
+
+- 型は別名で出す（`account.User`・`account.Tokens` など）。口のメソッドを持つ `*httpapi.XxxAPI` は `Module` に埋め込み、server が `*accountModule`・`*socialModule` を埋め込む（StrictServerInterface を満たす）
+- 共有していた `pg.go`・`problem.go` は、モジュールごとに複製した（`isUnique` 5 行、`problem` の 30 行）。`meColumns` も account の `pg` に複製（論点4の登録の応答の列）
+
+**コンパイラが止めるか（一時ファイルで試した）**
+
+| import する側 → される側 | 結果 |
+|---|---|
+| social の中 → `account/internal/core/token` | 止まる（`use of internal package … not allowed`） |
+| package main → `account/internal/core/token` | 止まる |
+| social の中 → 口 `internal/account` | **止まらない**（公開のパッケージなので） |
+| account の core → account の adapter（モジュールの中の逆向き） | 止まらない（day35 と同じ） |
+
+止まらない2行は archtest で受け持つ。`TestModulesDoNotKnowEachOther`（別モジュールの口も中身も import しない）・`TestInsideDoesNotImportItsOwnFacade`・`TestSharedDoesNotKnowModules` を足し、core・adapter の既存の規則は新しい置き場所に直した。わざと違反を置いて、検査が落ちることを確かめた。
+
+**最初に止まったのは認証のミドルウェア**: `auth.go` が `account` の `apikey.Prefix`・`token.Hash` を import していて、コンパイルが落ちた。`api_keys` を引く SQL（`apikeys.go`）と `users.token_generation` を引く SQL（`auth.go`）が package main にあったので、account の口の `AuthenticateKey`・`TokenGeneration` に移した（SQL は `pg.APIKey.Owner`・`pg.Account.Generation`）。ミドルウェアが `users`・`api_keys` を直接触ることはなくなり、package main の SQL は 0 になった。
+
+**分けて起きたこと**: 本物の DB のテスト（`pg_test.go`）を account と social に分けたら、2つのパッケージが並行で同じ DB を使い、片方の後片付け（`name LIKE 'pgt%'` の DELETE）がもう片方の利用者を消して 1 本落ちた。名前の頭をモジュールごと（`pga`・`pgs`）に分けて直し、5 回続けて通った。
+
+**動き**: `day035/compare.sh` で、移す前（準備で取ったもの）と突き合わせて、behavior・holes・edges・change-email は同じ。reset-api は、取っておいたベースラインがメールの受信の前に落ちた記録だった（実行ごとの揺れ）ので、移す前のコミットを別の作業ツリーで動かして取り直し、同じだった。api の ERROR ログは 0。Go のテストは `-race` で全部通る（本物の DB を含む）。
+
+**重さ（`internal` のテスト以外）**: 42 ファイル・3975 行 → 46 ファイル・4311 行（+4 ファイル・+336 行。口 2 つが 239 行、複製した `pg.go`・`problem.go`、`apikey` の `Owner`）。package main は 1703 → 1590 行。
+
 ## 進め方（案）
 
 1=境界の確認と、横断の一覧（上の論点を SQL と呼び出しの数で測る）、2=モジュールの置き場所を決めて、Go の `internal` で境界を作る（コンパイラが止めるかを確かめる）、3=`users` 表を分けるか決め、表の持ち主を DB の権限（スキーマ・ロール）でも強制できるか試す、4=横断の呼び出し（登録→プロフィール）を、同期の口／同じトランザクション／通知で試し、失敗した時の振る舞いを見る、5=動きが変わらないことの確認、6=まとめ（分けない判断のコスト表と、マイクロサービスにする時に足りないもの）
@@ -86,11 +126,11 @@ day35 で、API の中は機能ごと（`internal/core/*`）に分かれ、依�
 
 | 確かめたいこと | 結果 |
 |---|---|
-| Go の `internal` ディレクトリは、モジュールをまたぐ import をコンパイラが止めるか（day35 では、core → adapter はコンパイラが止めなかった） | |
+| Go の `internal` ディレクトリは、モジュールをまたぐ import をコンパイラが止めるか（day35 では、core → adapter はコンパイラが止めなかった） | 中身（`<module>/internal/…`）への import は、別モジュールからも package main からも止まる。口のパッケージへの import と、モジュールの中の core → adapter は止まらず、archtest で受け持つ（ステップ2） |
 | `users` 表を分けた時、どの SQL が JOIN から別の問い合わせ・別の口に変わるか（社会の側で `users` を使う箇所） | 数え直して社会は 13 箇所（準備では 12）。要る列は id・name・display_name・is_private の4つ（ステップ1）。変え方はステップ3 |
 | 表の持ち主を、DB の権限（スキーマ・ロール）でも強制できるか（day13 の GRANT、`002_bff.sql` の別ユーザーが近い） | |
 | 登録→プロフィール作成を、同じトランザクション／別々にした時、片方が失敗した時の状態 | |
-| 動きは変わらないか | |
+| 動きは変わらないか | ステップ2の時点で、5 本の突き合わせは同じ（最後にもう一度） |
 | 重さ（day35 の終わりは 54 ファイル・5678 行、core のインターフェース 38 個・91 メソッド） | |
 
 ## 次のセッションの始め方
