@@ -116,8 +116,8 @@ SQL の決まりを1つずつ壊して流した（[mutate-pg.sh](mutate-pg.sh)�
 | 観点 | ASP.NET の典型 | 今回の Go |
 |---|---|---|
 | 入口 | Controller / Minimal API。モデルバインドと検証（`[ApiController]`・FluentValidation） | 仕様から生成した `StrictServerInterface` と、仕様に基づく検証のミドルウェア。`httpapi` が型を直す |
-| 層の分け方 | Domain / Application / Infrastructure / Web を別の csproj に | `core`（機能ごと）/ `adapter`。1つのモジュールの中のパッケージ |
-| 向きの強制 | csproj の ProjectReference。Domain は Infrastructure を参照できず、コンパイルエラー | コンパイラは知らない。import を読むテスト（archtest）で受け持つ |
+| 層の分け方 | フォルダ（名前空間）だけで分ける形と、テンプレート（Clean Architecture）のように Domain / Application / Infrastructure / Web を別の csproj に分ける形がある | `core`（機能ごと）/ `adapter`。1つのモジュールの中のパッケージ |
+| 向きの強制 | csproj を分けても、参照を足せば名前空間で見に行ける。落ちるのは循環する向き（Domain→Infrastructure）だけ。ほかは規約か、アーキテクチャテスト（NetArchTest など） | 同じ。循環する向きは落ち、それ以外は通る。import を読むテスト（archtest）で受け持つ |
 | インターフェースの置き場 | 慣習は Application か Domain に `IFooRepository`、実装は Infrastructure。大きめ（集約ごと） | 使う側（機能ごと）で小さく宣言。機能同士は共有しない。38 個・91 メソッド |
 | 依存の組み立て | DI コンテナ（`AddScoped<IFoo, Foo>`）。型で自動解決。登録漏れは実行時に分かる | 手書きの `wire.go`（173 行）。型の不一致はビルドで分かる。代わりに「nil の具体型を口に入れると nil でない」落とし穴 |
 | 永続化 | EF Core の `DbContext` が Unit of Work と Repository を兼ねる。LINQ | pgx と SQL。`Atomically(func(Tx))` が Unit of Work |
@@ -127,7 +127,7 @@ SQL の決まりを1つずつ壊して流した（[mutate-pg.sh](mutate-pg.sh)�
 
 分かったこと:
 
-- **ヘキサゴナルの「口は core の側に置く」は、Application 層に `IRepository` を置く ASP.NET のやり方と同じ向き**。違いは大きさ（集約ごとの大きなインターフェース vs 機能ごとの小さな口）と、強制の仕組み（csproj vs テスト）
+- **ヘキサゴナルの「口は core の側に置く」は、Application 層に `IRepository` を置く ASP.NET のやり方と同じ向き**。違いは大きさ（集約ごとの大きなインターフェース vs 機能ごとの小さな口）。向きの強制は、どちらも循環以外はテストか規約で受け持つ
 - **DI コンテナの代わりの `wire.go` は、どこで何が差さるかが1ファイルで追える**。登録漏れが実行時に分かる C# に対し、Go は組み立てがビルドで合わないと分かる。nil の具体型の落とし穴は Go 固有
 - 小さな口は数が増える（38 個）が、偽物は代入1行で済む。モックのフレームワークを使わずに済んだ
 
@@ -160,7 +160,7 @@ SQL の決まりを1つずつ壊して流した（[mutate-pg.sh](mutate-pg.sh)�
 | SNS 全体を移しても、動きが変わらないか | 特性テスト（100 超の操作・知らせのタグ・DB の記録）・リセット・day32 の3本が、機能を移すたびに一致。変えた動きは3つ（時計・本文の期限・要約の件数） |
 | 依存の向きをコンパイラが守るか | 守らない（たまたまの循環だった）。archtest で受け持つ |
 | 偽物で確かめられない SQL の決まりは | 見える範囲・巻き戻し・同時使用・鎖の記録を本物の DB で確かめ、壊して6つ気づいた |
-| ASP.NET の典型と、Go の慣習の違い | 口を core の側に置く向きは同じ。違いは口の大きさ・組み立て（DI コンテナ vs `wire.go`）・強制（csproj vs テスト） |
+| ASP.NET の典型と、Go の慣習の違い | 口を core の側に置く向きは同じ。違いは口の大きさ・組み立て（DI コンテナ vs `wire.go`） |
 
 ## 後片付け
 
