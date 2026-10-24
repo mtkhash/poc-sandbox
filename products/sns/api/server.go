@@ -8,6 +8,8 @@ import (
 	"math"
 	"time"
 
+	"sns-api/internal/adapter/httpapi"
+	"sns-api/internal/core/verify"
 	"sns-api/oapi"
 
 	"github.com/google/uuid"
@@ -27,10 +29,10 @@ type server struct {
 	fail   failMode
 	logins *loginLimiter // ログインの試行の回数（day31 ステップ2）
 	pwned  *pwnedChecker // 漏えい済みのパスワード（day31 ステップ3）。PWNED_PASSWORDS_URL が off なら nil
-	// パスワードのリセット（day31 ステップ4）・メールの確認（day32）
-	mail   *mailer
-	mails  *loginLimiter // メールを送る回数（宛先ごと・IP ごと）。リセットと確認で同じバケツ
-	appURL string        // リンクの宛先（画面の場所）
+	// core に移した機能（day35）。埋め込んだ型のメソッドが、StrictServerInterface の該当の操作を満たす
+	*httpapi.Reset                  // パスワードのリセット（day31 ステップ4）
+	*httpapi.Verify                 // メールの確認と変更（day32）
+	verifySvc       *verify.Service // 登録の時に、メールの確認を始める
 }
 
 var _ oapi.StrictServerInterface = (*server)(nil)
@@ -98,7 +100,7 @@ func (s *server) CreateUser(ctx context.Context, req oapi.CreateUserRequestObjec
 	// メールは確認が済むまで使わない（day32 ステップ2）。day31 は、そのまま users.email に入れ、使われていれば 409 を返したので、
 	// 打ち間違えた先の人がリセットで取れ、先に他人のメールで登録すれば本人が登録できず、409 で登録の有無も分かった
 	if req.Body.Email != nil {
-		if err := s.startVerification(ctx, u, *req.Body.Email); err != nil {
+		if err := s.verifySvc.Start(ctx, verify.User{ID: u.Id, Name: u.Name}, *req.Body.Email, clientIP(ctx)); err != nil {
 			return nil, err
 		}
 	}

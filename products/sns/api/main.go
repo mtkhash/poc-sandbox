@@ -99,11 +99,10 @@ func main() {
 		pwned = &pwnedChecker{base: u, client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
 	}
 	slog.Info("pwned passwords", "enabled", pwned != nil)
-	handler, err := newHandler(&server{store: &store{pool: pool}, cfg: cfg, notify: notify, ai: claude, google: google, logins: logins, pwned: pwned, rs: rs, fail: fail,
-		// メールを送る回数（day31 ステップ4・day32）。宛先ごとに続けて3回、その後は10分に1回。IP ごとに続けて10回、その後は1分に1回
-		mail:   &mailer{addr: cmp.Or(os.Getenv("SMTP_ADDR"), "mailpit:1025"), from: cmp.Or(os.Getenv("MAIL_FROM"), "no-reply@sns.localhost")},
-		mails:  newLoginLimiter("mail", time.Minute, 10, 10*time.Minute, 3, rs, fail),
-		appURL: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"),
+	st := &store{pool: pool}
+	resetAPI, verifyAPI, verifySvc := emailFeatures(pool, st, pwned, rs, fail, logins)
+	handler, err := newHandler(&server{store: st, cfg: cfg, notify: notify, ai: claude, google: google, logins: logins, pwned: pwned, rs: rs, fail: fail,
+		Reset: resetAPI, Verify: verifyAPI, verifySvc: verifySvc,
 	})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)

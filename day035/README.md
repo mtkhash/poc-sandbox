@@ -115,3 +115,51 @@
 - ヘキサゴナルと Vertical Slice は、DB なしで決まりを試したい（偽物を渡す）という同じ望みに答えると、同じポート（`tx` の6操作）に行き着いた。違うのはパッケージの切り方だけ。ヘキサゴナルは HTTP も SQL も外に出すので `core` が HTTP を知らず、Vertical Slice は HTTP のハンドラーに決まりが入るので、テストは `httptest` を通る
 - レイヤードの弱さは「層」ではなく、`repository` の1つの関数に決まりを閉じ込めたことで起きた。同じレイヤードでも `repository` を1行ずつの操作にして `service` が順番を決めれば、ヘキサゴナルとほぼ同じ形になる
 - ここで試したのは1機能だけ。SNS 全体（33 のハンドラー、`oapi.Me` を表の読み書きにも使う所、ミドルウェア）に入れた時の重さは、ステップ4で測る
+
+### ステップ4 リセットとメールの確認を、SNS の本体で移す
+
+ステップ3の比較から、**役割で大きく分け、その中を機能で分ける**ヘキサゴナル寄りの形を選び、SNS の `products/sns/api/` で、リセットとメールの確認（変更・設定の表示を含む）の2機能だけ先に移した。**最初は全機能を同じ構造にそろえる**ことにした（下の「採らなかった案」）。
+
+```
+api/internal/
+  core/reset/   reset.go（決まり）・ports.go（口）・token.go・reset_test.go
+  core/verify/  verify.go・ports.go・token.go・verify_test.go
+  adapter/pg/       reset.go・verify.go（機能ごとに型とファイル。1操作＝1つの SQL）
+  adapter/smtp/     メールの送信
+  adapter/httpapi/  reset.go・verify.go（oapi の型と core の呼び出しの橋。oapi の型はここで止める）
+  fake/             時計・回数の制限・漏えい済み・メールの偽物（core のテストで共通）
+api/wire.go     core に差す部品の組み立て（今の package main の部品を包む）
+```
+
+`server` は `*httpapi.Reset`・`*httpapi.Verify` を埋め込み、そのメソッドが `StrictServerInterface` の該当の6操作を満たす。`resets.go`（161 行）・`verify.go`（190 行）は消した。登録（`CreateUser`）は `verifySvc.Start` を呼ぶ。
+
+**動きが変わらないことの確かめ**: 移す前に `db`・`api`・`mailpit` を起動して出力を取り、移した後（イメージを作り直して）に同じものを流し、数字以外の差がないことを見た。`PWNED_PASSWORDS_URL=off`。
+
+| スクリプト | 見るもの | 結果 |
+|---|---|---|
+| [reset-api.mjs](reset-api.mjs)（新規。API だけでリセットを最後まで） | いない人に 202 でメール 0 通・リンクが APP_URL から・短いパスワード 400・1回だけ・知らせに「API キー 1 個」・古いアクセストークン/リフレッシュ/API キーが 401 | 同じ |
+| day032 `holes.mjs`・`edges.mjs`・`change-email.mjs` | 打ち間違え・先取り・登録の有無・期限切れ・他人が先に確認・メール爆撃 3 通・世代・再確認・429 | 同じ |
+
+api を再起動せずに続けて流すと、メールの IP ごとの上限（続けて10通）に当たり、`change-email.mjs` の途中でメールが届かなくなる。コードの差ではなく、上限の効き方（再起動してから流し直すと一致）。
+
+**規模**
+
+| | 移す前 | 移した後 |
+|---|---|---|
+| 本体（テストを除く） | `resets.go` 161 + `verify.go` 190 = 351 行・2ファイル | 855 行・15ファイル（core 438・httpapi 137・pg 180・smtp 23・wire.go 77）。偽物 90 行は共通 |
+| テスト | 0 | 18 本・537 行（DB・SMTP なしで 0.5 秒） |
+| インターフェース | — | reset 7 個・14 メソッド、verify 6 個・11 メソッド |
+
+- 行数は 2.4 倍。増えたのは口（ポート）・adapter への分割・包み（`wire.go` の 6 つ）の分
+- 薄い口（実装が代入や1行の呼び出しだけ）: `verify.Mine`（core は呼ぶだけ）・`Clock`（`time.Now`）・`Passwords.Hash`・`Limiter`・`Pwned`（`wire.go` の包み）
+- 移した結果、変わった動き: ①時刻を SQL の `now()` ではなく core の時計で比べる（期限切れのテストで時計を動かせる。2台の api は元から `time.Now()` で期限を書いていた）、②メール本文の「30分」「24時間」を定数から作る（期限と本文がずれない）
+
+**気づいたこと**
+
+- `loginLimiter.allow` は名前・IP・`trusted` を取り、`mustPrincipal`・`checkPassword`・`hashPassword` も package main にあるので、core が宣言した口との間に包み（`wire.go`）が要る。他の機能（ログイン・投稿など）を移すと、この包みが adapter 側へ移っていく
+- トークンの生成とハッシュ（`newToken`・`hashToken`）が、`auth.go`・`reset/token.go`・`verify/token.go` の3か所に同じ形である。DB にすでにある行のハッシュと揃える必要があり、変えられない。機能ごとに口を宣言する方針の複製の分
+- `oapi` の型（`oapi.Me` など）は `httpapi` だけが使い、core は `uuid.UUID` と自前の小さな型で話す
+
+**採らなかった案: 決まりの重さで構造を使い分ける**
+
+単純な読み書きの機能（投稿・フォロー・いいね）は口を作らず、`adapter` の中で SQL を直接書き、テストは本物の PostgreSQL にする案。決まりが重い機能（リセット・ログイン・API キーの失効）だけ core に出す。口の数が減り、薄い口が減る利点がある。ただ、重さの判断が機能ごとに要り、判断がぶれると構造がそろわない。最初は全機能を同じ構造にそろえ、薄い口の多さが実際に重くなってから、この案を戻して使う（上の表の「薄い口」の数が、その時の材料）。
