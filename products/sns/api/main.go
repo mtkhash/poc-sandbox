@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"sns-api/internal/adapter/nextjs"
 	"sns-api/oapi"
 
 	"github.com/exaring/otelpgx"
@@ -59,7 +60,7 @@ func main() {
 		accessTTL:  durationEnv("ACCESS_TTL", 5*time.Minute),
 		refreshTTL: durationEnv("REFRESH_TTL", 7*24*time.Hour),
 	}
-	notify := &notifier{url: os.Getenv("BFF_REVALIDATE_URL"), secret: os.Getenv("REVALIDATE_SECRET"), client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
+	notify := &nextjs.Notifier{URL: os.Getenv("BFF_REVALIDATE_URL"), Secret: os.Getenv("REVALIDATE_SECRET"), Client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
 	spec, err := oapi.GetSwagger()
 	if err != nil {
 		slog.Error("仕様が読めません", "err", err)
@@ -100,9 +101,9 @@ func main() {
 	}
 	slog.Info("pwned passwords", "enabled", pwned != nil)
 	st := &store{pool: pool}
-	resetAPI, verifyAPI, verifySvc := emailFeatures(pool, st, pwned, rs, fail, logins)
+	f := newFeatures(pool, st, notify, pwned, rs, fail, logins)
 	handler, err := newHandler(&server{store: st, cfg: cfg, notify: notify, ai: claude, google: google, logins: logins, pwned: pwned, rs: rs, fail: fail,
-		Reset: resetAPI, Verify: verifyAPI, verifySvc: verifySvc,
+		ResetAPI: f.reset, VerifyAPI: f.verify, FollowAPI: f.follow, UserAPI: f.user, verifySvc: f.verifySvc,
 	})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)

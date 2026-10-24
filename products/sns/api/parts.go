@@ -38,17 +38,6 @@ func (s *store) timelineEntries(ctx context.Context, viewer uuid.UUID, limit int
 	})
 }
 
-func (s *store) userParts(ctx context.Context, ids []uuid.UUID) ([]oapi.UserPart, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, name, display_name FROM users WHERE id = ANY($1)`, ids)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (oapi.UserPart, error) {
-		var u oapi.UserPart
-		return u, r.Scan(&u.Id, &u.Name, &u.DisplayName)
-	})
-}
-
 // likeParts は、見ている人に見える投稿だけ、いいねの数と自分がいいねしたかを返す
 func (s *store) likeParts(ctx context.Context, viewer *uuid.UUID, ids []uuid.UUID) ([]oapi.LikePart, error) {
 	rows, err := s.pool.Query(ctx, `
@@ -88,25 +77,6 @@ func (s *server) GetTimelineEntries(ctx context.Context, req oapi.GetTimelineEnt
 		next = &c
 	}
 	return oapi.GetTimelineEntries200JSONResponse{Items: items, NextCursor: next}, nil
-}
-
-func (s *server) GetUserPart(ctx context.Context, req oapi.GetUserPartRequestObject) (oapi.GetUserPartResponseObject, error) {
-	us, err := s.store.userParts(ctx, []uuid.UUID{req.UserId})
-	if err != nil {
-		return nil, err
-	}
-	if len(us) == 0 {
-		return oapi.GetUserPart404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("その利用者はいません")}, nil
-	}
-	return oapi.GetUserPart200JSONResponse(us[0]), nil
-}
-
-func (s *server) ListUserParts(ctx context.Context, req oapi.ListUserPartsRequestObject) (oapi.ListUserPartsResponseObject, error) {
-	us, err := s.store.userParts(ctx, req.Params.Ids)
-	if err != nil {
-		return nil, err
-	}
-	return oapi.ListUserParts200JSONResponse(us), nil
 }
 
 func (s *server) GetLikePart(ctx context.Context, req oapi.GetLikePartRequestObject) (oapi.GetLikePartResponseObject, error) {

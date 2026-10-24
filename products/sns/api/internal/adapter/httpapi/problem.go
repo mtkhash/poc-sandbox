@@ -21,3 +21,11 @@ func badRequest(field, message string) oapi.BadRequestApplicationProblemPlusJSON
 	errs := []oapi.FieldError{{Field: field, Code: oapi.Invalid, Message: message}}
 	return oapi.BadRequestApplicationProblemPlusJSONResponse{Type: "about:blank", Title: "Bad Request", Status: 400, Detail: &detail, Errors: &errs}
 }
+
+func unauthorized(detail string) oapi.UnauthorizedApplicationProblemPlusJSONResponse {
+	return oapi.UnauthorizedApplicationProblemPlusJSONResponse(problem(401, "Unauthorized", detail))
+}
+
+func notFound(detail string) oapi.NotFoundApplicationProblemPlusJSONResponse {
+	return oapi.NotFoundApplicationProblemPlusJSONResponse(problem(404, "Not Found", detail))
+}

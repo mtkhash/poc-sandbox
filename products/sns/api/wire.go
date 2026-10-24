@@ -10,9 +10,13 @@ import (
 	"time"
 
 	"sns-api/internal/adapter/httpapi"
+	"sns-api/internal/adapter/nextjs"
 	"sns-api/internal/adapter/pg"
 	"sns-api/internal/adapter/smtp"
+	"sns-api/internal/core/caller"
+	"sns-api/internal/core/follow"
 	"sns-api/internal/core/reset"
+	"sns-api/internal/core/user"
 	"sns-api/internal/core/verify"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -48,17 +52,31 @@ func (w storePasswords) Check(ctx context.Context, name, pw string) (verify.User
 	return verify.User{ID: u.Id, Name: u.Name}, ok, err
 }
 
-// callerOf は、リクエストを送った人（ログインしていなければエラー）
-func callerOf(ctx context.Context) (verify.User, error) {
+// callerOf は、リクエストを送った人（ログインしていなければエラー）。認証のミドルウェアが ctx に入れたもの
+func callerOf(ctx context.Context) (caller.Caller, error) {
 	p, err := mustPrincipal(ctx)
 	if err != nil {
-		return verify.User{}, err
+		return caller.Caller{}, err
 	}
-	return verify.User{ID: p.id, Name: p.name}, nil
+	return caller.Caller{ID: p.id, Name: p.name}, nil
 }
 
-// emailFeatures は、パスワードのリセットとメールの確認の core・adapter を組み立てる
-func emailFeatures(pool *pgxpool.Pool, st *store, pwned *pwnedChecker, rs *redisBuckets, fail failMode, logins *loginLimiter) (*httpapi.Reset, *httpapi.Verify, *verify.Service) {
+func verifyCaller(ctx context.Context) (verify.User, error) {
+	c, err := callerOf(ctx)
+	return verify.User{ID: c.ID, Name: c.Name}, err
+}
+
+// features は、core に移した機能の組み立ての結果
+type features struct {
+	reset     *httpapi.ResetAPI
+	verify    *httpapi.VerifyAPI
+	follow    *httpapi.FollowAPI
+	user      *httpapi.UserAPI
+	verifySvc *verify.Service // 登録の時に、メールの確認を始める
+}
+
+func newFeatures(pool *pgxpool.Pool, st *store, notify *nextjs.Notifier, pwned *pwnedChecker, rs *redisBuckets, fail failMode, logins *loginLimiter) *features {
+	env := httpapi.Env{Caller: callerOf, Viewer: viewerID, ClientIP: clientIP}
 	mailer := &smtp.Mailer{Addr: cmp.Or(os.Getenv("SMTP_ADDR"), "mailpit:1025"), From: cmp.Or(os.Getenv("MAIL_FROM"), "no-reply@sns.localhost")}
 	appURL := cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100")
 	// メールを送る回数（day31 ステップ4・day32）。宛先ごとに続けて3回、その後は10分に1回。IP ごとに続けて10回、その後は1分に1回。リセットと確認で同じバケツ
@@ -71,7 +89,13 @@ func emailFeatures(pool *pgxpool.Pool, st *store, pwned *pwnedChecker, rs *redis
 	resetSvc := &reset.Service{Users: &pg.Reset{Pool: pool}, Mail: mailer, Pwned: p, Passwords: bcryptPasswords{}, Limiter: mails, Clock: systemClock{}, AppURL: appURL}
 	verifySvc := &verify.Service{Emails: &pg.Verify{Pool: pool}, Mail: mailer, Passwords: storePasswords{st}, MailLimit: mails, LoginLimit: nameLimiter{logins},
 		Clock: systemClock{}, AppURL: appURL}
-	return &httpapi.Reset{Core: resetSvc, ClientIP: clientIP},
-		&httpapi.Verify{Core: verifySvc, Caller: callerOf, ClientIP: clientIP},
-		verifySvc
+	followSvc := &follow.Service{Follows: &pg.Follow{Pool: pool}, Notify: notify}
+	userSvc := &user.Service{Users: &pg.User{Pool: pool}, Notify: notify}
+	return &features{
+		reset:     &httpapi.ResetAPI{Core: resetSvc, ClientIP: clientIP},
+		verify:    &httpapi.VerifyAPI{Core: verifySvc, Caller: verifyCaller, ClientIP: clientIP},
+		follow:    &httpapi.FollowAPI{Core: followSvc, Env: env},
+		user:      &httpapi.UserAPI{Core: userSvc, Env: env},
+		verifySvc: verifySvc,
+	}
 }

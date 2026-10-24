@@ -8,20 +8,20 @@ import (
 	"sns-api/oapi"
 )
 
-// Reset は、パスワードのリセットの2つの操作
-type Reset struct {
+// ResetAPI は、パスワードのリセットの2つの操作
+type ResetAPI struct {
 	Core     *reset.Service
 	ClientIP func(context.Context) string
 }
 
-func (h *Reset) RequestPasswordReset(ctx context.Context, req oapi.RequestPasswordResetRequestObject) (oapi.RequestPasswordResetResponseObject, error) {
+func (h *ResetAPI) RequestPasswordReset(ctx context.Context, req oapi.RequestPasswordResetRequestObject) (oapi.RequestPasswordResetResponseObject, error) {
 	if err := h.Core.Request(ctx, req.Body.Email, h.ClientIP(ctx)); err != nil {
 		return nil, err
 	}
 	return oapi.RequestPasswordReset202Response{}, nil
 }
 
-func (h *Reset) ConfirmPasswordReset(ctx context.Context, req oapi.ConfirmPasswordResetRequestObject) (oapi.ConfirmPasswordResetResponseObject, error) {
+func (h *ResetAPI) ConfirmPasswordReset(ctx context.Context, req oapi.ConfirmPasswordResetRequestObject) (oapi.ConfirmPasswordResetResponseObject, error) {
 	res, err := h.Core.Confirm(ctx, req.Body.Token, req.Body.Password)
 	if err != nil {
 		return nil, err

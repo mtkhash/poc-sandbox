@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"sns-api/internal/adapter/httpapi"
+	"sns-api/internal/adapter/nextjs"
 	"sns-api/internal/core/verify"
 	"sns-api/oapi"
 
@@ -22,7 +23,7 @@ const defaultLimit = 20 // 仕様の Limit の default。生成したコード�
 type server struct {
 	store  *store
 	cfg    authConfig
-	notify *notifier
+	notify *nextjs.Notifier
 	ai     *ai           // Claude API（day28）。キーがなければ nil
 	google *oidcVerifier // Google でのログイン（day29）。クライアント ID がなければ nil
 	rs     *redisBuckets // 回数のバケツの置き場所（day34 ステップ3）。nil ならメモリ
@@ -30,9 +31,11 @@ type server struct {
 	logins *loginLimiter // ログインの試行の回数（day31 ステップ2）
 	pwned  *pwnedChecker // 漏えい済みのパスワード（day31 ステップ3）。PWNED_PASSWORDS_URL が off なら nil
 	// core に移した機能（day35）。埋め込んだ型のメソッドが、StrictServerInterface の該当の操作を満たす
-	*httpapi.Reset                  // パスワードのリセット（day31 ステップ4）
-	*httpapi.Verify                 // メールの確認と変更（day32）
-	verifySvc       *verify.Service // 登録の時に、メールの確認を始める
+	*httpapi.ResetAPI                  // パスワードのリセット（day31 ステップ4）
+	*httpapi.VerifyAPI                 // メールの確認と変更（day32）
+	*httpapi.FollowAPI                 // フォローと承認
+	*httpapi.UserAPI                   // 自分・プロフィール・部品としての利用者
+	verifySvc          *verify.Service // 登録の時に、メールの確認を始める
 }
 
 var _ oapi.StrictServerInterface = (*server)(nil)
@@ -318,135 +321,7 @@ func conflict(detail string) oapi.ConflictApplicationProblemPlusJSONResponse {
 
 // ---- 自分 ----
 
-func (s *server) GetMe(ctx context.Context, _ oapi.GetMeRequestObject) (oapi.GetMeResponseObject, error) {
-	p, err := mustPrincipal(ctx)
-	if err != nil {
-		return oapi.GetMe401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
-	}
-	u, err := s.store.meByID(ctx, p.id)
-	if errors.Is(err, errNotFound) {
-		return oapi.GetMe401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized("利用者がいません")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return oapi.GetMe200JSONResponse(u), nil
-}
-
-func (s *server) UpdateMe(ctx context.Context, req oapi.UpdateMeRequestObject) (oapi.UpdateMeResponseObject, error) {
-	p, err := mustPrincipal(ctx)
-	if err != nil {
-		return oapi.UpdateMe401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
-	}
-	u, err := s.store.updateMe(ctx, p.id, *req.Body)
-	if errors.Is(err, errNotFound) {
-		return oapi.UpdateMe401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized("利用者がいません")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	s.notify.tags(ctx, userTag(u.Name), postsTag(u.Name)) // 鍵の有無・表示名は、投稿の一覧の見え方にも効く
-	return oapi.UpdateMe200JSONResponse(u), nil
-}
-
-func (s *server) ListFollowRequests(ctx context.Context, _ oapi.ListFollowRequestsRequestObject) (oapi.ListFollowRequestsResponseObject, error) {
-	p, err := mustPrincipal(ctx)
-	if err != nil {
-		return oapi.ListFollowRequests401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
-	}
-	list, err := s.store.followRequests(ctx, p.id)
-	if err != nil {
-		return nil, err
-	}
-	return oapi.ListFollowRequests200JSONResponse(list), nil
-}
-
-func (s *server) ApproveFollowRequest(ctx context.Context, req oapi.ApproveFollowRequestRequestObject) (oapi.ApproveFollowRequestResponseObject, error) {
-	p, err := mustPrincipal(ctx)
-	if err != nil {
-		return oapi.ApproveFollowRequest401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
-	}
-	err = s.store.answerRequest(ctx, p.id, req.Name, true)
-	if errors.Is(err, errNotFound) {
-		return oapi.ApproveFollowRequest404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("その人からの承認待ちはありません")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	s.notify.tags(ctx, userTag(p.name), userTag(req.Name))
-	return oapi.ApproveFollowRequest204Response{}, nil
-}
-
-func (s *server) RejectFollowRequest(ctx context.Context, req oapi.RejectFollowRequestRequestObject) (oapi.RejectFollowRequestResponseObject, error) {
-	p, err := mustPrincipal(ctx)
-	if err != nil {
-		return oapi.RejectFollowRequest401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
-	}
-	err = s.store.answerRequest(ctx, p.id, req.Name, false)
-	if errors.Is(err, errNotFound) {
-		return oapi.RejectFollowRequest404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("その人からの承認待ちはありません")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	s.notify.tags(ctx, userTag(p.name), userTag(req.Name))
-	return oapi.RejectFollowRequest204Response{}, nil
-}
-
 // ---- プロフィールとフォロー ----
-
-func (s *server) GetProfile(ctx context.Context, req oapi.GetProfileRequestObject) (oapi.GetProfileResponseObject, error) {
-	prof, err := s.store.profile(ctx, viewerID(ctx), req.Name)
-	if errors.Is(err, errNotFound) {
-		return oapi.GetProfile404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("その利用者はいません")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return oapi.GetProfile200JSONResponse(prof), nil
-}
-
-func (s *server) Follow(ctx context.Context, req oapi.FollowRequestObject) (oapi.FollowResponseObject, error) {
-	p, err := mustPrincipal(ctx)
-	if err != nil {
-		return oapi.Follow401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
-	}
-	id, private, err := s.store.userRef(ctx, req.Name)
-	if errors.Is(err, errNotFound) {
-		return oapi.Follow404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("その利用者はいません")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if id == p.id {
-		return oapi.Follow400ApplicationProblemPlusJSONResponse{BadRequestApplicationProblemPlusJSONResponse: badRequest("name", "自分はフォローできません")}, nil
-	}
-	st, err := s.store.follow(ctx, p.id, id, private)
-	if err != nil {
-		return nil, err
-	}
-	s.notify.tags(ctx, userTag(p.name), userTag(req.Name))
-	return oapi.Follow200JSONResponse{Status: st}, nil
-}
-
-func (s *server) Unfollow(ctx context.Context, req oapi.UnfollowRequestObject) (oapi.UnfollowResponseObject, error) {
-	p, err := mustPrincipal(ctx)
-	if err != nil {
-		return oapi.Unfollow401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
-	}
-	id, _, err := s.store.userRef(ctx, req.Name)
-	if errors.Is(err, errNotFound) {
-		return oapi.Unfollow404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("その利用者はいません")}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := s.store.unfollow(ctx, p.id, id); err != nil {
-		return nil, err
-	}
-	s.notify.tags(ctx, userTag(p.name), userTag(req.Name))
-	return oapi.Unfollow204Response{}, nil
-}
 
 // ---- 投稿 ----
 
@@ -520,7 +395,7 @@ func (s *server) CreatePost(ctx context.Context, req oapi.CreatePostRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	s.notify.tags(ctx, userTag(p.name), postsTag(p.name))
+	s.notify.Invalidate(ctx, []string{p.name}, []string{p.name})
 	return oapi.CreatePost201JSONResponse(post), nil
 }
 
@@ -600,7 +475,7 @@ func (s *server) DeletePost(ctx context.Context, req oapi.DeletePostRequestObjec
 	if err := s.store.deletePost(ctx, req.PostId); err != nil {
 		return nil, err
 	}
-	s.notify.tags(ctx, userTag(p.name), postsTag(p.name))
+	s.notify.Invalidate(ctx, []string{p.name}, []string{p.name})
 	return oapi.DeletePost204Response{}, nil
 }
 
@@ -616,7 +491,7 @@ func (s *server) LikePost(ctx context.Context, req oapi.LikePostRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	s.notify.tags(ctx, postsTag(author))
+	s.notify.Invalidate(ctx, nil, []string{author})
 	return oapi.LikePost204Response{}, nil
 }
 
@@ -632,7 +507,7 @@ func (s *server) UnlikePost(ctx context.Context, req oapi.UnlikePostRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	s.notify.tags(ctx, postsTag(author))
+	s.notify.Invalidate(ctx, nil, []string{author})
 	return oapi.UnlikePost204Response{}, nil
 }
 

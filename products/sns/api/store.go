@@ -61,31 +61,6 @@ func (s *store) userByName(ctx context.Context, name string) (oapi.Me, string, e
 	return u, hash, err
 }
 
-func (s *store) meByID(ctx context.Context, id uuid.UUID) (oapi.Me, error) {
-	return scanMe(s.pool.QueryRow(ctx, `SELECT `+meColumns+` FROM users WHERE id = $1`, id))
-}
-
-// updateMe は、送られた項目だけを直す。鍵を外した時は、承認待ちのフォローを全部承認する（同じトランザクションで）
-func (s *store) updateMe(ctx context.Context, id uuid.UUID, in oapi.MeUpdate) (oapi.Me, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return oapi.Me{}, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	u, err := scanMe(tx.QueryRow(ctx,
-		`UPDATE users SET display_name = COALESCE($2, display_name), bio = COALESCE($3, bio), is_private = COALESCE($4, is_private)
-		 WHERE id = $1 RETURNING `+meColumns, id, in.DisplayName, in.Bio, in.IsPrivate))
-	if err != nil {
-		return oapi.Me{}, err
-	}
-	if !u.IsPrivate {
-		if _, err := tx.Exec(ctx, `UPDATE follows SET status = 'accepted' WHERE followee_id = $1 AND status = 'pending'`, id); err != nil {
-			return oapi.Me{}, err
-		}
-	}
-	return u, tx.Commit(ctx)
-}
-
 // userRef は、名前から id と鍵の有無を引く（フォロー・投稿の一覧の前に）
 func (s *store) userRef(ctx context.Context, name string) (uuid.UUID, bool, error) {
 	var id uuid.UUID
@@ -126,53 +101,6 @@ func (s *store) profile(ctx context.Context, viewer *uuid.UUID, name string) (oa
 }
 
 // ---- フォロー ----
-
-// follow は、鍵アカウントなら pending、そうでなければ accepted で入れる。もうあれば今の状態を返す
-func (s *store) follow(ctx context.Context, follower, followee uuid.UUID, private bool) (oapi.FollowStatus, error) {
-	status := oapi.Accepted
-	if private {
-		status = oapi.Pending
-	}
-	var got string
-	err := s.pool.QueryRow(ctx, `
-		WITH ins AS (
-		  INSERT INTO follows (follower_id, followee_id, status) VALUES ($1, $2, $3)
-		  ON CONFLICT DO NOTHING RETURNING status)
-		SELECT status FROM ins UNION ALL SELECT status FROM follows WHERE follower_id = $1 AND followee_id = $2
-		LIMIT 1`, follower, followee, status).Scan(&got)
-	return oapi.FollowStatus(got), err
-}
-
-func (s *store) unfollow(ctx context.Context, follower, followee uuid.UUID) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM follows WHERE follower_id = $1 AND followee_id = $2`, follower, followee)
-	return err
-}
-
-func (s *store) followRequests(ctx context.Context, me uuid.UUID) ([]oapi.UserSummary, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT u.name, u.display_name FROM follows f JOIN users u ON u.id = f.follower_id
-		WHERE f.followee_id = $1 AND f.status = 'pending' ORDER BY f.created_at`, me)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (oapi.UserSummary, error) {
-		var u oapi.UserSummary
-		return u, r.Scan(&u.Name, &u.DisplayName)
-	})
-}
-
-// answerRequest は、承認待ちを承認（approve）するか消す（断る）。承認待ちがなければ errNotFound
-func (s *store) answerRequest(ctx context.Context, me uuid.UUID, name string, approve bool) error {
-	q := `DELETE FROM follows f USING users u WHERE u.name = $2 AND f.follower_id = u.id AND f.followee_id = $1 AND f.status = 'pending'`
-	if approve {
-		q = `UPDATE follows f SET status = 'accepted' FROM users u WHERE u.name = $2 AND f.follower_id = u.id AND f.followee_id = $1 AND f.status = 'pending'`
-	}
-	tag, err := s.pool.Exec(ctx, q, me, name)
-	if err == nil && tag.RowsAffected() == 0 {
-		return errNotFound
-	}
-	return err
-}
 
 // ---- 投稿 ----
 

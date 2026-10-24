@@ -181,3 +181,15 @@ api を再起動せずに続けて流すと、メールの IP ごとの上限（
 | Google | 未登録 404・nonce/aud/署名の違い 401・登録・重複 409・ひも付け/外す・最後の手段は外せない |
 
 リセットとメールの確認は、ステップ4の `reset-api.mjs` と day32 の3本で見る。
+
+### ステップ6 フォロー・自分とプロフィール・部品の利用者
+
+`core/follow`（フォロー・解除・承認待ちの一覧・承認と断る）と `core/user`（/me・/me の更新・プロフィール・部品の利用者）を作り、`adapter/pg/follow.go`・`user.go`・`adapter/httpapi/follow.go`・`user.go` と、BFF への知らせの `adapter/nextjs`（`notify.go` を移した）で満たした。決まり（鍵なら pending・自分は 400・鍵を外したら承認待ちを全部承認・変えたら作り置きを消す）は core に出した。
+
+- `core/caller`: リクエストを送った人（id と名前）の型。ステップ4の2機能以外は、これで受ける。`httpapi.Env` が、認証のミドルウェアが ctx に入れた結果（caller・viewer・IP）の取り出し口
+- `Notifier.Invalidate(ctx, users, posts)`: 知らせのタグ（`user:`・`posts:`）の文字列は `adapter/nextjs` だけが知る。core は「どの利用者・どの人の投稿が変わったか」を言うだけ
+- 見える範囲の決まり（`canSeeSQL`）は、「1件の投稿」ではなく問い合わせの絞り込みなので、core に出せず `adapter/pg/visibility.go` の SQL に残した（偽物では確かめられない）。実 DB のテストが要る所
+- 型の名前: 埋め込む `httpapi.Follow` は、操作 `Follow` と名前がぶつかる（埋め込みの欄の名前は型の名前）。`httpapi` の型は `FollowAPI`・`UserAPI` のように `API` を付けた
+- 表の偽物のテスト: follow 6本・user 5本（DB なし）
+
+`compare.sh`（特性テスト・リセット・day32 の3本を流してベースラインと突き合わせる）は全部一致。`change-email.mjs` の「リセットの宛先」の2行は、直前に送ったメールが窓に入るかの揺れで、**元のコードでも実行ごとに変わる**（元のイメージを別に動かして3回流して確かめた）ので、比べる所から外した。

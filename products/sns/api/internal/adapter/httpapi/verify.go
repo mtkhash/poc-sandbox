@@ -9,14 +9,14 @@ import (
 	"sns-api/oapi"
 )
 
-// Verify は、メールの確認と変更の3つの操作
-type Verify struct {
+// VerifyAPI は、メールの確認と変更の3つの操作
+type VerifyAPI struct {
 	Core     *verify.Service
 	Caller   func(context.Context) (verify.User, error) // ログインしている人。付いていなければエラー
 	ClientIP func(context.Context) string
 }
 
-func (h *Verify) ConfirmEmailVerification(ctx context.Context, req oapi.ConfirmEmailVerificationRequestObject) (oapi.ConfirmEmailVerificationResponseObject, error) {
+func (h *VerifyAPI) ConfirmEmailVerification(ctx context.Context, req oapi.ConfirmEmailVerificationRequestObject) (oapi.ConfirmEmailVerificationResponseObject, error) {
 	who, err := h.Caller(ctx)
 	if err != nil {
 		return nil, err
@@ -35,7 +35,7 @@ func (h *Verify) ConfirmEmailVerification(ctx context.Context, req oapi.ConfirmE
 	return oapi.ConfirmEmailVerification204Response{}, nil
 }
 
-func (h *Verify) ChangeMyEmail(ctx context.Context, req oapi.ChangeMyEmailRequestObject) (oapi.ChangeMyEmailResponseObject, error) {
+func (h *VerifyAPI) ChangeMyEmail(ctx context.Context, req oapi.ChangeMyEmailRequestObject) (oapi.ChangeMyEmailResponseObject, error) {
 	who, err := h.Caller(ctx)
 	if err != nil {
 		return nil, err
@@ -57,7 +57,7 @@ func (h *Verify) ChangeMyEmail(ctx context.Context, req oapi.ChangeMyEmailReques
 	return oapi.ChangeMyEmail202Response{}, nil
 }
 
-func (h *Verify) GetMyEmail(ctx context.Context, _ oapi.GetMyEmailRequestObject) (oapi.GetMyEmailResponseObject, error) {
+func (h *VerifyAPI) GetMyEmail(ctx context.Context, _ oapi.GetMyEmailRequestObject) (oapi.GetMyEmailResponseObject, error) {
 	who, err := h.Caller(ctx)
 	if err != nil {
 		return nil, err
