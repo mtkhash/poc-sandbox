@@ -1,0 +1,71 @@
+name: sns-api-test
+
+# SNS の Go の API（products/sns/api）のテスト（day35）。core のテスト（偽物の表）・依存の向きの検査・adapter/pg の本物の PostgreSQL のテスト。
+# セキュリティの確かめ（gitleaks・Semgrep・govulncheck・イメージ）は sns-security.yml が受け持つ
+on:
+  push:
+    branches: [main]
+    paths:
+      - "products/sns/api/**"
+      - "products/sns/db/migrations/**"
+      - ".github/workflows/sns-api-test.yml"
+  pull_request:
+    paths:
+      - "products/sns/api/**"
+      - "products/sns/db/migrations/**"
+      - ".github/workflows/sns-api-test.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    # adapter/pg のテストが使う PostgreSQL。手元の compose と同じ版・同じ表（db/migrations を番号順に流す）
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: sns
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d sns"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache-dependency-path: products/sns/api/go.sum
+      - name: 表を作る
+        env:
+          PGPASSWORD: app
+        run: |
+          for f in products/sns/db/migrations/*.sql; do
+            psql -h 127.0.0.1 -U app -d sns -v ON_ERROR_STOP=1 -q -f "$f"
+          done
+      - name: gofmt
+        working-directory: products/sns/api
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - name: go vet
+        working-directory: products/sns/api
+        run: go vet ./...
+      - name: go test
+        working-directory: products/sns/api
+        env:
+          TEST_DATABASE_URL: postgres://app:app@127.0.0.1:5432/sns
+        run: go test -race -count=1 ./...
