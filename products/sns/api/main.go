@@ -39,19 +39,19 @@ func main() {
 		slog.SetDefault(slog.New(slog.NewMultiHandler(stdout, otelLogs)))
 	}
 
-	dbCfg, err := pgxpool.ParseConfig(os.Getenv("DATABASE_URL"))
+	// モジュールごとに別のロールで繋ぐ（day36 ステップ3）。DATABASE_URL_ACCOUNT・DATABASE_URL_SOCIAL がなければ DATABASE_URL（1つのロール）を使う
+	accountPool, err := openPool(ctx, "DATABASE_URL_ACCOUNT")
 	if err != nil {
 		slog.Error("DBの設定が読めません", "err", err)
 		os.Exit(1)
 	}
-	// SQL ごとにスパンを作る（リクエストのスパンの子になる）。パラメーター（$1 の値）は既定では記録されない
-	dbCfg.ConnConfig.Tracer = otelpgx.NewTracer()
-	pool, err := pgxpool.NewWithConfig(ctx, dbCfg)
+	defer accountPool.Close()
+	socialPool, err := openPool(ctx, "DATABASE_URL_SOCIAL")
 	if err != nil {
 		slog.Error("DBの設定が読めません", "err", err)
 		os.Exit(1)
 	}
-	defer pool.Close()
+	defer socialPool.Close()
 
 	secret := os.Getenv("JWT_SECRET")
 	if len(secret) < 32 {
@@ -103,7 +103,7 @@ func main() {
 		pwned = &hibp.Checker{Base: u, Client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
 	}
 	slog.Info("pwned passwords", "enabled", pwned != nil)
-	f, err := newFeatures(deps{pool: pool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, spec: spec, rs: rs, fail: fail, logins: logins})
+	f, err := newFeatures(deps{accountPool: accountPool, socialPool: socialPool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, spec: spec, rs: rs, fail: fail, logins: logins})
 	if err != nil {
 		slog.Error("AI の設定に失敗しました", "err", err)
 		os.Exit(1)
@@ -120,6 +120,16 @@ func main() {
 		slog.Error("サーバーが止まりました", "err", err)
 		os.Exit(1)
 	}
+}
+
+// openPool は、環境変数 key の接続先（なければ DATABASE_URL）で繋ぐ。SQL ごとにスパンを作る（リクエストのスパンの子になる）。パラメーター（$1 の値）は既定では記録されない
+func openPool(ctx context.Context, key string) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(cmp.Or(os.Getenv(key), os.Getenv("DATABASE_URL")))
+	if err != nil {
+		return nil, err
+	}
+	cfg.ConnConfig.Tracer = otelpgx.NewTracer()
+	return pgxpool.NewWithConfig(ctx, cfg)
 }
 
 // uuidPattern は RFC 9562 の UUID（版の桁 1〜8、Nil・Max も含める。day23 と同じ）

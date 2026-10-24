@@ -40,6 +40,22 @@ func pool(t *testing.T) *pgxpool.Pool {
 	return p
 }
 
+// rolePool は、テストする側（pg の口）が使う接続。TEST_SOCIAL_DATABASE_URL があれば、そのモジュールのロールで繋ぐ（day36 ステップ3。権限が足りるかを見る）。
+// なければ、準備と同じ superuser の接続を使う。準備（mkUser など）は、どちらでも superuser の p を使う
+func rolePool(t *testing.T, admin *pgxpool.Pool) *pgxpool.Pool {
+	t.Helper()
+	url := os.Getenv("TEST_SOCIAL_DATABASE_URL")
+	if url == "" {
+		return admin
+	}
+	p, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	return p
+}
+
 func mkUser(t *testing.T, p *pgxpool.Pool, prefix string, private bool) (id uuid.UUID, name string) {
 	t.Helper()
 	name = "pgs" + prefix + uuid.NewString()[:8]
@@ -60,18 +76,19 @@ func follow(t *testing.T, p *pgxpool.Pool, from, to uuid.UUID, status string) {
 // 鍵アカウント bob の投稿が、誰に見えるか。見える範囲の決まり（canSeeSQL）は、読む側のどの口でも同じ答えになる
 func TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf(t *testing.T) {
 	p := pool(t)
+	mp := rolePool(t, p)
 	bob, bobName := mkUser(t, p, "bob", true)
 	follower, _ := mkUser(t, p, "fol", false)
 	pending, _ := mkUser(t, p, "pen", false)
 	stranger, _ := mkUser(t, p, "str", false)
 	follow(t, p, follower, bob, "accepted")
 	follow(t, p, pending, bob, "pending")
-	posts := &pg.Post{Pool: p}
+	posts := &pg.Post{Pool: mp}
 	created, err := posts.Create(ctx, bob, "private harbor note", post.Moderation{Verdict: "ok"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	search := &pg.AIPosts{Pool: p}
+	search := &pg.AIPosts{Pool: mp}
 
 	cases := []struct {
 		who     string
@@ -97,7 +114,7 @@ func TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf(t *testing.
 		if canSee != c.visible {
 			t.Errorf("%s: Visibility %v", c.who, canSee)
 		}
-		prof, _ := (&pg.User{Pool: p}).Profile(ctx, c.viewer, bobName)
+		prof, _ := (&pg.User{Pool: mp}).Profile(ctx, c.viewer, bobName)
 		if prof.CanSeePosts != c.visible {
 			t.Errorf("%s: Profile.CanSeePosts %v", c.who, prof.CanSeePosts)
 		}
@@ -122,10 +139,11 @@ func TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf(t *testing.
 
 func TestOpeningAnAccountAcceptsPendingFollowersInOneTransaction(t *testing.T) {
 	p := pool(t)
+	mp := rolePool(t, p)
 	bob, _ := mkUser(t, p, "bob", true)
 	fan, _ := mkUser(t, p, "fan", false)
 	follow(t, p, fan, bob, "pending")
-	svc := &user.Service{Users: &pg.User{Pool: p}, Notify: nopNotify{}}
+	svc := &user.Service{Users: &pg.User{Pool: mp}, Notify: nopNotify{}}
 	off := false
 	if _, err := svc.Update(ctx, callerOf(bob, "x"), user.Update{IsPrivate: &off}); err != nil {
 		t.Fatal(err)

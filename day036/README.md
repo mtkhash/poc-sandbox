@@ -4,7 +4,7 @@
 
 ## ステータス
 
-ステップ2 完了（モジュールの置き場所と `internal` の境界）。次はステップ3
+ステップ3 完了（`users` は分けず、列ごとの権限で DB でも強制）。次はステップ4
 
 ## 何に対する解決策か
 
@@ -118,6 +118,29 @@ day35 で、API の中は機能ごと（`internal/core/*`）に分かれ、依�
 
 **重さ（`internal` のテスト以外）**: 42 ファイル・3975 行 → 46 ファイル・4311 行（+4 ファイル・+336 行。口 2 つが 239 行、複製した `pg.go`・`problem.go`、`apikey` の `Owner`）。package main は 1703 → 1590 行。
 
+## ステップ3: `users` を分けるか決め、表の持ち主を DB の権限で強制する
+
+**決めたこと: `users` 表は分けない。列ごとの権限（`GRANT … (列)`）で持ち主を分ける**（[009_module_roles.sql](../products/sns/db/migrations/009_module_roles.sql)）。それまでの API は DB の superuser（`app`）で動いていて、コードで止めても DB は何も止めなかった。ロール `sns_account`・`sns_social` を作り、API は2つの接続（`DATABASE_URL_ACCOUNT`・`DATABASE_URL_SOCIAL`。なければ `DATABASE_URL`）でモジュールに渡す。
+
+| 表・列 | sns_account | sns_social |
+|---|---|---|
+| users の id・name・created_at | 読む | 読む |
+| users の password_hash・email・token_generation | 読む・書く（INSERT は password_hash だけ） | **読めない・書けない** |
+| users の display_name・bio・is_private | 読む。書くのは登録の INSERT の display_name だけ | 読む・書く |
+| users の行の作成・削除 | 作成のみ（name・display_name・password_hash） | どちらもなし。削除は誰にもなし |
+| refresh_tokens・identities・api_keys・password_resets・email_verifications | 全部 | なし |
+| follows・posts・likes・moderations | なし | 全部 |
+
+- 2つのモジュールをまたぐ所が、権限の表にそのまま出た: account が **登録の INSERT で display_name を書く**ことと、**登録の応答 Me のためにプロフィールの列を読む**こと（論点1・4）。ここは消さずに、表に見えるまま残した
+- 分けない理由: 分けると（`account.users` と `social.profiles`）`name` と `created_at` の写しが social に要り、登録で両方を作る整合（ステップ4）が先に要る。一方、守りたいのは「social が password_hash・email・token_generation を読み書きできない」「account が投稿・フォローを触れない」で、これは列ごとの権限で足りる。JOIN は消えず、社会の側の 13 箇所の SQL は変えていない。表を分けるのは、DB をモジュールごとに分ける時の前提で、まとめで扱う
+
+**確かめたこと**
+
+- [day036/check-grants.sh](check-grants.sh) が、ロールで SET ROLE して1文ずつ流す（ROLLBACK するのでデータは変わらない）。**通るべき 10 文は通り、断られるべき 18 文は `permission denied` で断られた**。断られた文は、social から password_hash・email・token_generation の読み書き・`SELECT *`・利用者の作成と削除・account の表の読み書き、account から bio・is_private の書き込み・登録での bio の指定・利用者の削除・social の表の読み書き
+- 本物の DB のテスト（account 4 本・social 2 本）を、テストする側だけロールの接続（`TEST_ACCOUNT_DATABASE_URL`・`TEST_SOCIAL_DATABASE_URL`）にして流して全部通る。`token_generation` の UPDATE の権限を外すと、リセットのテストが `permission denied for table users` で落ちる（ロールの接続で動いている証拠）。CI にも同じ環境変数を足した
+- API を2つのロールで動かし（`pg_stat_activity` に `sns_account`・`sns_social` の接続が各 1）、`day035/compare.sh` の 5 本はベースラインと同じ、API の ERROR ログは 0、API 由来の `permission denied` は 0
+- 見つけた欠点・限り: ① 表の持ち主（owner）は `app` のまま。マイグレーションは superuser で流すので、権限は「実行時の接続」にだけ効く ② 接続が2組になる（プールが2つ） ③ `name` は両方が読む列なので、DB は「どちらの持ち物か」を表せない（論点2は、ここでは未解決のまま共有）
+
 ## 進め方（案）
 
 1=境界の確認と、横断の一覧（上の論点を SQL と呼び出しの数で測る）、2=モジュールの置き場所を決めて、Go の `internal` で境界を作る（コンパイラが止めるかを確かめる）、3=`users` 表を分けるか決め、表の持ち主を DB の権限（スキーマ・ロール）でも強制できるか試す、4=横断の呼び出し（登録→プロフィール）を、同期の口／同じトランザクション／通知で試し、失敗した時の振る舞いを見る、5=動きが変わらないことの確認、6=まとめ（分けない判断のコスト表と、マイクロサービスにする時に足りないもの）
@@ -127,8 +150,8 @@ day35 で、API の中は機能ごと（`internal/core/*`）に分かれ、依�
 | 確かめたいこと | 結果 |
 |---|---|
 | Go の `internal` ディレクトリは、モジュールをまたぐ import をコンパイラが止めるか（day35 では、core → adapter はコンパイラが止めなかった） | 中身（`<module>/internal/…`）への import は、別モジュールからも package main からも止まる。口のパッケージへの import と、モジュールの中の core → adapter は止まらず、archtest で受け持つ（ステップ2） |
-| `users` 表を分けた時、どの SQL が JOIN から別の問い合わせ・別の口に変わるか（社会の側で `users` を使う箇所） | 数え直して社会は 13 箇所（準備では 12）。要る列は id・name・display_name・is_private の4つ（ステップ1）。変え方はステップ3 |
-| 表の持ち主を、DB の権限（スキーマ・ロール）でも強制できるか（day13 の GRANT、`002_bff.sql` の別ユーザーが近い） | |
+| `users` 表を分けた時、どの SQL が JOIN から別の問い合わせ・別の口に変わるか（社会の側で `users` を使う箇所） | 数え直して社会は 13 箇所（準備では 12）。要る列は id・name・display_name・is_private の4つ（ステップ1）。分けない判断にしたので SQL は変えていない（ステップ3） |
+| 表の持ち主を、DB の権限（スキーマ・ロール）でも強制できるか（day13 の GRANT、`002_bff.sql` の別ユーザーが近い） | できた。スキーマは分けず、列ごとの GRANT で足りた（ステップ3）。断られるべき 18 文は断られ、通るべき 10 文と API・テストは通る |
 | 登録→プロフィール作成を、同じトランザクション／別々にした時、片方が失敗した時の状態 | |
 | 動きは変わらないか | ステップ2の時点で、5 本の突き合わせは同じ（最後にもう一度） |
 | 重さ（day35 の終わりは 54 ファイル・5678 行、core のインターフェース 38 個・91 メソッド） | |

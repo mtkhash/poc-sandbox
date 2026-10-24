@@ -23,6 +23,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 
 - ポート（どれも `127.0.0.1`）: edge（nginx → Next.js）8100・Go 8101（profile lb では 2台目 8102、lb 8103）・Redis 6379（lb）・PostgreSQL 5436・Mailpit 8025・Grafana 3000・OTLP 4318・Tempo 3200
 - web（Next.js）はホストに出さず、edge からだけ受ける。edge が `X-Forwarded-For` を接続の相手の IP で上書きし、BFF が合言葉（`PROXY_SECRET`）付きで Go に伝える（day31。ログインの回数を IP ごとに数えるため）
+- DB のボリュームが day35 以前のものなら、`db/migrations/009_module_roles.sql`（モジュールごとの DB のロール。day36）を手で流すか `down -v` で作り直す。流さないと API が `sns_account` で繋げず起動しない（compose の `DATABASE_URL_ACCOUNT`・`DATABASE_URL_SOCIAL` を空にすれば、従来どおり `DATABASE_URL` の superuser 1つで動く）
 - メール（パスワードのリセット・メールの確認）は Mailpit が受けるだけで、外には送らない。http://127.0.0.1:8025 で見る。DB のボリュームが古ければ、足りない `db/migrations/006〜008` を手で流すか `down -v` で作り直す
 - ログインの回数の上限・漏えい済みのパスワードの照らし先は、Compose の `LOGIN_*`・`PWNED_PASSWORDS_URL`（`off` で照らさない）
 - Next.js を開発サーバーで動かす時は `cd web && npm run dev`（同じ 8100）
@@ -42,7 +43,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | [edge/](edge/) | いちばん外側の nginx の設定（day31） |
 | [api/oapi/v1.yaml](api/oapi/v1.yaml)・[v2.yaml](api/oapi/v2.yaml) | 外向けの仕様。v1 は凍結（手でも形を変えない）、v2 は openapi.yaml の `x-public` の操作から [redocly/public.js](redocly/public.js) で作る |
 | [web/](web/) | Next.js の BFF。画面・ログインの状態（BFF の表）・作り置き・エラーの言葉・Google との往復（`lib/oidc.ts`・`app/auth/google/`） |
-| [db/migrations/](db/migrations/) | 表。初回の起動で番号順に流れる（作り直す時は `down -v`） |
+| [db/migrations/](db/migrations/) | 表と、モジュールごとのロール（009）。初回の起動で番号順に流れる（作り直す時は `down -v`） |
 
 ## day ごとの変更
 

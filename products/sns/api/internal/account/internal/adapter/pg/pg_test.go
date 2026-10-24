@@ -43,6 +43,22 @@ func pool(t *testing.T) *pgxpool.Pool {
 	return p
 }
 
+// rolePool は、テストする側（pg の口）が使う接続。TEST_ACCOUNT_DATABASE_URL があれば、そのモジュールのロールで繋ぐ（day36 ステップ3。権限が足りるかを見る）。
+// なければ、準備と同じ superuser の接続を使う。準備（mkUser など）は、どちらでも superuser の p を使う
+func rolePool(t *testing.T, admin *pgxpool.Pool) *pgxpool.Pool {
+	t.Helper()
+	url := os.Getenv("TEST_ACCOUNT_DATABASE_URL")
+	if url == "" {
+		return admin
+	}
+	p, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	return p
+}
+
 func mkUser(t *testing.T, p *pgxpool.Pool, prefix string, private bool) (id uuid.UUID, name string) {
 	t.Helper()
 	name = "pga" + prefix + uuid.NewString()[:8]
@@ -94,9 +110,10 @@ func seedReset(t *testing.T, p *pgxpool.Pool, userID uuid.UUID) string {
 
 func TestResetRollsBackEverythingWhenAStepFails(t *testing.T) {
 	p := pool(t)
+	mp := rolePool(t, p)
 	id, _ := mkUser(t, p, "rb", false)
 	tok := seedReset(t, p, id)
-	svc := newReset(resetFailing{&pg.Reset{Pool: p}})
+	svc := newReset(resetFailing{&pg.Reset{Pool: mp}})
 	if _, err := svc.Confirm(ctx, tok, "new-password-1234"); err == nil {
 		t.Fatal("途中の失敗がエラーにならなかった")
 	}
@@ -110,7 +127,7 @@ func TestResetRollsBackEverythingWhenAStepFails(t *testing.T) {
 		t.Fatalf("巻き戻っていない: hash=%q gen=%d used=%v", hash, gen, used)
 	}
 	// 失敗のあとでも、同じリンクはまだ使える
-	good := newReset(&pg.Reset{Pool: p})
+	good := newReset(&pg.Reset{Pool: mp})
 	if res, err := good.Confirm(ctx, tok, "new-password-1234"); err != nil || res.Outcome != reset.OK {
 		t.Fatalf("やり直し: %+v %v", res, err)
 	}
@@ -118,9 +135,10 @@ func TestResetRollsBackEverythingWhenAStepFails(t *testing.T) {
 
 func TestTheSameResetLinkWorksOnceEvenWhenSentConcurrently(t *testing.T) {
 	p := pool(t)
+	mp := rolePool(t, p)
 	id, _ := mkUser(t, p, "cc", false)
 	tok := seedReset(t, p, id)
-	svc := newReset(&pg.Reset{Pool: p})
+	svc := newReset(&pg.Reset{Pool: mp})
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	ok := 0
@@ -164,8 +182,9 @@ func (allow) Allow(context.Context, string, string, bool) (time.Duration, error)
 // 使用済みのリフレッシュトークンの再利用は、鎖ごと止める。断る応答でも、止めた記録はコミットされる（エラーで巻き戻さない）
 func TestReusingARefreshTokenStopsTheChainAndKeepsTheRecord(t *testing.T) {
 	p := pool(t)
+	mp := rolePool(t, p)
 	id, name := mkUser(t, p, "rt", false)
-	svc := &account.Service{Users: &pg.Account{Pool: p}, Sessions: &pg.Sessions{Pool: p}, Passwords: noPasswords{}, Limiter: allow{}, Tokens: stubTokens{}, Clock: sysClock{}, RefreshTTL: time.Hour}
+	svc := &account.Service{Users: &pg.Account{Pool: mp}, Sessions: &pg.Sessions{Pool: mp}, Passwords: noPasswords{}, Limiter: allow{}, Tokens: stubTokens{}, Clock: sysClock{}, RefreshTTL: time.Hour}
 	first, err := svc.Session(ctx, account.User{ID: id, Name: name})
 	if err != nil {
 		t.Fatal(err)
@@ -190,8 +209,9 @@ func TestReusingARefreshTokenStopsTheChainAndKeepsTheRecord(t *testing.T) {
 // 合図で一斉に始め、何回かくり返す（1回だけだと、たまたま順番に動いてロックの有無が見えない）
 func TestTheSameRefreshTokenCanBeReplacedOnlyOnce(t *testing.T) {
 	p := pool(t)
+	mp := rolePool(t, p)
 	id, name := mkUser(t, p, "rc", false)
-	svc := &account.Service{Users: &pg.Account{Pool: p}, Sessions: &pg.Sessions{Pool: p}, Passwords: noPasswords{}, Limiter: allow{}, Tokens: stubTokens{}, Clock: sysClock{}, RefreshTTL: time.Hour}
+	svc := &account.Service{Users: &pg.Account{Pool: mp}, Sessions: &pg.Sessions{Pool: mp}, Passwords: noPasswords{}, Limiter: allow{}, Tokens: stubTokens{}, Clock: sysClock{}, RefreshTTL: time.Hour}
 	for round := 0; round < 20; round++ {
 		first, err := svc.Session(ctx, account.User{ID: id, Name: name})
 		if err != nil {

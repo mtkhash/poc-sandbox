@@ -51,16 +51,17 @@ func callerOf(ctx context.Context) (caller.Caller, error) {
 
 // deps は、組み立てに要る部品（package main が持つもの）
 type deps struct {
-	pool   *pgxpool.Pool
-	cfg    authConfig
-	notify *nextjs.Notifier
-	pwned  *hibp.Checker   // 照らさない設定なら nil
-	google *account.Google // Google でのログインを使わない設定なら nil
-	ai     social.AIConfig
-	spec   *openapi3.T
-	rs     *redisBuckets
-	fail   failMode
-	logins *loginLimiter
+	accountPool *pgxpool.Pool // account のロールの接続
+	socialPool  *pgxpool.Pool // social のロールの接続
+	cfg         authConfig
+	notify      *nextjs.Notifier
+	pwned       *hibp.Checker   // 照らさない設定なら nil
+	google      *account.Google // Google でのログインを使わない設定なら nil
+	ai          social.AIConfig
+	spec        *openapi3.T
+	rs          *redisBuckets
+	fail        failMode
+	logins      *loginLimiter
 }
 
 // features は、モジュールの組み立ての結果。server に埋め込む
@@ -79,11 +80,11 @@ func newFeatures(d deps) (*features, error) {
 		pwned = d.pwned
 	}
 	acc := account.New(account.Deps{
-		Pool: d.pool, Env: env, Tokens: jwtTokens{d.cfg}, Logins: loginRate{d.logins}, Mails: loginRate{mails},
+		Pool: d.accountPool, Env: env, Tokens: jwtTokens{d.cfg}, Logins: loginRate{d.logins}, Mails: loginRate{mails},
 		Mail:  &smtp.Mailer{Addr: cmp.Or(os.Getenv("SMTP_ADDR"), "mailpit:1025"), From: cmp.Or(os.Getenv("MAIL_FROM"), "no-reply@sns.localhost")},
 		Pwned: pwned, Google: d.google, AppURL: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"), RefreshTTL: d.cfg.refreshTTL,
 	})
-	soc, err := social.New(social.Deps{Pool: d.pool, Env: env, Notify: d.notify, AI: d.ai, Spec: d.spec})
+	soc, err := social.New(social.Deps{Pool: d.socialPool, Env: env, Notify: d.notify, AI: d.ai, Spec: d.spec})
 	if err != nil {
 		return nil, err
 	}

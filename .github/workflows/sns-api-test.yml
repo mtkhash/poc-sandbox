@@ -70,4 +70,7 @@ jobs:
         working-directory: products/sns/api
         env:
           TEST_DATABASE_URL: postgres://app:app@127.0.0.1:5432/sns
+          # テストする側の口は、モジュールのロールで繋ぐ（009_module_roles.sql。権限が足りなければ落ちる）。準備は上の superuser
+          TEST_ACCOUNT_DATABASE_URL: postgres://sns_account:sns_account@127.0.0.1:5432/sns
+          TEST_SOCIAL_DATABASE_URL: postgres://sns_social:sns_social@127.0.0.1:5432/sns
         run: go test -race -count=1 ./...
