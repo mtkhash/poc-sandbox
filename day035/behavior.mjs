@@ -188,10 +188,11 @@ const aid = (await call("GET", `/users/${A}/posts`)).body.items[0].author;
 const meA = (await call("GET", "/me", undefined, at)).body, meB = (await call("GET", "/me", undefined, bt)).body;
 await step("部品 利用者", "GET", `/parts/users/${meA.id}`);
 await step("部品 利用者 いない", "GET", `/parts/users/00000000-0000-7000-8000-000000000001`);
-await step("部品 利用者（まとめて）", "GET", `/parts/users?ids=${meA.id},${meB.id}`);
+// 並び順は仕様にない（SQL に ORDER BY がなく、行の物理的な並びで変わる）ので、名前でそろえて出す
+{ const r = await call("GET", `/parts/users?ids=${meA.id},${meB.id}`); if (Array.isArray(r.body)) r.body.sort((x, y) => x.name.localeCompare(y.name)); out("部品 利用者（まとめて）", r); }
 await step("部品 いいね（alice）", "GET", `/parts/likes/${p2.body.id}`, undefined, at);
 await step("部品 いいね 見えない投稿", "GET", `/parts/likes/${p1.body.id}`, undefined, ct);
-await step("部品 いいね（まとめて）", "GET", `/parts/likes?ids=${p1.body.id},${p2.body.id}`, undefined, at);
+{ const r = await call("GET", `/parts/likes?ids=${p1.body.id},${p2.body.id}`, undefined, at); if (Array.isArray(r.body)) r.body.sort((x, y) => x.likeCount - y.likeCount || x.postId.localeCompare(y.postId)); out("部品 いいね（まとめて）", r); }
 
 console.log("== AI");
 await step("判定の操作 ok", "POST", "/moderations", { body: "ふつうの投稿" }, at);

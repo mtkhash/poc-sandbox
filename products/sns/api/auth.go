@@ -4,24 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"log/slog"
 	"net/http"
 	"slices"
-	"sns-api/internal/core/apikey"
-	"sns-api/internal/core/token"
+	"sns-api/internal/account"
 	"strings"
 	"time"
 
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 )
 
-// store は、認証のミドルウェアが DB を引くための入れ物（世代の確認・API キーから持ち主を引く）。機能の表の読み書きは internal/adapter/pg にある
+// store は、認証のミドルウェアが「誰か」を調べるための入れ物（世代の確認・API キーから持ち主を引く）。表は account のモジュールが持ち、ここは口を呼ぶだけ（day36）
 type store struct {
-	pool *pgxpool.Pool
+	acc *account.Module
 }
 
 // authConfig は認証の設定。値は環境変数から（main.go）
@@ -97,12 +94,12 @@ func identify(cfg authConfig, st *store, keyEntry bool, next http.Handler) http.
 			raw, _ := strings.CutPrefix(h, "Bearer ")
 			var p principal
 			var err error
-			isKey := strings.HasPrefix(raw, apikey.Prefix)
+			isKey := strings.HasPrefix(raw, account.APIKeyPrefix)
 			switch {
 			case isKey != keyEntry:
 				err = errWrongEntry
 			case isKey:
-				p, err = st.apiKeyPrincipal(ctx, token.Hash(raw))
+				p, err = st.apiKeyPrincipal(ctx, raw)
 			default:
 				p, err = parseAccessToken(cfg, raw)
 				if err == nil {
@@ -219,8 +216,8 @@ func parseAccessToken(cfg authConfig, raw string) (principal, error) {
 // ここで毎リクエスト1回 DB を引く。消された利用者のトークンも、ここで断る。
 // 時刻で比べる形（tokens_valid_after）を先に試すと、iat が秒の単位のため、リセットと同じ秒にログインし直したトークンも断られた
 func (s *store) checkNotRevoked(ctx context.Context, p principal) error {
-	gen, err := s.tokenGeneration(ctx, p.id)
-	if errors.Is(err, pgx.ErrNoRows) {
+	gen, err := s.acc.TokenGeneration(ctx, p.id)
+	if errors.Is(err, account.ErrUserGone) {
 		return errTokenInvalid
 	}
 	if err != nil {
@@ -230,12 +227,6 @@ func (s *store) checkNotRevoked(ctx context.Context, p principal) error {
 		return fmt.Errorf("%w: 止められたトークンです", errTokenInvalid)
 	}
 	return nil
-}
-
-func (s *store) tokenGeneration(ctx context.Context, userID uuid.UUID) (int, error) {
-	var gen int
-	err := s.pool.QueryRow(ctx, `SELECT token_generation FROM users WHERE id = $1`, userID).Scan(&gen)
-	return gen, err
 }
 
 // ---- 端末の印（day31 ステップ2） ----

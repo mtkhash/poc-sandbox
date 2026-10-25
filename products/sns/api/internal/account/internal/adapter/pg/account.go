@@ -1,0 +1,125 @@
+package pg
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"sns-api/internal/account/internal/core/account"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Account は、account.Users を満たす。リフレッシュトークンは Sessions（同じ型の別の見せ方ではなく、別の型）
+type Account struct{ Pool *pgxpool.Pool }
+
+// meColumns は、登録の応答（Me）に返す列。social のプロフィールの列も入る（day36 の論点4）
+const meColumns = `id, name, display_name, bio, is_private, created_at`
+
+func scanAccountMe(row pgx.Row, extra ...any) (account.Me, error) {
+	var u account.Me
+	err := row.Scan(append([]any{&u.ID, &u.Name, &u.DisplayName, &u.Bio, &u.IsPrivate, &u.CreatedAt}, extra...)...)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return account.Me{}, account.ErrNotFound
+	}
+	u.CreatedAt = u.CreatedAt.UTC()
+	return u, err
+}
+
+func (a *Account) Create(ctx context.Context, name, displayName, passwordHash string) (account.Me, error) {
+	u, err := scanAccountMe(a.Pool.QueryRow(ctx,
+		`INSERT INTO users (name, display_name, password_hash) VALUES ($1, $2, $3) RETURNING `+meColumns,
+		name, displayName, passwordHash))
+	if isUnique(err, "users_name_key") {
+		return account.Me{}, account.ErrNameTaken
+	}
+	return u, err
+}
+
+func (a *Account) Generation(ctx context.Context, id uuid.UUID) (int, error) {
+	var gen int
+	err := a.Pool.QueryRow(ctx, `SELECT token_generation FROM users WHERE id = $1`, id).Scan(&gen)
+	return gen, err
+}
+
+// ByName は、名前から利用者とパスワードのハッシュを引く（パスワードのない人は ""）。いなければ account.ErrNotFound
+func (a *Account) ByName(ctx context.Context, name string) (account.User, string, error) {
+	var u account.User
+	var hash string
+	err := a.Pool.QueryRow(ctx, `SELECT id, name, COALESCE(password_hash, '') FROM users WHERE name = $1`, name).Scan(&u.ID, &u.Name, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return account.User{}, "", account.ErrNotFound
+	}
+	return u, hash, err
+}
+
+// Sessions は、account.Sessions を満たす
+type Sessions struct{ Pool *pgxpool.Pool }
+
+func (s *Sessions) Create(ctx context.Context, tokenHash []byte, userID, family uuid.UUID, expires time.Time) error {
+	_, err := s.Pool.Exec(ctx,
+		`INSERT INTO refresh_tokens (token_hash, user_id, family, expires_at) VALUES ($1, $2, $3, $4)`,
+		tokenHash, userID, family, expires)
+	return err
+}
+
+func (s *Sessions) RevokeChainOf(ctx context.Context, tokenHash []byte) error {
+	_, err := s.Pool.Exec(ctx,
+		`UPDATE refresh_tokens SET revoked_at = now()
+		 WHERE family = (SELECT family FROM refresh_tokens WHERE token_hash = $1) AND revoked_at IS NULL`, tokenHash)
+	return err
+}
+
+func (s *Sessions) Atomically(ctx context.Context, f func(account.SessionTx) error) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := f(&sessionTx{ctx: ctx, tx: tx}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+type sessionTx struct {
+	ctx context.Context
+	tx  pgx.Tx
+}
+
+func (t *sessionTx) Find(tokenHash []byte) (account.Refresh, bool, error) {
+	var r account.Refresh
+	err := t.tx.QueryRow(t.ctx,
+		`SELECT user_id, family, used_at IS NOT NULL, revoked_at IS NOT NULL, expires_at
+		 FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE`, tokenHash).Scan(&r.UserID, &r.Family, &r.Used, &r.Revoked, &r.Expires)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return account.Refresh{}, false, nil
+	}
+	return r, err == nil, err
+}
+
+func (t *sessionTx) RevokeChain(family uuid.UUID, now time.Time) error {
+	_, err := t.tx.Exec(t.ctx, `UPDATE refresh_tokens SET revoked_at = $2 WHERE family = $1 AND revoked_at IS NULL`, family, now)
+	return err
+}
+
+func (t *sessionTx) Use(tokenHash []byte, now time.Time) error {
+	_, err := t.tx.Exec(t.ctx, `UPDATE refresh_tokens SET used_at = $2 WHERE token_hash = $1`, tokenHash, now)
+	return err
+}
+
+func (t *sessionTx) Insert(tokenHash []byte, userID, family uuid.UUID, expires time.Time) error {
+	_, err := t.tx.Exec(t.ctx, `INSERT INTO refresh_tokens (token_hash, user_id, family, expires_at) VALUES ($1, $2, $3, $4)`, tokenHash, userID, family, expires)
+	return err
+}
+
+func (t *sessionTx) User(id uuid.UUID) (account.User, error) {
+	var u account.User
+	err := t.tx.QueryRow(t.ctx, `SELECT id, name FROM users WHERE id = $1`, id).Scan(&u.ID, &u.Name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return account.User{}, account.ErrNotFound
+	}
+	return u, err
+}

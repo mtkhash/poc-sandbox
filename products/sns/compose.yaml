@@ -27,6 +27,9 @@ services:
       context: ./api
     environment:
       DATABASE_URL: postgres://app:app@db:5432/sns
+      # モジュールごとのロール（day36 ステップ3。db/migrations/009）。account は誰かの表、social は何を見せるかの表だけに権限がある。外すと DATABASE_URL（superuser）になる
+      DATABASE_URL_ACCOUNT: ${DATABASE_URL_ACCOUNT-postgres://sns_account:sns_account@db:5432/sns}
+      DATABASE_URL_SOCIAL: ${DATABASE_URL_SOCIAL-postgres://sns_social:sns_social@db:5432/sns}
       # JWT の署名の鍵。手元だけの固定値
       JWT_SECRET: ${JWT_SECRET:-local-only-jwt-secret-sns-0123456789}
       ACCESS_TTL: ${ACCESS_TTL:-5m}

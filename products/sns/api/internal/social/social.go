@@ -1,0 +1,67 @@
+// Package social は、ソーシャルのモジュールの口（day36）。何を見せるか（プロフィール・フォロー・投稿・いいね・AI の判定と要約）を持つ。
+// 中身（core・adapter）は social/internal の下にあり、Go のコンパイラが、このパッケージの外からの import を止める
+package social
+
+import (
+	"context"
+
+	"sns-api/internal/shared/httpenv"
+	"sns-api/internal/social/internal/adapter/claude"
+	"sns-api/internal/social/internal/adapter/httpapi"
+	"sns-api/internal/social/internal/adapter/pg"
+	"sns-api/internal/social/internal/core/ai"
+	"sns-api/internal/social/internal/core/follow"
+	"sns-api/internal/social/internal/core/post"
+	"sns-api/internal/social/internal/core/user"
+
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// AIConfig は、Claude の設定。APIKey が空なら AI は使わない
+type AIConfig = claude.Config
+
+// Notifier は、データが変わった時に、BFF の作り置きを消す知らせの口
+type Notifier interface {
+	Invalidate(ctx context.Context, users, posts []string)
+}
+
+type Deps struct {
+	Pool   *pgxpool.Pool
+	Env    httpenv.Env
+	Notify Notifier
+	AI     AIConfig
+	Spec   *openapi3.T // AI の答えの形（JSON Schema）を仕様から作る
+}
+
+// Module は、この機能の HTTP の口。AIEnabled は AI を使うか
+type Module struct {
+	*httpapi.FollowAPI // フォローと承認
+	*httpapi.UserAPI   // 自分・プロフィール・部品としての利用者
+	*httpapi.PostAPI   // 投稿・いいね・タイムライン・部品としての投稿
+	*httpapi.AIAPI     // 判定・要約
+	AIEnabled          bool
+}
+
+func New(d Deps) (*Module, error) {
+	pool := d.Pool
+	cl, err := claude.New(d.AI, d.Spec)
+	if err != nil {
+		return nil, err
+	}
+	followSvc := &follow.Service{Follows: &pg.Follow{Pool: pool}, Notify: d.Notify}
+	userSvc := &user.Service{Users: &pg.User{Pool: pool}, Notify: d.Notify}
+	// cl が nil の時は口を nil のままにする（nil の *Claude を入れると、nil でない口になる）
+	aiSvc := &ai.Service{Posts: &pg.AIPosts{Pool: pool}}
+	if cl != nil {
+		aiSvc.Moderator, aiSvc.Summarizer = cl, cl
+	}
+	postSvc := &post.Service{Posts: &pg.Post{Pool: pool}, Moderator: aiSvc, Notify: d.Notify}
+	return &Module{
+		FollowAPI: &httpapi.FollowAPI{Core: followSvc, Env: d.Env},
+		UserAPI:   &httpapi.UserAPI{Core: userSvc, Env: d.Env},
+		PostAPI:   &httpapi.PostAPI{Core: postSvc, Env: d.Env},
+		AIAPI:     &httpapi.AIAPI{Core: aiSvc, Env: d.Env},
+		AIEnabled: cl != nil,
+	}, nil
+}

@@ -4,8 +4,14 @@ import (
 	"context"
 	"errors"
 
-	"sns-api/internal/adapter/httpapi"
+	"sns-api/internal/account"
+	"sns-api/internal/social"
 	"sns-api/oapi"
+)
+
+type (
+	accountModule = account.Module
+	socialModule  = social.Module
 )
 
 // server は生成した StrictServerInterface を満たす。返せるのは、仕様に書いた状態コードの型だけ。
@@ -14,16 +20,9 @@ type server struct {
 	cfg   authConfig
 	rs    *redisBuckets // 回数のバケツの置き場所（day34 ステップ3）。nil ならメモリ
 	fail  failMode
-	// core に移した機能（day35）。埋め込んだ型のメソッドが、StrictServerInterface の該当の操作を満たす
-	*httpapi.ResetAPI    // パスワードのリセット（day31 ステップ4）
-	*httpapi.VerifyAPI   // メールの確認と変更（day32）
-	*httpapi.FollowAPI   // フォローと承認
-	*httpapi.UserAPI     // 自分・プロフィール・部品としての利用者
-	*httpapi.PostAPI     // 投稿・いいね・タイムライン・部品としての投稿
-	*httpapi.AIAPI       // 判定・要約
-	*httpapi.AccountAPI  // 登録・ログイン・リフレッシュトークン
-	*httpapi.IdentityAPI // Google でのログインとひも付け
-	*httpapi.APIKeyAPI   // API キー
+	// モジュール（day36）。埋め込んだ型のメソッドが、StrictServerInterface の該当の操作を満たす
+	*accountModule // 登録・ログイン・Google・API キー・リセット・メールの確認
+	*socialModule  // プロフィール・フォロー・投稿・いいね・AI
 }
 
 var _ oapi.StrictServerInterface = (*server)(nil)
