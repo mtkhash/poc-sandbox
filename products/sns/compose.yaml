@@ -32,6 +32,8 @@ services:
       DATABASE_URL_SOCIAL: ${DATABASE_URL_SOCIAL-postgres://sns_social:sns_social@db:5432/sns}
       # JWT の署名の鍵。手元だけの固定値
       JWT_SECRET: ${JWT_SECRET:-local-only-jwt-secret-sns-0123456789}
+      # TOTP の秘密を暗号化する鍵（16進で64文字。day38）。手元だけの値。空にすると 2 段階認証は使えない（設定の操作は 404）
+      TOTP_KEY: ${TOTP_KEY:-00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff}
       ACCESS_TTL: ${ACCESS_TTL:-5m}
       # 実験用（ステップ4）。往復の遅れの代わりに全部を待たせる・一部のパスだけ遅くする・失敗させる
       LAB_DELAY: ${LAB_DELAY:-}
