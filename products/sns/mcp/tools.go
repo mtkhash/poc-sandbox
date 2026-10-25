@@ -1,0 +1,98 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"strconv"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// 読み取りの道具だけ（day37 ステップ2）。/v2 の operationId と1対1。書き込みの操作は出さない。
+type (
+	noInput   struct{}
+	nameInput struct {
+		Name string `json:"name" jsonschema:"利用者の名前（@の後ろ。英数字と _ - だけ、30文字まで）"`
+	}
+	pageInput struct {
+		Limit  int    `json:"limit,omitempty" jsonschema:"1ページの件数（1〜50、既定 20）"`
+		Cursor string `json:"cursor,omitempty" jsonschema:"前のページの結果の nextCursor。最初のページでは付けない"`
+	}
+	userPostsInput struct {
+		Name string `json:"name" jsonschema:"利用者の名前（@の後ろ）"`
+		pageInput
+	}
+	postInput struct {
+		PostID string `json:"post_id" jsonschema:"投稿のID（UUID）"`
+	}
+)
+
+func (p pageInput) query() url.Values {
+	q := url.Values{}
+	if p.Limit > 0 {
+		q.Set("limit", strconv.Itoa(p.Limit))
+	}
+	if p.Cursor != "" {
+		q.Set("cursor", p.Cursor)
+	}
+	return q
+}
+
+var readOnly = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false)}
+
+func ptr[T any](v T) *T { return &v }
+
+// register は道具を server に登録する。入力の JSON Schema は上の型から作られる。
+func register(s *mcp.Server, api *apiClient) {
+	// run は API を呼び、成功なら応答の JSON をそのまま本文に、失敗なら isError の結果にする。
+	// プロトコルのエラーにしない: 失敗の理由をモデルが読んで、直して呼び直せるようにするため。
+	run := func(ctx context.Context, path string, q url.Values) (*mcp.CallToolResult, any, error) {
+		raw, err := api.get(ctx, path, q)
+		if err != nil {
+			var ae *apiError
+			if errors.As(err, &ae) {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: ae.Error()}}}, nil, nil
+			}
+			return nil, nil, err
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}, nil, nil
+	}
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "get_me", Title: "自分のプロフィール", Annotations: readOnly,
+		Description: "API キーの持ち主（自分）のプロフィールを返す。名前・自己紹介・鍵アカウントか。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
+		return run(ctx, "/me", nil)
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "get_profile", Title: "プロフィール", Annotations: readOnly,
+		Description: "利用者のプロフィールと、フォロー数・投稿数、自分から見て投稿が見えるか（canSeePosts）・フォローの状態を返す。鍵アカウントでもプロフィールと数は見える。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in nameInput) (*mcp.CallToolResult, any, error) {
+		return run(ctx, "/users/"+url.PathEscape(in.Name), nil)
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "list_user_posts", Title: "その人の投稿", Annotations: readOnly,
+		Description: "利用者の投稿を新しい順に返す。鍵アカウントで、フォローを承認されていなければ 403。続きは nextCursor を cursor に渡す（null なら最後）。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in userPostsInput) (*mcp.CallToolResult, any, error) {
+		return run(ctx, "/users/"+url.PathEscape(in.Name)+"/posts", in.query())
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "get_post", Title: "投稿を1つ", Annotations: readOnly,
+		Description: "投稿を1つ返す。見えない投稿は 404（あることも教えない）。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in postInput) (*mcp.CallToolResult, any, error) {
+		return run(ctx, "/posts/"+url.PathEscape(in.PostID), nil)
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "get_timeline", Title: "タイムライン", Annotations: readOnly,
+		Description: "自分と、フォロー（承認済み）している人の投稿を新しい順に返す。続きは nextCursor を cursor に渡す。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in pageInput) (*mcp.CallToolResult, any, error) {
+		return run(ctx, "/timeline", in.query())
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "list_follow_requests", Title: "承認待ちのフォロー", Annotations: readOnly,
+		Description: "自分への、承認待ちのフォローの申請を古い順に返す（鍵アカウントの時）。承認・拒否はこの道具ではできない。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
+		return run(ctx, "/me/follow-requests", nil)
+	})
+}

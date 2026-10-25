@@ -1,0 +1,92 @@
+// SNS の外向けの API（/v2。day27）を、API キーで呼ぶだけの薄い口（day37）。
+// DB・Go の core には触らない。外の利用者と同じ道を通るので、見える範囲・回数の制限・キーの取り消しは API 側の決まりのまま効く。
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+type apiClient struct {
+	base string // 例: http://127.0.0.1:8101/v2
+	key  string // sns_…（read の範囲があればよい）
+	http *http.Client
+}
+
+func newAPIClient(base, key string) *apiClient {
+	return &apiClient{
+		base: strings.TrimRight(base, "/"),
+		key:  key,
+		http: &http.Client{Timeout: 10 * time.Second},
+	}
+}
+
+// apiError は /v2 の Problem Details（RFC 9457）。モデルが次の手を決められるよう、状態・理由・待つ秒数を残す。
+type apiError struct {
+	Status     int
+	Title      string
+	Detail     string
+	Fields     []string // どの入力がどの決まりに合わなかったか（400）
+	RetryAfter string
+}
+
+func (e *apiError) Error() string {
+	s := fmt.Sprintf("%d %s", e.Status, e.Title)
+	if e.Detail != "" {
+		s += ": " + e.Detail
+	}
+	if len(e.Fields) > 0 {
+		s += " [" + strings.Join(e.Fields, "; ") + "]"
+	}
+	if e.RetryAfter != "" {
+		s += fmt.Sprintf("（%s 秒待ってからやり直せます）", e.RetryAfter)
+	}
+	return s
+}
+
+// get は GET して、応答の JSON をそのまま返す（形は仕様に任せ、ここでは作り直さない）。
+func (c *apiClient) get(ctx context.Context, path string, q url.Values) (json.RawMessage, error) {
+	u := c.base + path
+	if len(q) > 0 {
+		u += "?" + q.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("SNS の API に届きません: %w", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode/100 != 2 {
+		e := &apiError{Status: resp.StatusCode, Title: http.StatusText(resp.StatusCode), RetryAfter: resp.Header.Get("Retry-After")}
+		var p struct {
+			Title, Detail string
+			Errors        []struct{ Field, Code, Message string }
+		}
+		if json.Unmarshal(body, &p) == nil {
+			for _, f := range p.Errors {
+				e.Fields = append(e.Fields, f.Field+" ("+f.Code+"): "+f.Message)
+			}
+			if p.Title != "" {
+				e.Title = p.Title
+			}
+			e.Detail = p.Detail
+		}
+		return nil, e
+	}
+	return body, nil
+}

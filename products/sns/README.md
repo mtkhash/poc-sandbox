@@ -42,6 +42,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | [api/](api/) | Go の API。モジュールに分かれる（day36）: `internal/account`（誰か: 登録・ログイン・Google・API キー・リセット・メールの確認）と `internal/social`（何を見せるか: プロフィール・フォロー・投稿・AI）。それぞれの中身は `<module>/internal/{core,adapter}` にあり、別のモジュールと package main からはコンパイラが止める。core は決まり・口〔インターフェース〕・偽物の表のテスト（HTTP・SQL・SMTP・oapi を import しない）、adapter は口を満たす外側（`httpapi`・`pg`・`google`・`password`・`claude`）。共有は `internal/shared`（caller・httpenv・fake）と、モジュールに属さない外の相手の `internal/adapter`（`smtp`・`hibp`・`nextjs`）。`main.go`・`wire.go` が組み立て、認証のミドルウェア（`auth.go`）・回数の制限・計装・外向けの入口と版・ドキュメントは package main に残る。依存の向きは `internal/archtest` が検査する |
 | [edge/](edge/) | いちばん外側の nginx の設定（day31） |
 | [api/oapi/v1.yaml](api/oapi/v1.yaml)・[v2.yaml](api/oapi/v2.yaml) | 外向けの仕様。v1 は凍結（手でも形を変えない）、v2 は openapi.yaml の `x-public` の操作から [redocly/public.js](redocly/public.js) で作る |
+| [mcp/](mcp/) | MCP サーバー（Go、別モジュール。day37）。`/v2` を API キーで呼ぶだけの読み取りの道具6つ。stdio。`SNS_API_KEY=sns_… go run ./mcp` |
 | [web/](web/) | Next.js の BFF。画面・ログインの状態（BFF の表）・作り置き・エラーの言葉・Google との往復（`lib/oidc.ts`・`app/auth/google/`） |
 | [db/migrations/](db/migrations/) | 表と、モジュールごとのロール（009）。初回の起動で番号順に流れる（作り直す時は `down -v`） |
 

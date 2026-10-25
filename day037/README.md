@@ -14,6 +14,29 @@ SNS の外向けの API（`/v2`、API キー。day27）を、MCP サーバーと
 - **サーバーは `/v2` を HTTP で呼ぶだけ**（DB・core に触らない）。API キー（read）は環境変数で渡す。道具の入力は Go の型から JSON Schema が作られる（`jsonschema` タグ）ので、OpenAPI の説明をどこまで写すかがステップ2の論点
 - 道具の注釈 `ToolAnnotations.ReadOnlyHint` を読み取りの道具に付ける。ただし SDK の文書にもあるとおり**ヒントでしかなく**、信用しない相手の注釈で判断してはいけない（ステップ6）
 
+## ステップ2: stdio のサーバー
+
+[products/sns/mcp/](../products/sns/mcp/)（Go、別モジュール `sns-mcp`。go-sdk v1.8.0）。`/v2` を API キー（`SNS_API_KEY`）で呼ぶだけで、DB・core には触らない。道具は読み取りの6つ（`get_me`・`get_profile`・`list_user_posts`・`get_post`・`get_timeline`・`list_follow_requests`）で、`ReadOnlyHint` を付けた。入力の JSON Schema は Go の型（`jsonschema` タグ）から作られ、`additionalProperties: false`・必須の項目まで付く。`limit` の上限などの決まりは写さず、API の 400 に任せた。stdout は JSON-RPC 専用で、ログは stderr に出す。
+
+- **成功は API の JSON をそのまま本文**に入れる。形を作り直さない（作り直すと仕様とずれる）
+- **API のエラーは `isError: true` の結果**にし、プロトコルのエラーにしない。モデルが読んで直せるよう、状態・理由・`errors[]` の項目名・`Retry-After` を文にした。最初は 400 の理由（`errors[]`）が落ちていて、`limit=100` が「仕様に合いません」だけだったので足した
+- 握手の有無（[step2-raw.sh](step2-raw.sh)）: 同じサーバーが、`initialize` なしで `_meta` に版を載せたリクエスト（`server/discover`・`tools/call`、2026-07-28）にも、従来の `initialize` → `tools/list`（2025-11-25）にも答える。`server/discover` の応答は `supportedVersions` に5つの版、`ttlMs: 0`・`cacheScope: public`
+- 標準入力を閉じると応答の前にサーバーが終わるので、手で流す時は少し開けておく
+
+[seed.sh](seed.sh) のデータ（alice が carol をフォロー済み・bob〔鍵〕を承認待ち）で、[step2-tools.sh](step2-tools.sh) の結果:
+
+| 試したこと | 結果 |
+|---|---|
+| `get_profile` carol・bob | carol は `canSeePosts: true`、bob は `false`・`viewer.following: pending` |
+| `list_user_posts` bob（鍵・未承認） | `isError`、`403 … 鍵アカウントです。フォローが承認されると見られます` |
+| `get_post` 存在しない ID | `isError`、`404 投稿が見つかりません` |
+| `get_profile` 名前 `a b`・`get_timeline` `limit=100` | `isError`、`[name (pattern): …]`・`[limit (invalid): maximum: got 100, want 50]` |
+| `get_me` に余計な引数 | SDK が `isError` で断る（`unexpected additional properties ["x"]`）。API には届かない |
+| 1つの接続で `get_me` を30回 | 20回成功・10回 `429 … （1 秒待ってからやり直せます）`。day27 のキーごとのバケツがそのまま効く |
+| 発行したキー → 取り消した後 | 呼べた → 次の呼び出しから `401 … 取り消された・知らないキー` |
+
+Inspector（`npx @modelcontextprotocol/inspector`）は、この環境でパッケージの取得と実行が許可されなかったので、ステップ2では使っていない。
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
