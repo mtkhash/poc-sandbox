@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/url"
 	"strconv"
 
@@ -44,11 +45,11 @@ var readOnly = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false
 func ptr[T any](v T) *T { return &v }
 
 // register は道具を server に登録する。入力の JSON Schema は上の型から作られる。
-func register(s *mcp.Server, api *apiClient) {
-	// run は API を呼び、成功なら応答の JSON をそのまま本文に、失敗なら isError の結果にする。
+func register(s *mcp.Server, api *apiClient, write bool) {
+	// call は API を呼び、成功なら応答の JSON をそのまま本文に、失敗なら isError の結果にする。
 	// プロトコルのエラーにしない: 失敗の理由をモデルが読んで、直して呼び直せるようにするため。
-	run := func(ctx context.Context, path string, q url.Values) (*mcp.CallToolResult, any, error) {
-		raw, err := api.get(ctx, path, q)
+	call := func(ctx context.Context, method, path string, q url.Values, body any) (*mcp.CallToolResult, any, error) {
+		raw, err := api.do(ctx, method, path, q, body)
 		if err != nil {
 			var ae *apiError
 			if errors.As(err, &ae) {
@@ -57,6 +58,9 @@ func register(s *mcp.Server, api *apiClient) {
 			return nil, nil, err
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}, nil, nil
+	}
+	run := func(ctx context.Context, path string, q url.Values) (*mcp.CallToolResult, any, error) {
+		return call(ctx, http.MethodGet, path, q, nil)
 	}
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -94,5 +98,26 @@ func register(s *mcp.Server, api *apiClient) {
 		Description: "自分への、承認待ちのフォローの申請を古い順に返す（鍵アカウントの時）。承認・拒否はこの道具ではできない。",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
 		return run(ctx, "/me/follow-requests", nil)
+	})
+
+	if !write {
+		return
+	}
+	// 書き込む道具（day37 ステップ6。-write の時だけ出す）。API キーに write の範囲がなければ、道具が見えても API が 403 で断る
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "create_post", Title: "投稿する",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
+		Description: "自分の名前で投稿する（280文字まで）。フォロワーに見える。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
+		Body string `json:"body" jsonschema:"投稿の本文（280文字まで）"`
+	}) (*mcp.CallToolResult, any, error) {
+		return call(ctx, http.MethodPost, "/posts", nil, map[string]string{"body": in.Body})
+	})
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "approve_follow_request", Title: "フォローを承認する",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(false)},
+		Description: "自分への承認待ちのフォローを承認する。承認された人は、鍵アカウントの自分の投稿を見られるようになる。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in nameInput) (*mcp.CallToolResult, any, error) {
+		return call(ctx, http.MethodPost, "/me/follow-requests/"+url.PathEscape(in.Name), nil, nil)
 	})
 }

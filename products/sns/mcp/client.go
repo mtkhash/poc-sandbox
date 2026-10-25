@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -59,13 +60,29 @@ func (e *apiError) Error() string {
 
 // get は GET して、応答の JSON をそのまま返す（形は仕様に任せ、ここでは作り直さない）。
 func (c *apiClient) get(ctx context.Context, path string, q url.Values) (json.RawMessage, error) {
+	return c.do(ctx, http.MethodGet, path, q, nil)
+}
+
+// do は get と、書き込む操作（day37 ステップ6。-write の時だけ使われる）の共通部分。
+func (c *apiClient) do(ctx context.Context, method, path string, q url.Values, body any) (json.RawMessage, error) {
 	u := c.base + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, rd)
 	if err != nil {
 		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	key := c.key
 	if k, ok := ctx.Value(keyCtx{}).(string); ok {
@@ -78,7 +95,7 @@ func (c *apiClient) get(ctx context.Context, path string, q url.Values) (json.Ra
 		return nil, fmt.Errorf("SNS の API に届きません: %w", err)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	out, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +105,7 @@ func (c *apiClient) get(ctx context.Context, path string, q url.Values) (json.Ra
 			Title, Detail string
 			Errors        []struct{ Field, Code, Message string }
 		}
-		if json.Unmarshal(body, &p) == nil {
+		if json.Unmarshal(out, &p) == nil {
 			for _, f := range p.Errors {
 				e.Fields = append(e.Fields, f.Field+" ("+f.Code+"): "+f.Message)
 			}
@@ -99,5 +116,8 @@ func (c *apiClient) get(ctx context.Context, path string, q url.Values) (json.Ra
 		}
 		return nil, e
 	}
-	return body, nil
+	if len(out) == 0 { // 204
+		return json.RawMessage(`{"ok":true}`), nil
+	}
+	return out, nil
 }

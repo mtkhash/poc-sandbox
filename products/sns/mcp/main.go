@@ -21,6 +21,7 @@ import (
 func main() {
 	base := flag.String("api", envOr("SNS_API_URL", "http://127.0.0.1:8101/v2"), "SNS の /v2 の URL")
 	httpAddr := flag.String("http", "", "指定すると HTTP（Streamable HTTP）で待ち受ける。例: 127.0.0.1:8104")
+	write := flag.Bool("write", false, "書き込む道具（create_post・approve_follow_request）も出す。API キーに write の範囲が要る")
 	stateful := flag.Bool("stateful", false, "HTTP で従来のセッション（Mcp-Session-Id）を持つ。既定はセッションなし")
 	flag.Parse()
 	log.SetOutput(os.Stderr)
@@ -35,7 +36,7 @@ func main() {
 		if key == "" {
 			log.Fatal("SNS_API_KEY（sns_…）がありません。SNS の設定画面で read の範囲のキーを発行してください")
 		}
-		register(s, newAPIClient(*base, key))
+		register(s, newAPIClient(*base, key), *write)
 		if err := s.Run(ctx, &mcp.StdioTransport{}); err != nil {
 			log.Fatal(err)
 		}
@@ -43,7 +44,7 @@ func main() {
 	}
 
 	// HTTP: サーバーはキーを持たない。リクエストの Bearer をそのまま /v2 に渡す（day37 ステップ5）
-	register(s, newAPIClient(*base, ""))
+	register(s, newAPIClient(*base, ""), *write)
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: !*stateful})
 	srv := &http.Server{Addr: *httpAddr, Handler: bearerKey(h)}
 	go func() { <-ctx.Done(); srv.Close() }()
