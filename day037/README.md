@@ -46,6 +46,17 @@ Inspector（`npx @modelcontextprotocol/inspector`）は、この環境でパッ�
 - 答えは、タイムライン（carol の2件）と、bob が見えない理由を**取った値の通りに**説明した（`isPrivate`・`canSeePosts: false`・`following: pending`・403）。「承認されるまでこちらから状況を変える手段はない」と、道具の範囲（読み取りだけ）も踏まえていた
 - 道具の説明に書いた「見えない投稿は 404」「鍵アカウントは 403」が、モデルの判断の材料になっていた。**道具の `description` は API のドキュメントであり、プロンプトでもある**
 
+## ステップ4: 自作のクライアント
+
+TS の SDK（`@modelcontextprotocol/client` 2.4.0、Node 26 で `.ts` をそのまま実行）。[mcp-connect.ts](mcp-connect.ts) が stdio で Go のサーバーを起動して繋ぎ、[step4-list.ts](step4-list.ts) が 3 つの握手で繋いで、一覧・呼び出しを見る。
+
+- **握手は選ぶ**: SDK の既定は `legacy`（従来の `initialize`）で、**何も指定しないと 2026-07-28 は使わない**。`versionNegotiation: { mode: 'auto' }` で `server/discover` を先に試して合わなければ `legacy` に戻り、`{ pin: '2026-07-28' }` なら固定する。結果は legacy が `2025-11-25`、auto・pin が `2026-07-28`。同じサーバーが両方に答える（ステップ2）
+- stdio で `auto` にすると、探りのために**同じ設定でサーバーを1つ余計に起動する**（SDK の文書）。接続は 3 つとも約 100 ms で差は見えなかった（最初の 325 ms は Go のビルドのキャッシュが冷たかった分）
+- 道具の一覧は 3 通りとも同じ 6 つ。`annotations.readOnlyHint` も、入力のスキーマ（`list_user_posts` の `name`・`limit`・`cursor` と日本語の説明）も、サーバーで書いたまま届く
+- **失敗は例外にならず結果で返る**: 鍵アカウントの 403 は `isError: true` ＋本文。余計な引数も `isError`（SDK の検証で、API には届かない）。クライアントは `callTool` の戻りの `isError` を見る必要がある（`try/catch` だけでは拾えない）
+
+LLM につなぐ往復（道具を Claude API に渡して tool use を回す）は、やっていない。ステップ3の Claude Code で同じ流れを確かめ済みで、day28 で tool use も確かめたため。新しいのは、MCP の `inputSchema` を Anthropic の `input_schema` に写す数行だけで、AI を載せる予定の実プロダクトもまだない。
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
