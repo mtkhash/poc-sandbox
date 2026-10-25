@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "sns": {
+      "type": "stdio",
+      "command": "sh",
+      "args": ["-c", "cd ../products/sns/mcp && exec go run ."],
+      "env": {
+        "SNS_API_KEY": "${SNS_API_KEY}",
+        "SNS_API_URL": "${SNS_API_URL:-http://127.0.0.1:8101/v2}"
+      }
+    }
+  }
+}

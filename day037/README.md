@@ -37,6 +37,15 @@ SNS の外向けの API（`/v2`、API キー。day27）を、MCP サーバーと
 
 Inspector（`npx @modelcontextprotocol/inspector`）は、この環境でパッケージの取得と実行が許可されなかったので、ステップ2では使っていない。
 
+## ステップ3: Claude Code から使う
+
+ホスト（Claude Code）の側の設定は [mcp.json](mcp.json) の10行。`command` に `sh -c "cd ../products/sns/mcp && exec go run ."`、`env` に `${SNS_API_KEY}`（環境変数から展開。**キーをファイルに書かない**）。普段使いなら `claude mcp add sns -e SNS_API_KEY=… -- go run ./products/sns/mcp` でもよい。非対話（`claude -p --strict-mcp-config --mcp-config mcp.json --allowedTools 'mcp__sns__*'`）で、「タイムラインを3行にまとめて。bob の投稿も見て、見られなければ理由を」と頼んだ:
+
+- 接続は `connected`、道具は `mcp__sns__*` の6つ。**道具の定義は最初は読み込まれず**、Claude Code が `ToolSearch` で必要な4つだけ取りに行ってから呼んだ（道具が増えても毎回の文脈を食わない作り）
+- 呼び出し: `get_timeline` → `get_profile{name: bob}` → `list_user_posts{name: bob}`。最後だけ `isError`（`403 … 鍵アカウントです`）
+- 答えは、タイムライン（carol の2件）と、bob が見えない理由を**取った値の通りに**説明した（`isPrivate`・`canSeePosts: false`・`following: pending`・403）。「承認されるまでこちらから状況を変える手段はない」と、道具の範囲（読み取りだけ）も踏まえていた
+- 道具の説明に書いた「見えない投稿は 404」「鍵アカウントは 403」が、モデルの判断の材料になっていた。**道具の `description` は API のドキュメントであり、プロンプトでもある**
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
