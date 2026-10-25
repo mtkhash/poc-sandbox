@@ -57,6 +57,29 @@ TS の SDK（`@modelcontextprotocol/client` 2.4.0、Node 26 で `.ts` をその�
 
 LLM につなぐ往復（道具を Claude API に渡して tool use を回す）は、やっていない。ステップ3の Claude Code で同じ流れを確かめ済みで、day28 で tool use も確かめたため。新しいのは、MCP の `inputSchema` を Anthropic の `input_schema` に写す数行だけで、AI を載せる予定の実プロダクトもまだない。
 
+## ステップ5: HTTP のサーバー
+
+同じ道具を Streamable HTTP で出す（`go run ./products/sns/mcp -http 127.0.0.1:8104`）。1本の URL に POST するだけで、答えは JSON か SSE（`text/event-stream`）。stdio との違いは「誰が起動し、キーをどこに置くか」で、stdio は利用者が自分のマシンで起動して環境変数にキーを置く。HTTP はサーバーが共有で動き、**クライアントが `Authorization: Bearer sns_…` を毎回送り、サーバーはキーを持たずにそのまま `/v2` に渡す**（[main.go](../products/sns/mcp/main.go) の `bearerKey`。形が `sns_` で始まるかだけ見て、本物か・範囲・取り消しは `/v2` が決める）。
+
+[step5.sh](step5.sh)（curl）・[step5-instances.sh](step5-instances.sh)・[step5-client.ts](step5-client.ts)（TS の SDK）の結果:
+
+| 試したこと | 結果 |
+|---|---|
+| 同じサーバーに alice のキー・carol のキーで `get_me` | alice・carol がそれぞれ返る（サーバーが誰かを覚えない） |
+| carol のキーで bob（鍵）の投稿 | `isError`「鍵アカウントです」（carol も未承認。見える範囲は API のまま） |
+| キーなし | **401**＋`WWW-Authenticate: Bearer error="invalid_token"` |
+| でたらめな `sns_xxx`・取り消したキー | HTTP は 200 で `isError`「401 API キーが正しくありません」（MCP の層は形しか見ない） |
+| 同じキーで25回続けて | 20回成功・5回 `isError` 429（day27 のキーごとのバケツ。stdio の時と同じ） |
+| `Mcp-Name`・`Mcp-Method` が本文と違う | **400** `header mismatch: Mcp-Name header value 'get_post' does not match body value 'get_me'` |
+| TS のクライアント（セッションなし／あり） | legacy は `2025-11-25`、auto は `2026-07-28`。セッションなしの方は `Mcp-Session-Id` が付かない |
+| `-stateful` の 2 台（8105・8106）で、1台目の握手のセッションを 2台目に | 1台目 200、**2台目 404**（セッションは作った台の中にしかない） |
+| セッションなしの 2 台（8104・8107）に同じ `tools/call` | どちらも 200 |
+
+- 認証の層が2つに分かれる: HTTP の層（Bearer の有無・形）と、道具の層（API の 401・403・429 が `isError`）。**HTTP の状態コードだけ見ても、キーが取り消されたことは分からない**
+- 既定でセッションなし（`Stateless: true`）にした。複数台でも sticky routing（同じ人を同じ台に振る）も共有のセッションの置き場所も要らない。day34 の「Go を複数台にする」で、回数のバケツがメモリだと台ごとに分かれた問題と同じ形で、状態をプロトコルが持たない分だけ楽
+- 127.0.0.1 にだけ待ち受ける。SDK は localhost で Host が localhost 以外のリクエストを 403 にする（DNS rebinding 対策）
+- OAuth は扱っていない。MCP の認可（リソースサーバーとしてのメタデータ・自分宛のトークン）に載せるには、今の「API キーを素通しする」形を変える必要がある
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |

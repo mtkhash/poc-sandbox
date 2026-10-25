@@ -13,9 +13,16 @@ import (
 	"time"
 )
 
+type keyCtx struct{}
+
+// withKey は、このリクエストだけ別の API キーで呼ぶ（HTTP の時、クライアントが送った Bearer のキー）。
+func withKey(ctx context.Context, key string) context.Context {
+	return context.WithValue(ctx, keyCtx{}, key)
+}
+
 type apiClient struct {
 	base string // 例: http://127.0.0.1:8101/v2
-	key  string // sns_…（read の範囲があればよい）
+	key  string // 既定のキー（stdio。sns_… の read の範囲があればよい）。HTTP では空で、リクエストごとに withKey で渡される
 	http *http.Client
 }
 
@@ -60,7 +67,11 @@ func (c *apiClient) get(ctx context.Context, path string, q url.Values) (json.Ra
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.key)
+	key := c.key
+	if k, ok := ctx.Value(keyCtx{}).(string); ok {
+		key = k
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
