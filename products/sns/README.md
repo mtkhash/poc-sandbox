@@ -63,5 +63,6 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | [day34](../../day034/README.md) | Go を複数台に（profile `lb`: `api2`・nginx の lb・Redis）。回数のバケツを Redis に置ける（`RATE_REDIS_URL`。Lua で IP と名前を一度に判定）、Redis が止まった時の振る舞い（`RATE_FAIL`: open・closed・local、ブレーカー）、lb のつなぐ待ち 1 秒 | `day34` |
 | [day35](../../day035/README.md) | Go の API の内部構造: `internal/core`（機能ごと）と `internal/adapter` に分けて全9機能を移した。決まりは core に並べ、表への操作は1行ずつの口にして、偽物の表のテスト 63 本・本物の DB のテスト・依存の向きの検査を足した。動きは変えない（変えたのは時計・本文の期限・要約の件数の3つ） | `day35` |
 | [day36](../../day036/README.md) | モジュラーモノリス: api を `internal/account` と `internal/social` に分け、中身は各モジュールの `internal` に置いて口だけ出す。境界はコンパイラと archtest、`users` の列の持ち主は列ごとの GRANT と2つのロール（`009_module_roles.sql`）で守る。`users` は分けない | `day36` |
+| [day37](../../day037/README.md) | MCP サーバー（`mcp/`、別の Go モジュール）: `/v2` を API キーで呼ぶ読み取りの道具6つ。stdio と Streamable HTTP（キーは Bearer を素通し、セッションなしが既定）。`-write` で書く道具（実験用） | `day37` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。
