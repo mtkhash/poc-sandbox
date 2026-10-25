@@ -2,7 +2,7 @@
 
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
 import { useActionState, useEffect, useRef, useState } from "react";
-import { changeEmail, confirmEmail, confirmReset, createApiKey, createPost, login, register, registerWithGoogle, requestReset, summarize, updateMe } from "~/app/actions";
+import { changeEmail, confirmEmail, confirmReset, confirmTotp, createApiKey, createPost, disableTotp, login, loginMfa, register, registerWithGoogle, requestReset, startTotp, summarize, updateMe } from "~/app/actions";
 import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
@@ -18,6 +18,7 @@ function Field({ label, name, state, ...rest }: { label: string; name: string; s
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const [state, action, pending] = useActionState(mode === "login" ? login : register, {});
+  if (state.mfa) return <MfaForm token={state.mfa} />;
   return (
     <form action={action} className="card">
       <Field label="名前（@の後ろ）" name="name" state={state} required autoComplete="username" />
@@ -28,6 +29,70 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
         autoComplete={mode === "login" ? "current-password" : "new-password"} />
       {state.message && <p className="error">{state.message}</p>}
       <button disabled={pending}>{mode === "login" ? "ログイン" : "登録する"}</button>
+    </form>
+  );
+}
+
+// パスワードの後の 2 段目（day38）。違った時は、Server Action が切符を返し直すので、同じ画面で入れ直せる
+function MfaForm({ token }: { token: string }) {
+  const [state, action, pending] = useActionState(loginMfa, { mfa: token });
+  return (
+    <form action={action} className="card">
+      <input type="hidden" name="mfaToken" value={state.mfa ?? token} />
+      <p>パスワードは合っています。認証アプリの 6 桁のコードを入れてください。アプリが使えない時は、回復コード（<code>xxxxx-xxxxx</code>）を入れます。</p>
+      <Field label="コード" name="code" state={state} required autoComplete="one-time-code" inputMode="text" autoFocus />
+      {state.message && <p className="error">{state.message}</p>}
+      <button disabled={pending}>ログイン</button>
+      <p className="muted"><a href="/login">パスワードからやり直す</a></p>
+    </form>
+  );
+}
+
+// 2 段階認証の設定（day38）。有効にする: パスワード → 秘密と QR → 認証アプリのコード → 回復コード（この時だけ表示）。外す: パスワードとコード
+export function TotpForm({ enabled, left }: { enabled: boolean; left: number }) {
+  const [start, startAction, startPending] = useActionState(startTotp, {});
+  const [confirm, confirmAction, confirmPending] = useActionState(confirmTotp, {});
+  const [off, offAction, offPending] = useActionState(disableTotp, {});
+  if (confirm.recoveryCodes) {
+    return (
+      <div className="card">
+        <p className="ok">2 段階認証を有効にしました。次のログインから、パスワードの後にコードを聞きます。</p>
+        <p>回復コード（認証アプリが使えなくなった時の 1 回きりのコード）。<strong>この画面でしか見せません</strong>。紙などに写してください。</p>
+        <pre>{confirm.recoveryCodes.join("\n")}</pre>
+      </div>
+    );
+  }
+  if (enabled && !off.ok) {
+    return (
+      <form action={offAction} className="card">
+        <p>有効です（残りの回復コード: {left} 個）。</p>
+        <Field label="パスワード" name="password" type="password" state={off} required autoComplete="current-password" />
+        <Field label="コード（6 桁、または回復コード）" name="code" state={off} required autoComplete="one-time-code" />
+        {off.message && <p className="error">{off.message}</p>}
+        <button disabled={offPending}>2 段階認証を外す</button>
+      </form>
+    );
+  }
+  if (off.ok) return <p className="card ok">{off.message}</p>;
+  const setup = confirm.totp ?? start.totp;
+  if (!setup) {
+    return (
+      <form action={startAction} className="card">
+        <p className="muted">パスワードの後に、認証アプリ（Google Authenticator・1Password など）の 6 桁のコードも聞くようにします。</p>
+        <Field label="今のパスワード" name="password" type="password" state={start} required autoComplete="current-password" />
+        {start.message && <p className="error">{start.message}</p>}
+        <button disabled={startPending}>はじめる</button>
+      </form>
+    );
+  }
+  return (
+    <form action={confirmAction} className="card">
+      <p>認証アプリでこの QR コードを読み、出てきた 6 桁のコードを入れてください。</p>
+      <div dangerouslySetInnerHTML={{ __html: setup.qr }} />
+      <p className="muted">読めない時は、この秘密を手で入れます: <code>{setup.secret}</code></p>
+      <Field label="コード（6 桁）" name="code" state={confirm} required autoComplete="one-time-code" inputMode="numeric" />
+      {confirm.message && <p className="error">{confirm.message}</p>}
+      <button disabled={confirmPending}>有効にする</button>
     </form>
   );
 }

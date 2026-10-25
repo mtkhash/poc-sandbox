@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { revokeApiKey, unlinkGoogle } from "~/app/actions";
-import { ApiKeyForm, ChangeEmailForm, SettingsForm } from "~/components/forms";
+import { ApiKeyForm, ChangeEmailForm, SettingsForm, TotpForm } from "~/components/forms";
 import { requireLogin } from "~/lib/bff";
 
 export default function Settings({ searchParams }: { searchParams: Promise<{ google?: string }> }) {
@@ -11,6 +11,8 @@ export default function Settings({ searchParams }: { searchParams: Promise<{ goo
       <h2>メール</h2>
       <Suspense fallback={<p className="muted">読み込んでいます…</p>}><Email /></Suspense>
       <ChangeEmailForm />
+      <h2>2 段階認証</h2>
+      <Suspense fallback={<p className="muted">読み込んでいます…</p>}><Totp /></Suspense>
       <h2>Google アカウント</h2>
       <Suspense fallback={<p className="muted">読み込んでいます…</p>}><Identities searchParams={searchParams} /></Suspense>
       <h2>API キー</h2>
@@ -39,6 +41,14 @@ async function Email() {
       {data.pending && <p className="muted">確認待ち: {data.pending}（届いたリンクを開いて確かめてください。届かなければ、打ち間違いかもしれません）</p>}
     </div>
   );
+}
+
+// 2 段階認証（day38）。TOTP_KEY のない Go では 404 なので、その時は出さない
+async function Totp() {
+  const { go } = await requireLogin();
+  const { data } = await go.GET("/me/totp");
+  if (!data) return <p className="muted">このサーバーでは使えません</p>;
+  return <TotpForm enabled={data.enabled} left={data.recoveryCodesLeft} />;
 }
 
 // つなぐ・外すの結果（day29 ステップ3）。戻り先の Route Handler から ?google= で届く

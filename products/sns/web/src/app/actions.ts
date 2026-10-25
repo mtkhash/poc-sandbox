@@ -5,6 +5,7 @@
 import { refresh, updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
+import QRCode from "qrcode";
 import { goClient, type Schemas } from "~/lib/api/client";
 import { clientIPHeaders, deviceToken, rememberDevice, requireLogin, toFormState, type FormState } from "~/lib/bff";
 import { UNAVAILABLE } from "~/lib/errors";
@@ -37,13 +38,15 @@ const touch = (...tags: string[]) => {
 // ---- 登録・ログイン ----
 
 // passwordLogin は、名前とパスワードで Go にログインし、BFF のセッションを始める。だめなら画面に出す文を返す（login・confirmEmail で使う）
-async function passwordLogin(f: FormData): Promise<{ error: FormState } | { pair: Schemas["TokenPair"] }> {
+// 2 段階認証を有効にした人は、パスワードが合っても 202 で切符が返り、トークンはまだない（day38）。その時は { mfa: 切符 }
+async function passwordLogin(f: FormData): Promise<{ error: FormState } | { pair: Schemas["TokenPair"] } | { mfa: string }> {
   const name = str(f, "name");
   const r = await goClient().POST("/tokens", {
     body: { name, password: str(f, "password"), deviceToken: await deviceToken() },
     headers: await clientIPHeaders(),
   });
   if (!r.data) return { error: toFormState(r) };
+  if (!("accessToken" in r.data)) return { mfa: r.data.mfaToken };
   await rememberDevice(r.data.deviceToken);
   await startSession(name, r.data);
   return { pair: r.data };
@@ -53,7 +56,58 @@ export async function login(_: FormState, f: FormData): Promise<FormState> {
   return guard(async () => {
     const r = await passwordLogin(f);
     if ("error" in r) return r.error;
+    if ("mfa" in r) return { mfa: r.mfa };
     redirect("/");
+  });
+}
+
+// 2 段目（day38）。切符とコード（認証アプリの 6 桁、または回復コード）で、Go からトークンを受け取り、BFF のセッションを始める。
+// 違った時は切符を返し直して、同じ画面でもう一度入れられるようにする（切符は期限内なら使える。回数は Go が切符の持ち主ごとに数える）
+export async function loginMfa(_: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const mfa = str(f, "mfaToken");
+    const r = await goClient().POST("/tokens/mfa", { body: { mfaToken: mfa, code: str(f, "code") }, headers: await clientIPHeaders() });
+    if (!r.data) {
+      if (r.response.status === 401 || r.response.status === 429) return { mfa, message: r.error?.detail ?? "コードが違います" };
+      return { mfa, ...toFormState(r) };
+    }
+    // 名前は、受け取ったトークンで Go に聞く（画面から来た値は信じない）
+    const me = await goClient(r.data.accessToken).GET("/me");
+    if (!me.data) return { message: UNAVAILABLE };
+    await rememberDevice(r.data.deviceToken);
+    await startSession(me.data.name, r.data);
+    redirect("/");
+  });
+}
+
+// 2 段階認証の設定（day38）。有効にする前にパスワードで確かめ、Go が秘密を作る。QR は秘密を読むだけの画像なので、ここで SVG にする
+export async function startTotp(_: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.POST("/me/totp", { body: { password: str(f, "password") }, headers: await clientIPHeaders() });
+    if (!r.data) return toFormState(r);
+    const qr = await QRCode.toString(r.data.otpauthUrl, { type: "svg", margin: 1, width: 200 });
+    return { totp: { secret: r.data.secret, qr } };
+  });
+}
+
+export async function confirmTotp(prev: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.POST("/me/totp/confirm", { body: { code: str(f, "code") }, headers: await clientIPHeaders() });
+    // 間違えても、秘密の画面は残す（同じ秘密でもう一度入れられるように）
+    if (!r.data) return { totp: prev.totp, ...toFormState(r) };
+    return { ok: true, recoveryCodes: r.data.recoveryCodes };
+  });
+}
+
+export async function disableTotp(_: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.POST("/me/totp/disable", { body: { password: str(f, "password"), code: str(f, "code") }, headers: await clientIPHeaders() });
+    if (r.response.status !== 204) return toFormState(r);
+    refresh();
+    return { ok: true, message: "2 段階認証を外しました" };
   });
 }
 
@@ -65,6 +119,7 @@ export async function confirmEmail(_: FormState, f: FormData): Promise<FormState
     if (f.get("name")) {
       const r = await passwordLogin(f);
       if ("error" in r) return r.error;
+      if ("mfa" in r) return { message: "2 段階認証を有効にした人は、先に通常のログインをしてから、このリンクを開いてください" };
       go = goClient(r.pair.accessToken);
     } else {
       go = (await requireLogin()).go;
@@ -82,6 +137,7 @@ export async function register(_: FormState, f: FormData): Promise<FormState> {
     if (!created.data) return toFormState(created);
     const r = await goClient().POST("/tokens", { body: { name: body.name, password: body.password }, headers: await clientIPHeaders() });
     if (!r.data) return toFormState(r);
+    if (!("accessToken" in r.data)) redirect("/login"); // 登録したばかりの人に 2 段目はない（型のため）
     await rememberDevice(r.data.deviceToken);
     await startSession(body.name, r.data);
     redirect("/");

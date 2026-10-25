@@ -5,7 +5,16 @@ import type { Problem, Schemas } from "./api/client";
 // 別の画面〔スマホアプリなど〕が同じ API を使っても、それぞれの言葉で出せる）。
 // 5xx・知らない状態コードでは、Go の detail を出さない（中身を外に漏らさない）
 
-export type FormState = { message?: string; fields?: Record<string, string>; ok?: boolean };
+// mfa は、パスワードが合って 2 段目が要る時の切符（day38。パスワードが通ったことだけを言う 5 分の印で、コードがなければ使えない）。
+// totp は、2 段階認証を有効にする途中の秘密と QR（SVG）、recoveryCodes は、有効にした時に 1 度だけ見せる回復コード
+export type FormState = {
+  message?: string;
+  fields?: Record<string, string>;
+  ok?: boolean;
+  mfa?: string;
+  totp?: { secret: string; qr: string };
+  recoveryCodes?: string[];
+};
 
 export const UNAVAILABLE = "いま処理できません。時間をおいてもう一度試してください";
 
@@ -31,7 +40,7 @@ export function fieldMessage(e: Schemas["FieldError"]): string {
     default:
       // リセット（day31）・確認（day32）のリンクの値。正しくない・期限切れ・使用済み（・ほかのアカウントのもの）を分けて言わない。
       // Go の message は利用者向けに書いてある
-      if (e.field === "token") return e.message;
+      if (e.field === "token" || e.field === "code") return e.message;
       // パスワードの72バイト（bcrypt の上限）は、Go のハンドラーが invalid で返す
       return e.field === "password" ? "パスワードが長すぎます（絵文字などは1文字を数文字分に数えます）" : `${label}を確かめてください`;
   }
