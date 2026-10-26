@@ -114,18 +114,30 @@ func (v verifyPasswords) Check(ctx context.Context, name, pw string) (verify.Use
 	return verify.User{ID: u.ID, Name: u.Name}, ok, err
 }
 
-// mfaPasswords は、パスワードの照合（account.Passwords）を mfa.Passwords として見せる
-type mfaPasswords struct{ p coreaccount.Passwords }
+// mfaPasswords・passkeyPasswords は、パスワードの照合を、再確認の口として見せる。パスワードのない人（Google だけで登録）は、
+// 「違う」ではなく「ない」と分けて返す（day38 ステップ6。分けないと、正しい言葉を入れても「パスワードが違います」と出続ける）
+type mfaPasswords struct {
+	p      coreaccount.Passwords
+	byName func(ctx context.Context, name string) (coreaccount.User, string, error)
+}
 
 func (m mfaPasswords) Check(ctx context.Context, name, pw string) (bool, error) {
+	if _, hash, err := m.byName(ctx, name); err == nil && hash == "" {
+		return false, mfa.ErrNoPassword
+	}
 	_, ok, err := m.p.Check(ctx, name, pw)
 	return ok, err
 }
 
-// passkeyPasswords は、パスワードの照合を passkey.Passwords として見せる
-type passkeyPasswords struct{ p coreaccount.Passwords }
+type passkeyPasswords struct {
+	p      coreaccount.Passwords
+	byName func(ctx context.Context, name string) (coreaccount.User, string, error)
+}
 
 func (m passkeyPasswords) Check(ctx context.Context, name, pw string) (bool, error) {
+	if _, hash, err := m.byName(ctx, name); err == nil && hash == "" {
+		return false, passkey.ErrNoPassword
+	}
 	_, ok, err := m.p.Check(ctx, name, pw)
 	return ok, err
 }
@@ -142,7 +154,11 @@ func (l passkeySessions) Open(ctx context.Context, u passkey.User) (passkey.Toke
 type loginSessions struct{ svc *coreaccount.Service }
 
 func (l loginSessions) Login(ctx context.Context, u identity.User) (identity.Tokens, error) {
-	p, err := l.svc.Session(ctx, coreaccount.User{ID: u.ID, Name: u.Name})
+	p, err := l.svc.Admit(ctx, coreaccount.User{ID: u.ID, Name: u.Name})
+	var need *coreaccount.MFARequiredError
+	if errors.As(err, &need) {
+		return identity.Tokens{}, &identity.MFARequiredError{Ticket: need.Ticket, ExpiresIn: need.ExpiresIn}
+	}
 	return identity.Tokens{Access: p.Access, Refresh: p.Refresh, ExpiresIn: p.ExpiresIn}, err
 }
 
@@ -172,7 +188,7 @@ func New(d Deps) (*Module, error) {
 			return nil, err
 		}
 		mfaSvc = &mfa.Service{Store: &pg.MFA{Pool: pool}, Box: box, Clock: systemClock{}, Issuer: "SNS", Skew: 1,
-			Passwords: mfaPasswords{passwords}, Limiter: nameLimiter{d.Logins}}
+			Passwords: mfaPasswords{passwords, acct.ByName}, Limiter: nameLimiter{d.Logins}}
 		accountSvc.MFA = mfaSvc
 	}
 	var passkeySvc *passkey.Service
@@ -181,7 +197,7 @@ func New(d Deps) (*Module, error) {
 		if err != nil {
 			return nil, err
 		}
-		passkeySvc = &passkey.Service{Store: &pg.Passkey{Pool: pool}, Ceremony: cer, Passwords: passkeyPasswords{passwords}, Limiter: nameLimiter{d.Logins},
+		passkeySvc = &passkey.Service{Store: &pg.Passkey{Pool: pool}, Ceremony: cer, Passwords: passkeyPasswords{passwords, acct.ByName}, Limiter: nameLimiter{d.Logins},
 			Sessions: passkeySessions{accountSvc}, Clock: systemClock{}}
 	}
 	identitySvc := &identity.Service{Users: &pg.Identity{Pool: pool}, Sessions: loginSessions{accountSvc}}

@@ -9,7 +9,7 @@ import QRCode from "qrcode";
 import { goClient, type Schemas } from "~/lib/api/client";
 import { clientIPHeaders, deviceToken, rememberDevice, requireLogin, toFormState, type FormState } from "~/lib/bff";
 import { UNAVAILABLE } from "~/lib/errors";
-import { SIGNUP_COOKIE, SIGNUP_PATH, type Signup } from "~/lib/oidc";
+import { MFA_COOKIE, MFA_PATH, SIGNUP_COOKIE, SIGNUP_PATH, type Signup } from "~/lib/oidc";
 import { unsealValue } from "~/lib/seal";
 import { endSession, startSession } from "~/lib/session";
 
@@ -76,6 +76,7 @@ export async function loginMfa(_: FormState, f: FormData): Promise<FormState> {
     if (!me.data) return { message: UNAVAILABLE };
     await rememberDevice(r.data.deviceToken);
     await startSession(me.data.name, r.data);
+    (await cookies()).delete({ name: MFA_COOKIE, path: MFA_PATH }); // Google から来た時に預けた切符
     redirect("/");
   });
 }

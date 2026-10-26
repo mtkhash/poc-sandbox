@@ -27,6 +27,8 @@ func tooMany(wait interface{ Seconds() float64 }) oapi.LoginTooManyRequestsAppli
 	}
 }
 
+const noPassword = "パスワードのないアカウント（Google だけで登録）では、まだ設定できません。Google 側の 2 段階認証を使ってください"
+
 const notConfigured = "2 段階認証は、このサーバーでは設定されていません"
 
 func (h *MFAAPI) CreateTokenMfa(ctx context.Context, req oapi.CreateTokenMfaRequestObject) (oapi.CreateTokenMfaResponseObject, error) {
@@ -77,6 +79,8 @@ func (h *MFAAPI) StartMyTotp(ctx context.Context, req oapi.StartMyTotpRequestObj
 	switch {
 	case errors.As(err, &many):
 		return oapi.StartMyTotp429ApplicationProblemPlusJSONResponse{LoginTooManyRequestsApplicationProblemPlusJSONResponse: tooMany(many.Wait)}, nil
+	case errors.Is(err, mfa.ErrNoPassword):
+		return oapi.StartMyTotp403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden(noPassword)}, nil
 	case errors.Is(err, mfa.ErrWrongPassword):
 		return oapi.StartMyTotp403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden("パスワードが違います")}, nil
 	case errors.Is(err, mfa.ErrAlreadyEnabled):
@@ -124,6 +128,8 @@ func (h *MFAAPI) DisableMyTotp(ctx context.Context, req oapi.DisableMyTotpReques
 	switch {
 	case errors.As(err, &many):
 		return oapi.DisableMyTotp429ApplicationProblemPlusJSONResponse{LoginTooManyRequestsApplicationProblemPlusJSONResponse: tooMany(many.Wait)}, nil
+	case errors.Is(err, mfa.ErrNoPassword):
+		return oapi.DisableMyTotp403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden(noPassword)}, nil
 	case errors.Is(err, mfa.ErrWrongPassword):
 		return oapi.DisableMyTotp403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden("パスワードが違います")}, nil
 	case errors.Is(err, mfa.ErrBadCode):

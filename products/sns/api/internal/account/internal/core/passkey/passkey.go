@@ -16,6 +16,7 @@ import (
 
 var (
 	ErrWrongPassword = errors.New("wrong password")
+	ErrNoPassword    = errors.New("account has no password")
 	ErrChallenge     = errors.New("challenge invalid") // 知らない・期限切れ・使用済み・別の人のもの
 	ErrFailed        = errors.New("assertion failed")  // 署名・オリジン・チャレンジなどが合わない
 	ErrCloned        = errors.New("signature counter did not increase")

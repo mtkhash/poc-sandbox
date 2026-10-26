@@ -23,6 +23,7 @@ var (
 	ErrNoSetup        = errors.New("no pending setup")
 	ErrBadCode        = errors.New("bad code")
 	ErrWrongPassword  = errors.New("wrong password")
+	ErrNoPassword     = errors.New("account has no password") // Google だけで登録した人。再確認に使えるものがない
 )
 
 // TooManyError は、試行が多すぎること。Wait 待てば、また試せる

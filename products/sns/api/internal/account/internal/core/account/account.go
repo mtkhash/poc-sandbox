@@ -200,7 +200,13 @@ func (s *Service) Login(ctx context.Context, name, password string, device *stri
 	if !ok {
 		return TokenPair{}, ErrBadCredentials
 	}
-	// パスワードが通っても、2 段階認証を有効にした人には、まだトークンを渡さない（day38）
+	return s.Admit(ctx, u)
+}
+
+// Admit は、最初の要素（パスワード・Google）が確かめられた利用者を、ログインさせる。
+// 2 段階認証を有効にした人には、まだトークンを渡さず、切符を返す（day38）。Google で入る人も同じ（day38 ステップ6。
+// 最初は Google の側の確かめだけを信じていたが、この SNS で有効にした人は、その約束を期待している）
+func (s *Service) Admit(ctx context.Context, u User) (TokenPair, error) {
 	if s.MFA != nil {
 		on, err := s.MFA.Enabled(ctx, u.ID)
 		if err != nil {
@@ -217,7 +223,8 @@ func (s *Service) Login(ctx context.Context, name, password string, device *stri
 	return s.openSession(ctx, u)
 }
 
-// Open は、署名を確かめたなど、本人と分かった利用者にトークンの組と端末の印を渡す（パスキーでのログイン。day38）
+// Open は、署名を確かめたなど、本人と分かった利用者にトークンの組と端末の印を渡す（パスキーでのログイン。day38）。
+// パスキーは本人確認つきの署名で 2 要素を満たすので、2 段目を聞かない
 func (s *Service) Open(ctx context.Context, u User) (TokenPair, error) { return s.openSession(ctx, u) }
 
 // openSession は、トークンの組と端末の印を渡す（パスワードだけで通った時と、2 段目を通した時で同じ）

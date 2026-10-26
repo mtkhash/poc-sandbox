@@ -63,6 +63,8 @@ func (h *PasskeyAPI) BeginMyPasskey(ctx context.Context, req oapi.BeginMyPasskey
 	switch {
 	case errors.As(err, &many):
 		return oapi.BeginMyPasskey429ApplicationProblemPlusJSONResponse{LoginTooManyRequestsApplicationProblemPlusJSONResponse: tooMany(many.Wait)}, nil
+	case errors.Is(err, passkey.ErrNoPassword):
+		return oapi.BeginMyPasskey403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden(noPassword)}, nil
 	case errors.Is(err, passkey.ErrWrongPassword):
 		return oapi.BeginMyPasskey403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden("パスワードが違います")}, nil
 	case errors.Is(err, passkey.ErrLimit):
@@ -115,6 +117,8 @@ func (h *PasskeyAPI) DeleteMyPasskey(ctx context.Context, req oapi.DeleteMyPassk
 	switch {
 	case errors.As(err, &many):
 		return oapi.DeleteMyPasskey429ApplicationProblemPlusJSONResponse{LoginTooManyRequestsApplicationProblemPlusJSONResponse: tooMany(many.Wait)}, nil
+	case errors.Is(err, passkey.ErrNoPassword):
+		return oapi.DeleteMyPasskey403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden(noPassword)}, nil
 	case errors.Is(err, passkey.ErrWrongPassword):
 		return oapi.DeleteMyPasskey403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden("パスワードが違います")}, nil
 	case errors.Is(err, passkey.ErrNotFound):

@@ -34,7 +34,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
 }
 
 // パスワードの後の 2 段目（day38）。違った時は、Server Action が切符を返し直すので、同じ画面で入れ直せる
-function MfaForm({ token }: { token: string }) {
+export function MfaForm({ token }: { token: string }) {
   const [state, action, pending] = useActionState(loginMfa, { mfa: token });
   return (
     <form action={action} className="card">

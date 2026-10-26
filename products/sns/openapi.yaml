@@ -551,6 +551,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenPair'
+        '202':
+          description: Google では確かめられた。2 段階認証を有効にした人なので、コードが要る（`POST /tokens/mfa` に切符を渡す。day38）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaChallenge'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':

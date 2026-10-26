@@ -352,7 +352,6 @@ func TestLoginWithMFA(t *testing.T) {
 	if _, err := w.svc.Login(ctx, "bob", "bob counts the lanterns", nil, "10.0.0.1"); err != nil {
 		t.Fatalf("bob: %v", err)
 	}
-	_ = bob
 
 	// 有効にした人は、パスワードが合っても、トークンの代わりに切符を受け取る
 	pair, err := w.svc.Login(ctx, "alice", "alice counts the lanterns", nil, "10.0.0.1")
@@ -371,6 +370,13 @@ func TestLoginWithMFA(t *testing.T) {
 	got, err := w.svc.LoginMFA(ctx, need.Ticket, "123456", "10.0.0.1")
 	if err != nil || got.Access != "access:alice" || got.Refresh == "" || got.Device == nil {
 		t.Fatalf("2 段目: %v %+v", err, got)
+	}
+	// Google など、パスワード以外の最初の要素で入る人も、同じ Admit を通る（day38 ステップ6）
+	if _, err := w.svc.Admit(ctx, account.User{ID: alice.ID, Name: "alice"}); !errors.As(err, &need) {
+		t.Fatalf("Admit も切符: %v", err)
+	}
+	if p, err := w.svc.Admit(ctx, account.User{ID: bob.ID, Name: "bob"}); err != nil || p.Access == "" {
+		t.Fatalf("有効にしていない人は入れる: %v", err)
 	}
 	// 切符が壊れていれば断る
 	if _, err := w.svc.LoginMFA(ctx, "garbage", "123456", "10.0.0.1"); !errors.Is(err, account.ErrTicketInvalid) {

@@ -36,7 +36,10 @@ func isIdPError(err error) bool {
 
 func (h *IdentityAPI) CreateTokenWithGoogle(ctx context.Context, req oapi.CreateTokenWithGoogleRequestObject) (oapi.CreateTokenWithGoogleResponseObject, error) {
 	t, err := h.Core.Login(ctx, req.Body.IdToken, req.Body.Nonce)
+	var needMFA *identity.MFARequiredError
 	switch {
+	case errors.As(err, &needMFA):
+		return oapi.CreateTokenWithGoogle202JSONResponse(oapi.MfaChallenge{MfaToken: needMFA.Ticket, ExpiresIn: needMFA.ExpiresIn}), nil
 	case isIdPError(err):
 		p, unavailable := idpProblem(err)
 		if unavailable {
