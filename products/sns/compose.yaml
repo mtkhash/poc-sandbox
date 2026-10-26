@@ -183,7 +183,7 @@ services:
   # トレースを見る道具（ステップ1）。Grafana・Tempo・Loki・Prometheus と OTel Collector を1つにまとめた学習用のイメージ（day10 と同じ）。
   # データのボリュームは付けないので、作り直すと消える
   lgtm:
-    image: grafana/otel-lgtm:0.36.0
+    image: grafana/otel-lgtm:0.37.0
     # 要る時だけ起動する（約 714 MiB。day26 ステップ6）
     profiles: [trace]
     ports:
