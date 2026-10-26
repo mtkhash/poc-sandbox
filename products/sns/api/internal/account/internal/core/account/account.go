@@ -217,6 +217,9 @@ func (s *Service) Login(ctx context.Context, name, password string, device *stri
 	return s.openSession(ctx, u)
 }
 
+// Open は、署名を確かめたなど、本人と分かった利用者にトークンの組と端末の印を渡す（パスキーでのログイン。day38）
+func (s *Service) Open(ctx context.Context, u User) (TokenPair, error) { return s.openSession(ctx, u) }
+
 // openSession は、トークンの組と端末の印を渡す（パスワードだけで通った時と、2 段目を通した時で同じ）
 func (s *Service) openSession(ctx context.Context, u User) (TokenPair, error) {
 	pair, err := s.Session(ctx, u)

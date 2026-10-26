@@ -34,6 +34,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:-local-only-jwt-secret-sns-0123456789}
       # TOTP の秘密を暗号化する鍵（16進で64文字。day38）。手元だけの値。空にすると 2 段階認証は使えない（設定の操作は 404）
       TOTP_KEY: ${TOTP_KEY:-00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff}
+      # パスキー（day38）。RP ID はドメイン、ORIGINS は画面のオリジン（署名の中のオリジンがこれにないと断る）。どちらかを空にすると使えない
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
+      WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-http://localhost:8100}
       ACCESS_TTL: ${ACCESS_TTL:-5m}
       # 実験用（ステップ4）。往復の遅れの代わりに全部を待たせる・一部のパスだけ遅くする・失敗させる
       LAB_DELAY: ${LAB_DELAY:-}

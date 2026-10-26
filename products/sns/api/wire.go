@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"strings"
 	"time"
 
 	"sns-api/internal/account"
@@ -96,10 +97,15 @@ func newFeatures(d deps) (*features, error) {
 		}
 		totpKey = k
 	}
+	// パスキー（day38）。WEBAUTHN_RP_ID（ドメイン）と WEBAUTHN_ORIGINS（画面のオリジン。カンマ区切り）の両方があれば使う
+	var webauthn *account.WebAuthn
+	if id, origins := os.Getenv("WEBAUTHN_RP_ID"), os.Getenv("WEBAUTHN_ORIGINS"); id != "" && origins != "" {
+		webauthn = &account.WebAuthn{RPID: id, Origins: strings.Split(origins, ",")}
+	}
 	acc, err := account.New(account.Deps{
 		Pool: d.accountPool, Env: env, Tokens: jwtTokens{d.cfg}, Logins: loginRate{d.logins}, Mails: loginRate{mails},
 		Mail:  &smtp.Mailer{Addr: cmp.Or(os.Getenv("SMTP_ADDR"), "mailpit:1025"), From: cmp.Or(os.Getenv("MAIL_FROM"), "no-reply@sns.localhost")},
-		Pwned: pwned, Google: d.google, AppURL: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"), RefreshTTL: d.cfg.refreshTTL, TOTPKey: totpKey,
+		Pwned: pwned, Google: d.google, AppURL: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"), RefreshTTL: d.cfg.refreshTTL, TOTPKey: totpKey, WebAuthn: webauthn,
 	})
 	if err != nil {
 		return nil, err

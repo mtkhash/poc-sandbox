@@ -240,6 +240,177 @@ paths:
         '429':
           $ref: '#/components/responses/LoginTooManyRequests'
 
+  /passkeys/login/begin:
+    post:
+      tags: [auth]
+      operationId: beginPasskeyLogin
+      security: []
+      summary: パスキーでログインを始める。ユーザー名は聞かない（day38）
+      description: 端末にある資格情報から選ばせる（discoverable credential）。応答の `options` を `navigator.credentials.get` に渡す
+      responses:
+        '200':
+          description: チャレンジ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyChallenge'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
+  /passkeys/login/finish:
+    post:
+      tags: [auth]
+      operationId: finishPasskeyLogin
+      security: []
+      summary: 端末の署名を確かめて、トークンを受け取る（day38）
+      description: |
+        パスワードも 2 段目のコードも要らない（端末で本人確認〔指紋・PIN〕をした署名が、2 要素の代わり）。
+        署名が正しくなければ 401。署名の回数が増えていなければ（複製の疑い）401
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyLogin'
+      responses:
+        '200':
+          description: ログインした
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
+  /me/passkeys:
+    get:
+      tags: [auth]
+      operationId: listMyPasskeys
+      security:
+        - bearerJWT: []
+      summary: 自分のパスキー（day38）
+      responses:
+        '200':
+          description: パスキー（古い順）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [passkeys]
+                properties:
+                  passkeys:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Passkey'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /me/passkeys/begin:
+    post:
+      tags: [auth]
+      operationId: beginMyPasskey
+      security:
+        - bearerJWT: []
+      summary: パスキーの登録を始める（day38）
+      description: パスワードでもう一度本人を確かめる。違えば 403。応答の `options` を `navigator.credentials.create` に渡す
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpStart'
+      responses:
+        '200':
+          description: チャレンジ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyChallenge'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
+  /me/passkeys/finish:
+    post:
+      tags: [auth]
+      operationId: finishMyPasskey
+      security:
+        - bearerJWT: []
+      summary: 端末が作った資格情報の公開鍵を預かる（day38）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyRegister'
+      responses:
+        '201':
+          description: 登録した
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Passkey'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /me/passkeys/{id}/delete:
+    post:
+      tags: [auth]
+      operationId: deleteMyPasskey
+      security:
+        - bearerJWT: []
+      summary: パスキーを消す（day38）
+      description: パスワードで確かめる。違えば 403
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 1024
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpStart'
+      responses:
+        '204':
+          description: 消した
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
   /me/email:
     get:
       tags: [users]
@@ -1456,6 +1627,61 @@ components:
           type: string
           minLength: 1
           maxLength: 64
+    PasskeyChallenge:
+      type: object
+      required: [challengeId, options]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+          description: 1 回だけ使える。5 分で切れる
+        options:
+          type: object
+          additionalProperties: true
+          description: WebAuthn の PublicKeyCredentialCreationOptions / RequestOptions（JSON 形式。`parseCreationOptionsFromJSON` などに渡す）
+    PasskeyRegister:
+      type: object
+      additionalProperties: false
+      required: [challengeId, name, credential]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+          description: 一覧で見分ける名前（「MacBook」など）
+        credential:
+          type: object
+          additionalProperties: true
+          description: '`PublicKeyCredential.toJSON()` の結果'
+    PasskeyLogin:
+      type: object
+      additionalProperties: false
+      required: [challengeId, credential]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        credential:
+          type: object
+          additionalProperties: true
+    Passkey:
+      type: object
+      required: [id, name, createdAt, lastUsedAt]
+      properties:
+        id:
+          type: string
+          description: 資格情報の ID（base64url）
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: [string, 'null']
+          format: date-time
     TokenPair:
       type: object
       required: [accessToken, refreshToken, tokenType, expiresIn]

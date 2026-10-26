@@ -293,3 +293,63 @@ export async function summarize(_: SummaryState, f: FormData): Promise<SummarySt
     return { ok: true, summary: r.data.summary, sources: r.data.postIds.length };
   });
 }
+
+// ---- パスキー（day38 ステップ5） ----
+// ブラウザの navigator.credentials は Client Component が呼ぶ。ここは、その前後の Go とのやり取り。
+// 資格情報（credential）は PublicKeyCredential.toJSON() の結果をそのまま Go に渡す（Go が署名・オリジン・チャレンジを確かめる）
+
+type Begin = { begin: { challengeId: string; options: Record<string, unknown> } } | { message: string };
+
+export async function passkeyBegin(password: string): Promise<Begin> {
+  try {
+    const { go } = await requireLogin();
+    const r = await go.POST("/me/passkeys/begin", { body: { password }, headers: await clientIPHeaders() });
+    return r.data ? { begin: r.data } : { message: toFormState(r).message ?? UNAVAILABLE };
+  } catch (e) {
+    unstable_rethrow(e);
+    return { message: UNAVAILABLE };
+  }
+}
+
+export async function passkeyFinish(challengeId: string, name: string, credential: Record<string, unknown>): Promise<FormState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.POST("/me/passkeys/finish", { body: { challengeId, name, credential } });
+    if (!r.data) return toFormState(r);
+    refresh();
+    return { ok: true, message: `「${r.data.name}」を登録しました` };
+  });
+}
+
+export async function deletePasskey(id: string, password: string): Promise<FormState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.POST("/me/passkeys/{id}/delete", { params: { path: { id } }, body: { password }, headers: await clientIPHeaders() });
+    if (r.response.status !== 204) return toFormState(r);
+    refresh();
+    return { ok: true, message: "消しました" };
+  });
+}
+
+export async function passkeyLoginBegin(): Promise<Begin> {
+  try {
+    const r = await goClient().POST("/passkeys/login/begin", { headers: await clientIPHeaders() });
+    return r.data ? { begin: r.data } : { message: toFormState(r).message ?? UNAVAILABLE };
+  } catch (e) {
+    unstable_rethrow(e);
+    return { message: UNAVAILABLE };
+  }
+}
+
+// 署名が正しければ、パスワードも 2 段目も聞かずにセッションを始める。失敗の理由は Go が分けて言わない
+export async function passkeyLoginFinish(challengeId: string, credential: Record<string, unknown>): Promise<FormState> {
+  return guard(async () => {
+    const r = await goClient().POST("/passkeys/login/finish", { body: { challengeId, credential }, headers: await clientIPHeaders() });
+    if (!r.data) return r.response.status === 401 ? { message: r.error?.detail ?? "パスキーでログインできませんでした" } : toFormState(r);
+    const me = await goClient(r.data.accessToken).GET("/me");
+    if (!me.data) return { message: UNAVAILABLE };
+    await rememberDevice(r.data.deviceToken);
+    await startSession(me.data.name, r.data);
+    redirect("/");
+  });
+}

@@ -2,7 +2,7 @@
 
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
 import { useActionState, useEffect, useRef, useState } from "react";
-import { changeEmail, confirmEmail, confirmReset, confirmTotp, createApiKey, createPost, disableTotp, login, loginMfa, register, registerWithGoogle, requestReset, startTotp, summarize, updateMe } from "~/app/actions";
+import { changeEmail, confirmEmail, confirmReset, confirmTotp, createApiKey, createPost, deletePasskey, disableTotp, login, loginMfa, passkeyBegin, passkeyFinish, passkeyLoginBegin, passkeyLoginFinish, register, registerWithGoogle, requestReset, startTotp, summarize, updateMe } from "~/app/actions";
 import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
@@ -94,6 +94,89 @@ export function TotpForm({ enabled, left }: { enabled: boolean; left: number }) 
       {confirm.message && <p className="error">{confirm.message}</p>}
       <button disabled={confirmPending}>有効にする</button>
     </form>
+  );
+}
+
+// パスキーでログイン（day38 ステップ5）。ユーザー名もパスワードも聞かない。端末が、持っている資格情報から選ばせ、指紋や PIN で本人確認をして署名する
+export function PasskeyLogin() {
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState(false);
+  async function go() {
+    setMessage("");
+    setPending(true);
+    try {
+      const b = await passkeyLoginBegin();
+      if (!("begin" in b)) return setMessage(b.message);
+      const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(b.begin.options as unknown as PublicKeyCredentialRequestOptionsJSON);
+      const cred = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null;
+      if (!cred) return;
+      const r = await passkeyLoginFinish(b.begin.challengeId, cred.toJSON() as unknown as Record<string, unknown>);
+      if (r.message) setMessage(r.message);
+    } catch (e) {
+      // 取りやめ（NotAllowedError）も、ここに来る
+      setMessage(e instanceof DOMException && e.name === "NotAllowedError" ? "パスキーでのログインを取りやめました" : "パスキーでログインできませんでした");
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <p>
+      <button type="button" onClick={go} disabled={pending}>パスキーでログイン</button>
+      {message && <span className="error"> {message}</span>}
+    </p>
+  );
+}
+
+// パスキーの一覧・追加・削除（day38 ステップ5）。追加も削除も、パスワードでもう一度確かめる
+export function PasskeyManager({ passkeys }: { passkeys: Schemas["Passkey"][] }) {
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pending, setPending] = useState(false);
+  const at = (t: string | null) => (t ? new Date(t).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }) : "まだ使っていません");
+  async function add(f: FormData) {
+    setMessage(null);
+    setPending(true);
+    try {
+      const b = await passkeyBegin(String(f.get("password")));
+      if (!("begin" in b)) return setMessage({ ok: false, text: b.message });
+      const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(b.begin.options as unknown as PublicKeyCredentialCreationOptionsJSON);
+      const cred = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
+      if (!cred) return;
+      const r = await passkeyFinish(b.begin.challengeId, String(f.get("name")), cred.toJSON() as unknown as Record<string, unknown>);
+      setMessage({ ok: !!r.ok, text: r.message ?? r.fields?.credential ?? "登録できませんでした" });
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof DOMException && e.name === "NotAllowedError" ? "取りやめました" : "登録できませんでした" });
+    } finally {
+      setPending(false);
+    }
+  }
+  async function remove(id: string, f: FormData) {
+    const r = await deletePasskey(id, String(f.get("password")));
+    setMessage({ ok: !!r.ok, text: r.message ?? "消せませんでした" });
+  }
+  return (
+    <div className="card">
+      {passkeys.length === 0 ? <p className="muted">まだありません</p> : (
+        <ul className="posts">
+          {passkeys.map((k) => (
+            <li key={k.id} className="post">
+              <div className="post-head"><strong>{k.name}</strong></div>
+              <div className="muted">登録: {at(k.createdAt)}・最後に使った: {at(k.lastUsedAt)}</div>
+              <form action={remove.bind(null, k.id)} className="inline">
+                <input type="password" name="password" placeholder="パスワード" required autoComplete="current-password" />
+                <button className="link">消す</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form action={add} className="card">
+        <p className="muted">この端末（指紋・顔・PIN・セキュリティキー）をパスキーとして登録すると、パスワードなしでログインできます。</p>
+        <label className="field"><span>名前（見分けるため）</span><input name="name" required maxLength={50} defaultValue="この端末" /></label>
+        <label className="field"><span>今のパスワード</span><input name="password" type="password" required autoComplete="current-password" /></label>
+        <button disabled={pending}>パスキーを登録する</button>
+      </form>
+      {message && <p className={message.ok ? "ok" : "error"}>{message.text}</p>}
+    </div>
   );
 }
 
