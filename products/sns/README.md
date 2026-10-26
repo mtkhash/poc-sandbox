@@ -27,6 +27,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 - メール（パスワードのリセット・メールの確認）は Mailpit が受けるだけで、外には送らない。http://127.0.0.1:8025 で見る。DB のボリュームが古ければ、足りない `db/migrations/006〜008` を手で流すか `down -v` で作り直す
 - ログインの回数の上限・漏えい済みのパスワードの照らし先は、Compose の `LOGIN_*`・`PWNED_PASSWORDS_URL`（`off` で照らさない）
 - Next.js を開発サーバーで動かす時は `cd web && npm run dev`（同じ 8100）
+- 2 段階認証・パスキー（day38）: `TOTP_KEY`（16 進 64 文字。TOTP の秘密を暗号化する鍵）と `WEBAUTHN_RP_ID`・`WEBAUTHN_ORIGINS`（画面のオリジン）を Compose が既定の手元の値で渡す。空にすると、その機能の API は 404 で、ほかは今までどおり。DB のボリュームが day37 以前のものなら、`db/migrations/010_mfa.sql`・`011_passkeys.sql` を手で流すか `down -v` で作り直す
 - 実験用の口（`LAB_*`・`/lab/timeline`）は環境変数を付けた時だけ開く。値は [compose.yaml](compose.yaml) のコメント
 - 外向けのドキュメント: http://localhost:8101/docs/v2（v1・移行の案内 `/docs/v1-to-v2`、仕様は `/v2/openapi.yaml`）。API キーは画面の設定で発行する
 - 外向けの回数の制限・応答の確かめ・v1 の終わりの日は、Compose の `V1_*`・`CHECK_RESPONSES`
@@ -64,5 +65,6 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | [day35](../../day035/README.md) | Go の API の内部構造: `internal/core`（機能ごと）と `internal/adapter` に分けて全9機能を移した。決まりは core に並べ、表への操作は1行ずつの口にして、偽物の表のテスト 63 本・本物の DB のテスト・依存の向きの検査を足した。動きは変えない（変えたのは時計・本文の期限・要約の件数の3つ） | `day35` |
 | [day36](../../day036/README.md) | モジュラーモノリス: api を `internal/account` と `internal/social` に分け、中身は各モジュールの `internal` に置いて口だけ出す。境界はコンパイラと archtest、`users` の列の持ち主は列ごとの GRANT と2つのロール（`009_module_roles.sql`）で守る。`users` は分けない | `day36` |
 | [day37](../../day037/README.md) | MCP サーバー（`mcp/`、別の Go モジュール）: `/v2` を API キーで呼ぶ読み取りの道具6つ。stdio と Streamable HTTP（キーは Bearer を素通し、セッションなしが既定）。`-write` で書く道具（実験用） | `day37` |
+| [day38](../../day038/README.md) | 2 段階認証: TOTP（秘密を AES-GCM で持つ・回復コード・パスワード後の切符・Google で入る人にも2段目）とパスキー（WebAuthn、ユーザー名なしのログイン）。`core/mfa`・`core/passkey`・`010_mfa.sql`・`011_passkeys.sql` | `day38` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。
