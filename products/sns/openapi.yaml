@@ -72,6 +72,7 @@ paths:
       operationId: createToken
       security: []
       summary: 名前とパスワードで、アクセストークンとリフレッシュトークンを受け取る
+      description: 2 段階認証を有効にした人には、パスワードが合ってもトークンを渡さず、202 で切符（mfaToken）を返す。切符とコードを `POST /tokens/mfa` に渡す（day38）
       requestBody:
         required: true
         content:
@@ -85,10 +86,328 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenPair'
+        '202':
+          description: パスワードは合った。2 段目（コード）が要る
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaChallenge'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
+  /tokens/mfa:
+    post:
+      tags: [auth]
+      operationId: createTokenMfa
+      security: []
+      summary: パスワードの後の 2 段目。切符とコードで、トークンを受け取る（day38）
+      description: |
+        コードは、認証アプリの 6 桁か、回復コード（1 回きり）。回数は切符の持ち主ごとに数え、多すぎれば 429。
+        コードが違えば 401、切符が使えなければ（期限切れ・改ざん）401 でパスワードからやり直す
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaLogin'
+      responses:
+        '200':
+          description: ログインした
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
+  /me/totp:
+    get:
+      tags: [auth]
+      operationId: getMyTotp
+      security:
+        - bearerJWT: []
+      summary: 2 段階認証（TOTP）の状態（day38）
+      responses:
+        '200':
+          description: 状態
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [auth]
+      operationId: startMyTotp
+      security:
+        - bearerJWT: []
+      summary: 新しい秘密を作る。コードを 1 回通すまでは有効にならない（day38）
+      description: |
+        パスワードでもう一度本人を確かめる（盗まれたセッションだけで、攻撃者の端末を 2 段目に登録できないように）。
+        違えば 403（401 だと、BFF はアクセストークンが切れたと読む）。秘密はこの応答でしか見せない。有効にしている人は 409。API キーでは呼べない
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpStart'
+      responses:
+        '200':
+          description: 秘密と、QR コードにする URL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpSetup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
+  /me/totp/confirm:
+    post:
+      tags: [auth]
+      operationId: confirmMyTotp
+      security:
+        - bearerJWT: []
+      summary: 認証アプリのコードを 1 回通して有効にする。回復コードをここで 1 度だけ渡す（day38）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpCode'
+      responses:
+        '200':
+          description: 有効にした
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpRecoveryCodes'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
+  /me/totp/disable:
+    post:
+      tags: [auth]
+      operationId: disableMyTotp
+      security:
+        - bearerJWT: []
+      summary: 2 段階認証を外す（day38）
+      description: パスワードと、いまのコード（回復コードでもよい）の両方で確かめる。どちらかが違えば 403
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpDisable'
+      responses:
+        '204':
+          description: 外した
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
+  /passkeys/login/begin:
+    post:
+      tags: [auth]
+      operationId: beginPasskeyLogin
+      security: []
+      summary: パスキーでログインを始める。ユーザー名は聞かない（day38）
+      description: 端末にある資格情報から選ばせる（discoverable credential）。応答の `options` を `navigator.credentials.get` に渡す
+      responses:
+        '200':
+          description: チャレンジ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyChallenge'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
+  /passkeys/login/finish:
+    post:
+      tags: [auth]
+      operationId: finishPasskeyLogin
+      security: []
+      summary: 端末の署名を確かめて、トークンを受け取る（day38）
+      description: |
+        パスワードも 2 段目のコードも要らない（端末で本人確認〔指紋・PIN〕をした署名が、2 要素の代わり）。
+        署名が正しくなければ 401。署名の回数が増えていなければ（複製の疑い）401
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyLogin'
+      responses:
+        '200':
+          description: ログインした
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
+  /me/passkeys:
+    get:
+      tags: [auth]
+      operationId: listMyPasskeys
+      security:
+        - bearerJWT: []
+      summary: 自分のパスキー（day38）
+      responses:
+        '200':
+          description: パスキー（古い順）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [passkeys]
+                properties:
+                  passkeys:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Passkey'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /me/passkeys/begin:
+    post:
+      tags: [auth]
+      operationId: beginMyPasskey
+      security:
+        - bearerJWT: []
+      summary: パスキーの登録を始める（day38）
+      description: パスワードでもう一度本人を確かめる。違えば 403。応答の `options` を `navigator.credentials.create` に渡す
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpStart'
+      responses:
+        '200':
+          description: チャレンジ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyChallenge'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+
+  /me/passkeys/finish:
+    post:
+      tags: [auth]
+      operationId: finishMyPasskey
+      security:
+        - bearerJWT: []
+      summary: 端末が作った資格情報の公開鍵を預かる（day38）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyRegister'
+      responses:
+        '201':
+          description: 登録した
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Passkey'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /me/passkeys/{id}/delete:
+    post:
+      tags: [auth]
+      operationId: deleteMyPasskey
+      security:
+        - bearerJWT: []
+      summary: パスキーを消す（day38）
+      description: パスワードで確かめる。違えば 403
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 1024
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpStart'
+      responses:
+        '204':
+          description: 消した
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/LoginTooManyRequests'
 
@@ -232,6 +551,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenPair'
+        '202':
+          description: Google では確かめられた。2 段階認証を有効にした人なので、コードが要る（`POST /tokens/mfa` に切符を渡す。day38）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaChallenge'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1230,6 +1555,139 @@ components:
           type: string
           maxLength: 1024
           description: 前にこの端末でログインに成功した時に受け取った印（day31）。正しければ、名前ごとの試行の上限で止めない（他人がわざと間違えて締め出すのを防ぐ）
+    MfaChallenge:
+      type: object
+      required: [mfaToken, expiresIn]
+      properties:
+        mfaToken:
+          type: string
+          description: パスワードが合ったことだけを言う切符。アクセストークンとしては使えない。`POST /tokens/mfa` に渡す
+        expiresIn:
+          type: integer
+          description: 切符の有効な秒数
+    MfaLogin:
+      type: object
+      additionalProperties: false
+      required: [mfaToken, code]
+      properties:
+        mfaToken:
+          type: string
+          minLength: 1
+          maxLength: 2048
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 認証アプリの 6 桁、または回復コード（`xxxxx-xxxxx`）
+    TotpStatus:
+      type: object
+      required: [enabled, recoveryCodesLeft]
+      properties:
+        enabled:
+          type: boolean
+        recoveryCodesLeft:
+          type: integer
+    TotpStart:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password:
+          $ref: '#/components/schemas/Password'
+    TotpSetup:
+      type: object
+      required: [secret, otpauthUrl]
+      properties:
+        secret:
+          type: string
+          description: Base32 の秘密（QR を読めない時に手で入れる）
+        otpauthUrl:
+          type: string
+          description: '`otpauth://totp/…`。QR コードにして認証アプリに読ませる'
+    TotpCode:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+    TotpRecoveryCodes:
+      type: object
+      required: [recoveryCodes]
+      properties:
+        recoveryCodes:
+          type: array
+          items:
+            type: string
+          description: 回復コード。この応答でしか見せない
+    TotpDisable:
+      type: object
+      additionalProperties: false
+      required: [password, code]
+      properties:
+        password:
+          $ref: '#/components/schemas/Password'
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+    PasskeyChallenge:
+      type: object
+      required: [challengeId, options]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+          description: 1 回だけ使える。5 分で切れる
+        options:
+          type: object
+          additionalProperties: true
+          description: WebAuthn の PublicKeyCredentialCreationOptions / RequestOptions（JSON 形式。`parseCreationOptionsFromJSON` などに渡す）
+    PasskeyRegister:
+      type: object
+      additionalProperties: false
+      required: [challengeId, name, credential]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+          description: 一覧で見分ける名前（「MacBook」など）
+        credential:
+          type: object
+          additionalProperties: true
+          description: '`PublicKeyCredential.toJSON()` の結果'
+    PasskeyLogin:
+      type: object
+      additionalProperties: false
+      required: [challengeId, credential]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        credential:
+          type: object
+          additionalProperties: true
+    Passkey:
+      type: object
+      required: [id, name, createdAt, lastUsedAt]
+      properties:
+        id:
+          type: string
+          description: 資格情報の ID（base64url）
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: [string, 'null']
+          format: date-time
     TokenPair:
       type: object
       required: [accessToken, refreshToken, tokenType, expiresIn]

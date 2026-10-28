@@ -5,10 +5,11 @@
 import { refresh, updateTag } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
+import QRCode from "qrcode";
 import { goClient, type Schemas } from "~/lib/api/client";
 import { clientIPHeaders, deviceToken, rememberDevice, requireLogin, toFormState, type FormState } from "~/lib/bff";
 import { UNAVAILABLE } from "~/lib/errors";
-import { SIGNUP_COOKIE, SIGNUP_PATH, type Signup } from "~/lib/oidc";
+import { MFA_COOKIE, MFA_PATH, SIGNUP_COOKIE, SIGNUP_PATH, type Signup } from "~/lib/oidc";
 import { unsealValue } from "~/lib/seal";
 import { endSession, startSession } from "~/lib/session";
 
@@ -37,13 +38,15 @@ const touch = (...tags: string[]) => {
 // ---- 登録・ログイン ----
 
 // passwordLogin は、名前とパスワードで Go にログインし、BFF のセッションを始める。だめなら画面に出す文を返す（login・confirmEmail で使う）
-async function passwordLogin(f: FormData): Promise<{ error: FormState } | { pair: Schemas["TokenPair"] }> {
+// 2 段階認証を有効にした人は、パスワードが合っても 202 で切符が返り、トークンはまだない（day38）。その時は { mfa: 切符 }
+async function passwordLogin(f: FormData): Promise<{ error: FormState } | { pair: Schemas["TokenPair"] } | { mfa: string }> {
   const name = str(f, "name");
   const r = await goClient().POST("/tokens", {
     body: { name, password: str(f, "password"), deviceToken: await deviceToken() },
     headers: await clientIPHeaders(),
   });
   if (!r.data) return { error: toFormState(r) };
+  if (!("accessToken" in r.data)) return { mfa: r.data.mfaToken };
   await rememberDevice(r.data.deviceToken);
   await startSession(name, r.data);
   return { pair: r.data };
@@ -53,7 +56,59 @@ export async function login(_: FormState, f: FormData): Promise<FormState> {
   return guard(async () => {
     const r = await passwordLogin(f);
     if ("error" in r) return r.error;
+    if ("mfa" in r) return { mfa: r.mfa };
     redirect("/");
+  });
+}
+
+// 2 段目（day38）。切符とコード（認証アプリの 6 桁、または回復コード）で、Go からトークンを受け取り、BFF のセッションを始める。
+// 違った時は切符を返し直して、同じ画面でもう一度入れられるようにする（切符は期限内なら使える。回数は Go が切符の持ち主ごとに数える）
+export async function loginMfa(_: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const mfa = str(f, "mfaToken");
+    const r = await goClient().POST("/tokens/mfa", { body: { mfaToken: mfa, code: str(f, "code") }, headers: await clientIPHeaders() });
+    if (!r.data) {
+      if (r.response.status === 401 || r.response.status === 429) return { mfa, message: r.error?.detail ?? "コードが違います" };
+      return { mfa, ...toFormState(r) };
+    }
+    // 名前は、受け取ったトークンで Go に聞く（画面から来た値は信じない）
+    const me = await goClient(r.data.accessToken).GET("/me");
+    if (!me.data) return { message: UNAVAILABLE };
+    await rememberDevice(r.data.deviceToken);
+    await startSession(me.data.name, r.data);
+    (await cookies()).delete({ name: MFA_COOKIE, path: MFA_PATH }); // Google から来た時に預けた切符
+    redirect("/");
+  });
+}
+
+// 2 段階認証の設定（day38）。有効にする前にパスワードで確かめ、Go が秘密を作る。QR は秘密を読むだけの画像なので、ここで SVG にする
+export async function startTotp(_: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.POST("/me/totp", { body: { password: str(f, "password") }, headers: await clientIPHeaders() });
+    if (!r.data) return toFormState(r);
+    const qr = await QRCode.toString(r.data.otpauthUrl, { type: "svg", margin: 1, width: 200 });
+    return { totp: { secret: r.data.secret, qr } };
+  });
+}
+
+export async function confirmTotp(prev: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.POST("/me/totp/confirm", { body: { code: str(f, "code") }, headers: await clientIPHeaders() });
+    // 間違えても、秘密の画面は残す（同じ秘密でもう一度入れられるように）
+    if (!r.data) return { totp: prev.totp, ...toFormState(r) };
+    return { ok: true, recoveryCodes: r.data.recoveryCodes };
+  });
+}
+
+export async function disableTotp(_: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.POST("/me/totp/disable", { body: { password: str(f, "password"), code: str(f, "code") }, headers: await clientIPHeaders() });
+    if (r.response.status !== 204) return toFormState(r);
+    refresh();
+    return { ok: true, message: "2 段階認証を外しました" };
   });
 }
 
@@ -65,6 +120,7 @@ export async function confirmEmail(_: FormState, f: FormData): Promise<FormState
     if (f.get("name")) {
       const r = await passwordLogin(f);
       if ("error" in r) return r.error;
+      if ("mfa" in r) return { message: "2 段階認証を有効にした人は、先に通常のログインをしてから、このリンクを開いてください" };
       go = goClient(r.pair.accessToken);
     } else {
       go = (await requireLogin()).go;
@@ -82,6 +138,7 @@ export async function register(_: FormState, f: FormData): Promise<FormState> {
     if (!created.data) return toFormState(created);
     const r = await goClient().POST("/tokens", { body: { name: body.name, password: body.password }, headers: await clientIPHeaders() });
     if (!r.data) return toFormState(r);
+    if (!("accessToken" in r.data)) redirect("/login"); // 登録したばかりの人に 2 段目はない（型のため）
     await rememberDevice(r.data.deviceToken);
     await startSession(body.name, r.data);
     redirect("/");
@@ -235,5 +292,65 @@ export async function summarize(_: SummaryState, f: FormData): Promise<SummarySt
     const r = await go.POST("/timeline/summary", { body: question ? { question } : {} });
     if (!r.data) return toFormState(r);
     return { ok: true, summary: r.data.summary, sources: r.data.postIds.length };
+  });
+}
+
+// ---- パスキー（day38 ステップ5） ----
+// ブラウザの navigator.credentials は Client Component が呼ぶ。ここは、その前後の Go とのやり取り。
+// 資格情報（credential）は PublicKeyCredential.toJSON() の結果をそのまま Go に渡す（Go が署名・オリジン・チャレンジを確かめる）
+
+type Begin = { begin: { challengeId: string; options: Record<string, unknown> } } | { message: string };
+
+export async function passkeyBegin(password: string): Promise<Begin> {
+  try {
+    const { go } = await requireLogin();
+    const r = await go.POST("/me/passkeys/begin", { body: { password }, headers: await clientIPHeaders() });
+    return r.data ? { begin: r.data } : { message: toFormState(r).message ?? UNAVAILABLE };
+  } catch (e) {
+    unstable_rethrow(e);
+    return { message: UNAVAILABLE };
+  }
+}
+
+export async function passkeyFinish(challengeId: string, name: string, credential: Record<string, unknown>): Promise<FormState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.POST("/me/passkeys/finish", { body: { challengeId, name, credential } });
+    if (!r.data) return toFormState(r);
+    refresh();
+    return { ok: true, message: `「${r.data.name}」を登録しました` };
+  });
+}
+
+export async function deletePasskey(id: string, password: string): Promise<FormState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.POST("/me/passkeys/{id}/delete", { params: { path: { id } }, body: { password }, headers: await clientIPHeaders() });
+    if (r.response.status !== 204) return toFormState(r);
+    refresh();
+    return { ok: true, message: "消しました" };
+  });
+}
+
+export async function passkeyLoginBegin(): Promise<Begin> {
+  try {
+    const r = await goClient().POST("/passkeys/login/begin", { headers: await clientIPHeaders() });
+    return r.data ? { begin: r.data } : { message: toFormState(r).message ?? UNAVAILABLE };
+  } catch (e) {
+    unstable_rethrow(e);
+    return { message: UNAVAILABLE };
+  }
+}
+
+// 署名が正しければ、パスワードも 2 段目も聞かずにセッションを始める。失敗の理由は Go が分けて言わない
+export async function passkeyLoginFinish(challengeId: string, credential: Record<string, unknown>): Promise<FormState> {
+  return guard(async () => {
+    const r = await goClient().POST("/passkeys/login/finish", { body: { challengeId, credential }, headers: await clientIPHeaders() });
+    if (!r.data) return r.response.status === 401 ? { message: r.error?.detail ?? "パスキーでログインできませんでした" } : toFormState(r);
+    const me = await goClient(r.data.accessToken).GET("/me");
+    if (!me.data) return { message: UNAVAILABLE };
+    await rememberDevice(r.data.deviceToken);
+    await startSession(me.data.name, r.data);
+    redirect("/");
   });
 }

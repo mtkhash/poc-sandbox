@@ -34,8 +34,206 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 名前とパスワードで、アクセストークンとリフレッシュトークンを受け取る */
+        /**
+         * 名前とパスワードで、アクセストークンとリフレッシュトークンを受け取る
+         * @description 2 段階認証を有効にした人には、パスワードが合ってもトークンを渡さず、202 で切符（mfaToken）を返す。切符とコードを `POST /tokens/mfa` に渡す（day38）
+         */
         post: operations["createToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tokens/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * パスワードの後の 2 段目。切符とコードで、トークンを受け取る（day38）
+         * @description コードは、認証アプリの 6 桁か、回復コード（1 回きり）。回数は切符の持ち主ごとに数え、多すぎれば 429。
+         *     コードが違えば 401、切符が使えなければ（期限切れ・改ざん）401 でパスワードからやり直す
+         */
+        post: operations["createTokenMfa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 2 段階認証（TOTP）の状態（day38） */
+        get: operations["getMyTotp"];
+        put?: never;
+        /**
+         * 新しい秘密を作る。コードを 1 回通すまでは有効にならない（day38）
+         * @description パスワードでもう一度本人を確かめる（盗まれたセッションだけで、攻撃者の端末を 2 段目に登録できないように）。
+         *     違えば 403（401 だと、BFF はアクセストークンが切れたと読む）。秘密はこの応答でしか見せない。有効にしている人は 409。API キーでは呼べない
+         */
+        post: operations["startMyTotp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/totp/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 認証アプリのコードを 1 回通して有効にする。回復コードをここで 1 度だけ渡す（day38） */
+        post: operations["confirmMyTotp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/totp/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 2 段階認証を外す（day38）
+         * @description パスワードと、いまのコード（回復コードでもよい）の両方で確かめる。どちらかが違えば 403
+         */
+        post: operations["disableMyTotp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passkeys/login/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * パスキーでログインを始める。ユーザー名は聞かない（day38）
+         * @description 端末にある資格情報から選ばせる（discoverable credential）。応答の `options` を `navigator.credentials.get` に渡す
+         */
+        post: operations["beginPasskeyLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passkeys/login/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 端末の署名を確かめて、トークンを受け取る（day38）
+         * @description パスワードも 2 段目のコードも要らない（端末で本人確認〔指紋・PIN〕をした署名が、2 要素の代わり）。
+         *     署名が正しくなければ 401。署名の回数が増えていなければ（複製の疑い）401
+         */
+        post: operations["finishPasskeyLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 自分のパスキー（day38） */
+        get: operations["listMyPasskeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/passkeys/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * パスキーの登録を始める（day38）
+         * @description パスワードでもう一度本人を確かめる。違えば 403。応答の `options` を `navigator.credentials.create` に渡す
+         */
+        post: operations["beginMyPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/passkeys/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 端末が作った資格情報の公開鍵を預かる（day38） */
+        post: operations["finishMyPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/passkeys/{id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * パスキーを消す（day38）
+         * @description パスワードで確かめる。違えば 403
+         */
+        post: operations["deleteMyPasskey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -671,6 +869,78 @@ export interface components {
             /** @description 前にこの端末でログインに成功した時に受け取った印（day31）。正しければ、名前ごとの試行の上限で止めない（他人がわざと間違えて締め出すのを防ぐ） */
             deviceToken?: string;
         };
+        MfaChallenge: {
+            /** @description パスワードが合ったことだけを言う切符。アクセストークンとしては使えない。`POST /tokens/mfa` に渡す */
+            mfaToken: string;
+            /** @description 切符の有効な秒数 */
+            expiresIn: number;
+        };
+        MfaLogin: {
+            mfaToken: string;
+            /** @description 認証アプリの 6 桁、または回復コード（`xxxxx-xxxxx`） */
+            code: string;
+        };
+        TotpStatus: {
+            enabled: boolean;
+            recoveryCodesLeft: number;
+        };
+        TotpStart: {
+            password: components["schemas"]["Password"];
+        };
+        TotpSetup: {
+            /** @description Base32 の秘密（QR を読めない時に手で入れる） */
+            secret: string;
+            /** @description `otpauth://totp/…`。QR コードにして認証アプリに読ませる */
+            otpauthUrl: string;
+        };
+        TotpCode: {
+            code: string;
+        };
+        TotpRecoveryCodes: {
+            /** @description 回復コード。この応答でしか見せない */
+            recoveryCodes: string[];
+        };
+        TotpDisable: {
+            password: components["schemas"]["Password"];
+            code: string;
+        };
+        PasskeyChallenge: {
+            /**
+             * Format: uuid
+             * @description 1 回だけ使える。5 分で切れる
+             */
+            challengeId: string;
+            /** @description WebAuthn の PublicKeyCredentialCreationOptions / RequestOptions（JSON 形式。`parseCreationOptionsFromJSON` などに渡す） */
+            options: {
+                [key: string]: unknown;
+            };
+        };
+        PasskeyRegister: {
+            /** Format: uuid */
+            challengeId: string;
+            /** @description 一覧で見分ける名前（「MacBook」など） */
+            name: string;
+            /** @description `PublicKeyCredential.toJSON()` の結果 */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        PasskeyLogin: {
+            /** Format: uuid */
+            challengeId: string;
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        Passkey: {
+            /** @description 資格情報の ID（base64url） */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt: string | null;
+        };
         TokenPair: {
             /** @description JWT。`Authorization: Bearer` に付ける */
             accessToken: string;
@@ -1046,8 +1316,312 @@ export interface operations {
                     "application/json": components["schemas"]["TokenPair"];
                 };
             };
+            /** @description パスワードは合った。2 段目（コード）が要る */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaChallenge"];
+                };
+            };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["LoginTooManyRequests"];
+        };
+    };
+    createTokenMfa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaLogin"];
+            };
+        };
+        responses: {
+            /** @description ログインした */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["LoginTooManyRequests"];
+        };
+    };
+    getMyTotp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 状態 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    startMyTotp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpStart"];
+            };
+        };
+        responses: {
+            /** @description 秘密と、QR コードにする URL */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpSetup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["LoginTooManyRequests"];
+        };
+    };
+    confirmMyTotp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpCode"];
+            };
+        };
+        responses: {
+            /** @description 有効にした */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpRecoveryCodes"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["LoginTooManyRequests"];
+        };
+    };
+    disableMyTotp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpDisable"];
+            };
+        };
+        responses: {
+            /** @description 外した */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["LoginTooManyRequests"];
+        };
+    };
+    beginPasskeyLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description チャレンジ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyChallenge"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["LoginTooManyRequests"];
+        };
+    };
+    finishPasskeyLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyLogin"];
+            };
+        };
+        responses: {
+            /** @description ログインした */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["LoginTooManyRequests"];
+        };
+    };
+    listMyPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description パスキー（古い順） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        passkeys: components["schemas"]["Passkey"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    beginMyPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpStart"];
+            };
+        };
+        responses: {
+            /** @description チャレンジ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyChallenge"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["LoginTooManyRequests"];
+        };
+    };
+    finishMyPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRegister"];
+            };
+        };
+        responses: {
+            /** @description 登録した */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteMyPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpStart"];
+            };
+        };
+        responses: {
+            /** @description 消した */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["LoginTooManyRequests"];
         };
     };
@@ -1190,6 +1764,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            /** @description Google では確かめられた。2 段階認証を有効にした人なので、コードが要る（`POST /tokens/mfa` に切符を渡す。day38） */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaChallenge"];
                 };
             };
             400: components["responses"]["BadRequest"];

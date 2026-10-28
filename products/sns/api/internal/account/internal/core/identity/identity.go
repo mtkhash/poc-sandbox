@@ -25,6 +25,15 @@ var (
 	ErrLastLogin     = errors.New("last login method")    // 外すとログインの手段がなくなる
 )
 
+// MFARequiredError は、Google で確かめられたが、2 段階認証を有効にした人なのでコードが要ること（day38 ステップ6）。
+// Ticket は、パスワードの後に渡すものと同じ切符で、コードと一緒に POST /tokens/mfa に渡す
+type MFARequiredError struct {
+	Ticket    string
+	ExpiresIn int
+}
+
+func (e *MFARequiredError) Error() string { return "second factor required" }
+
 type Claims struct {
 	Subject, Email string
 	EmailVerified  bool

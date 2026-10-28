@@ -13,9 +13,13 @@ import (
 	"sns-api/internal/account/internal/adapter/httpapi"
 	"sns-api/internal/account/internal/adapter/password"
 	"sns-api/internal/account/internal/adapter/pg"
+	"sns-api/internal/account/internal/adapter/secretbox"
+	wa "sns-api/internal/account/internal/adapter/webauthn"
 	coreaccount "sns-api/internal/account/internal/core/account"
 	"sns-api/internal/account/internal/core/apikey"
 	"sns-api/internal/account/internal/core/identity"
+	"sns-api/internal/account/internal/core/mfa"
+	"sns-api/internal/account/internal/core/passkey"
 	"sns-api/internal/account/internal/core/reset"
 	"sns-api/internal/account/internal/core/verify"
 	"sns-api/internal/shared/httpenv"
@@ -50,6 +54,12 @@ type Google struct {
 	HTTP             *http.Client
 }
 
+// WebAuthn は、パスキーの設定。RPID はドメイン（localhost）、Origins は画面のオリジン（http://localhost:8100）
+type WebAuthn struct {
+	RPID    string
+	Origins []string
+}
+
 type Deps struct {
 	Pool       *pgxpool.Pool
 	Env        httpenv.Env
@@ -61,6 +71,8 @@ type Deps struct {
 	Google     *Google
 	AppURL     string
 	RefreshTTL time.Duration
+	WebAuthn   *WebAuthn // nil ならパスキーは使わない（day38）
+	TOTPKey    []byte    // 32 バイト。TOTP の秘密を暗号化する鍵（day38）。nil なら 2 段階認証は使わない
 }
 
 // Module は、この機能の HTTP の口。server が埋め込んで、StrictServerInterface の該当の操作を満たす
@@ -72,6 +84,8 @@ type Module struct {
 	*httpapi.AccountAPI  // 登録・ログイン・リフレッシュトークン
 	*httpapi.IdentityAPI // Google でのログインとひも付け
 	*httpapi.APIKeyAPI   // API キー
+	*httpapi.MFAAPI      // 2 段階認証（day38）
+	*httpapi.PasskeyAPI  // パスキー（day38）
 }
 
 type systemClock struct{}
@@ -100,15 +114,55 @@ func (v verifyPasswords) Check(ctx context.Context, name, pw string) (verify.Use
 	return verify.User{ID: u.ID, Name: u.Name}, ok, err
 }
 
+// mfaPasswords・passkeyPasswords は、パスワードの照合を、再確認の口として見せる。パスワードのない人（Google だけで登録）は、
+// 「違う」ではなく「ない」と分けて返す（day38 ステップ6。分けないと、正しい言葉を入れても「パスワードが違います」と出続ける）
+type mfaPasswords struct {
+	p      coreaccount.Passwords
+	byName func(ctx context.Context, name string) (coreaccount.User, string, error)
+}
+
+func (m mfaPasswords) Check(ctx context.Context, name, pw string) (bool, error) {
+	if _, hash, err := m.byName(ctx, name); err == nil && hash == "" {
+		return false, mfa.ErrNoPassword
+	}
+	_, ok, err := m.p.Check(ctx, name, pw)
+	return ok, err
+}
+
+type passkeyPasswords struct {
+	p      coreaccount.Passwords
+	byName func(ctx context.Context, name string) (coreaccount.User, string, error)
+}
+
+func (m passkeyPasswords) Check(ctx context.Context, name, pw string) (bool, error) {
+	if _, hash, err := m.byName(ctx, name); err == nil && hash == "" {
+		return false, passkey.ErrNoPassword
+	}
+	_, ok, err := m.p.Check(ctx, name, pw)
+	return ok, err
+}
+
+// passkeySessions は、署名を確かめた利用者に、account でトークンの組を作る
+type passkeySessions struct{ svc *coreaccount.Service }
+
+func (l passkeySessions) Open(ctx context.Context, u passkey.User) (passkey.Tokens, error) {
+	p, err := l.svc.Open(ctx, coreaccount.User{ID: u.ID, Name: u.Name})
+	return passkey.Tokens{Access: p.Access, Refresh: p.Refresh, Device: p.Device, ExpiresIn: p.ExpiresIn}, err
+}
+
 // loginSessions は、Google でログインした利用者に、account で組を作る
 type loginSessions struct{ svc *coreaccount.Service }
 
 func (l loginSessions) Login(ctx context.Context, u identity.User) (identity.Tokens, error) {
-	p, err := l.svc.Session(ctx, coreaccount.User{ID: u.ID, Name: u.Name})
+	p, err := l.svc.Admit(ctx, coreaccount.User{ID: u.ID, Name: u.Name})
+	var need *coreaccount.MFARequiredError
+	if errors.As(err, &need) {
+		return identity.Tokens{}, &identity.MFARequiredError{Ticket: need.Ticket, ExpiresIn: need.ExpiresIn}
+	}
 	return identity.Tokens{Access: p.Access, Refresh: p.Refresh, ExpiresIn: p.ExpiresIn}, err
 }
 
-func New(d Deps) *Module {
+func New(d Deps) (*Module, error) {
 	pool := d.Pool
 	// 使わない設定の口は nil のままにする（nil の具象型を入れると、nil でない口になる）
 	var pwned interface {
@@ -126,6 +180,26 @@ func New(d Deps) *Module {
 		Clock: systemClock{}, AppURL: d.AppURL}
 	accountSvc := &coreaccount.Service{Users: acct, Sessions: &pg.Sessions{Pool: pool}, Passwords: passwords, Pwned: pwned, Limiter: d.Logins,
 		Tokens: d.Tokens, Emails: startEmail{verifySvc}, Clock: systemClock{}, RefreshTTL: d.RefreshTTL}
+	// 2 段階認証（day38）。鍵がなければ nil のまま（nil の *mfa.Service を口に入れると、nil でない口になる）
+	var mfaSvc *mfa.Service
+	if d.TOTPKey != nil {
+		box, err := secretbox.New(d.TOTPKey)
+		if err != nil {
+			return nil, err
+		}
+		mfaSvc = &mfa.Service{Store: &pg.MFA{Pool: pool}, Box: box, Clock: systemClock{}, Issuer: "SNS", Skew: 1,
+			Passwords: mfaPasswords{passwords, acct.ByName}, Limiter: nameLimiter{d.Logins}}
+		accountSvc.MFA = mfaSvc
+	}
+	var passkeySvc *passkey.Service
+	if w := d.WebAuthn; w != nil {
+		cer, err := wa.New(w.RPID, "SNS", w.Origins)
+		if err != nil {
+			return nil, err
+		}
+		passkeySvc = &passkey.Service{Store: &pg.Passkey{Pool: pool}, Ceremony: cer, Passwords: passkeyPasswords{passwords, acct.ByName}, Limiter: nameLimiter{d.Logins},
+			Sessions: passkeySessions{accountSvc}, Clock: systemClock{}}
+	}
 	identitySvc := &identity.Service{Users: &pg.Identity{Pool: pool}, Sessions: loginSessions{accountSvc}}
 	if g := d.Google; g != nil {
 		identitySvc.IdP = google.New(g.Issuer, g.ClientID, g.HTTP)
@@ -135,14 +209,24 @@ func New(d Deps) *Module {
 		return verify.User{ID: c.ID, Name: c.Name}, err
 	}
 	keys := &apikey.Service{Keys: &pg.APIKey{Pool: pool}}
+	mfaCaller := func(ctx context.Context) (mfa.User, error) {
+		c, err := d.Env.Caller(ctx)
+		return mfa.User{ID: c.ID, Name: c.Name}, err
+	}
+	passkeyCaller := func(ctx context.Context) (passkey.User, error) {
+		c, err := d.Env.Caller(ctx)
+		return passkey.User{ID: c.ID, Name: c.Name}, err
+	}
 	return &Module{
 		keys: keys, acct: acct,
+		PasskeyAPI:  &httpapi.PasskeyAPI{Core: passkeySvc, Caller: passkeyCaller, ClientIP: d.Env.ClientIP},
+		MFAAPI:      &httpapi.MFAAPI{Core: mfaSvc, Login: accountSvc, Caller: mfaCaller, ClientIP: d.Env.ClientIP},
 		ResetAPI:    &httpapi.ResetAPI{Core: resetSvc, ClientIP: d.Env.ClientIP},
 		VerifyAPI:   &httpapi.VerifyAPI{Core: verifySvc, Caller: verifyCaller, ClientIP: d.Env.ClientIP},
 		AccountAPI:  &httpapi.AccountAPI{Core: accountSvc, Env: d.Env},
 		IdentityAPI: &httpapi.IdentityAPI{Core: identitySvc, Env: d.Env},
 		APIKeyAPI:   &httpapi.APIKeyAPI{Core: keys, Env: d.Env},
-	}
+	}, nil
 }
 
 // ---- 認証のミドルウェア（package main）が使う口。前は、main が api_keys と users.token_generation を直接引いていた（day36） ----

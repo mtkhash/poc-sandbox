@@ -3,6 +3,7 @@ package account_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -123,14 +124,39 @@ func (tokens) Access(u account.User, gen int) (string, error) { return "access:"
 func (tokens) Device(name string) (string, error)             { return "device:" + name, nil }
 func (t tokens) Trusted(d *string, name string) bool          { return d != nil && *d == t.trusted+name }
 func (tokens) AccessTTL() time.Duration                       { return 5 * time.Minute }
+func (tokens) Ticket(u account.User) (string, error) {
+	return "ticket:" + u.ID.String() + ":" + u.Name, nil
+}
+func (tokens) TicketTTL() time.Duration { return 5 * time.Minute }
+func (tokens) ParseTicket(raw string) (account.User, bool) {
+	rest, ok := strings.CutPrefix(raw, "ticket:")
+	if !ok || len(rest) < 38 {
+		return account.User{}, false
+	}
+	id, err := uuid.Parse(rest[:36])
+	return account.User{ID: id, Name: rest[37:]}, err == nil
+}
+
+// fakeMFA は、有効にした人の ID と、通すコードを持つ
+type fakeMFA struct {
+	on   map[uuid.UUID]bool
+	code string
+}
+
+func (f *fakeMFA) Enabled(_ context.Context, id uuid.UUID) (bool, error) { return f.on[id], nil }
+func (f *fakeMFA) Check(_ context.Context, id uuid.UUID, code string) (bool, error) {
+	return f.on[id] && code == f.code, nil
+}
 
 // limiter は、続けて max 回まで通し、その後は wait を返す。trusted の時に渡された印も覚える
 type limiter struct {
 	max, n  int
 	trusted []bool
+	keys    []string
 }
 
-func (l *limiter) Allow(_ context.Context, _, _ string, trusted bool) (time.Duration, error) {
+func (l *limiter) Allow(_ context.Context, key, _ string, trusted bool) (time.Duration, error) {
+	l.keys = append(l.keys, key)
 	l.n++
 	l.trusted = append(l.trusted, trusted)
 	if l.n > l.max {
@@ -313,5 +339,51 @@ func TestRefreshRejectsUnknownExpiredAndRevoked(t *testing.T) {
 	}
 	if w.db.chains != 0 {
 		t.Fatalf("取り消し済みの再利用で鎖を止め直した: %d", w.db.chains)
+	}
+}
+
+func TestLoginWithMFA(t *testing.T) {
+	w := newWorld()
+	alice := w.register(t, "alice")
+	bob := w.register(t, "bob")
+	w.svc.MFA = &fakeMFA{on: map[uuid.UUID]bool{alice.ID: true}, code: "123456"}
+
+	// 有効にしていない人は、これまでどおりパスワードだけで入れる
+	if _, err := w.svc.Login(ctx, "bob", "bob counts the lanterns", nil, "10.0.0.1"); err != nil {
+		t.Fatalf("bob: %v", err)
+	}
+
+	// 有効にした人は、パスワードが合っても、トークンの代わりに切符を受け取る
+	pair, err := w.svc.Login(ctx, "alice", "alice counts the lanterns", nil, "10.0.0.1")
+	var need *account.MFARequiredError
+	if !errors.As(err, &need) || pair.Access != "" || pair.Refresh != "" {
+		t.Fatalf("切符になる: %v %+v", err, pair)
+	}
+	// 違うパスワードは、今までどおり 2 段目に進ませない
+	if _, err := w.svc.Login(ctx, "alice", "wrong", nil, "10.0.0.1"); !errors.Is(err, account.ErrBadCredentials) {
+		t.Fatalf("パスワード違い: %v", err)
+	}
+	// コードが違えば断る・合えばトークンと端末の印
+	if _, err := w.svc.LoginMFA(ctx, need.Ticket, "000000", "10.0.0.1"); !errors.Is(err, account.ErrBadCode) {
+		t.Fatalf("コード違い: %v", err)
+	}
+	got, err := w.svc.LoginMFA(ctx, need.Ticket, "123456", "10.0.0.1")
+	if err != nil || got.Access != "access:alice" || got.Refresh == "" || got.Device == nil {
+		t.Fatalf("2 段目: %v %+v", err, got)
+	}
+	// Google など、パスワード以外の最初の要素で入る人も、同じ Admit を通る（day38 ステップ6）
+	if _, err := w.svc.Admit(ctx, account.User{ID: alice.ID, Name: "alice"}); !errors.As(err, &need) {
+		t.Fatalf("Admit も切符: %v", err)
+	}
+	if p, err := w.svc.Admit(ctx, account.User{ID: bob.ID, Name: "bob"}); err != nil || p.Access == "" {
+		t.Fatalf("有効にしていない人は入れる: %v", err)
+	}
+	// 切符が壊れていれば断る
+	if _, err := w.svc.LoginMFA(ctx, "garbage", "123456", "10.0.0.1"); !errors.Is(err, account.ErrTicketInvalid) {
+		t.Fatalf("壊れた切符: %v", err)
+	}
+	// 2 段目の回数は、切符の持ち主ごとの別のバケツ（mfa:名前）で数える
+	if k := w.limiter.keys[len(w.limiter.keys)-1]; k != "mfa:alice" { // 壊れた切符は数えないので、最後は 2 段目の成功の分
+		t.Fatalf("バケツのキー: %q", k)
 	}
 }

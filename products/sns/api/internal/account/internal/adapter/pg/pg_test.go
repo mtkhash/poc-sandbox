@@ -167,6 +167,9 @@ func (stubTokens) Access(u account.User, gen int) (string, error) { return "a", 
 func (stubTokens) Device(string) (string, error)                  { return "d", nil }
 func (stubTokens) Trusted(*string, string) bool                   { return false }
 func (stubTokens) AccessTTL() time.Duration                       { return time.Minute }
+func (stubTokens) Ticket(account.User) (string, error)            { return "t", nil }
+func (stubTokens) ParseTicket(string) (account.User, bool)        { return account.User{}, false }
+func (stubTokens) TicketTTL() time.Duration                       { return time.Minute }
 
 type noPasswords struct{}
 

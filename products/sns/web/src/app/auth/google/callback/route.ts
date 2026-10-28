@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { goClient } from "~/lib/api/client";
 import { requireLogin } from "~/lib/bff";
-import { exchangeCode, FLOW_COOKIE, SIGNUP_COOKIE, SIGNUP_PATH, type Flow } from "~/lib/oidc";
+import { exchangeCode, FLOW_COOKIE, MFA_COOKIE, MFA_PATH, SIGNUP_COOKIE, SIGNUP_PATH, type Flow } from "~/lib/oidc";
 import { sealValue, unsealValue } from "~/lib/seal";
 import { startSession } from "~/lib/session";
 
@@ -53,6 +53,11 @@ export async function GET(req: Request) {
   if (!r.data) {
     console.warn("google callback: go", r.response.status, r.error);
     redirect(`${fail}failed`);
+  }
+  if (!("accessToken" in r.data)) {
+    // 2 段階認証を有効にした人。Google の確かめだけでは入れず、コードを聞く。切符は暗号化して 5 分だけ預ける
+    jar.set(MFA_COOKIE, sealValue("mfa", r.data.mfaToken), { httpOnly: true, secure: true, sameSite: "lax", path: MFA_PATH, maxAge: 300 });
+    redirect(MFA_PATH);
   }
   const me = await goClient(r.data.accessToken).GET("/me");
   if (!me.data) redirect(`${fail}failed`);

@@ -263,3 +263,41 @@ func trustedDevice(cfg authConfig, raw *string, name string) bool {
 	)
 	return err == nil && c.Subject == name
 }
+
+// ---- 2 段目の切符（day38） ----
+
+// パスワードが通ったことだけを言う JWT。2 段階認証を有効にした人は、パスワードの後にこれを受け取り、コードと一緒に返して初めてトークンを受け取る。
+// aud を分けて、アクセストークン・端末の印として使えないようにする。期限は短く、持ち主は sub の利用者 ID と名前
+const (
+	ticketAudience = "sns-mfa"
+	ticketTTL      = 5 * time.Minute
+)
+
+func issueTicket(cfg authConfig, id uuid.UUID, name string) (string, error) {
+	now := time.Now()
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims{
+		Name: name,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   id.String(),
+			Issuer:    jwtIssuer,
+			Audience:  jwt.ClaimStrings{ticketAudience},
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(ticketTTL)),
+		},
+	}).SignedString(cfg.jwtSecret)
+}
+
+func parseTicket(cfg authConfig, raw string) (id uuid.UUID, name string, ok bool) {
+	var c accessClaims
+	_, err := jwt.ParseWithClaims(raw, &c, func(*jwt.Token) (any, error) { return cfg.jwtSecret, nil },
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithIssuer(jwtIssuer),
+		jwt.WithAudience(ticketAudience),
+		jwt.WithExpirationRequired(),
+	)
+	if err != nil {
+		return uuid.Nil, "", false
+	}
+	id, err = uuid.Parse(c.Subject)
+	return id, c.Name, err == nil
+}

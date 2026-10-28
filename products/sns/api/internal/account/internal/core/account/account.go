@@ -22,7 +22,18 @@ var (
 	ErrPasswordTooLong = errors.New("password too long") // bcrypt の上限（72バイト）を超える
 	ErrBadCredentials  = errors.New("bad credentials")   // 名前かパスワードが違う（どちらかは言わない）
 	ErrRefreshInvalid  = errors.New("refresh token invalid")
+	ErrBadCode         = errors.New("bad code")       // 2 段目のコードが違う（day38）
+	ErrTicketInvalid   = errors.New("ticket invalid") // 2 段目の切符が使えない（期限切れ・改ざん）
 )
+
+// MFARequiredError は、パスワードは通ったが 2 段目が要ること（day38）。Ticket は、パスワードが通ったことだけを言う短命の印で、
+// アクセストークンとしては使えない。コードと一緒に LoginMFA へ渡す
+type MFARequiredError struct {
+	Ticket    string
+	ExpiresIn int
+}
+
+func (e *MFARequiredError) Error() string { return "second factor required" }
 
 // BreachedError は、漏えい済みのパスワードを断ったこと。Seen は漏えいのデータに出た回数
 type BreachedError struct{ Seen int }
@@ -110,12 +121,21 @@ type Tokens interface {
 	Access(u User, generation int) (string, error)
 	Device(name string) (string, error)
 	Trusted(device *string, name string) bool
+	Ticket(u User) (string, error)       // パスワードが通ったことを言う 5 分の印（day38）
+	ParseTicket(raw string) (User, bool) // 署名・期限・用途（aud）が正しければ、その人
+	TicketTTL() time.Duration
 	AccessTTL() time.Duration
 }
 
 // Emails は、登録の時に書かれたメールの確認を始める口。実装は core/verify
 type Emails interface {
 	Start(ctx context.Context, u User, email, ip string) error
+}
+
+// MFA は、2 段階認証の口（day38）。実装は core/mfa。Service.MFA が nil なら、2 段目は使わない
+type MFA interface {
+	Enabled(ctx context.Context, id uuid.UUID) (bool, error)
+	Check(ctx context.Context, id uuid.UUID, code string) (bool, error)
 }
 
 type Clock interface{ Now() time.Time }
@@ -128,6 +148,7 @@ type Service struct {
 	Limiter    Limiter
 	Tokens     Tokens
 	Emails     Emails
+	MFA        MFA
 	Clock      Clock
 	RefreshTTL time.Duration
 }
@@ -179,6 +200,35 @@ func (s *Service) Login(ctx context.Context, name, password string, device *stri
 	if !ok {
 		return TokenPair{}, ErrBadCredentials
 	}
+	return s.Admit(ctx, u)
+}
+
+// Admit は、最初の要素（パスワード・Google）が確かめられた利用者を、ログインさせる。
+// 2 段階認証を有効にした人には、まだトークンを渡さず、切符を返す（day38）。Google で入る人も同じ（day38 ステップ6。
+// 最初は Google の側の確かめだけを信じていたが、この SNS で有効にした人は、その約束を期待している）
+func (s *Service) Admit(ctx context.Context, u User) (TokenPair, error) {
+	if s.MFA != nil {
+		on, err := s.MFA.Enabled(ctx, u.ID)
+		if err != nil {
+			return TokenPair{}, err
+		}
+		if on {
+			t, err := s.Tokens.Ticket(u)
+			if err != nil {
+				return TokenPair{}, err
+			}
+			return TokenPair{}, &MFARequiredError{Ticket: t, ExpiresIn: int(s.Tokens.TicketTTL().Seconds())}
+		}
+	}
+	return s.openSession(ctx, u)
+}
+
+// Open は、署名を確かめたなど、本人と分かった利用者にトークンの組と端末の印を渡す（パスキーでのログイン。day38）。
+// パスキーは本人確認つきの署名で 2 要素を満たすので、2 段目を聞かない
+func (s *Service) Open(ctx context.Context, u User) (TokenPair, error) { return s.openSession(ctx, u) }
+
+// openSession は、トークンの組と端末の印を渡す（パスワードだけで通った時と、2 段目を通した時で同じ）
+func (s *Service) openSession(ctx context.Context, u User) (TokenPair, error) {
 	pair, err := s.Session(ctx, u)
 	if err != nil {
 		return TokenPair{}, err
@@ -189,6 +239,31 @@ func (s *Service) Login(ctx context.Context, name, password string, device *stri
 	}
 	pair.Device = &d
 	return pair, nil
+}
+
+// LoginMFA は、パスワードの後の 2 段目。切符の人に、6 桁のコードか回復コードを確かめてから、トークンを渡す。
+// 回数は切符の持ち主ごとに別のバケツで数える（パスワードの試行と分けて、コードの総当たりを止める）。切符は期限内なら何度でも使えるので、数えるのはここ
+func (s *Service) LoginMFA(ctx context.Context, ticket, code, ip string) (TokenPair, error) {
+	u, ok := s.Tokens.ParseTicket(ticket)
+	if !ok || s.MFA == nil {
+		return TokenPair{}, ErrTicketInvalid
+	}
+	wait, err := s.Limiter.Allow(ctx, "mfa:"+u.Name, ip, false)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	if wait > 0 {
+		slog.WarnContext(ctx, "mfa limited", "name", u.Name, "ip", ip, "retry_after", int(math.Ceil(wait.Seconds())))
+		return TokenPair{}, &TooManyError{Wait: wait}
+	}
+	ok, err = s.MFA.Check(ctx, u.ID, code)
+	if err != nil {
+		return TokenPair{}, err
+	}
+	if !ok {
+		return TokenPair{}, ErrBadCode
+	}
+	return s.openSession(ctx, u)
 }
 
 // Session は、利用者にリフレッシュトークンの鎖を新しく作り、組を返す（名前とパスワード・Google で同じ）

@@ -41,7 +41,10 @@ func (h *AccountAPI) CreateUser(ctx context.Context, req oapi.CreateUserRequestO
 func (h *AccountAPI) CreateToken(ctx context.Context, req oapi.CreateTokenRequestObject) (oapi.CreateTokenResponseObject, error) {
 	pair, err := h.Core.Login(ctx, req.Body.Name, req.Body.Password, req.Body.DeviceToken, h.Env.ClientIP(ctx))
 	var tooMany *account.TooManyError
+	var needMFA *account.MFARequiredError
 	switch {
+	case errors.As(err, &needMFA):
+		return oapi.CreateToken202JSONResponse(oapi.MfaChallenge{MfaToken: needMFA.Ticket, ExpiresIn: needMFA.ExpiresIn}), nil
 	case errors.As(err, &tooMany):
 		secs := int(math.Ceil(tooMany.Wait.Seconds()))
 		return oapi.CreateToken429ApplicationProblemPlusJSONResponse{LoginTooManyRequestsApplicationProblemPlusJSONResponse: oapi.LoginTooManyRequestsApplicationProblemPlusJSONResponse{

@@ -15,6 +15,9 @@ export const FLOW_COOKIE = "oidc";
 // 初めての Google のアカウントで、名前を選ぶまでの間 ID トークンを預ける Cookie（ステップ3）。登録の画面のパスでだけ送る
 export const SIGNUP_COOKIE = "oidc-signup";
 export const SIGNUP_PATH = "/register/google";
+// Google で確かめられたが、2 段階認証のコードが要る人の切符を預ける Cookie（day38 ステップ6）。コードを入れる画面のパスでだけ送る
+export const MFA_COOKIE = "mfa-ticket";
+export const MFA_PATH = "/login/mfa";
 export type Signup = { idToken: string; nonce: string };
 
 export const enabled = () => CLIENT_ID !== "" && CLIENT_SECRET !== "";

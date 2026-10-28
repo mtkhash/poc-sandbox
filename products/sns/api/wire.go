@@ -6,7 +6,10 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/hex"
+	"errors"
 	"os"
+	"strings"
 	"time"
 
 	"sns-api/internal/account"
@@ -38,7 +41,13 @@ func (j jwtTokens) Device(name string) (string, error) { return issueDeviceToken
 func (j jwtTokens) Trusted(device *string, name string) bool {
 	return trustedDevice(j.cfg, device, name)
 }
-func (j jwtTokens) AccessTTL() time.Duration { return j.cfg.accessTTL }
+func (j jwtTokens) AccessTTL() time.Duration              { return j.cfg.accessTTL }
+func (j jwtTokens) Ticket(u account.User) (string, error) { return issueTicket(j.cfg, u.ID, u.Name) }
+func (j jwtTokens) ParseTicket(raw string) (account.User, bool) {
+	id, name, ok := parseTicket(j.cfg, raw)
+	return account.User{ID: id, Name: name}, ok
+}
+func (j jwtTokens) TicketTTL() time.Duration { return ticketTTL }
 
 // callerOf は、リクエストを送った人（ログインしていなければエラー）。認証のミドルウェアが ctx に入れたもの
 func callerOf(ctx context.Context) (caller.Caller, error) {
@@ -79,11 +88,28 @@ func newFeatures(d deps) (*features, error) {
 	if d.pwned != nil {
 		pwned = d.pwned
 	}
-	acc := account.New(account.Deps{
+	// TOTP の秘密を暗号化する鍵（16進で64文字）。なければ 2 段階認証は使わない（day38）
+	var totpKey []byte
+	if h := os.Getenv("TOTP_KEY"); h != "" {
+		k, err := hex.DecodeString(h)
+		if err != nil || len(k) != 32 {
+			return nil, errors.New("TOTP_KEY は16進で64文字（32バイト）にしてください")
+		}
+		totpKey = k
+	}
+	// パスキー（day38）。WEBAUTHN_RP_ID（ドメイン）と WEBAUTHN_ORIGINS（画面のオリジン。カンマ区切り）の両方があれば使う
+	var webauthn *account.WebAuthn
+	if id, origins := os.Getenv("WEBAUTHN_RP_ID"), os.Getenv("WEBAUTHN_ORIGINS"); id != "" && origins != "" {
+		webauthn = &account.WebAuthn{RPID: id, Origins: strings.Split(origins, ",")}
+	}
+	acc, err := account.New(account.Deps{
 		Pool: d.accountPool, Env: env, Tokens: jwtTokens{d.cfg}, Logins: loginRate{d.logins}, Mails: loginRate{mails},
 		Mail:  &smtp.Mailer{Addr: cmp.Or(os.Getenv("SMTP_ADDR"), "mailpit:1025"), From: cmp.Or(os.Getenv("MAIL_FROM"), "no-reply@sns.localhost")},
-		Pwned: pwned, Google: d.google, AppURL: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"), RefreshTTL: d.cfg.refreshTTL,
+		Pwned: pwned, Google: d.google, AppURL: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"), RefreshTTL: d.cfg.refreshTTL, TOTPKey: totpKey, WebAuthn: webauthn,
 	})
+	if err != nil {
+		return nil, err
+	}
 	soc, err := social.New(social.Deps{Pool: d.socialPool, Env: env, Notify: d.notify, AI: d.ai, Spec: d.spec})
 	if err != nil {
 		return nil, err
