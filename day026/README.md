@@ -4,7 +4,7 @@ day25 の SNS（ブラウザ → Next.js の BFF → Go の API → PostgreSQL�
 
 ## ステータス
 
-完了（2026-10-19）
+完了
 
 ## 位置づけ
 

@@ -4,7 +4,7 @@
 
 ## ステータス
 
-完了（2026-09-27）。PR #3・#4・#12 と、Dependabotの #7〜#11 をマージ（#5・#6 はクローズ）。
+完了。PR #3・#4・#12 と、Dependabotの #7〜#11 をマージ（#5・#6 はクローズ）。
 
 ## 決めたこと
 
@@ -93,7 +93,7 @@ day003/gcp/app の uuid 9.0.1（MEDIUM）は、`@google-cloud/storage` → `gaxi
 
 day003/app は `dependabot.yml` の対象から外した（完了済みでCIがなく、更新を確かめる手段が手作業しかない）。
 
-### CIが通っていても、確かめたことにならない例（2026-10-11）
+### CIが通っていても、確かめたことにならない例
 
 `grafana/otel-lgtm` の 0.34 → 0.35（#45）は、CIが全部緑だったが、**CIは `compose.otel.yaml` を一度も使っていない**。手元でLGTMを起動し、アラートのルールとダッシュボードが読み込まれることを確かめてからマージした。途中で2回つまずいた:
 
@@ -128,8 +128,8 @@ DependabotのPRをマージする前に見ること: **変わったものをCI�
 
 守る道具そのものが攻撃の入口になりうる（trivy-action）。SHAの固定（付け替えられても動かない）、cooldown（取り下げられる時間を取る）、`persist-credentials: false`・`permissions: {}`（動いてしまっても盗めるものを減らす）は、どれもこの種の攻撃に効く。
 
-やらなかったこと: SBOM / provenance、依存の棚卸し（更新の止まった `skip2/go-qrcode`、GHCRの古いイメージ、手元のトークン）、CodeQL・secret scanning（有料）、ブランチ保護（CIの成功を必須に）、Node 26への移行（2026-10-28にLTS）。
+やらなかったこと: 依存の棚卸し（更新の止まった `skip2/go-qrcode`、GHCRの古いイメージ、手元のトークン）、ブランチ保護（CIの成功を必須に）、Node 26への移行（2026-10-28にLTS）。SBOM・provenance・CodeQL・secret scanning は day30 で扱った。
 
-## 後片付け（2026-09-27）
+## 後片付け
 
 スキャン用に作ったイメージとベースイメージを `docker rmi` で消した。`trivy`・`zizmor`・`govulncheck` と、Dependabotのアラート・セキュリティアップデートの設定は残している。

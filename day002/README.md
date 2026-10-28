@@ -112,7 +112,7 @@ python3 -m http.server 8001 --bind 127.0.0.1
 - **UI**: 選択肢が決まっているなら、自由入力よりプルダウンの方が失敗しにくい
 - **プロセスの基礎**: フォアグラウンド/バックグラウンドのジョブと SIGHUP、`kill`（PID）と `pkill`（名前）、SIGTERM（終了のお願い）と SIGKILL（強制）
 
-## 後片付け（2026-09-22）
+## 後片付け
 
 - GCP: `gcloud functions delete weatherProxy --region=asia-northeast1 --gen2`（URLは404になった）
 - AWS: Function URL・Lambda関数・実行ロールを削除（URLは403、`get-role` は `NoSuchEntity`）

@@ -4,7 +4,7 @@ day6のURL短縮サービスには、Goのテストとフロントのlint・型�
 
 ## ステータス
 
-完了（2026-09-29）。PR #14・#16・#17 をマージ。
+完了。PR #14・#16・#17 をマージ。
 
 ## 決めたこと
 
@@ -110,7 +110,7 @@ video: 'retain-on-failure',
 
 やらなかったこと: Firefox・WebKit、Composeのビルドのキャッシュ（`type=gha`）、ブランチ保護（PR #14 を、最後のCIが終わる前にマージしてしまった）、`page.route()` での失敗系の画面、`toHaveScreenshot()` での見た目の差分。
 
-## 後片付け（2026-09-29）
+## 後片付け
 
 `docker compose down`、`test-results/`・`playwright-report/` を削除。Playwrightのブラウザ（`~/Library/Caches/ms-playwright`、557 MB）は残している（`npx playwright uninstall --all` で消せる）。Dependabotで `@types/node` のメジャー更新を対象から外した（Node.js本体を上げる時に見直す）。
 
