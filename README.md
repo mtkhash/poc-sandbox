@@ -19,6 +19,7 @@
 | [products/sns/](products/sns/README.md) | 主軸の構成の SNS（Next.js の BFF ＋ Go の API ＋ PostgreSQL） | day25〜 |
 
 - day はアプリのコードを直接直し、`dayNNN/` には README と、その day だけの実験のスクリプト（計測・Playwright など）を置く
+- SNS の改善案（未着手）は [products/sns/README.md の「改善案」](products/sns/README.md#改善案未着手) に置く
 - day を終えたら、マージのコミットにタグ `dayNN` を付ける。その時点のコードはタグで見る（`git diff day25..day26 -- products/sns/` で、その day に足したもの）
 
 ## 主軸の構成
@@ -93,6 +94,14 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 
 | 日 | day | 題材 | 中身 | 元の案 |
 |---|---|---|---|---|
+| 10/28（水） | 39 | 共同編集（CRDT） | 2つのタブで同時に書けるメモ帳を Yjs（または Automerge）と WebSocket で。素朴な後勝ちで壊れる所を見てから替え、オフラインからの合流と更新の差分の形を覗く | （新規） |
+| 10/29（木） | 40 | Rust の CLI | ログの集計か day4 の QR 生成を Rust で書き、Go 版と比べる。所有権・借用・ライフタイム、`Result` のエラー、GC がないこと | （新規） |
+| 10/30（金） | 41 | WebAssembly | Go か Rust の処理（画像の加工・QR の生成）をブラウザで動かす。WASM のメモリ、JS との境界の負担、サーバーとブラウザのどちらでやるか | （新規） |
+| 11/2（月） | 42 | メッセージング（NATS） | NATS JetStream で注文 → 在庫 → 通知の小さな流れ。at-least-once・ACK と再送・冪等な受け手・デッドレター | データベース「複数のDBにまたがる冪等性」、システムの分け方「通信」 |
+| 11/4（水） | 43 | 分散 DB | CockroachDB を手元で3台動かし、1台を落とす。Raft の合意・レンジの分割・落ちた時の一貫性と遅れを PostgreSQL 1台と比べる | データベース「分散DB」 |
+| 11/5（木） | 44 | システムコールを覗く | 小さな Go のサーバーを strace（Docker の中）で見る。ファイルディスクリプタ・`epoll`・`defer Close()` を忘れた時の漏れを数字で | DBへの接続とOSへの指示「OS への指示」「解放」 |
+| 11/6（金） | 45 | ゲームの基本 | Canvas で動くオリジナルの小さなアクションゲーム。ゲームループ・固定のタイムステップ・当たり判定・入力のバッファ | （新規） |
+| 11/9（月） | 46 | ベクトル検索 | 101projects の各 README を意味で検索する。埋め込み・pgvector・近似最近傍（HNSW）・RAG | （新規） |
 
 ### コンテナ
 
@@ -101,7 +110,7 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 ### セキュリティ・依存関係の管理（day7の続き）
 
 - **依存の棚卸し**: 更新が止まっているライブラリ（例: QR生成の`skip2/go-qrcode`は2020年から更新なし）の見直し、GHCRに溜まる古いイメージの削除（保持ルール）、手元の認証情報の整理（`docker login ghcr.io`に使ったgh CLIトークンや、追加した`read:packages`スコープ）
-- **day30 の残り**: gitleaks を push の前に動かす（今は CI で見つけるだけで、見つけた時にはブランチが GitHub にある。git の pre-commit と、下の「AIエージェント／Claude Codeのカスタマイズ」のフックの2か所で止め、どちらがどの抜け道を塞ぐかを比べる）、BuildKit の provenance に署名を付ける（cosign で手元の鍵、または公開の Sigstore）、web のイメージの下の層に残る npm CLI（約 24 MB。npm のないベース〔distroless など〕に変える）
+- **day30 の残り**: gitleaks を push の前に動かす（今は CI で見つけるだけで、見つけた時にはブランチが GitHub にある。git の pre-commit と、下の「AIエージェント／Claude Codeのカスタマイズ」のフックの2か所で止め、どちらがどの抜け道を塞ぐかを比べる）。SNS のイメージの残り（provenance の署名・npm CLI）は [products/sns/README.md の「改善案」](products/sns/README.md#改善案未着手)
 
 ### 計測・監視（day9・day10の続き）
 
@@ -121,20 +130,14 @@ day25 で Next.js の BFF を挟む形（ブラウザ → Next.js → Go）を�
 
 ### 認証・認可（day13・day14・day23の続き）
 
-day23 で、自前のパスワード・セッションと JWT（リフレッシュトークン）・持ち主と管理者の認可・GitHub の OAuth・仕様の `securitySchemes` を、day29 で Google の OIDC を、day31 でログインの回数の制限・漏えい済みのパスワード・パスワードのリセットを、day32 でメールの確認・メールの変更・アクセストークンの世代を、day38 で TOTP・パスキーを行った。残りは次の2つ。
+day23 で、自前のパスワード・セッションと JWT（リフレッシュトークン）・持ち主と管理者の認可・GitHub の OAuth・仕様の `securitySchemes` を、day29 で Google の OIDC を、day31 でログインの回数の制限・漏えい済みのパスワード・パスワードのリセットを、day32 でメールの確認・メールの変更・アクセストークンの世代を、day38 で TOTP・パスキーを行った。残り（外部の IdP・2段階の認証）は [products/sns/README.md の「改善案」](products/sns/README.md#改善案未着手)。
 
-- **外部の IdP の残り**: day29 で、Google の OIDC（ID トークンを JWKS で確かめる・PKCE・state・nonce・`sub` でのひも付け）を行った。残りは、nonce を使用済みにする（今は同じ ID トークン＋nonce の組が2回通る）、Google のログアウトや口座の削除を知る（ID トークンは1回確かめるだけで、その後に Google で止められても SNS のセッションは7日続く。OpenID の Back-Channel Logout・RISC）、ほかの IdP（Apple・Microsoft。Apple はメールを隠す中継のアドレスを出す）
-- **2段階の認証の残り**（day38 で TOTP・パスキー・Google で入る人の2段目・bcrypt と argon2id の比較を行った）: 有効にした時にほかのセッション（リフレッシュトークンの鎖）を止める（今は、有効にする前に取ったリフレッシュトークンが残る）、パスワードのない人の再確認（Google をもう一度通す）、パスキーを2段目としても使う、認証アプリもメールも失った人の取り戻し、bcrypt から argon2id への移行（ログインのたびに作り直す。同時のハッシュを絞る。測定は day38 ステップ7）。NIST SP 800-63B-4 の「MFA の一部なら8文字」は、登録の時点では MFA を持たないので、そのまま使えない
 - 合わせて使う: **Postman** の認証（Bearer・OAuth 2.0のフロー）。トークンは環境変数の「現在の値」（ローカルだけでクラウドに同期されない）か Postman Vault に置き、共有される「初期値」には入れない
 
 ### メールを本番で届ける（day31・day32 の続き）
 
-day31・32 の SNS のメール（リセット・確認・知らせ）は、手元の Mailpit が受けるだけ。仕組み（トークン・確認・回数の制限）は手元で確かめられたが、本物の受信箱に届けるには別の仕事がある。公開する時に、本物の業者で送る。
+SNS の案なので [products/sns/README.md の「改善案」](products/sns/README.md#改善案未着手) に移した。
 
-- **送る業者**: Amazon SES・SendGrid・Postmark など。今の Go の `net/smtp` は認証なしで送るので、SMTP の認証と TLS を足すか、業者の API に替える。手元の Mailpit と本番の業者を、設定だけで切り替えられるようにする
-- **送り元のドメイン**: `no-reply@sns.localhost` を自分のドメインにし、SPF・DKIM・DMARC を設定する。設定しないと、迷惑メールに入るか、受け取りを断られる。Gmail に送って、ヘッダーの `Authentication-Results` で通ったかを見る
-- **届かなかった時**: 跳ね返り（バウンス）・迷惑メールの報告を業者から受け取り、送り先から外す。放っておくと、業者に送信を止められる。登録の確認のメールが届かない人を、画面でどう助けるか
-- **リンクの宛先**: `APP_URL` を本番の https の URL にする
 - 合わせて使う: 「コーポレートサイト」の問い合わせフォーム（自動返信のメール）、「ポートフォリオサイト」（独自ドメイン）
 
 ### CI
@@ -171,14 +174,7 @@ day31・32 の SNS のメール（リセット・確認・知らせ）は、手�
 
 ### 主軸の構成の論点
 
-上の「主軸の構成」で進める時の論点（下の表の2つ目・4つ目は BFF を挟む時）。day25 で、約束（型）・2段の認証・集約・作り置きと消し方・エラーの伝え方・CSRF・置き場所と遅れを扱った（[day025/README.md](day025/README.md)）。残りは次のとおり。
-
-| 論点 | 何が厄介か | つながる day |
-|---|---|---|
-| 追いかけ方 | 1つの表示が Next.js と Go をまたぐので、ログとトレースをつなぐ（`traceparent` を BFF から Go へ渡す。ステップ6の digest と Go のログを1本でたどる） | day10（OpenTelemetry）、day12（Sentry）、day25 |
-| Next.js を複数台にする | `'use cache'` の作り置きは各 Next.js のメモリに入るので、台ごとに分かれ、Go からの知らせは1台にしか届かない。共有の置き場所（`cacheHandlers` で Redis など）と、全台への知らせが要る | day17 ステップ8（セッションを Redis に寄せた）、day25 ステップ5 |
-| Go を複数台にする（day34 で、回数のバケツ・Redis が止まった時・1台が落ちた時を扱った） | 残りは、day32 のトークンの世代を数秒メモリに覚えて DB を引く回数を減らす案（止めてから効くまでが台ごとにずれる）と、固まった台を外すアクティブなヘルスチェック（無料の nginx にはない。HAProxy・Envoy など）、API キー・BFF 経由を Redis に通した形の測定 | day17 ステップ8、day27 ステップ3、day31、day32、day34 |
-| BFF からの呼び出しだと証明する | day25 の Go は、利用者のトークンさえあれば誰が呼んでも答える。Go を BFF からだけ呼ばせる時も、ネットワークの中だからと信じず、サービス用のトークンや mTLS で BFF からだと証明させる。day31 で、BFF が伝える利用者の IP（`X-Client-IP`）だけは合言葉（`PROXY_SECRET`）付きの時に信じるようにした（Docker のネットワークの範囲で信じると、ホストからの直の接続も同じ範囲に見えた）。全部の呼び出しへの証明は残り | day23、day25、day31 |
+上の「主軸の構成」で進める時の論点。day25 で、約束（型）・2段の認証・集約・作り置きと消し方・エラーの伝え方・CSRF・置き場所と遅れを、day26 で追いかけ方（トレースで BFF と Go をつなぐ）を扱った（[day025/README.md](day025/README.md)）。残り（Next.js・Go を複数台にする、BFF からの呼び出しだと証明する）は SNS の案として [products/sns/README.md の「改善案」](products/sns/README.md#改善案未着手) に移した。
 
 ### アプリのロジックの外側（Webサーバー・前処理と後処理・ミドルウェア）
 
@@ -187,7 +183,7 @@ day15〜18で、コントローラに届く前と、応答を返した後に、�
 - **Webサーバーが担っていること**: 接続の受け付け・keep-alive・タイムアウト・遅いクライアントの肩代わり（day17のステップ5）、TLSの終端、静的ファイル、圧縮（gzip・brotli）、リクエストの大きさの上限（`client_max_body_size`）、ヘッダーの付け替え（`Host`・`X-Forwarded-For`）、レート制限（`limit_req`）、アクセスログ
 - **アプリの前処理（ミドルウェアの行き）**: 信頼するプロキシ（`X-Forwarded-For` を誰から受け取ってよいか）、Hostの検証（`ALLOWED_HOSTS`・`config.hosts`）、CORS、メンテナンスモード、入力の正規化（空白・空・文字コード）、セッションとCookieの暗号化、CSRF
 - **アプリの後処理（ミドルウェアの帰り・終了後）**: 例外からエラー画面への変換（本番で何を隠すか）、Cookieの付与・セッションの保存、応答を返した後の処理（Laravelの `terminate`）
-- **SNS に足す時**（day31 の案出しで、単独の day には軽いと判断した。ここの案をまとめてやる週末に入れる）: Next.js の nonce 付きの CSP（わざと XSS を仕込んで止まるか）、Go の graceful shutdown（再起動の間に負荷をかけ、失敗するリクエストの数を比べる）。信頼するプロキシは day31 で SNS に入れた（edge の nginx が `X-Forwarded-For` を上書きし、Next.js 16 は付いていない時だけ接続の相手を入れる）
+- **SNS に足す時**: Next.js の nonce 付きの CSP・Go の graceful shutdown は [products/sns/README.md の「改善案」](products/sns/README.md#改善案未着手)。信頼するプロキシは day31 で SNS に入れた（edge の nginx が `X-Forwarded-For` を上書きし、Next.js 16 は付いていない時だけ接続の相手を入れる）
 - **今まで気にしなくてよかった部分**: セキュリティヘッダー（CSP・X-Frame-Options・HSTS）、文字コードとタイムゾーン、リクエストIDでログをつなぐ、DBのコネクションプール、ヘルスチェック（`/up`）、止める時に処理中のリクエストを待つ（graceful shutdown）
 - **同じ仕事を、どの層でやるか比べる**: 例えば10KBの上限を、nginx（`client_max_body_size`）・フレームワークのミドルウェア（`ValidatePostSize`）・コントローラのそれぞれで書き、断られ方・ログ・アプリに届くかを比べる。day18で見た「フレームワークの既定では足りず、自分で書き足した所」（UTF-8・10KB・配列）を題材にする
 - **Cookie とセッションの設定値**: `Set-Cookie` の属性（`SameSite` の Lax・Strict・None と、指定しない時の2分の例外〔day19〕、`Secure`・`HttpOnly`・`Domain`・`Path`・`Max-Age`・`__Host-` の接頭辞）と、セッションの設定（保存先〔ファイル・DB・Redis・暗号化した Cookie〕・有効期限・ログイン時の ID の振り直し・ログアウトでの破棄）。Laravel の `config/session.php`（`same_site` の既定は `lax`）・Express・nginx（`proxy_cookie_flags`）のどこで決まり、どの層で上書きされるかを、`Set-Cookie` とブラウザの開発者ツールで確かめる
@@ -206,12 +202,8 @@ day15〜18で、コントローラに届く前と、応答を返した後に、�
 
 ### アプリの中の構造（day35 の続き）
 
-day35 で、SNS の Go の API を `internal/core`（機能ごと）と `internal/adapter` に分けて全9機能を移し、リセットでレイヤード・ヘキサゴナル・Vertical Slice を比べた（[day035/README.md](day035/README.md)）。残りの案:
+day35 で、SNS の Go の API を `internal/core`（機能ごと）と `internal/adapter` に分けて全9機能を移し、リセットでレイヤード・ヘキサゴナル・Vertical Slice を比べた（[day035/README.md](day035/README.md)）。SNS の中の残り（オニオン・CQRS・決まりの重さでの使い分け・package main に残した所・見える範囲）は [products/sns/README.md の「改善案」](products/sns/README.md#改善案未着手)。ほかの案:
 
-- **試していない構造**: オニオン・クリーンアーキテクチャ（core の中を domain と usecase に分ける。今は同じパッケージの中でファイルを分けるだけ）、DDD の戦術パターン（集約・値オブジェクト）、CQRS（一覧の `commentCount` のような読み取り専用の形を書き込みから切り離す）
-- **決まりの重さで構造を使い分ける**（day35 では採らなかった）: 単純な読み書きは口を作らず、決まりが重い機能だけ core に出す。day35 で `Service` の 27% が口を呼ぶだけだったので、その材料はある
-- **package main に残した所**: 認証のミドルウェア・回数の制限・計装・版の変換。機能ではなく全部の操作にかかる所を、どう置くか
-- **見える範囲（鍵アカウント）の決まり**は問い合わせの絞り込みなので、core に出せず SQL に残った。偽物で確かめられないので、本物の DB のテストで受け持っている。別の持ち方（絞り込みを値にして core が組み立てる）はあるか
 - **仕事の C#（ASP.NET）のコードで同じ試し**: day35 は一般的な構成との比較だけ。実際のコードで、口の置き場所・DI・テストの偽物を見る
 
 ### システムの分け方（モノリス・モジュラーモノリス・マイクロサービス）
