@@ -4,3 +4,6 @@
 .env
 # day13: SupabaseのURLとpublishableキー（見本は config.example.js）
 day013/config.js
+# 依存とキャッシュ（npm install・Python の実行で作られる）
+node_modules/
+__pycache__/
