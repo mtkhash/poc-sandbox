@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>後勝ちのメモ帳</title>
+<p>後勝ちのメモ帳（day39 ステップ1）: <span id="status">接続中</span></p>
+<textarea id="memo" rows="10" cols="60"></textarea>
+<script>
+  // 入力のたびに全文を送り、届いた全文で丸ごと置き換える。
+  const memo = document.getElementById("memo");
+  const ws = new WebSocket(`ws://${location.host}`);
+  ws.onopen = () => (document.getElementById("status").textContent = "接続済み");
+  ws.onmessage = (e) => {
+    const { text } = JSON.parse(e.data);
+    const pos = memo.selectionStart;
+    memo.value = text; // 自分が打ったばかりの文字も、ここで消える
+    memo.setSelectionRange(pos, pos);
+  };
+  memo.addEventListener("input", () => ws.send(JSON.stringify({ text: memo.value })));
+</script>
