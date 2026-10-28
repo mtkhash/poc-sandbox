@@ -181,14 +181,14 @@ services:
 
   # メールを受けるだけの SMTP（day31 ステップ4）。外には送らない。受けたメールは http://127.0.0.1:8025 か、その API（/api/v1/messages）で見る
   mailpit:
-    image: axllent/mailpit:v1.31.4
+    image: axllent/mailpit:v1.31.6
     ports:
       - "127.0.0.1:8025:8025"
 
   # トレースを見る道具（ステップ1）。Grafana・Tempo・Loki・Prometheus と OTel Collector を1つにまとめた学習用のイメージ（day10 と同じ）。
   # データのボリュームは付けないので、作り直すと消える
   lgtm:
-    image: grafana/otel-lgtm:0.36.0
+    image: grafana/otel-lgtm:0.37.0
     # 要る時だけ起動する（約 714 MiB。day26 ステップ6）
     profiles: [trace]
     ports:
