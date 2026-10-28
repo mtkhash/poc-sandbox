@@ -1,6 +1,10 @@
 # 101projects の進め方（エージェント向けの指示）
 
-このリポジトリで各 `dayNNN/` を進める時のルール。ルートの `README.md`（プロジェクトの説明・Log・アイデアメモ）と各 `dayNNN/README.md` の書き方を、ここで統一する。
+このリポジトリで各 `dayNNN/` を進める時のルール。ルートの `README.md`（全体の入口: 読み方・主軸の構成・Log）・`IDEAS.md`（予定とアイデアメモ）・各 `dayNNN/README.md` の書き方を、ここで統一する。
+
+- ルートの README には day の中身を書かない。Log は day へのリンクと1行の題だけにし、詳しくは day の README に書く
+- 完了日などの日付は書かない（ステータスは「完了」だけ）
+- 済んだ案は `IDEAS.md` から消す
 
 ## dayNNN/README.md の分量と粒度
 
