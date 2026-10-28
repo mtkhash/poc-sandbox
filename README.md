@@ -9,15 +9,6 @@
 - **これからの案**: [IDEAS.md](IDEAS.md)（予定と、未着手のアイデア）。SNS に足す案は [products/sns/README.md の「改善案」](products/sns/README.md#改善案未着手)
 - **進め方のルール**: [AGENTS.md](AGENTS.md)
 
-## 流れ
-
-| day | テーマ |
-|---|---|
-| 1〜14 | 基礎: クラウド・コンテナ・CI・E2E・ログと監視・バッチ・BaaS・OpenAPI |
-| 15〜22 | Web スタックの変遷: 同じ掲示板を CGI → LAMP → LEMP → MVC → MEAN/MERN → Jamstack → サーバーレス → T3 で作り直す（まとめは day22 ステップ6） |
-| 23〜24 | 認証・認可、day1 トラッカーの React 化 |
-| 25〜 | 主軸の構成の SNS を育てる: トレース・外向けの API・AI・OIDC・アカウントの守り・複数台・内部の構造・MCP・2段階認証 |
-
 ## 主軸の構成
 
 **SPA ＋ Go の API** を基本にする。Go がブラウザとの Cookie のセッションを持ち、SPA と Go を同じサイトに置く（`SameSite` が効き、CORS が要らない。day19 は別オリジンにして CORS と CSRF で苦労した）。
