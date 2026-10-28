@@ -111,7 +111,7 @@ services:
 
   # 回数のバケツの共有の置き場所（day34 ステップ3）。BSD ライセンスの最後の版（7.2）。永続化はしない（落ちたらバケツは満タンに戻る）
   redis:
-    image: redis:7.2-alpine
+    image: redis:8.0-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
       - "127.0.0.1:6379:6379"
