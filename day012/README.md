@@ -4,7 +4,7 @@ day6のフロント（React）とAPI（Go）にSentryのSDKを入れ、**何が�
 
 ## ステータス
 
-完了（2026-10-11）
+完了
 
 ## 準備
 
@@ -145,6 +145,6 @@ fingerprintは `['api-unavailable', <種類>]` で、一覧と作成の失敗が
 
 やらなかったこと: DBが固まる場合、`.env` がある状態でE2Eを動かした時に送らないようにすること、SentryにOTelのデータを渡せるか、GitHub連携。
 
-## 後片付け（2026-10-11）
+## 後片付け
 
 sentry.ioの組織とプロジェクトは残す（無料プラン）。`day006/.env` に `SENTRY_AUTH_TOKEN` と `SENTRY_TEST_ROUTES=true` が残っている（使わなければ、トークンはSentryの画面で無効にする）。day006のコンテナは止めた。

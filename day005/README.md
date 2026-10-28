@@ -4,7 +4,7 @@ day4のQRコード生成API（Go版）のイメージを、AWS ECS Fargate と G
 
 ## ステータス
 
-完了（2026-09-25）。両クラウドとも、手動で構築 → 確認 → 削除 → Terraformで再構築 → 変更・壊す実験 → `terraform destroy` まで行い、消し残しなし。
+完了。両クラウドとも、手動で構築 → 確認 → 削除 → Terraformで再構築 → 変更・壊す実験 → `terraform destroy` まで行い、消し残しなし。
 
 ## 進め方と決めたこと
 
@@ -262,7 +262,7 @@ curl "$(terraform output -raw url)/qr?text=hello" -o /tmp/qr.png
 
 やらなかったこと: GitHub ActionsからのOIDCでのpushとデプロイ（これがあれば2段階のapplyも要らない）、Terraformの `plan`/`apply` をCIで動かす、リモートのstate（S3/GCS）、ほかの壊す実験（ヘルスチェックのパスを変える → 503、パブリックIPを外す → `CannotPullContainerError`、`X86_64` にする → `exec format error`）。
 
-## 後片付け（2026-09-25）
+## 後片付け
 
 - **手動の分**: 依存の逆順に削除した。AWSは ECSサービス（`--force`）→ クラスター → タスク定義 → ALB（リスナーも消える）→ ターゲットグループ → セキュリティグループ（タスク用が先。ALB用を参照しているため）→ ロググループ → IAMロール → ECR（`--force` でイメージごと）。GCPは Cloud Run → Artifact Registry
 - **Terraformの分**: 両方 `terraform destroy`。AWSは、ALBのENIが遅れて消えるのを、Terraformが自動で再試行して待った。`destroy` はタスク定義を `INACTIVE` にするだけなので、`aws ecs delete-task-definitions` で別に消した。手元のイメージは `docker rmi`

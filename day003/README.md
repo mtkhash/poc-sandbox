@@ -4,7 +4,7 @@
 
 ## ステータス
 
-完了（2026-09-23）。AWS版・GCP版とも、ブラウザ → nginx → Node.js → ストレージ → 公開URL を確かめた。クラウドのリソースは削除済み。
+完了。AWS版・GCP版とも、ブラウザ → nginx → Node.js → ストレージ → 公開URL を確かめた。クラウドのリソースは削除済み。
 
 ## 構成
 
@@ -130,10 +130,6 @@ IAMのポリシーの評価の細かい決まり（明示的なDenyが優先、�
 
 独自ドメインとTLS、アップロードの認証、ファイルの種類の制限。人に使ってもらうなら、Route 53 + ACM でHTTPS化し、トークン認証と拡張子・MIMEタイプの許可リストを足す。
 
-## 後片付け（2026-09-23）
-
-EC2インスタンス・キーペア・セキュリティグループ・IAMロール（インラインポリシー → インスタンスプロファイルから外す → ロール、の順）・インスタンスプロファイル・S3バケット（中身を消してから）を削除した。コードは残しているので、上の手順で作り直せる。
-
 ## GCP版
 
 アプリは [gcp/app/server.js](gcp/app/server.js) で保存先を Cloud Storage に差し替えただけ。nginxの設定はAWS版と同じ。
@@ -199,7 +195,11 @@ VMの中で、AWS版の手順4の後半（`npm install`・`environment`）と手
 5. **Debianのnginxには、最初から有効なデフォルトサイトがある**。`sites-enabled/default` が `listen 80 default_server` を持っていて、`conf.d/` に置いた設定が使われず「Welcome to nginx!」が出続けた。シンボリックリンクを消して直した。Amazon Linuxにはこの仕組みがない
 6. **SSHの鍵の管理は、GCPの方が手間が少ない**（キーペアの作成・ダウンロード・`chmod 400` が要らない）
 
-### 後片付け（2026-09-23）
+## 後片付け
+
+EC2インスタンス・キーペア・セキュリティグループ・IAMロール（インラインポリシー → インスタンスプロファイルから外す → ロール、の順）・インスタンスプロファイル・S3バケット（中身を消してから）を削除した。
+
+GCP版:
 
 ```
 gcloud compute instances delete day3-file-uploader-gcp --zone=asia-northeast1-a --quiet
@@ -209,12 +209,3 @@ gcloud storage rm --recursive gs://<バケット名>
 ```
 
 `default-allow-ssh` は、消したまま戻していない。
-
-## 番外: AWSアカウント全体の棚卸し（2026-09-23）
-
-day3の途中で、アカウント全体も片付けた。
-
-- 全17リージョンで EC2・EBS・Elastic IP・Lambda・RDS・Lightsail・Cloud9・S3 を確かめ、day3以外の残りは0件
-- 2023年に作った用途不明のIAMロール2件と、使わなくなった IAM Identity Center の設定を削除し、IAMユーザー1つで作業する形に整理
-- AWSが管理するKMSのキー（`aws/lambda` など）は消せない（無料なので問題ない）。サービスリンクロールは標準の機能に要るので残した
-- GCPでも、day2の Cloud Functions のデプロイで残ったバケットを削除した（予算超過の対策の関数とそのバケットは残した）

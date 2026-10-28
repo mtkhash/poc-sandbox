@@ -16,28 +16,6 @@
 
 1=準備、2=手引きのページ、3=API のリファレンス、4=版の管理と検索、5=Starlight で同じものを作る、6=ビルドと比べる・CI、7=まとめ
 
-| ステップ | やること |
-|---|---|
-| 1 準備 | 雛形（classic・TypeScript）から見本のページを消し、日本語・サイトの名前・ナビを設定する |
-| 2 手引きのページ | 「はじめに（API キーの発行と最初の呼び出し）」「回数の制限（429・`Retry-After`・`RateLimit`）」「エラー（Problem Details）」の3枚を Markdown（MDX）で書く。MDX で `<`・`{` が壊れる所、コードのタブ（curl・JavaScript）を試す |
-| 3 API のリファレンス | `v2.yaml` から、操作ごとのページを生成する（`docusaurus-openapi-docs`）。内部の操作が載らないこと、仕様を変えて生成し直した時の差を見る |
-| 4 版の管理と検索 | docs の版を API の `v1`・`v2` に合わせる（v1 には終わりの知らせ）。日本語の全文検索（`@easyops-cn/docusaurus-search-local`）で、日本語の言葉が引けるか |
-| 5 Starlight で同じものを作る | 同じ手引きの3枚と、同じ `v2.yaml` からのリファレンス（`starlight-openapi`）を Astro Starlight で作る。版の管理と検索（Pagefind）は何で代わるか |
-| 6 ビルドと比べる・CI | Docusaurus・Starlight のビルドの時間・出力の大きさ・ブラウザに送る JS・壊れたリンクで止まるか・日本語の検索。day27 の Redoc（Go が1枚の HTML で出す）とも、書く手間・仕様とのずれの防ぎ方を比べる。GitHub Actions で、サイトか外向けの仕様が変わった時だけ Docusaurus をビルドし（壊れたリンク・MDX で止める）、`v2.yaml` から生成し直したリファレンスがコミット済みと違えば失敗させる（SNS の `check-generated.sh` と同じ考え方）。成果物に残すだけで公開しない |
-| 7 まとめ | 表にまとめ、後片付け |
-
-## 確かめたいこと
-
-| 確かめたいこと | 結果 |
-|---|---|
-| 手書きの手引きと、仕様から作るリファレンスを、1つのサイトにまとめられるか | できた。どちらも、サイドバーで手引き→リファレンスの順に並ぶ（Docusaurus は生成した `sidebar.ts` を `sidebars.ts` で取り込む。Starlight は `openAPISidebarGroups`〔版ごとに分けるなら固定の印〕） |
-| 外向けの仕様だけを載せ、内部の操作を出さずに済むか | 済んだ（15操作）。元を外向けの `v2.yaml`・`v1.yaml` にしたため。ただし仕様の文章（`securitySchemes` の説明）に内部の口の名前を書くと、そのまま出る |
-| docs の版を、API の版（v1・v2）に合わせられるか | できた。Docusaurus は `docs:version`＋`banner: 'unmaintained'`、Starlight は `starlight-versions`（リファレンスは版の対象外なので `v1.yaml` を別のスキーマで足す）。どちらも版の手引きはコピーになり、共通の直しは両方に要る |
-| 日本語の検索が引けるか | 引ける。Docusaurus は `language: ['ja']` だけにする（`['ja','en']` だと分かち書きされない）。Starlight（Pagefind）は設定なし。スキーマの項目名・タグの説明まで引けるのは Starlight だけ |
-| Starlight と比べて、何が違うか（送る JS・検索・版の管理） | JS は Docusaurus 約6.3 MB（API を試す欄の部品が全ページに入る）に対し Starlight 約102 KB。ビルドは 6.1 秒と 3.3 秒。壊れたリンクは Docusaurus が既定で止め、Starlight は検証プラグインを足す。リファレンスの更新は、Docusaurus が clean→gen（生成物をコミット）、Starlight はビルドで直接読む。構造・ダークモードの色は Starlight が好み |
-| day27 の Redoc と比べて、何が増えて何が減るか | 増える: 手引き・版ごとのページ・横断の日本語検索。減る: 仕様と同じものを出す安心（手引きがずれうる）と、Go に入って別の置き場所が要らない手軽さ。外向けの仕様を読む人向けなら Redoc で足りる。手引きを書くなら Starlight |
-| 仕様を変えて、ドキュメントの生成し直しを忘れた時に、CI で止まるか | 止まる設計にした（`gen-api` の後に `docs/api/` の差分で失敗）。手元では、仕様を変えると生成物に差が出ることを確かめた。GitHub 上ではまだ動かしていない。要点: `gen-api-docs` は上書きしないので `clean` が先 |
-
 ## 記録
 
 ### ステップ1 準備
@@ -160,3 +138,15 @@ MDX で壊れるかの試し（本文に書いた時）:
 - 外向けの仕様を読むだけなら day27 の Redoc で足りる
 - 続けるなら: Starlight を `products/` へ移す。その時の宿題は、①コピーでない版の持ち方（手引きの共通部分）、②仕様の `summary` を短くする、③`i18n` の警告、④ワークフローを GitHub で一度動かす、⑤公開先と再ビルドのきっかけ（仕様が変わった時）
 - 後片付け: `site/build`・`site/.docusaurus`・`starlight/dist`・`starlight/.astro` は消した（`.gitignore` 済みで、ビルドで戻る）。開発サーバーは止めてある
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| 手書きの手引きと、仕様から作るリファレンスを、1つのサイトにまとめられるか | できた。どちらも、サイドバーで手引き→リファレンスの順に並ぶ（Docusaurus は生成した `sidebar.ts` を `sidebars.ts` で取り込む。Starlight は `openAPISidebarGroups`〔版ごとに分けるなら固定の印〕） |
+| 外向けの仕様だけを載せ、内部の操作を出さずに済むか | 済んだ（15操作）。元を外向けの `v2.yaml`・`v1.yaml` にしたため。ただし仕様の文章（`securitySchemes` の説明）に内部の口の名前を書くと、そのまま出る |
+| docs の版を、API の版（v1・v2）に合わせられるか | できた。Docusaurus は `docs:version`＋`banner: 'unmaintained'`、Starlight は `starlight-versions`（リファレンスは版の対象外なので `v1.yaml` を別のスキーマで足す）。どちらも版の手引きはコピーになり、共通の直しは両方に要る |
+| 日本語の検索が引けるか | 引ける。Docusaurus は `language: ['ja']` だけにする（`['ja','en']` だと分かち書きされない）。Starlight（Pagefind）は設定なし。スキーマの項目名・タグの説明まで引けるのは Starlight だけ |
+| Starlight と比べて、何が違うか（送る JS・検索・版の管理） | JS は Docusaurus 約6.3 MB（API を試す欄の部品が全ページに入る）に対し Starlight 約102 KB。ビルドは 6.1 秒と 3.3 秒。壊れたリンクは Docusaurus が既定で止め、Starlight は検証プラグインを足す。リファレンスの更新は、Docusaurus が clean→gen（生成物をコミット）、Starlight はビルドで直接読む。構造・ダークモードの色は Starlight が好み |
+| day27 の Redoc と比べて、何が増えて何が減るか | 増える: 手引き・版ごとのページ・横断の日本語検索。減る: 仕様と同じものを出す安心（手引きがずれうる）と、Go に入って別の置き場所が要らない手軽さ。外向けの仕様を読む人向けなら Redoc で足りる。手引きを書くなら Starlight |
+| 仕様を変えて、ドキュメントの生成し直しを忘れた時に、CI で止まるか | 止まる設計にした（`gen-api` の後に `docs/api/` の差分で失敗）。手元では、仕様を変えると生成物に差が出ることを確かめた。GitHub 上ではまだ動かしていない。要点: `gen-api-docs` は上書きしないので `clean` が先 |
