@@ -42,7 +42,7 @@
 - 時計は Redis の `TIME` を使う。台ごとの時計のずれで、満タンに戻る時刻が揃わなくなるのを避ける
 - キーは `rl:<種類>:<ip|name|key>:<値>`（例 `rl:login:name:alice`）。使われなくなったら、満タンに戻る時間＋60 秒で消える（`PEXPIRE`）
 - Redis の読み書きの上限は 200 ms（`RATE_REDIS_TIMEOUT`）。止まっている時にリクエストごとに待たないため。聞けなかった時の振る舞いは `RATE_FAIL`（ステップ4）
-- compose に `redis`（7.2、永続化なし）を profile `lb` で足した
+- compose に `redis`（7.2、永続化なし）を profile `lb` で足した。後に Dependabot の更新（#138）で 8.0 に上げた。8.0 は AGPLv3 / RSALv2 / SSPLv1 から選ぶ形で、7.2 の BSD ではなくなる。ステップ3 の測定を 8.0.6 でやり直し、10 回通る・20 回通る・交互に 10/90 は同じ、Redis 版の毎秒は約 2900 で差が測れなかった
 
 [step3.sh](step3.sh) の結果（毎回バケツを空に戻した）:
 
