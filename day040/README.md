@@ -54,3 +54,27 @@ cd go && go build -o ../data/naive-go ./cmd/naive
 - Rust が2.4倍遅い。`sample` で見ると、時間の **64% が malloc/free**。ハッシュ（既定は DoS に強い SipHash）は2%ほど
 - 差は確保の回数。Go の `strings.Split` は元の文字列を指す断片を返し、コピーしない。断片が生きている間は GC が元を残すので、Go は**何も考えずに書いても借用になる**。Rust で同じことをするには、断片がいつまで元を指してよいかをコンパイラに示す必要がある（ステップ3）
 - メモリは Rust が半分以下。両方とも応答時間の配列（500万×4B＝20MB）が大半で、Go は GC が次に片付けるまでのゴミを抱える分（`GOGC=100` で生きている量の約2倍まで）だけ多い
+
+## ステップ3: 借用で書き直す
+
+4つの版を足した。出力はどれも naive と一致した。
+
+- [borrow.rs](rust/src/bin/borrow.rs): 行の `String` を1つだけ持って `read_line` で使い回し、断片は [lib.rs](rust/src/lib.rs) の `parse(line: &str) -> Option<(&str, u16, u32)>` で借りる。マップは `get_mut(path)` で借りたまま引き、初めてのパスの時だけ `to_string()` する
+- [whole.rs](rust/src/bin/whole.rs): ファイルを `read_to_string` で丸ごと読み、キーまで `&str` で借りる（`struct Agg<'a> { by_path: HashMap<&'a str, Stat> }`）
+- [bytes.rs](rust/src/bin/bytes.rs): 行を `&[u8]` のまま扱い（UTF-8 を確かめない）、区切りを `memchr` クレート（SIMD）で探す
+- [go/cmd/borrow](go/cmd/borrow/main.go): `sc.Bytes()` と `bytes.IndexByte` で同じ工夫をした Go。`m[string(b)]` は引くだけならコピーされない
+
+| 500万行 | 時間（3回） | 最大のメモリ | 確保の回数 |
+|---|---|---|---|
+| Rust naive | 5.2〜5.7 秒 | 31.7 MB | 8,023万 |
+| Rust borrow | 0.98〜1.08 秒 | 33〜34 MB | 15.6万 |
+| Rust whole | 1.26〜1.56 秒 | 839〜859 MB | 13.1万 |
+| Rust bytes | **0.67〜0.71 秒** | **32〜37 MB** | — |
+| Go naive | 1.9〜2.1 秒 | 73.4 MB | 2,018万・GC 140回 |
+| Go borrow | **0.72〜0.75 秒** | 56〜59 MB | 20.7万・GC 9回 |
+
+キーまで `&str` にしてバッファを使い回すと、コンパイラが止める（E0502: `cannot borrow 'line' as mutable because it is also borrowed as immutable`）。`line.clear()` と次の `read_line` が、マップのキーが借りている中身を書き換えるため。Go ならこの形でもキーが壊れる（`sc.Bytes()` は次の `Scan` で上書き）が、`string(b)` がコピーするので起きない。
+
+関数の中で読んだ文字列を借りたマップを返すと E0515（`cannot return value referencing local variable 'text'`）。`fn load(path: &str) -> HashMap<&str, Stat>` はライフタイムの省略で「返す `&str` は引数 `path` の中を指す」と読まれ、実際には関数の中の `text` を指すので食い違う。whole.rs は `text` を `main` が持ち、`aggregate(text: &str) -> Agg<'_>` と借りた先を引数に結び付けて通した。
+
+borrow の時間を `sample` で見ると、約4割が標準の `memchr_aligned`（SIMD でない区切りの探索）、約13%が `from_utf8`（`read_line` が毎行 UTF-8 を確かめる）。`&str` は「中身は正しい UTF-8」という型の約束で、その確認の分を払う。Go の `string` は約束しない。bytes で同じ条件にすると Go と並び、**速さの差は言語ではなく、した仕事の差**だった。whole は 785MB を読み切るまで集計が始まらず、ページを確保する分だけ遅い。
