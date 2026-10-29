@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>ブロックごとの後勝ち</title>
+<style>
+  .block { position: relative; margin: 4px 0; }
+  .block textarea { width: 40em; border: 2px solid #ccc; }
+  .block.peer textarea { border-color: #e67e22; }
+  .peers { color: #e67e22; font-size: 12px; margin-left: 8px; }
+</style>
+<p>ブロックごとの後勝ち（day39 ステップ2）: <span id="status">接続中</span>（Enter で段落を足し、空の段落で Backspace で消す）</p>
+<div id="doc"></div>
+<script>
+  const doc = document.getElementById("doc");
+  const els = new Map(); // id → { wrap, ta, peers }
+  const pending = new Map(); // id → まだサーバーから戻っていない自分の set の数
+  const peers = new Map(); // 名前 → { block, pos }
+  let me = "";
+  const ws = new WebSocket(`ws://${location.host}`);
+  const send = (msg) => ws.send(JSON.stringify(msg));
+
+  function make(id, text, afterId) {
+    const wrap = document.createElement("div");
+    wrap.className = "block";
+    const ta = document.createElement("textarea");
+    ta.dataset.id = id;
+    ta.rows = 2;
+    ta.value = text;
+    const label = document.createElement("span");
+    label.className = "peers";
+    wrap.append(ta, label);
+    const ref = afterId == null ? doc.firstChild : els.get(afterId)?.wrap.nextSibling ?? null;
+    doc.insertBefore(wrap, ref);
+    els.set(id, { wrap, ta, label });
+
+    ta.addEventListener("input", () => {
+      pending.set(id, (pending.get(id) ?? 0) + 1);
+      send({ type: "set", id, text: ta.value });
+      presence(ta);
+    });
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        send({ type: "insert", after: id, id: crypto.randomUUID() }); // 戻ってきてから足す
+      } else if (e.key === "Backspace" && ta.value === "") {
+        e.preventDefault();
+        send({ type: "delete", id });
+      }
+    });
+    for (const ev of ["focus", "click", "keyup"]) ta.addEventListener(ev, () => presence(ta));
+    return ta;
+  }
+
+  function presence(ta) {
+    send({ type: "presence", block: ta.dataset.id, pos: ta.selectionStart });
+  }
+
+  function drawPeers() {
+    for (const [id, { wrap, label }] of els) {
+      const here = [...peers].filter(([, p]) => p.block === id);
+      wrap.classList.toggle("peer", here.length > 0);
+      label.textContent = here.map(([n, p]) => `◀ ${n} が ${p.pos} 文字目`).join(" ");
+    }
+  }
+
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === "init") {
+      me = msg.you;
+      let prev = null;
+      for (const b of msg.blocks) {
+        make(b.id, b.text, prev);
+        prev = b.id;
+      }
+      document.getElementById("status").textContent = `接続済み（${me}）`;
+      return;
+    }
+    if (msg.type === "presence") {
+      if (msg.block == null) peers.delete(msg.from);
+      else peers.set(msg.from, { block: msg.block, pos: msg.pos });
+      drawPeers();
+      return;
+    }
+    const { op, from } = msg;
+    if (op.type === "set") {
+      const el = els.get(op.id);
+      if (!el) return;
+      if (from === me) {
+        pending.set(op.id, pending.get(op.id) - 1); // 自分の分は手元にもう入っている
+        return;
+      }
+      if (pending.get(op.id) > 0) return; // 自分の未確定の変更が後に並ぶので、これは負ける
+      const pos = el.ta.selectionStart;
+      el.ta.value = op.text;
+      el.ta.setSelectionRange(pos, pos);
+    } else if (op.type === "insert") {
+      const ta = make(op.id, op.text ?? "", op.after);
+      if (from === me) ta.focus();
+    } else if (op.type === "delete") {
+      const el = els.get(op.id);
+      if (!el) return;
+      const prev = el.wrap.previousSibling?.querySelector("textarea");
+      el.wrap.remove();
+      els.delete(op.id);
+      pending.delete(op.id);
+      if (from === me && prev) prev.focus();
+    }
+    drawPeers();
+  };
+</script>

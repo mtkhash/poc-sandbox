@@ -63,3 +63,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day36](day036/README.md) | SNS: モジュラーモノリス |
 | [day37](day037/README.md) | SNS: MCP サーバー |
 | [day38](day038/README.md) | SNS: 2段階認証（TOTP・パスキー） |
+| [day39](day039/README.md) | 共同編集（段落ごとの後勝ち・Yjs） |
