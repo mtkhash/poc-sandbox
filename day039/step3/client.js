@@ -14,8 +14,7 @@ const peersEl = document.getElementById("peers");
 const status = document.getElementById("status");
 window.lab = { Y, ydoc, ytext, awareness }; // 実験のスクリプトから覗くため
 
-const ws = new WebSocket(`ws://${location.host}`);
-ws.binaryType = "arraybuffer";
+const SV = 2;
 const frame = (type, payload) => {
   const out = new Uint8Array(payload.length + 1);
   out[0] = type;
@@ -23,15 +22,35 @@ const frame = (type, payload) => {
   return out;
 };
 
-ws.onmessage = (e) => {
-  const buf = new Uint8Array(e.data);
-  if (buf[0] === DOC) {
-    Y.applyUpdate(ydoc, buf.subarray(1), "remote");
-    status.textContent = `接続済み（${name}）`;
-  } else {
-    applyAwarenessUpdate(awareness, buf.subarray(1), "remote");
-  }
-};
+// つなぐたびに、互いの state vector を見せて足りない分だけを送り合う（ステップ4）。
+// オフラインの間の変更は Y.Doc の中に残っているので、送信待ちの列は要らない
+let ws;
+function connect() {
+  ws = new WebSocket(`ws://${location.host}`);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => {
+    ws.send(frame(SV, Y.encodeStateVector(ydoc)));
+    if (awareness.getLocalState()?.cursor) sendCursor();
+  };
+  ws.onmessage = (e) => {
+    const buf = new Uint8Array(e.data);
+    if (buf[0] === SV) {
+      ws.send(frame(DOC, Y.encodeStateAsUpdate(ydoc, buf.subarray(1))));
+    } else if (buf[0] === DOC) {
+      Y.applyUpdate(ydoc, buf.subarray(1), "remote");
+      status.textContent = `接続済み（${name}）`;
+    } else {
+      applyAwarenessUpdate(awareness, buf.subarray(1), "remote");
+    }
+  };
+}
+connect();
+document.getElementById("offline").addEventListener("change", (e) => {
+  if (e.target.checked) {
+    ws.close();
+    status.textContent = `オフライン（${name}）`;
+  } else connect();
+});
 
 // 手元の変更だけを送る（届いた更新を送り返すと、往復し続ける）
 ydoc.on("update", (update, origin) => {

@@ -1,7 +1,8 @@
 // Yjs の更新を中継するサーバー（day39 ステップ3）。
 // サーバーも Y.Doc を持ち、届いた更新（バイト列）を当ててから、ほかのタブへそのまま流す。
 // 中身を混ぜる判断はしない。どの順に当てても同じ結果になるのは CRDT の側の仕事。
-// 1バイト目で種類を分ける: 0=文書の更新、1=awareness（プレゼンス）。LAG_MS で配る前に待つ。
+// 1バイト目で種類を分ける: 0=文書の更新、1=awareness（プレゼンス）、
+// 2=state vector（「私はここまで持っている。足りない分をください」。day39 ステップ4）。LAG_MS で配る前に待つ。
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { WebSocketServer } from "ws";
@@ -12,6 +13,7 @@ const PORT = Number(process.env.PORT ?? 8039);
 const LAG_MS = Number(process.env.LAG_MS ?? 0);
 const DOC = 0;
 const AWARENESS = 1;
+const SV = 2;
 
 const bundle = (
   await esbuild.build({
@@ -23,12 +25,12 @@ const bundle = (
 ).outputFiles[0].text;
 
 let doc = new Y.Doc();
-let received = { updates: 0, bytes: 0 };
+let received = { updates: 0, bytes: 0, syncIn: [], syncOut: [] };
 
 function reset(text) {
   doc = new Y.Doc();
   doc.getText("memo").insert(0, text);
-  received = { updates: 0, bytes: 0 };
+  received = { updates: 0, bytes: 0, syncIn: [], syncOut: [] };
 }
 reset("");
 
@@ -59,14 +61,25 @@ const wss = new WebSocketServer({ server: http });
 const frame = (type, payload) => Buffer.concat([Buffer.from([type]), payload]);
 
 wss.on("connection", (ws) => {
-  // 初めの同期: サーバーが持つ全体の状態を1つの更新にして渡す
-  ws.send(frame(DOC, Buffer.from(Y.encodeStateAsUpdate(doc))));
+  // 初めの同期（ステップ4）: 全体を渡さず、互いの state vector を見せて、相手に足りない分だけを送り合う
+  ws.send(frame(SV, Buffer.from(Y.encodeStateVector(doc))));
   ws.on("message", (data) => {
     const buf = Buffer.from(data);
+    if (buf[0] === SV) {
+      const diff = Buffer.from(Y.encodeStateAsUpdate(doc, buf.subarray(1)));
+      received.syncOut.push(diff.length);
+      ws.send(frame(DOC, diff));
+      return;
+    }
     if (buf[0] === DOC) {
       Y.applyUpdate(doc, buf.subarray(1));
-      received.updates++;
-      received.bytes += buf.length - 1;
+      if (!ws.synced) {
+        received.syncIn.push(buf.length - 1); // つないで最初の1つは、サーバーの state vector への返事（同期の分）
+        ws.synced = true;
+      } else {
+        received.updates++;
+        received.bytes += buf.length - 1;
+      }
     }
     setTimeout(() => {
       for (const c of wss.clients) if (c !== ws && c.readyState === 1) c.send(buf);
