@@ -29,6 +29,6 @@ fn main() {
         line.clear();
     }
 
-    print_report(total, &by_status, by_path);
+    print_report(&mut std::io::stdout(), total, &by_status, by_path).unwrap();
     logsum::report_allocs();
 }

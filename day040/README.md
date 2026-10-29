@@ -78,3 +78,28 @@ cd go && go build -o ../data/naive-go ./cmd/naive
 関数の中で読んだ文字列を借りたマップを返すと E0515（`cannot return value referencing local variable 'text'`）。`fn load(path: &str) -> HashMap<&str, Stat>` はライフタイムの省略で「返す `&str` は引数 `path` の中を指す」と読まれ、実際には関数の中の `text` を指すので食い違う。whole.rs は `text` を `main` が持ち、`aggregate(text: &str) -> Agg<'_>` と借りた先を引数に結び付けて通した。
 
 borrow の時間を `sample` で見ると、約4割が標準の `memchr_aligned`（SIMD でない区切りの探索）、約13%が `from_utf8`（`read_line` が毎行 UTF-8 を確かめる）。`&str` は「中身は正しい UTF-8」という型の約束で、その確認の分を払う。Go の `string` は約束しない。bytes で同じ条件にすると Go と並び、**速さの差は言語ではなく、した仕事の差**だった。whole は 785MB を読み切るまで集計が始まらず、ページを確保する分だけ遅い。
+
+## ステップ4: `Result` のエラー
+
+[logsum.rs](rust/src/bin/logsum.rs) と [go/cmd/logsum](go/cmd/logsum/main.go)。壊れた行は飛ばして数え（最初の3行だけ stderr に出す）、`--strict` なら最初の1行で止める。行の形の違いは [lib.rs](rust/src/lib.rs) の `parse_bytes(line) -> Result<_, ParseError>`（`enum ParseError { NoRequest, NoPath, BadStatus(String), BadLatency(String) }`）が返し、`cargo test` で確かめた。CLI 全体のエラーは `enum AppError` にまとめ、`main` が終了コードに変える。`impl From<io::Error> for AppError` があるので、読み込みの `read_until(..)?` はそのまま `AppError::Read` になって上へ返る。
+
+| 場合 | Rust | Go | 終了コード |
+|---|---|---|---|
+| broken.log | `飛ばした行: 967 / 100000`・残りを集計 | 同じ | 0 |
+| `--strict` | `474 行目: リクエストを囲む " がない` | 同じ | 3 |
+| ファイルがない | `data/nope.log を開けない: No such file or directory (os error 2)` | `open data/nope.log: no such file or directory` | 1 |
+| ディレクトリ | `読み込みに失敗: Is a directory (os error 21)` | `読み込みに失敗: read data: is a directory` | 1 |
+| 引数なし | 使い方 | 使い方 | 2 |
+
+Go は `errors.Is`（決まったエラーの値か）・`errors.As`（`*LineError` の型か）で終了コードを選ぶ。Rust は `match` で `AppError` の全部の場合を書かないとコンパイルが通らない。
+
+**`| head` で Rust が panic した**。`println!` は書けないと panic し（`failed printing to stdout: Broken pipe`・終了コード101）、Go は SIGPIPE で黙って終わる（141）。Rust は起動時に SIGPIPE を無視する設定にし、書き込みのエラー（EPIPE）として返すため。`print_report` を `writeln!(out, ..)?` で `io::Result` を返す形にし、`logsum` では `ErrorKind::BrokenPipe` を成功として終えた。
+
+エラーを確かめ忘れた時:
+
+| 書き方 | Rust | Go |
+|---|---|---|
+| 結果を捨てる（`flush()`・`w.Flush()`） | 警告 `unused Result that must be used` | `go build`・`go vet` とも通る |
+| エラーを見ずに中身を使う | コンパイルエラー（`Result` に `metadata` がない） | 通り、実行して nil ポインタで panic |
+
+Rust の `Result` は中身を取り出すのに `?`・`match`・`unwrap` のどれかを書く必要があり、確かめないことを選ぶ時もそれがコードに残る。行数は Rust 114 行（`ParseError` と `parse_bytes` は lib.rs に別）・Go 189 行（Go は `parse` の `return nil, 0, 0, &ParseError{..}` と `if err != nil` が多い）。

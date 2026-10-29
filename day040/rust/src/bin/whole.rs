@@ -29,6 +29,12 @@ fn main() {
     let path = env::args().nth(1).expect("使い方: whole <ログのファイル>");
     let text = fs::read_to_string(path).unwrap(); // 785MB を一度に
     let agg = aggregate(&text);
-    print_report(agg.total, &agg.by_status, agg.by_path);
+    print_report(
+        &mut std::io::stdout(),
+        agg.total,
+        &agg.by_status,
+        agg.by_path,
+    )
+    .unwrap();
     logsum::report_allocs();
 }
