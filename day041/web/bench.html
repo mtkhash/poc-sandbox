@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>day41 bench</title>
+<script src="out/wasm_exec.js"></script>
+<script type="module">
+// JS・Rust の WASM・Go の WASM で同じ加工をし、時間（5回の中央値）と結果の一致を見る
+import * as js from './filters.js';
+import initRust, * as rust from './out/rust/imgwasm.js';
+
+await initRust();
+const go = new Go();
+const { instance } = await WebAssembly.instantiateStreaming(fetch('out/img.wasm'), go.importObject);
+go.run(instance);
+
+const impls = {
+  js: { gray: (px) => js.grayscale(px), blur: (px, w, h, r) => js.blur(px, w, h, r) },
+  rust: { gray: (px) => rust.grayscale(px), blur: (px, w, h, r) => rust.blur(px, w, h, r) },
+  go: { gray: (px) => goGrayscale(px), blur: (px, w, h, r) => goBlur(px, w, h, r) },
+};
+const median = (a) => a.sort((x, y) => x - y)[a.length >> 1];
+const rows = [];
+for (const [w, h] of [[1000, 750], [4000, 3000]]) {
+  const src = js.makeImage(w, h);
+  for (const op of ['gray', 'blur']) {
+    let want;
+    for (const [name, f] of Object.entries(impls)) {
+      const times = [];
+      let out;
+      for (let i = 0; i < 6; i++) { // 1回目は温め（JIT・WASM のメモリの伸び）として捨てる
+        const px = src.slice();
+        const t0 = performance.now();
+        out = f[op](px, w, h, 10);
+        if (i > 0) times.push(performance.now() - t0);
+      }
+      const hsh = js.hash(out);
+      want ??= hsh;
+      rows.push({ size: `${w}x${h}`, op, impl: name, ms: +median(times).toFixed(1), same: hsh === want });
+    }
+  }
+}
+window.result = rows;
+</script>
