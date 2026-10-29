@@ -33,3 +33,24 @@ cd day040/gen && go build -o ../data/gen . && cd ..
 | Go（`go build`） | 2.43 MB | 1.59 MB（`-ldflags="-s -w"`） |
 
 Go はランタイム（GC・goroutine のスケジューラ）を毎回抱えるので、最小でも Rust の約5.5倍。どちらも外へのリンクは libSystem（Go は libresolv も）だけ。
+
+## ステップ2: 素直に書いた Rust と Go
+
+[rust/src/bin/naive.rs](rust/src/bin/naive.rs) と [go/cmd/naive/main.go](go/cmd/naive/main.go)。行を `"` で分け、パス・状態コード・応答時間（ms の整数）を取り出し、状態コード別の件数と、パス別の件数・応答時間の p50/p95/p99（最近接順位法）を出す。Rust は分けた断片を全部 `String` にコピーし、マップのキーも毎回 `clone()` する。
+
+```sh
+cd rust && cargo build --release            # 計測の道具は cargo build --release --features count
+cd go && go build -o ../data/naive-go ./cmd/naive
+/usr/bin/time -l rust/target/release/naive data/access.log
+```
+
+2つの出力は `diff` で一致した（`/` が 150万件で p50=5ms・p99=32ms、`/api/login` が p99=1285ms など）。
+
+| 500万行 | 時間（3回） | 最大のメモリ（RSS） | 確保の回数 | バイナリ |
+|---|---|---|---|---|
+| Rust（素直） | 5.2〜5.7 秒 | 31.7 MB | 8,023万（1行16回） | 559 KB |
+| Go（素直） | 1.9〜2.1 秒 | 73.4 MB | 2,018万（1行4回）・GC 140回 | 2.57 MB |
+
+- Rust が2.4倍遅い。`sample` で見ると、時間の **64% が malloc/free**。ハッシュ（既定は DoS に強い SipHash）は2%ほど
+- 差は確保の回数。Go の `strings.Split` は元の文字列を指す断片を返し、コピーしない。断片が生きている間は GC が元を残すので、Go は**何も考えずに書いても借用になる**。Rust で同じことをするには、断片がいつまで元を指してよいかをコンパイラに示す必要がある（ステップ3）
+- メモリは Rust が半分以下。両方とも応答時間の配列（500万×4B＝20MB）が大半で、Go は GC が次に片付けるまでのゴミを抱える分（`GOGC=100` で生きている量の約2倍まで）だけ多い
