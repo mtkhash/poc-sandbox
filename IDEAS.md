@@ -99,6 +99,10 @@ SNS の中の残りは改善案にある。ほかの案:
 - **サブエージェント**: read-only の調査役・レビュー役を `.claude/agents/*.md` で定義し、本体でやる方が速い場合との線引きを見る
 - **スラッシュコマンド**: `.claude/commands/`
 
+### マイコン（day40・day41 の続き）
+
+- **Pico で LED と温度センサー、Rust（embassy）と TinyGo で比べる**: Raspberry Pi Pico（RP2040・RAM 264KB）か ESP32 で、`no_std`（OS もヒープもない所で `core` だけで書く）を体験する。バイナリの大きさ・RAM の使い方（大きさの決まった配列・`heapless`）・panic の時の動き（`#[panic_handler]`）・割り込みの中の時間を、day41 の WASM（`wasm32-unknown-unknown` も OS なし）の大きさ・メモリ・境界の話の続きとして比べる。Arduino Uno（AVR・RAM 2KB）は Rust が発展途上なので、試すなら C++ との差を見るだけにする
+
 ## Web の表現と運用
 
 ### ブランドサイト（リッチな UI の表現）
