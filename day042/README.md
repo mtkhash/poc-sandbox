@@ -13,6 +13,8 @@
 ```sh
 docker compose up -d   # NATS 2.11（-js・ストアは /data・監視 :8222）
 go run ./step1
+go run ./step2 setup && go run ./step2 inventory & go run ./step2 notify & go run ./step2 order -n 100
+go run ./step2 info   # consumer ごとの未配送の件数
 ```
 
 ## ステップ1: Core NATS と JetStream の違い
@@ -29,3 +31,24 @@ go run ./step1
 - Core の `Publish` は手元の送信バッファに書くだけで戻り、購読者がいなければサーバーが捨てる（at-most-once）
 - JetStream 同期の 156µs は ping/pong とほぼ同じで、大半は Docker の VM との往復。サーバーの `sync_interval` は 120秒（`/varz`）で、PubAck は fsync を待たずに返る。PubAck は「置いた」であって「ディスクに確実に書いた」ではない
 - 非同期にすると往復が重なって隠れ、残りは1件ごとに stream へ書き PubAck を返すサーバーの仕事で、Core の約20倍
+
+## ステップ2: 注文 → 在庫 → 通知をつなぐ
+
+[step2/main.go](step2/main.go): stream `ORDERS`（`orders.>`・`inventory.>`）に、受け手ごとの durable consumer（`inventory` は `orders.created`、`notify`・`notify2` は `inventory.reserved` だけを見る）を作った。在庫は注文を読んで在庫を1つ引き、`inventory.reserved` を publish する。受け手は処理の後に `Ack` する。
+
+| 試したこと | 結果 |
+|---|---|
+| 通知を止めたまま注文100件 | 注文・在庫は終わり（apple 1000 → 900）、`notify`・`notify2` に未配送 100 件が溜まった |
+| その後で通知を起動 | 100件（id 1〜100）が全部届いた。遅れは注文から約2.1秒（待っていた時間）。`notify2` は 100 件のまま |
+| 同じ consumer `notify` に2つの受け手 | 50件ずつ分け合った（A は id 1〜99、B は 2〜100） |
+| 別の consumer `notify2` の受け手 | 100件全部 |
+
+注文 → 在庫 → 通知の遅れ（50件・中央値）は、注文の間隔を空けるほど伸びた。ping/pong の往復も同じように伸びたので、Docker の VM への経路が空くと遅くなるためで、NATS の処理ではない。
+
+| 注文の間隔 | 在庫まで | 通知まで | 参考: ping/pong |
+|---|---|---|---|
+| 1 ms | 0.9〜1.1 ms | 1.0〜1.1 ms | 0.47 ms |
+| 10 ms | 1.8〜1.9 ms | 1.9〜2.0 ms | 0.74 ms |
+| 100 ms | 2.7〜2.8 ms | 2.8〜2.9 ms | 1.60 ms |
+
+在庫の遅れは、自分が `inventory.reserved` を publish して PubAck を受け取るまでを含むので、通知の遅れとほぼ同じになる（通知は在庫の PubAck より先に受け取っている）。
