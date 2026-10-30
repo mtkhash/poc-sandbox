@@ -15,8 +15,8 @@ rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.129   # クレートの wasm-bindgen と同じ版にする
 brew install binaryen                              # wasm-opt 133
 cd day041 && npm install && node serve.mjs         # http://localhost:8041/（.wasm を application/wasm で返す）
-img/build.sh                                       # Rust と Go の WASM を web/out/ に作る
-node web/bench.mjs                                 # 3つの実装の時間と一致を表にする
+img/build.sh && bound/build.sh                     # Rust と Go の WASM を web/out/ に作る
+node web/bench.mjs [bench.html|copy.html|bound.html] # 測って表にする
 ```
 
 ## ステップ1: 準備
@@ -64,3 +64,48 @@ node web/bench.mjs                                 # 3つの実装の時間と�
 - 4000×3000 のぼかしは 1000×750 の16倍の画素で、どの実装も約20〜40倍かかる。縦の段は1画素ごとに 16,000 バイト飛ぶので、キャッシュに乗らない（ネイティブでも同じ）
 
 [index.html](web/index.html) で写真を選んで、実装を切り替えて加工できる（[demo.mjs](web/demo.mjs) は 2400×1600 の画像で3つを1回ずつ押す。Rust のぼかし 62ms・JS 160ms・Go 341ms）。
+
+## ステップ3: JS との境界
+
+### 画像のコピーをなくす
+
+[lib.rs](img/rust/src/lib.rs) に `struct Buf { px: Vec<u8> }` を足した。置き場を WASM のメモリに持ち、JS は `new Uint8Array(memory.buffer, buf.ptr(), n)` のビューで直接書き込み、`buf.blur(..)` の後に同じ場所を読む。Go は [main.go](img/go/main.go) の `goAlloc` がスライスの番地を返し、JS は `instance.exports.mem` を同じように見る（`bufs` のマップに入れておく間は GC が回収しない）。[copy.html](web/copy.html) で測った。結果は全部 JS 版と一致した。
+
+| 4000×3000 | コピーする口（ステップ2） | ビューに書く | 計算だけ |
+|---|---|---|---|
+| Rust グレー | 20.6 ms | 1.8 ms | 9.9 ms |
+| Go グレー | 47.5 ms | 1.7 ms | 26.4 ms |
+| Rust ぼかし | 398 ms | 1.9 ms | 386 ms |
+| Go ぼかし | 1,037 ms | 1.6 ms | 1,016 ms |
+
+- 48MB をビューに `set` するのは 1.8ms。コピーする口との差（グレーで Rust 約9ms・Go 約19ms）は、WASM の中での確保と、結果を新しい `Uint8Array` に写し戻す分
+- 計算だけなら Rust のグレーは 9.9ms でネイティブ（9.1ms）と並ぶ。ぼかしは計算が重いので、コピーの有無はほとんど効かない
+- **メモリが伸びるとビューは使えなくなる**。200MB の `Buf` を作るとメモリが 1,575 → 4,776 ページ（64KB 単位）に伸び、前に作ったビューは `byteLength` が 0（`buffer.detached` が true）になった。ビューは呼ぶたびに作り直す（wasm-bindgen のつなぎも `byteLength === 0` を見て作り直している）
+
+### 境界の1回あたりの重さ
+
+[bound/](bound/) に測定用の Rust（web-sys）と Go を置き、[bound.html](web/bound.html) で測った（2回で同じ傾向）。
+
+| 1回あたり | JS | Rust（WASM） | Go（WASM） |
+|---|---|---|---|
+| 数 `add(i, 1)` | 5 ns | 9 ns | 5,600 ns |
+| 文字列 ASCII 10字 | （`TextEncoder` で 470 ns） | 36 ns | 6,600 ns |
+| 文字列 日本語まじり 10字 | （840 ns） | 311 ns | 8,400 ns |
+| DOM の div 1個（作る・文字・足す） | 380〜440 ns | 670〜770 ns | 6,500 ns |
+
+- JS から Rust の関数を呼ぶ境界は数ns。数だけなら JS の関数とほとんど変わらない
+- 文字列は中身しだい。つなぎの JS は1文字ずつ見て ASCII ならそのまま WASM のメモリへ書き、ASCII でない文字が出ると置き場を3倍に取り直して `TextEncoder.encodeInto` で変換する。日本語まじりは ASCII の約9倍
+- DOM を Rust から触ると、JS の約2倍。要素は JS の側の表に置いて番号で受け渡す
+- Go は何を呼んでも 1回 5〜8µs で、Rust の数百倍。JS から Go の関数を呼ぶたびに、止まっている Go のランタイムを起こして goroutine に処理を渡す（`wasm_exec.js` の `_resume`）
+
+### p5 の形の描画（円 5,000 個・800×600）
+
+| 1フレーム | ms |
+|---|---|
+| JS から Canvas に1つずつ | 9.5〜9.6 |
+| Rust から Canvas に1つずつ（web-sys） | 9.9 |
+| Go から Canvas に1つずつ | 23.4〜23.7 |
+| Rust が自分の画素の箱に描き、`putImageData` を1回 | **2.8**（描く 2.7・渡す 0.1） |
+
+- Canvas を1つずつ呼ぶ形では、時間の大半は Canvas の描画で、Rust にしても速くならない（1フレーム 2万回の境界で +0.4ms）。Go は境界の重さで2.5倍
+- 自分で描いて1回で渡すと 3.4倍速い。ただし Canvas のような縁のなめらかさ（アンチエイリアス）がなく、画素は一致しない。描く仕事を全部自分で持つ代わりに速い

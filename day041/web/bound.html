@@ -1,0 +1,81 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>day41 bound</title>
+<div id="box"></div>
+<canvas id="c" width="800" height="600"></canvas>
+<script src="out/wasm_exec.js"></script>
+<script type="module">
+// ステップ3: 境界の1回あたりの重さ（数・文字列・DOM）と、p5 の形の描画（円 5000 個）
+import initBound, * as rust from './out/bound/bound.js';
+import { hash } from './filters.js';
+
+const bw = await initBound();
+const go = new Go();
+go.run((await WebAssembly.instantiateStreaming(fetch('out/bound.wasm'), go.importObject)).instance);
+
+const median = (a) => a.sort((x, y) => x - y)[a.length >> 1];
+const time = (f, reps = 7) => { const t = []; for (let i = 0; i < reps; i++) { const t0 = performance.now(); f(); if (i) t.push(performance.now() - t0); } return median(t); };
+const rows = [];
+const perCall = (what, impl, n, f) => rows.push({ what, impl, n, 'ns/回': Math.round((time(() => f(n)) * 1e6) / n) });
+
+// 1. 数だけ
+const jsAdd = (a, b) => a + b;
+let sink = 0;
+perCall('数 add', 'js', 1e6, (n) => { for (let i = 0; i < n; i++) sink += jsAdd(i, 1); });
+perCall('数 add', 'rust', 1e6, (n) => { for (let i = 0; i < n; i++) sink += rust.add(i, 1); });
+perCall('数 add', 'go', 1e5, (n) => { for (let i = 0; i < n; i++) sink += goAdd(i, 1); });
+
+// 2. 文字列（10文字の ASCII と、日本語まじりの10文字）。js は UTF-8 にするだけ（つなぎがする変換の分）
+const enc = new TextEncoder();
+for (const [label, s] of [['ASCII', 'hello wasm'], ['日本語', 'こんにちは、WASM']]) {
+  perCall(`文字列 ${label}`, 'js', 1e5, (n) => { for (let i = 0; i < n; i++) sink += enc.encode(s).length; });
+  perCall(`文字列 ${label}`, 'rust', 1e5, (n) => { for (let i = 0; i < n; i++) sink += rust.str_len(s); });
+  perCall(`文字列 ${label}`, 'go', 1e4, (n) => { for (let i = 0; i < n; i++) sink += goStrLen(s); });
+}
+
+// 3. DOM: div を 1万個作って足す（1個あたり createElement・textContent・appendChild の3回）
+const box = document.getElementById('box');
+const dom = { js: (n) => { for (let i = 0; i < n; i++) { const d = document.createElement('div'); d.textContent = `item ${i}`; box.appendChild(d); } },
+  rust: (n) => rust.make_divs(box, n), go: (n) => goMakeDivs(box, n) };
+for (const [impl, f] of Object.entries(dom)) {
+  const t = [];
+  for (let i = 0; i < 6; i++) { box.textContent = ''; const t0 = performance.now(); f(10000); if (i) t.push(performance.now() - t0); }
+  box.textContent = '';
+  rows.push({ what: 'DOM div', impl, n: 10000, 'ns/回': Math.round(median(t) * 1e6 / 10000) });
+}
+
+// 4. p5 の形: 円 5000 個を1フレーム描く（最後に1画素読んで、描き終わるまで待たせる）
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+const COLORS = ['#e66', '#69f', '#6c6', '#fc3'];
+function jsDraw(n) {
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, 800, 600);
+  let s = 7;
+  const next = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s; };
+  for (let i = 0; i < n; i++) {
+    const x = next() % 800, y = next() % 600, r = 5 + (next() % 16), col = next() % 4;
+    ctx.fillStyle = COLORS[col];
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+const raster = new rust.Raster();
+const rasterPut = () => ctx.putImageData(new ImageData(new Uint8ClampedArray(bw.memory.buffer, raster.ptr(), 800 * 600 * 4), 800, 600), 0, 0);
+const draws = {
+  'js（Canvas）': () => jsDraw(5000),
+  'rust（Canvas を1つずつ）': () => rust.draw_canvas(ctx, 5000),
+  'go（Canvas を1つずつ）': () => goDrawCanvas(ctx, 5000),
+  'rust（自分で描いて1回で渡す）': () => { raster.draw(5000); rasterPut(); },
+};
+const frames = {};
+for (const [impl, f] of Object.entries(draws)) {
+  const ms = time(() => { f(); ctx.getImageData(0, 0, 1, 1); }, 21);
+  frames[impl] = hash(ctx.getImageData(0, 0, 800, 600).data);
+  rows.push({ what: '円 5000 個', impl, n: 1, 'ms/フレーム': +ms.toFixed(2) });
+}
+rows.push({ what: '内訳 rust 自分で描く', impl: 'draw', n: 1, 'ms/フレーム': +time(() => raster.draw(5000), 21).toFixed(2) });
+rows.push({ what: '内訳 rust 自分で描く', impl: 'putImageData', n: 1, 'ms/フレーム': +time(() => { rasterPut(); ctx.getImageData(0, 0, 1, 1); }, 21).toFixed(2) });
+window.result = { rows, notes: { frames, sink: sink > 0 } };
+</script>

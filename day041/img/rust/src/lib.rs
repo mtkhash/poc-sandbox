@@ -53,3 +53,28 @@ pub fn blur(mut px: Vec<u8>, w: u32, h: u32, r: u32) -> Vec<u8> {
     blur_in_place(&mut px, w as usize, h as usize, r as usize);
     px
 }
+
+/// ステップ3: コピーしない口。画素の置き場を WASM のメモリに持ち、JS は ptr() の場所を
+/// Uint8Array のビューとして直接読み書きする。置き場の持ち主は Buf（JS で free() すると解放）
+#[wasm_bindgen]
+pub struct Buf {
+    px: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl Buf {
+    #[wasm_bindgen(constructor)]
+    pub fn new(len: usize) -> Buf {
+        Buf { px: vec![0; len] }
+    }
+    /// 置き場の先頭の位置（WASM のメモリの中のバイトの番地）
+    pub fn ptr(&self) -> *const u8 {
+        self.px.as_ptr()
+    }
+    pub fn gray(&mut self) {
+        gray_in_place(&mut self.px);
+    }
+    pub fn blur(&mut self, w: u32, h: u32, r: u32) {
+        blur_in_place(&mut self.px, w as usize, h as usize, r as usize);
+    }
+}

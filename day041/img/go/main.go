@@ -1,7 +1,10 @@
 // 画像の加工（ステップ2）の Go 版。Rust の lib.rs と同じ計算を、JS の大域の関数として置く
 package main
 
-import "syscall/js"
+import (
+	"syscall/js"
+	"unsafe"
+)
 
 func gray(px []byte) {
 	for i := 0; i+3 < len(px); i += 4 {
@@ -49,7 +52,29 @@ func copyOut(b []byte) js.Value {
 	return v
 }
 
+// ステップ3: コピーしない口。Go のスライスの番地を JS に教え、JS は Go のメモリ（instance.exports.mem）を
+// 直接見る。bufs に入れておく間は GC が回収しない（Go の GC は動かさないので番地も変わらない）
+var bufs = map[int][]byte{}
+
 func main() {
+	js.Global().Set("goAlloc", js.FuncOf(func(_ js.Value, a []js.Value) any {
+		b := make([]byte, a[0].Int())
+		p := int(uintptr(unsafe.Pointer(&b[0])))
+		bufs[p] = b
+		return p
+	}))
+	js.Global().Set("goGrayAt", js.FuncOf(func(_ js.Value, a []js.Value) any {
+		gray(bufs[a[0].Int()])
+		return nil
+	}))
+	js.Global().Set("goBlurAt", js.FuncOf(func(_ js.Value, a []js.Value) any {
+		blur(bufs[a[0].Int()], a[1].Int(), a[2].Int(), a[3].Int())
+		return nil
+	}))
+	js.Global().Set("goFree", js.FuncOf(func(_ js.Value, a []js.Value) any {
+		delete(bufs, a[0].Int())
+		return nil
+	}))
 	js.Global().Set("goGrayscale", js.FuncOf(func(_ js.Value, a []js.Value) any {
 		px := copyIn(a[0])
 		gray(px)
