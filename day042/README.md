@@ -11,11 +11,12 @@
 1=準備（Core NATS と JetStream の違い）、2=注文 → 在庫 → 通知をつなぐ、3=ACK と再送・デッドレター、4=冪等な受け手、5=outbox、6=まとめ。
 
 ```sh
-docker compose up -d   # NATS 2.11（-js・ストアは /data・監視 :8222）
+docker compose up -d   # NATS 2.11（-js・ストアは /data・監視 :8222）と PostgreSQL 17（:5442）
 go run ./step1
 go run ./step2 setup && go run ./step2 inventory & go run ./step2 notify & go run ./step2 order -n 100
 go run ./step2 info   # consumer ごとの未配送の件数
 go run ./step3 setup -maxdeliver 3 && go run ./step3 dlq -for 9s & go run ./step3 order -bad && go run ./step3 inventory -for 8s
+go run ./step4 setup && go run ./step4 order -n 3 && go run ./step4 inventory -mode tx -crash-at 2; go run ./step4 inventory -mode tx
 ```
 
 ## ステップ1: Core NATS と JetStream の違い
@@ -67,3 +68,18 @@ go run ./step3 setup -maxdeliver 3 && go run ./step3 dlq -for 9s & go run ./step
 - `Consume` は先にまとめて受け取っておくので、落ちると処理していない id=3 も「配ったが Ack なし」になり、再送された
 - NATS にはデッドレターの置き場がない。知らせは JSON（`stream_seq`・`deliveries`）だけで、中身は入っていない。DLQ 係が `stream_seq` で ORDERS から元の注文を取り、stream `DLQ` に写した（ヘッダーに元の番号と回数）
 - 諦めた注文は ORDERS に残り、Ack 済みの位置は #0 のまま進まない（その先の #2 は Ack 済み）
+
+## ステップ4: 冪等な受け手
+
+[step4/main.go](step4/main.go): 在庫を PostgreSQL の `stock` に移し、処理した注文 ID を `processed(order_id PRIMARY KEY)` に記録する。ステップ3と同じく、注文3件のうち id=2 の1回目で落として再起動した（正しい在庫は 997）。
+
+| 書き方 | 落ちる所 | 在庫 | 処理済み |
+|---|---|---|---|
+| 記録しない | Ack の前 | 996（二重に引いた） | 0 |
+| 記録と在庫を1つのトランザクション（`INSERT … ON CONFLICT DO NOTHING` が0行なら飛ばす） | COMMIT の後・Ack の前 | **997** | 3 |
+| 別々に: 在庫を引く → 記録 | 2つの間 | 996（二重に引いた） | 3 |
+| 別々に: 記録 → 在庫を引く | 2つの間 | 998（引き忘れた） | 3 |
+
+- 別々に書くと、間で落ちた時に順番しだいで「二重」か「抜け」になる。1つのトランザクションなら、両方あるか両方ないかなので、再送されても正しい
+- 送る側の重複（PubAck が返らず送り直す）は stream が防ぐ。100件を2回ずつ送ると、`Nats-Msg-Id` なしでは stream に 200件入り、`order-<id>` を付けると 100件で、2回目の PubAck は `Duplicate: true` だった（stream の `Duplicates` の窓は 2分）。どちらでも、受け手の記録で在庫は 900 で正しかった
+- 1件の DB の処理（1,000件の中央値・2回）は、記録しない UPDATE 1つで 0.25ms、トランザクション（BEGIN・INSERT・UPDATE・COMMIT）で 0.58〜0.68ms
