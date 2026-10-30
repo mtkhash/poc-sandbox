@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>day41 hello</title>
+<script src="out/wasm_exec.js"></script>
+<script type="module">
+// 3つの最小の WASM を読み込み、呼べるかと読み込みの時間を測る
+const t = async (name, f) => { const t0 = performance.now(); const r = await f(); return { name, ms: +(performance.now() - t0).toFixed(1), r }; };
+const out = [];
+out.push(await t('rust raw', async () => {
+  const { instance } = await WebAssembly.instantiateStreaming(fetch('out/raw.wasm'));
+  return instance.exports.add(2, 3);
+}));
+out.push(await t('rust bindgen', async () => {
+  const m = await import('./out/bindgen/hello_bindgen.js');
+  await m.default();
+  return m.greet('wasm');
+}));
+out.push(await t('go', async () => {
+  const go = new Go();
+  const { instance } = await WebAssembly.instantiateStreaming(fetch('out/go.wasm'), go.importObject);
+  go.run(instance); // main が greet を登録して select{} で待つ
+  return globalThis.greet('wasm');
+}));
+window.result = out;
+</script>

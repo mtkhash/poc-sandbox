@@ -4,13 +4,12 @@
 
 開発者向けの Web サービス・ツール（Postman・OpenAPI・ngrok など）は単独の題材にせず、各案の「合わせて使う」として一緒に試す。
 
-## 予定（平日の分）
+## 予定
 
-平日は1日で収まる大きさにし、重いもの（「可用性・冗長化」など）は週末や休みに回す。済んだら、その行を消す。
+済んだら、その行を消す。
 
 | 日 | day | 題材 | 中身 |
 |---|---|---|---|
-| 10/30（金） | 41 | WebAssembly | Go か Rust の処理（画像の加工・QR の生成）をブラウザで動かす。WASM のメモリ、JS との境界の負担、サーバーとブラウザのどちらでやるか |
 | 11/2（月） | 42 | メッセージング（NATS） | NATS JetStream で注文 → 在庫 → 通知の小さな流れ。at-least-once・ACK と再送・冪等な受け手・デッドレター |
 | 11/4（水） | 43 | 分散 DB | CockroachDB を手元で3台動かし、1台を落とす。Raft の合意・レンジの分割・落ちた時の一貫性と遅れを PostgreSQL 1台と比べる |
 | 11/5（木） | 44 | システムコールを覗く | 小さな Go のサーバーを strace（Docker の中）で見る。ファイルディスクリプタ・`epoll`・`defer Close()` を忘れた時の漏れを数字で |
@@ -99,6 +98,10 @@ SNS の中の残りは改善案にある。ほかの案:
 - **スキル**: 「新しい day を始める」手順や README の書き方を `SKILL.md` にする。description の書き方で読み込まれる時が変わるか
 - **サブエージェント**: read-only の調査役・レビュー役を `.claude/agents/*.md` で定義し、本体でやる方が速い場合との線引きを見る
 - **スラッシュコマンド**: `.claude/commands/`
+
+### マイコン（day40・day41 の続き）
+
+- **Pico で LED と温度センサー、Rust（embassy）と TinyGo で比べる**: Raspberry Pi Pico（RP2040・RAM 264KB）か ESP32 で、`no_std`（OS もヒープもない所で `core` だけで書く）を体験する。バイナリの大きさ・RAM の使い方（大きさの決まった配列・`heapless`）・panic の時の動き（`#[panic_handler]`）・割り込みの中の時間を、day41 の WASM（`wasm32-unknown-unknown` も OS なし）の大きさ・メモリ・境界の話の続きとして比べる。Arduino Uno（AVR・RAM 2KB）は Rust が発展途上なので、試すなら C++ との差を見るだけにする
 
 ## Web の表現と運用
 

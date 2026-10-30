@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>day41 copy</title>
+<script src="out/wasm_exec.js"></script>
+<script type="module">
+// ステップ3: 受け渡しのコピーと計算の時間を分ける。コピーする口（ステップ2）と、
+// WASM のメモリを JS が直接見る口（Buf・goAlloc）を比べる
+import * as js from './filters.js';
+import initRust, * as rust from './out/rust/imgwasm.js';
+
+const rw = await initRust();
+const go = new Go();
+const { instance } = await WebAssembly.instantiateStreaming(fetch('out/img.wasm'), go.importObject);
+go.run(instance);
+const goMem = instance.exports.mem;
+
+const median = (a) => +a.sort((x, y) => x - y)[a.length >> 1].toFixed(1);
+const time = (f, n = 6) => { const t = []; for (let i = 0; i < n; i++) { const t0 = performance.now(); f(); if (i) t.push(performance.now() - t0); } return median(t); };
+
+const rows = [];
+const notes = {};
+for (const [w, h] of [[1000, 750], [4000, 3000]]) {
+  const size = `${w}x${h}`;
+  const src = js.makeImage(w, h);
+  const n = src.length;
+  for (const op of ['gray', 'blur']) {
+    // コピーする口（ステップ2と同じ）
+    rows.push({ size, op, impl: 'rust copy', total: time(() => op === 'gray' ? rust.grayscale(src.slice()) : rust.blur(src.slice(), w, h, 10)) - time(() => src.slice()) });
+    rows.push({ size, op, impl: 'go copy', total: time(() => op === 'gray' ? goGrayscale(src.slice()) : goBlur(src.slice(), w, h, 10)) - time(() => src.slice()) });
+
+    // コピーしない口: 置き場を WASM の中に作り、JS がビューで書き込む
+    const buf = new rust.Buf(n);
+    const put = time(() => new Uint8Array(rw.memory.buffer, buf.ptr(), n).set(src));
+    const calc = time(() => { new Uint8Array(rw.memory.buffer, buf.ptr(), n).set(src); op === 'gray' ? buf.gray() : buf.blur(w, h, 10); }) - put;
+    rows.push({ size, op, impl: 'rust view', put, calc: +calc.toFixed(1) });
+
+    const gp = goAlloc(n);
+    const gput = time(() => new Uint8Array(goMem.buffer, gp, n).set(src));
+    const gcalc = time(() => { new Uint8Array(goMem.buffer, gp, n).set(src); op === 'gray' ? goGrayAt(gp) : goBlurAt(gp, w, h, 10); }) - gput;
+    rows.push({ size, op, impl: 'go view', put: gput, calc: +gcalc.toFixed(1) });
+
+    // 結果が JS 版と同じか（ビューから読む）
+    const want = js.hash(op === 'gray' ? js.grayscale(src.slice()) : js.blur(src.slice(), w, h, 10));
+    notes[`${size} ${op} rust view same`] = js.hash(new Uint8Array(rw.memory.buffer, buf.ptr(), n)) === want;
+    notes[`${size} ${op} go view same`] = js.hash(new Uint8Array(goMem.buffer, gp, n)) === want;
+    buf.free();
+    goFree(gp);
+  }
+}
+
+// メモリが伸びると、前に作ったビューはどうなるか
+const before = new Uint8Array(rw.memory.buffer);
+const pagesBefore = rw.memory.buffer.byteLength / 65536;
+const big = new rust.Buf(200 * 1024 * 1024); // 200MB を確保させて伸ばす
+notes.pages = `${pagesBefore} → ${rw.memory.buffer.byteLength / 65536}`;
+notes.oldViewLength = before.byteLength;
+notes.oldBufferDetached = before.buffer.detached;
+big.free();
+window.result = { rows, notes };
+</script>

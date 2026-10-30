@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>day41 mem</title>
+<script src="out/wasm_exec.js"></script>
+<script type="module">
+// ステップ4: WASM のメモリが伸びる・縮むか。ページ（64KB）の数を MB にして記録する
+import * as js from './filters.js';
+import initRust, * as rust from './out/rust/imgwasm.js';
+
+const rw = await initRust();
+const go = new Go();
+const { instance } = await WebAssembly.instantiateStreaming(fetch('out/img.wasm'), go.importObject);
+go.run(instance);
+const MB = (m) => Math.round(m.buffer.byteLength / 1048576);
+const rmem = () => MB(rw.memory);
+const gmem = () => MB(instance.exports.mem);
+const log = [];
+
+log.push({ step: '読み込んだ直後', rust: rmem(), go: gmem() });
+
+// (1) 200MB を確保して解放する
+const big = new rust.Buf(200 << 20);
+const gbig = goAlloc(200 << 20);
+log.push({ step: '200MB を確保', rust: rmem(), go: gmem() });
+big.free();
+goFree(gbig);
+log.push({ step: '解放した', rust: rmem(), go: gmem() });
+const again = new rust.Buf(200 << 20);
+const gagain = goAlloc(200 << 20);
+log.push({ step: 'もう一度 200MB', rust: rmem(), go: gmem() });
+again.free();
+goFree(gagain);
+
+// (3) 4000×3000（48MB）をコピーする口で20回グレーにする
+const src = js.makeImage(4000, 3000);
+for (let i = 1; i <= 20; i++) {
+  rust.grayscale(src.slice());
+  goGrayscale(src.slice());
+  if ([1, 2, 5, 10, 20].includes(i)) log.push({ step: `48MB をコピーして加工 ${i}回目`, rust: rmem(), go: gmem() });
+}
+window.result = log;
+</script>

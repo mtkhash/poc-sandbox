@@ -65,3 +65,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day38](day038/README.md) | SNS: 2段階認証（TOTP・パスキー） |
 | [day39](day039/README.md) | 共同編集（段落ごとの後勝ち・Yjs） |
 | [day40](day040/README.md) | Rust の CLI（ログの集計を Go と比べる） |
+| [day41](day041/README.md) | WebAssembly（画像の加工を JS・Rust・Go とサーバーで比べる） |

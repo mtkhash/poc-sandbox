@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>day41 画像の加工</title>
+<style>body{font:14px system-ui;margin:16px}canvas{max-width:100%;border:1px solid #ccc;display:block;margin-top:8px}</style>
+<input type="file" id="file" accept="image/*">
+<select id="impl"><option>js</option><option selected>rust</option><option>go</option></select>
+<button id="gray">グレー</button>
+<label>ぼかしの半径 <input id="r" type="number" value="10" min="1" max="50" style="width:4em"></label>
+<button id="blur">ぼかし</button>
+<button id="reset">元に戻す</button>
+<span id="msg"></span>
+<canvas id="c"></canvas>
+<script src="out/wasm_exec.js"></script>
+<script type="module">
+// 写真を Canvas に置き、画素（RGBA）を取り出して、選んだ実装で加工して戻す
+import * as js from './filters.js';
+import initRust, * as rust from './out/rust/imgwasm.js';
+
+await initRust();
+const go = new Go();
+go.run((await WebAssembly.instantiateStreaming(fetch('out/img.wasm'), go.importObject)).instance);
+
+const c = document.getElementById('c');
+const ctx = c.getContext('2d', { willReadFrequently: true });
+let original;
+const impls = {
+  js: { gray: js.grayscale, blur: js.blur },
+  rust: { gray: rust.grayscale, blur: rust.blur },
+  go: { gray: goGrayscale, blur: goBlur },
+};
+
+document.getElementById('file').onchange = async (e) => {
+  const bmp = await createImageBitmap(e.target.files[0]);
+  c.width = bmp.width;
+  c.height = bmp.height;
+  ctx.drawImage(bmp, 0, 0);
+  original = ctx.getImageData(0, 0, c.width, c.height);
+};
+
+function apply(op) {
+  if (!original) return;
+  const img = ctx.getImageData(0, 0, c.width, c.height);
+  const name = document.getElementById('impl').value;
+  const t0 = performance.now();
+  const out = impls[name][op](new Uint8Array(img.data.buffer), c.width, c.height, +document.getElementById('r').value);
+  const ms = performance.now() - t0;
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(out.buffer, out.byteOffset, out.length), c.width, c.height), 0, 0);
+  document.getElementById('msg').textContent = `${name} ${op} ${c.width}x${c.height} ${ms.toFixed(1)}ms`;
+}
+document.getElementById('gray').onclick = () => apply('gray');
+document.getElementById('blur').onclick = () => apply('blur');
+document.getElementById('reset').onclick = () => original && ctx.putImageData(original, 0, 0);
+</script>

@@ -1,0 +1,6 @@
+target/
+out/
+node_modules/
+out-demo.png
+out-server
+web/photo.jpg
