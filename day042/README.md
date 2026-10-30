@@ -17,6 +17,8 @@ go run ./step2 setup && go run ./step2 inventory & go run ./step2 notify & go ru
 go run ./step2 info   # consumer ごとの未配送の件数
 go run ./step3 setup -maxdeliver 3 && go run ./step3 dlq -for 9s & go run ./step3 order -bad && go run ./step3 inventory -for 8s
 go run ./step4 setup && go run ./step4 order -n 3 && go run ./step4 inventory -mode tx -crash-at 2; go run ./step4 inventory -mode tx
+go run ./step5 setup && go run ./step5 inventory & go run ./step5 relay & go run ./step5 order -mode outbox -crash-at 50; go run ./step5 order -mode outbox -from 51
+go run ./step5 info   # 注文・outbox の未送信・在庫が知らない注文
 ```
 
 ## ステップ1: Core NATS と JetStream の違い
@@ -83,3 +85,30 @@ go run ./step4 setup && go run ./step4 order -n 3 && go run ./step4 inventory -m
 - 別々に書くと、間で落ちた時に順番しだいで「二重」か「抜け」になる。1つのトランザクションなら、両方あるか両方ないかなので、再送されても正しい
 - 送る側の重複（PubAck が返らず送り直す）は stream が防ぐ。100件を2回ずつ送ると、`Nats-Msg-Id` なしでは stream に 200件入り、`order-<id>` を付けると 100件で、2回目の PubAck は `Duplicate: true` だった（stream の `Duplicates` の窓は 2分）。どちらでも、受け手の記録で在庫は 900 で正しかった
 - 1件の DB の処理（1,000件の中央値・2回）は、記録しない UPDATE 1つで 0.25ms、トランザクション（BEGIN・INSERT・UPDATE・COMMIT）で 0.58〜0.68ms
+
+## ステップ5: outbox
+
+[step5/main.go](step5/main.go): 注文のサービスが注文を `orders` に書き、在庫に知らせる。在庫はステップ4の冪等な受け手。
+
+- direct: `INSERT orders` → publish
+- outbox: `BEGIN; INSERT orders; INSERT outbox; COMMIT`。relay が `outbox` の未送信を `FOR UPDATE SKIP LOCKED` で取り、`Nats-Msg-Id: outbox-<id>` を付けて publish し、`sent_at` を付けて COMMIT する
+
+注文 100件のうち1か所で落とした結果:
+
+| 落ちる所 | 注文 | stream | 在庫 | 在庫が知らない注文 |
+|---|---|---|---|---|
+| direct: id=50 の INSERT と publish の間 | 100 | 99 | 901 | id=50（待っても直らない） |
+| outbox: id=50 の COMMIT の後 | 100 | 100 | 900 | なし（relay が送った） |
+| relay: outbox #50 の publish の後、`sent_at` の前 | 100 | 100 | 900 | なし |
+
+relay が落ちると、その回の100行はどれも COMMIT されず、全部が未送信に戻る。再起動した relay は 100行を送り直し、#1〜50 の50回は PubAck が `Duplicate: true`（stream に入らない）だった。
+
+代わりに遅れる。注文（10ms 間隔）から在庫が引かれるまで（100件の中央値・2回）:
+
+| | 遅れ | relay の1回 |
+|---|---|---|
+| direct | 5.3〜5.8 ms | — |
+| outbox・100ms ごとに見る | 75〜83 ms | 平均 8.3 行・13 ms |
+| outbox・10ms ごとに見る | 18〜20 ms | 平均 1.1 行・4 ms |
+
+100ms ごとだと、待ちの平均（1周 約113ms の半分）に、1回の中で前の行の publish（1行 約1.6ms）を待つ分と direct の 5ms が足され、予想の50ms より長い。間隔を縮めるほど速いが、DB を見に行く回数が増える。
