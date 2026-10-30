@@ -109,3 +109,31 @@ node web/bench.mjs [bench.html|copy.html|bound.html] # 測って表にする
 
 - Canvas を1つずつ呼ぶ形では、時間の大半は Canvas の描画で、Rust にしても速くならない（1フレーム 2万回の境界で +0.4ms）。Go は境界の重さで2.5倍
 - 自分で描いて1回で渡すと 3.4倍速い。ただし Canvas のような縁のなめらかさ（アンチエイリアス）がなく、画素は一致しない。描く仕事を全部自分で持つ代わりに速い
+
+## ステップ4: WASM のメモリ
+
+[mem.html](web/mem.html) でメモリ（`memory.buffer.byteLength`）の伸び方を、[memlimit.html](web/memlimit.html)（[memlimit.mjs](web/memlimit.mjs) が実装ごとに新しいページで開く）でどこまで確保できるかを見た。
+
+| | Rust | Go |
+|---|---|---|
+| 読み込んだ直後 | 1 MB | 3 MB |
+| 200MB を確保 | 201 MB | 203 MB |
+| 解放した | 201 MB | 203 MB |
+| もう一度 200MB | 201 MB | 403 MB |
+| 48MB をコピーして加工 1・2回目 | 201 MB | 403 MB |
+| 同じく 5・10・20回目 | 201 MB | 450 MB |
+
+- **WASM のメモリは伸びるだけで縮まない**（`memory.grow` はあっても縮める命令がない）。解放した分は、中の確保の仕組みが次に使い回す
+- Rust は `free()` の時点で返すので、次の 200MB も20回の 48MB も同じ場所に収まる
+- Go は `goFree` でマップから外しても GC が回るまで残るので、すぐの 200MB は新しく伸ばした。加工を繰り返すと 450MB で落ち着く（GC が回り始める）
+
+上限（Chromium・64ビットの Mac）:
+
+| 確かめたこと | 結果 |
+|---|---|
+| JS から `WebAssembly.Memory` を `grow` | 4GB（65,536 ページ）まで伸びた。wasm32 の番地は32ビットなのでここが天井 |
+| Rust で 1つの `Vec` に 2GB＋64KB | メモリを伸ばさずに `RuntimeError: unreachable`。1つの確保は `isize::MAX`（wasm32 で約2GB）まで。`panic = "abort"` なのでメッセージは出ない |
+| Rust で 1GB を2つ | 成功（2,049MB）。0.5〜1.99GB を順に確保・解放した後は 3,575MB まで伸び、失敗の後も 1MB の確保はできた |
+| Go で 0.5・1・1.5GB を順に確保・解放してから 2GB | `out of memory: cannot allocate 2147483648-byte block (3221618688 in use)` でプログラムごと終わり、以後は `Go program has already exited` |
+
+Go は GC がまだ回収していない 3GB を抱えたまま 2GB を求めて天井を超えた。Go の WASM で大きな画像を扱う時は、上限が 4GB でも、GC の余裕の分だけ早く尽きる。

@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>day41 memlimit</title>
+<script src="out/wasm_exec.js"></script>
+<script type="module">
+// ステップ4: どこまで確保できるか。?impl=raw|rust|go で1つずつ（失敗した後の実体は壊れていることがあるため）
+import initRust, * as rust from './out/rust/imgwasm.js';
+const impl = new URLSearchParams(location.search).get('impl');
+const GB = 1 << 30;
+const log = [];
+const tryAlloc = (label, f) => {
+  try { f(); log.push({ label, ok: true }); return true; }
+  catch (e) { log.push({ label, ok: false, err: String(e).slice(0, 120) }); return false; }
+};
+if (impl === 'raw') {
+  // つなぎなしで WebAssembly.Memory を伸ばす（上限 65536 ページ = 4GB）
+  const m = new WebAssembly.Memory({ initial: 1, maximum: 65536 });
+  for (const gb of [1, 2, 3, 4]) tryAlloc(`grow で合計 ${gb}GB`, () => m.grow(gb * 16384 - m.buffer.byteLength / 65536));
+  log.push({ label: '最後の大きさ', mb: m.buffer.byteLength / 1048576 });
+} else if (impl === 'rust') {
+  const rw = await initRust();
+  for (const gb of [0.5, 1, 1.5, 1.99, 2.5, 3.5]) {
+    if (!tryAlloc(`Buf ${gb}GB`, () => new rust.Buf(Math.floor(gb * GB)).free())) break;
+  }
+  log.push({ label: 'メモリ', mb: rw.memory.buffer.byteLength / 1048576 });
+  tryAlloc('失敗の後に 1MB', () => new rust.Buf(1 << 20).free());
+} else if (impl === 'rust2') {
+  // 新しいページでいきなり 2GB を少し超える1つの Vec。メモリが伸びるかで、理由を分ける
+  const rw = await initRust();
+  tryAlloc('Buf 2GB+64KB', () => new rust.Buf(2 * GB + 65536).free());
+  log.push({ label: 'メモリ', mb: rw.memory.buffer.byteLength / 1048576 });
+  tryAlloc('Buf 1GB を2つ（合計 2GB 超）', () => { const a = new rust.Buf(GB), b = new rust.Buf(GB + 65536); a.free(); b.free(); });
+  log.push({ label: 'メモリ', mb: rw.memory.buffer.byteLength / 1048576 });
+} else if (impl === 'go') {
+  const go = new Go();
+  const { instance } = await WebAssembly.instantiateStreaming(fetch('out/img.wasm'), go.importObject);
+  go.run(instance).then(() => log.push({ label: 'Go のプログラムが終わった' }));
+  for (const gb of [0.5, 1, 1.5, 2, 3]) {
+    if (!tryAlloc(`goAlloc ${gb}GB`, () => goFree(goAlloc(Math.floor(gb * GB))))) break;
+  }
+  log.push({ label: 'メモリ', mb: instance.exports.mem.buffer.byteLength / 1048576 });
+  tryAlloc('失敗の後に 1MB', () => goFree(goAlloc(1 << 20)));
+}
+window.result = log;
+</script>
