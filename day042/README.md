@@ -15,6 +15,7 @@ docker compose up -d   # NATS 2.11（-js・ストアは /data・監視 :8222）
 go run ./step1
 go run ./step2 setup && go run ./step2 inventory & go run ./step2 notify & go run ./step2 order -n 100
 go run ./step2 info   # consumer ごとの未配送の件数
+go run ./step3 setup -maxdeliver 3 && go run ./step3 dlq -for 9s & go run ./step3 order -bad && go run ./step3 inventory -for 8s
 ```
 
 ## ステップ1: Core NATS と JetStream の違い
@@ -52,3 +53,17 @@ go run ./step2 info   # consumer ごとの未配送の件数
 | 100 ms | 2.7〜2.8 ms | 2.8〜2.9 ms | 1.60 ms |
 
 在庫の遅れは、自分が `inventory.reserved` を publish して PubAck を受け取るまでを含むので、通知の遅れとほぼ同じになる（通知は在庫の PubAck より先に受け取っている）。
+
+## ステップ3: ACK と再送・デッドレター
+
+[step3/main.go](step3/main.go): consumer `inventory` の `AckWait` を 2秒にし、在庫を `stock.txt` に置いた（落ちても残るように）。
+
+| 試したこと | 結果 |
+|---|---|
+| 注文3件。id=2 で在庫を引いた後、Ack の前に落ちる | 落ちた時点で在庫 998・Ack 待ち 2（id=2 と、先に受け取っていた id=3）。再起動すると約2秒後に id=2・3 が「2回目」で届き、在庫は **996**（正しくは 997。id=2 を2回引いた） |
+| JSON でない注文を Ack しない（`MaxDeliver` 既定の無制限） | 0・2・4・6・8秒に配られ続けた（9秒で5回） |
+| 同じく `MaxDeliver: 3` | 0・2・4秒の3回で止まり、6.4秒（最後の AckWait の後）に `$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.ORDERS.inventory` に知らせが来た。一緒に送った正しい注文は先に処理された |
+
+- `Consume` は先にまとめて受け取っておくので、落ちると処理していない id=3 も「配ったが Ack なし」になり、再送された
+- NATS にはデッドレターの置き場がない。知らせは JSON（`stream_seq`・`deliveries`）だけで、中身は入っていない。DLQ 係が `stream_seq` で ORDERS から元の注文を取り、stream `DLQ` に写した（ヘッダーに元の番号と回数）
+- 諦めた注文は ORDERS に残り、Ack 済みの位置は #0 のまま進まない（その先の #2 は Ack 済み）
