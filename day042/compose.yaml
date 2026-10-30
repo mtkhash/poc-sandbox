@@ -1,0 +1,14 @@
+services:
+  nats:
+    image: nats:2.11
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports: ["4222:4222", "8222:8222"]
+    volumes: ["nats-data:/data"]
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: lab
+      POSTGRES_DB: shop
+    ports: ["5442:5432"]
+volumes:
+  nats-data:
