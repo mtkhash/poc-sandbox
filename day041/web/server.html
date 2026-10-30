@@ -1,0 +1,84 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>day41 server</title>
+<canvas id="c"></canvas>
+<script type="module">
+// ステップ5: 写真（JPEG）をぼかして画面に出すまでを、ブラウザ（Rust の WASM）とサーバー（Go）で比べる
+//   ?raw=1 の時は、画素（RGBA）のまま送り合う口も測る
+import initRust, * as rust from './out/rust/imgwasm.js';
+import { hash } from './filters.js';
+
+const rw = await initRust();
+const jpeg = await (await fetch('photo.jpg', { cache: 'no-store' })).blob();
+const c = document.getElementById('c');
+const ctx = c.getContext('2d', { willReadFrequently: true });
+const R = 10;
+const median = (a) => +a.sort((x, y) => x - y)[a.length >> 1].toFixed(0);
+const serverTiming = (res) => Object.fromEntries(res.headers.get('server-timing').split(', ').map((p) => { const [k, d] = p.split(';dur='); return [k, +d]; }));
+
+async function inBrowser() {
+  const t0 = performance.now();
+  const bmp = await createImageBitmap(jpeg);
+  c.width = bmp.width; c.height = bmp.height;
+  ctx.drawImage(bmp, 0, 0);
+  const img = ctx.getImageData(0, 0, c.width, c.height);
+  const t1 = performance.now();
+  const n = img.data.length;
+  const buf = new rust.Buf(n);
+  new Uint8Array(rw.memory.buffer, buf.ptr(), n).set(img.data);
+  buf.blur(c.width, c.height, R);
+  const t2 = performance.now();
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(rw.memory.buffer, buf.ptr(), n), c.width, c.height), 0, 0);
+  ctx.getImageData(0, 0, 1, 1);
+  const t3 = performance.now();
+  const out = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.9)); // 保存・送信するなら JPEG に戻す
+  const t4 = performance.now();
+  const h = hash(new Uint8Array(rw.memory.buffer, buf.ptr(), n));
+  buf.free();
+  return { total: t3 - t0, decode: t1 - t0, blur: t2 - t1, draw: t3 - t2, encode: t4 - t3, outKB: out.size >> 10, h, px: img.data };
+}
+
+async function onServer() {
+  const t0 = performance.now();
+  const res = await fetch(`/blur?r=${R}`, { method: 'POST', body: jpeg });
+  const out = await res.blob();
+  const t1 = performance.now();
+  const bmp = await createImageBitmap(out);
+  c.width = bmp.width; c.height = bmp.height;
+  ctx.drawImage(bmp, 0, 0);
+  ctx.getImageData(0, 0, 1, 1);
+  const t2 = performance.now();
+  const st = serverTiming(res);
+  const server = Object.values(st).reduce((a, b) => a + b, 0);
+  return { total: t2 - t0, server, net: t1 - t0 - server, decode: t2 - t1, outKB: out.size >> 10, st };
+}
+
+async function onServerRaw(px, w, h) {
+  const t0 = performance.now();
+  const res = await fetch(`/blur-raw?w=${w}&h=${h}&r=${R}`, { method: 'POST', body: px });
+  const out = new Uint8Array(await res.arrayBuffer());
+  const t1 = performance.now();
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(out.buffer), w, h), 0, 0);
+  ctx.getImageData(0, 0, 1, 1);
+  const t2 = performance.now();
+  const server = Object.values(serverTiming(res)).reduce((a, b) => a + b, 0);
+  return { total: t2 - t0, server, net: t1 - t0 - server, draw: t2 - t1, h: hash(out) };
+}
+
+const reps = 3;
+const runs = { browser: [], server: [], raw: [] };
+let last;
+for (let i = 0; i < reps; i++) runs.browser.push(last = await inBrowser());
+for (let i = 0; i < reps; i++) runs.server.push(await onServer());
+if (new URLSearchParams(location.search).get('raw')) {
+  for (let i = 0; i < reps; i++) runs.raw.push(await onServerRaw(last.px, c.width, c.height));
+}
+const pick = (rs, k) => (rs.length ? median(rs.map((r) => r[k])) : undefined);
+window.result = {
+  browser: Object.fromEntries(['total', 'decode', 'blur', 'draw', 'encode', 'outKB'].map((k) => [k, pick(runs.browser, k)])),
+  server: Object.fromEntries(['total', 'net', 'server', 'decode', 'outKB'].map((k) => [k, pick(runs.server, k)])),
+  serverTiming: runs.server[0].st,
+  raw: runs.raw.length ? { ...Object.fromEntries(['total', 'net', 'server', 'draw'].map((k) => [k, pick(runs.raw, k)])), same: runs.raw[0].h === last.h } : undefined,
+  jpegKB: jpeg.size >> 10,
+};
+</script>

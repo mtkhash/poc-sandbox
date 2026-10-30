@@ -17,6 +17,8 @@ brew install binaryen                              # wasm-opt 133
 cd day041 && npm install && node serve.mjs         # http://localhost:8041/（.wasm を application/wasm で返す）
 img/build.sh && bound/build.sh                     # Rust と Go の WASM を web/out/ に作る
 node web/bench.mjs [bench.html|copy.html|bound.html] # 測って表にする
+(cd server && go build -o ../out-server .) && ./out-server  # ステップ5。day041/ から起動（:8042 で web/ も配る）
+node web/makephoto.mjs && node web/server.mjs      # テスト用の写真を作り、回線を絞って比べる
 ```
 
 ## ステップ1: 準備
@@ -137,3 +139,26 @@ node web/bench.mjs [bench.html|copy.html|bound.html] # 測って表にする
 | Go で 0.5・1・1.5GB を順に確保・解放してから 2GB | `out of memory: cannot allocate 2147483648-byte block (3221618688 in use)` でプログラムごと終わり、以後は `Go program has already exited` |
 
 Go は GC がまだ回収していない 3GB を抱えたまま 2GB を求めて天井を超えた。Go の WASM で大きな画像を扱う時は、上限が 4GB でも、GC の余裕の分だけ早く尽きる。
+
+## ステップ5: サーバーで加工する場合
+
+[server/main.go](server/main.go): `POST /blur` は JPEG を受け取り、デコード → RGBA に変換 → 同じぼかし → JPEG（品質90）にして返す。`POST /blur-raw` は RGBA のまま受け取って返す。各段の時間は `Server-Timing` ヘッダーで返す。ページも同じサーバーから配る（CORS を要らなくするため。`.wasm` は `mime.AddExtensionType` で `application/wasm` を登録しないと `text/plain` になる）。
+
+[makephoto.mjs](web/makephoto.mjs) で 4000×3000 の JPEG（1.74MB）を作り、[server.html](web/server.html) で「写真をぼかして画面に出すまで」を3回ずつ測った（中央値）。回線は [server.mjs](web/server.mjs) が CDP の `Network.emulateNetworkConditions`（DevTools の絞りと同じ）で絞る。
+
+ブラウザ（Rust の WASM）: デコード 51〜57ms ＋ ぼかし 387〜411ms ＋ 描く 3ms ＝ **440〜470ms**。回線によらない。保存・送信のために JPEG に戻すと +48〜53ms（449KB）。
+
+サーバー（Go）の処理は、デコード 98〜138ms ＋ RGBA 34〜41ms ＋ ぼかし 404〜414ms ＋ エンコード 148〜150ms ＝ 約700ms。
+
+| 回線 | ブラウザ | サーバー（JPEG） | 内訳: 上り | 処理 | 下り・往復 | 画面のデコード | サーバー（RGBA 48MB のまま） |
+|---|---|---|---|---|---|---|---|
+| 絞らない | 470 ms | 732 ms | 2 ms | 697 ms | 3 ms | 27 ms | 1,668 ms |
+| 100Mbps・20ms | 440 ms | 915 ms | 148 ms | 700 ms | 43 ms | 23 ms | 8,989 ms |
+| 10Mbps・50ms | 447 ms | 2,656 ms | 1,472 ms | 713 ms | 418 ms | 49 ms | — |
+| 上り2Mbps・下り10Mbps・100ms | 445 ms | 8,485 ms | 7,298 ms | 739 ms | 418 ms | 41 ms | — |
+
+- 回線を絞らなくても、ブラウザのほうが速い。ぼかしの時間は同じ（約400ms）で、サーバーは JPEG のデコード・エンコードを自分でする分（約290ms）が重い。ブラウザのデコードは `createImageBitmap` が速い（約50ms）
+- 回線が遅いほど差が開き、上りが遅い（モバイルの回線に多い形）と 19倍。時間の大半は 1.74MB の上り
+- 画素のまま送ると、48MB を往復するので絞らなくても 1.7秒、100Mbps で 9秒。送る形は圧縮したもの（JPEG）にする
+- サーバーで加工すると、1枚ごとにサーバーの CPU を約700ms 使う。ブラウザで加工すると、その分を利用者の端末が持つ
+- 写真をどのみちサーバーに保存する（day3 のアップローダー・SNS の投稿）なら、上りは避けられない。その時もブラウザでぼかして JPEG に戻してから送ると 449KB で、元の 1.74MB より上りが軽い
