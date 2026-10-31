@@ -15,6 +15,8 @@ docker compose up -d   # primary（:5443）・ha（:5444）・replica（:5445）
 go run ./step1               # 1件書いて、すぐ ha で読む ×1000
 go run ./step1 -writers 8    # 裏で 8 接続が書き続ける間に同じことをする
 go run ./step2               # synchronous_standby_names = 'ha' にし、synchronous_commit を5つ切り替える
+./step3/run.sh 3 0           # 書いている最中に primary を docker kill → ha を pg_promote()。local・on × replica のつなぎ先（primary・ha）× 3回
+./step3/run.sh 3 1s          # kill の前に ha だけを 1 秒ネットワークから外す
 ```
 
 primary の healthcheck は `pg_isready -h 127.0.0.1`（TCP）にする。ソケットで見ると、初期化のスクリプトを流す仮のサーバーの間に healthy になり、standby の pg_basebackup が失敗する。
@@ -51,3 +53,21 @@ primary の healthcheck は `pg_isready -h 127.0.0.1`（TCP）にする。ソケ
 - 同期にすると1件は `local` の約1.6倍（+0.2 ms）、件/秒は約3割減。待つ間にほかの接続のコミットがまとめて flush される（グループコミット）ので、件/秒の落ち方は1件の遅れより小さい
 - `on` でも ha の古さは 0% だった。flush の後すぐ当てるので、間が往復より短い。保証は `remote_apply` だけ
 - replica は同期の相手ではないが、同じ WAL を同時に受け取り、同じ VM で同じ速さで当てるので、ha を待つ間に追いついていた。replica の当てるのを 2 ms 遅らせると `remote_apply` でも 99% が古い。同期で守られるのは同期の相手だけで、参照用の読み取りは「書いた人は primary へ」が要る
+
+## ステップ3: primary を落として ha を手で昇格させる
+
+[step3/main.go](step3/main.go)（[run.sh](step3/run.sh) で毎回立て直す）: 8接続で2秒書いた所で primary を `docker kill` し、ha を `pg_promote()` で昇格させる。書き手は自分で id を振り、確定を受け取った id が新しい primary にない数（消えた）と、エラーで終わった最後の1件（8接続で8件）が新しい primary にある数（幽霊）を数えた。replica は、(a) primary に直接つなぎ、昇格の後に `primary_conninfo` を ha に直す、(b) ha の下につなぐ（カスケード、`REPLICA_UPSTREAM=ha`）。各3回。
+
+| | 消えた（予想） | 幽霊 / 8件（予想） | (a) 直接の replica（予想: 3回のうち1〜2回付いていけない） | (b) カスケード（予想: 毎回付いていける） |
+|---|---|---|---|---|
+| `local`・kill だけ | 0〜4 件（0〜10） | 0（0〜数） | 3/3 付いていけた（0.2 秒） | 3/3（すぐ） |
+| `on`・kill だけ | 0（0） | 1〜6（数件） | 3/3 付いていけた（0.1〜0.2 秒） | 3/3（すぐ） |
+| `local`・ha を 1 秒外してから kill | 1.13万〜1.38万 件 | 0 | 3/3 付いていけない | 3/3（57.5〜57.8 秒） |
+| `on`・ha を 1 秒外してから kill | 0 | 1〜7 | 3/3 付いていけない | 3/3（57.5〜57.7 秒） |
+
+- `pg_promote()` は毎回 0.10〜0.11 秒で、すぐ書けた。止まった時間の大半は、落ちたと気づいて昇格を決めるまで（ここでは kill の直後にプログラムが決めた）
+- `docker kill` はプロセスを止めるだけで、OS は生きている。送信のバッファに入った WAL は standby に届くので、`local` でも消えたのは 0〜4 件だった。マシンや回線ごと失う時は、ha を外してから kill した方に近い
+- ha が切れている間、`local` の primary は書き続けて確定を返す（2秒で 1.2万〜1.4万件）。その全部が昇格で消えた。`on` は ha を待って書き込みが止まり（外す操作が効くまでの約 300 件だけ確定）、消えたのは 0 件。同期にすると、同期の相手が落ちた時に書けなくなる
+- 幽霊（エラーが返ったのに新しい primary にある）は `on` で毎回出た。primary が ha に送ってから、確定を返す前に落ちた分。冗長にしても、書き手は「書けたか分からない」を受け取るので、やり直しても重複しないように冪等にする（day42 ステップ4 と同じ）
+- (a) は、ha が切れていた間も replica が primary から WAL を受け取り、ha より 336 バイト〜2 MB 先に進んでいた。replica のログは `new timeline 2 forked off current database system timeline 1 before current recovery point` で、新しい primary に付いていけない。取り直すか、`pg_rewind` で巻き戻すことになる
+- (b) は replica が ha より先に進めないので、毎回付いていけた（`new target timeline is 2`）。ha を外すと replica との接続が死んだまま残り、`wal_receiver_timeout`（既定 60 秒）で切れるまで待った
