@@ -17,6 +17,7 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/server ./server
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/client ./client
 docker compose up -d --build
 docker compose exec lab ./step1.sh
+docker compose exec lab ./step2.sh
 ```
 
 ## ステップ1: 1リクエストのシステムコールを数える
@@ -49,3 +50,22 @@ docker compose exec lab ./step1.sh
 - 欠かせない `accept4`・`read`・`write`・`close` の4回に対し、接続を作るたびに `setsockopt` 5回（TCP_NODELAY・keepalive の4つの値）・`epoll_ctl` の ADD/DEL・空振りの `accept4` が付く。keep-alive ではこれが消え、`read`・`write` と待ち・起こしだけになり、時間も 141 → 86 µs
 - 一番多いのは読み書きではなく `futex`。ネットワークを待つスレッド（`epoll_pwait`）と、ハンドラを動かすスレッドが別で、受け渡すたびに起こしている
 - strace は1回ごとにプロセスを止めるので、接続ごとで 8.5 倍、keep-alive で 3.5 倍遅くなった。本番で常に貼り付けるものではない
+
+## ステップ2: ファイルディスクリプタの番号と中身
+
+サーバーに `/file`（`os.Open("data.txt")` → `io.Copy` → `defer f.Close()`、1KB）を足した。bash の `exec 10<>/dev/tcp/127.0.0.1/8080` で接続を開いたまま `/proc/<PID>/fd` を見て、`/file` の1回を strace で見た（[step2.sh](step2.sh)）。
+
+| | 予想 | 結果 |
+|---|---|---|
+| 3本つないだ時の接続の fd | 5・8・9 | 5・8・9 |
+| 8 を切った後の新しい接続 | 8 | 8（ソケットの inode は別物） |
+| `/file` 1回のファイルまわり | 約6回 | 10回（`openat`・`fcntl` 4回・`epoll_ctl` の EPERM・`read` 3回・`close`） |
+| fd の上限 | 1,048,576 | 1,048,576（軟・硬とも） |
+
+```
+0 /dev/null  1,2 pipe  3 cpu.max  4 socket(受付)  5 socket  6 eventpoll  7 eventfd  8 socket  9 socket
+```
+
+- ファイルもソケットも epoll も同じ表に並び、番号は空いている一番小さいもの。番号は使い回されるので、閉じた後の番号を持ち続けると別の接続を触ることになる
+- Go は開いたファイルもノンブロッキングにして epoll に足そうとし、普通のファイルは `EPERM` で断られる。断られるとブロッキングに戻し（`fcntl` の4回はこの切り替え）、普通の `read` で読む
+- `read` は 512・512・0（終わり）の3回。最初の 512 は、net/http が Content-Type を決めるために先頭を読む分。書き込みはヘッダー＋前半と後半の2回
