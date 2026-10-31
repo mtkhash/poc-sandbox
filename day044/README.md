@@ -16,6 +16,9 @@ docker compose exec n1 cockroach init --insecure --host=n1
 docker compose exec n1 cockroach sql --insecure --host=n1 -e "CREATE DATABASE lab"
 docker compose exec single cockroach sql --insecure -e "CREATE DATABASE lab"
 go run ./step1
+go run ./step2 -watch 90s            # 10区間に分けて窓口が散らばるかを見る
+go run ./step2 -scatter -watch 20s   # SCATTER で散らしてから n1 で読む
+go run ./step2 -mode grow            # 区間の上限 64 MiB で約 256 MB を入れる
 ```
 
 ライセンスキーなしで起動し、ログにライセンスの警告は出なかった。
@@ -35,3 +38,19 @@ go run ./step1
 - 1台でも PostgreSQL の約3倍。`SELECT 1` も約2倍で、SQL を受けて返すだけの部分から重い
 - 3台にすると書き込みは +0.7 ms。窓口に直接つないでも変わらないので、台の間の中継ではなく、複製（2台が受け取るまで待つ）の分。day43 の PostgreSQL の同期（+0.2 ms）より大きい
 - 読み取りは複製を待たず、窓口が1台で返す。窓口でない台につなぐと、窓口へ中継するぶん +0.15 ms
+
+## ステップ2: 区間（range）と窓口（leaseholder）
+
+[step2/main.go](step2/main.go): 1万行の表を `SPLIT AT` で10区間に分け、窓口の台を5秒ごとに見た。次に `SCATTER` で散らし、n1 から各区間を 200 回ずつ読んだ（3回）。最後に区間の上限を 64 MiB にして、1KB の行を約 256 MB 入れた。
+
+| 試したこと | 予想 | 結果 |
+|---|---|---|
+| 10区間に分けた後の窓口 | 1分以内に 3・3・4 くらい | 分ける前の窓口（n3）を10区間とも引き継ぎ、90秒で動いたのは1区間 |
+| `SCATTER` した後の窓口 | — | すぐ 2・4・4、2・3・5、4・2・4 に |
+| n1 から読む・n1 が窓口の区間 | 0.3 ms | 0.30〜0.34 ms |
+| n1 から読む・ほかの台が窓口の区間 | 0.45 ms | 0.46〜0.47 ms |
+| 上限 64 MiB で 256 MB 入れる | 区間が自動で増える | 208 MB まで1区間のまま、その後 5 → 7 → 8 区間（各 34〜45 MB）。窓口は8区間とも n3 |
+
+- 区間の上限は 64 MiB より小さくできない（`RangeMaxBytes 1048576 less than minimum allowed 67108864`）
+- 窓口は表ごとでなく、クラスタ全体の窓口の数（n1=22・n2=19・n3=28、`cockroach node status --ranges`）と負荷で動かす。負荷のない表が1台に偏っていても、急いで直さない
+- 分けるのは書き込みの後から追いかける。10秒で 200 MB 入れると、その間は上限を超えた1区間のままだった
