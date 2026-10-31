@@ -67,3 +67,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day40](day040/README.md) | Rust の CLI（ログの集計を Go と比べる） |
 | [day41](day041/README.md) | WebAssembly（画像の加工を JS・Rust・Go とサーバーで比べる） |
 | [day42](day042/README.md) | メッセージング（NATS JetStream・ACK と再送・冪等・DLQ・outbox） |
+| [day43](day043/README.md) | レプリケーションと冗長化（同期と非同期・昇格・Patroni） |
