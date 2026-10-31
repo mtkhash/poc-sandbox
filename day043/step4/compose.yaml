@@ -1,0 +1,27 @@
+# ステップ4: etcd 1台・Patroni＋PostgreSQL 3台（pg3 は昇格させない参照用）・HAProxy
+x-pg: &pg
+  build: .
+  depends_on: [etcd]
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.6.5
+    command: ["etcd", "--name", "etcd", "--listen-client-urls", "http://0.0.0.0:2379", "--advertise-client-urls", "http://etcd:2379"]
+  pg1:
+    <<: *pg
+    hostname: pg1
+    environment: { NAME: pg1 }
+    ports: ["5461:5432"]
+  pg2:
+    <<: *pg
+    hostname: pg2
+    environment: { NAME: pg2 }
+    ports: ["5462:5432"]
+  pg3:
+    <<: *pg
+    hostname: pg3
+    environment: { NAME: pg3, NOFAILOVER: "true" }
+    ports: ["5463:5432"]
+  haproxy:
+    image: haproxy:3.2
+    volumes: ["./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
+    ports: ["5450:5000", "5451:5001"]

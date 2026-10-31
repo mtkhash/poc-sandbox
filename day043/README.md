@@ -17,6 +17,13 @@ go run ./step1 -writers 8    # 裏で 8 接続が書き続ける間に同じこ�
 go run ./step2               # synchronous_standby_names = 'ha' にし、synchronous_commit を5つ切り替える
 ./step3/run.sh 3 0           # 書いている最中に primary を docker kill → ha を pg_promote()。local・on × replica のつなぎ先（primary・ha）× 3回
 ./step3/run.sh 3 1s          # kill の前に ha だけを 1 秒ネットワークから外す
+docker compose down -v
+
+# ステップ4: etcd・Patroni＋PostgreSQL 3台・HAProxy（:5450 書く・:5451 読む）
+docker compose -f step4/compose.yaml up -d --build
+docker exec step4-pg1-1 psql -U postgres -c "CREATE DATABASE lab"
+go run ./step4 -scenario kill        # primary のコンテナを止める（pgkill・partition もある）
+docker exec step4-pg3-1 patronictl -c /tmp/patroni.yml list
 ```
 
 primary の healthcheck は `pg_isready -h 127.0.0.1`（TCP）にする。ソケットで見ると、初期化のスクリプトを流す仮のサーバーの間に healthy になり、standby の pg_basebackup が失敗する。
@@ -71,3 +78,41 @@ primary の healthcheck は `pg_isready -h 127.0.0.1`（TCP）にする。ソケ
 - 幽霊（エラーが返ったのに新しい primary にある）は `on` で毎回出た。primary が ha に送ってから、確定を返す前に落ちた分。冗長にしても、書き手は「書けたか分からない」を受け取るので、やり直しても重複しないように冪等にする（day42 ステップ4 と同じ）
 - (a) は、ha が切れていた間も replica が primary から WAL を受け取り、ha より 336 バイト〜2 MB 先に進んでいた。replica のログは `new timeline 2 forked off current database system timeline 1 before current recovery point` で、新しい primary に付いていけない。取り直すか、`pg_rewind` で巻き戻すことになる
 - (b) は replica が ha より先に進めないので、毎回付いていけた（`new target timeline is 2`）。ha を外すと replica との接続が死んだまま残り、`wal_receiver_timeout`（既定 60 秒）で切れるまで待った
+
+## ステップ4: Patroni＋etcd で自動の昇格
+
+[step4/](step4/): [compose.yaml](step4/compose.yaml)・[patroni.yml](step4/patroni.yml)・[haproxy.cfg](step4/haproxy.cfg)・[main.go](step4/main.go)。Patroni 4.1.5（PGDG の apt）・etcd 3.6.5・HAProxy 3.2。`synchronous_mode: true`、pg3 は `nofailover`・`nosync`（同期の相手に選ばれると、昇格できる台がなくなるため）。
+
+```
+                 etcd（/service/lab/leader = pg1、lease の TTL = ttl）
+        鍵を延長 ▲         ▲ 見る          ▲ 見る
+           ┌─────┴─────┐ ┌─┴─────────┐ ┌──┴────────┐
+           │ Patroni   │ │ Patroni   │ │ Patroni   │ nofailover
+           │ PG primary│═▶ PG sync   │ │ PG replica│◀═ WAL（primary から）
+           └─:8008─────┘ └─:8008─────┘ └─:8008─────┘
+                ▲ GET /primary・/replica（1秒ごと）
+           HAProxy :5000（書く）・:5001（読む）◀── アプリ
+           アプリ ── host=pg1,pg2,pg3 target_session_attrs=read-write ──▶ 各台へ直接
+```
+
+| 誰 | すること |
+|---|---|
+| etcd | リーダーの鍵を1つだけ持つ。lease の期限が切れると消える。ここでは1台なので、etcd が新しい SPOF になる（本番は3台以上） |
+| Patroni（各台） | `loop_wait` ごとに見回る。primary の台は鍵を延長し、`synchronous_standby_names` を書き換える。鍵が消えたら同期の相手が鍵を取って昇格する。etcd に届かない primary は自分で降りる。戻った台は `pg_rewind` してつなぎ直す。REST（:8008）で役割を返す |
+| PostgreSQL | 複製するだけ。昇格は Patroni に言われた時だけ |
+| HAProxy | 判断しない。REST の `/primary` が 200 の台へ送る |
+| 複数ホストの DSN | ドライバーが各台につなぎ、書けない台（`transaction_read_only`）を飛ばす |
+
+書き手は HAProxy と複数ホストの DSN の2つ（各1接続・1秒で諦めてつなぎ直す）。各3回。
+
+| 試したこと | 予想 | 書けなかった時間 | 各台の動き |
+|---|---|---|---|
+| primary のコンテナを kill（`ttl: 30`・`loop_wait: 10`） | 20〜30 秒 | 22.2〜27.1 秒 | 鍵が切れた時に sync が昇格。戻した台は `pg_rewind` して 2.5〜6.9 秒で Sync Standby に |
+| primary の postgres だけを kill | 数秒・昇格しない | 2.0〜9.3 秒 | 昇格せず、Patroni がその場で起動し直した（1.1〜8.1 秒） |
+| primary の台をネットワークから外す | 約10秒で降り、約30秒で別の台が昇格 | 22.9〜29.4 秒 | 元の primary が止まったのは 11.1〜17.0 秒後（`demoting self because DCS is not accessible and I was a leader`）、新しい primary は 23.3〜29.5 秒後。primary が2台の時間はなく、どちらもいない時間が 10〜12 秒 |
+| `ttl: 10`・`loop_wait: 2`・`retry_timeout: 4` にして kill | 8〜10 秒 | 18.9〜20.5 秒 | etcd の lease は TTL 20 秒だった。Patroni は `ttl` を 20 秒より短くしない |
+
+- 消えた件数は全部 0（`synchronous_mode`）
+- 止まる時間は、昇格（0.1 秒）ではなく鍵の期限で決まる。kill の後の待ちは「ttl − 最後に延長してからの時間」で、`loop_wait: 10` だと 20〜30 秒、`loop_wait: 2` だと ttl のほぼ全部（18〜20 秒）
+- 複数ホストの DSN は、昇格と同時（0.1 秒以内）に書けた。HAProxy はそこから 0.3〜0.6 秒遅れた（1 秒ごとの確かめのため）
+- 元の primary は、鍵の期限より先に（`retry_timeout` を過ぎた所で）降りる。新しい primary は期限の後に昇格するので、2台が書ける時間はない。代わりに、どちらも書けない時間ができる
