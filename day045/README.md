@@ -1,0 +1,51 @@
+# day45: システムコールを覗く
+
+## ステータス
+
+進行中
+
+小さな Go の HTTP サーバーを Linux のコンテナで動かし、strace でシステムコールを見る。ファイルディスクリプタ・`epoll`・`Close()` を忘れた時の漏れを数字で確かめる。使い捨ての実験なので `day045/` の中に置く。
+
+## 進め方
+
+1=1リクエストのシステムコールを数える、2=ファイルディスクリプタの番号と中身、3=`epoll`（同時接続とスレッド）、4=`Close()` を忘れた時の漏れ、5=まとめ。
+
+Mac の dtruss は SIP を切らないと動かないので、Debian のコンテナに strace を入れ、`cap_add: [SYS_PTRACE]` で動かす。Go 1.27.1 で Linux/arm64 向けにビルドし、`./bin` をマウントする。
+
+```sh
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/server ./server
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/client ./client
+docker compose up -d --build
+docker compose exec lab ./step1.sh
+```
+
+## ステップ1: 1リクエストのシステムコールを数える
+
+[server/main.go](server/main.go)（`hello` を返すだけ）を `strace -f` で起動し、curl で1回叩いた。[client/main.go](client/main.go) で 1000 回ずつ流し、`strace -c -f -p` で集計した（[step1.sh](step1.sh)）。
+
+| | 予想 | 結果 |
+|---|---|---|
+| fd の番号 | 受付 3・epoll 4・eventfd 5・接続 6 | 受付 4・接続 5・epoll 6・eventfd 7 |
+| 1リクエスト（接続ごと） | 約15回 | 25回（curl の1回目は 39回） |
+| 1リクエスト（keep-alive） | — | 7回 |
+| 一番多い種類 | `futex` か `epoll_wait` | `futex`（接続ごとで 6.8回、keep-alive で 2.4回） |
+
+1000 回の内訳（1リクエストあたり）:
+
+| | 接続ごと | keep-alive |
+|---|---|---|
+| `futex`（スレッドを寝かせる・起こす） | 6.8 | 2.4 |
+| `epoll_pwait` | 3.1 | 1.8 |
+| `nanosleep`（sysmon。時間で回る） | 1.5 | 0.6 |
+| `setsockopt` | 5 | 0 |
+| `accept4`（半分は `EAGAIN`） | 2 | 0 |
+| `epoll_ctl`（ADD と DEL） | 2 | 0 |
+| `getsockname`・`close` | 1・1 | 0・0 |
+| `read`・`write` | 1.2・1 | 1.2・1 |
+| 合計 | 24.7 | 7.1 |
+| 1リクエストの時間（strace なし → あり） | 141 → 1202 µs | 86 → 304 µs |
+
+- fd 3 は `/sys/fs/cgroup/cpu.max`。Go はコンテナの CPU の上限に合わせて GOMAXPROCS を決め、開いたまま時々 `pread64` で読み直す。受付は 4。起動時に IPv6 が使えるかを試すソケット（5）を閉じたので、接続は空いている一番小さい 5 をもらい、epoll・eventfd は 6・7 になった
+- 欠かせない `accept4`・`read`・`write`・`close` の4回に対し、接続を作るたびに `setsockopt` 5回（TCP_NODELAY・keepalive の4つの値）・`epoll_ctl` の ADD/DEL・空振りの `accept4` が付く。keep-alive ではこれが消え、`read`・`write` と待ち・起こしだけになり、時間も 141 → 86 µs
+- 一番多いのは読み書きではなく `futex`。ネットワークを待つスレッド（`epoll_pwait`）と、ハンドラを動かすスレッドが別で、受け渡すたびに起こしている
+- strace は1回ごとにプロセスを止めるので、接続ごとで 8.5 倍、keep-alive で 3.5 倍遅くなった。本番で常に貼り付けるものではない
