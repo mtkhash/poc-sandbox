@@ -1,0 +1,27 @@
+# CockroachDB 3台（n1〜n3）と、比べる相手の CockroachDB 1台（single）・PostgreSQL 17 1台（pg）
+x-crdb: &crdb
+  image: cockroachdb/cockroach:latest
+x-node: &node
+  <<: *crdb
+  command: ["start", "--insecure", "--join=n1,n2,n3", "--cache=256MiB", "--max-sql-memory=256MiB"]
+services:
+  n1:
+    <<: *node
+    hostname: n1
+    ports: ["26251:26257", "8090:8080"]   # 8090: 管理画面（DB Console）
+  n2:
+    <<: *node
+    hostname: n2
+    ports: ["26252:26257"]
+  n3:
+    <<: *node
+    hostname: n3
+    ports: ["26253:26257"]
+  single:
+    <<: *crdb
+    command: ["start-single-node", "--insecure", "--cache=256MiB", "--max-sql-memory=256MiB"]
+    ports: ["26260:26257"]
+  pg:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: lab, POSTGRES_DB: lab }
+    ports: ["5446:5432"]
