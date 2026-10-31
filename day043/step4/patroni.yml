@@ -1,0 +1,28 @@
+scope: lab
+etcd3:
+  hosts: etcd:2379
+bootstrap:
+  # 最初の1台が etcd に書く、クラスタ全体の設定（後から patronictl edit-config で変えられる）
+  dcs:
+    ttl: 30            # リーダーの鍵の期限
+    loop_wait: 10      # 何秒ごとに見回る（primary は鍵を延長する）か
+    retry_timeout: 10  # etcd に届かない時、何秒で諦めて primary をやめるか
+    synchronous_mode: true   # 同期の相手だけを昇格させる
+    postgresql:
+      use_pg_rewind: true
+      parameters:
+        wal_log_hints: "on"
+  initdb: [{encoding: UTF8}, data-checksums]
+  pg_hba:
+    - local all all trust
+    - host replication repl all scram-sha-256
+    - host all all all scram-sha-256
+postgresql:
+  listen: 0.0.0.0:5432
+  connect_address: __CONNECT__
+  data_dir: /var/lib/postgresql/data/pg
+  bin_dir: /usr/lib/postgresql/17/bin
+  authentication:
+    superuser: {username: postgres, password: lab}
+    replication: {username: repl, password: repl}
+    rewind: {username: postgres, password: lab}

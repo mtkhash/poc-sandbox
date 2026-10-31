@@ -1,0 +1,49 @@
+# primary と standby 2台（ストリーミングレプリケーション）。standby は初回だけ pg_basebackup で primary を丸写しする
+x-pg: &pg
+  image: postgres:17
+  environment:
+    POSTGRES_PASSWORD: lab
+    POSTGRES_DB: lab
+# standby の共通部分。NAME をスロット名と application_name（primary の pg_stat_replication に出る名前）にする
+x-standby: &standby
+  image: postgres:17
+  user: postgres
+  depends_on:
+    primary: { condition: service_healthy }
+  healthcheck:
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+    interval: 1s
+  # -R: primary_conninfo と standby.signal を書く、-C -S: レプリケーションスロットを作る
+  entrypoint:
+    - bash
+    - -c
+    - |
+      set -e
+      if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+        PGPASSWORD=repl pg_basebackup -h "$${UPSTREAM:-primary}" -U repl -D "$$PGDATA" -R -X stream -C -S "$$NAME"
+        echo "primary_conninfo = 'host=$${UPSTREAM:-primary} user=repl password=repl application_name=$$NAME'" >> "$$PGDATA/postgresql.auto.conf"
+        chmod 700 "$$PGDATA"
+      fi
+      exec docker-entrypoint.sh postgres
+services:
+  primary:
+    <<: *pg
+    command: ["postgres", "-c", "wal_level=replica", "-c", "max_wal_senders=10", "-c", "max_replication_slots=10"]
+    ports: ["5443:5432"]
+    volumes: ["./initdb:/docker-entrypoint-initdb.d:ro"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]  # TCP で見る（初期化中の仮のサーバーはソケットだけ）
+      interval: 1s
+  # 昇格用（同期の相手にする）と、参照用（非同期・昇格させない）。
+  # replica は既定で primary に直接つなぐ。REPLICA_UPSTREAM=ha で ha の下につなぐ（カスケード。day43 ステップ3）
+  ha:
+    <<: *standby
+    ports: ["5444:5432"]
+    environment: { POSTGRES_PASSWORD: lab, NAME: ha }
+  replica:
+    <<: *standby
+    ports: ["5445:5432"]
+    environment: { POSTGRES_PASSWORD: lab, NAME: replica, UPSTREAM: "${REPLICA_UPSTREAM:-primary}" }
+    depends_on:
+      primary: { condition: service_healthy }
+      ha: { condition: service_healthy }
