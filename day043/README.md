@@ -108,11 +108,11 @@ primary の healthcheck は `pg_isready -h 127.0.0.1`（TCP）にする。ソケ
 | 試したこと | 予想 | 書けなかった時間 | 各台の動き |
 |---|---|---|---|
 | primary のコンテナを kill（`ttl: 30`・`loop_wait: 10`） | 20〜30 秒 | 22.2〜27.1 秒 | 鍵が切れた時に sync が昇格。戻した台は `pg_rewind` して 2.5〜6.9 秒で Sync Standby に |
-| primary の postgres だけを kill | 数秒・昇格しない | 2.0〜9.3 秒 | 昇格せず、Patroni がその場で起動し直した（1.1〜8.1 秒） |
+| primary の postgres だけを kill | 数秒・昇格しない | 2.0〜9.3 秒 | 昇格せず、Patroni がその場で起動し直した（1.2〜8.1 秒） |
 | primary の台をネットワークから外す | 約10秒で降り、約30秒で別の台が昇格 | 22.9〜29.4 秒 | 元の primary が止まったのは 11.1〜17.0 秒後（`demoting self because DCS is not accessible and I was a leader`）、新しい primary は 23.3〜29.5 秒後。primary が2台の時間はなく、どちらもいない時間が 10〜12 秒 |
 | `ttl: 10`・`loop_wait: 2`・`retry_timeout: 4` にして kill | 8〜10 秒 | 18.9〜20.5 秒 | etcd の lease は TTL 20 秒だった。Patroni は `ttl` を 20 秒より短くしない |
 
 - 消えた件数は全部 0（`synchronous_mode`）
 - 止まる時間は、昇格（0.1 秒）ではなく鍵の期限で決まる。kill の後の待ちは「ttl − 最後に延長してからの時間」で、`loop_wait: 10` だと 20〜30 秒、`loop_wait: 2` だと ttl のほぼ全部（18〜20 秒）
-- 複数ホストの DSN は、昇格と同時（0.1 秒以内）に書けた。HAProxy はそこから 0.3〜0.6 秒遅れた（1 秒ごとの確かめのため）
+- 複数ホストの DSN は、昇格と同時（0.1 秒以内）に書けた。HAProxy は同時〜0.7 秒遅れた（1 秒ごとの確かめのため）
 - 元の primary は、鍵の期限より先に（`retry_timeout` を過ぎた所で）降りる。新しい primary は期限の後に昇格するので、2台が書ける時間はない。代わりに、どちらも書けない時間ができる
