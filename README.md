@@ -68,3 +68,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day41](day041/README.md) | WebAssembly（画像の加工を JS・Rust・Go とサーバーで比べる） |
 | [day42](day042/README.md) | メッセージング（NATS JetStream・ACK と再送・冪等・DLQ・outbox） |
 | [day43](day043/README.md) | レプリケーションと冗長化（同期と非同期・昇格・Patroni） |
+| [day44](day044/README.md) | 分散 DB（CockroachDB・区間と窓口・1台／2台が落ちた時） |
