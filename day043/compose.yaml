@@ -1,0 +1,31 @@
+# primary と standby（ストリーミングレプリケーション）。standby は初回だけ pg_basebackup で primary を丸写しする
+x-pg: &pg
+  image: postgres:17
+  environment:
+    POSTGRES_PASSWORD: lab
+    POSTGRES_DB: lab
+services:
+  primary:
+    <<: *pg
+    command: ["postgres", "-c", "wal_level=replica", "-c", "max_wal_senders=10", "-c", "max_replication_slots=10"]
+    ports: ["5443:5432"]
+    volumes: ["./initdb:/docker-entrypoint-initdb.d:ro"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 1s
+  standby:
+    <<: *pg
+    user: postgres
+    depends_on:
+      primary: { condition: service_healthy }
+    ports: ["5444:5432"]
+    # -R: primary_conninfo と standby.signal を書く、-C -S: レプリケーションスロット standby1 を作る
+    entrypoint:
+      - bash
+      - -c
+      - |
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          PGPASSWORD=repl pg_basebackup -h primary -U repl -D "$$PGDATA" -R -X stream -C -S standby1
+          chmod 700 "$$PGDATA"
+        fi
+        exec docker-entrypoint.sh postgres
