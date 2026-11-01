@@ -6,6 +6,8 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"syscall"
+	"time"
 )
 
 func main() {
@@ -21,6 +23,17 @@ func main() {
 		}
 		defer f.Close()
 		io.Copy(w, f)
+	})
+	// goroutine だけが寝る（day45 ステップ3）
+	http.HandleFunc("/sleep", func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(time.Second)
+		w.Write([]byte("slept\n"))
+	})
+	// スレッドごとカーネルで止まる（day45 ステップ3）
+	http.HandleFunc("/block", func(w http.ResponseWriter, r *http.Request) {
+		ts := syscall.Timespec{Sec: 1}
+		syscall.Nanosleep(&ts, nil)
+		w.Write([]byte("blocked\n"))
 	})
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }

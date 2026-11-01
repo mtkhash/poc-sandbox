@@ -15,9 +15,11 @@ Mac の dtruss は SIP を切らないと動かないので、Debian のコン�
 ```sh
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/server ./server
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/client ./client
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/conns ./conns
 docker compose up -d --build
 docker compose exec lab ./step1.sh
 docker compose exec lab ./step2.sh
+docker compose exec lab ./step3.sh
 ```
 
 ## ステップ1: 1リクエストのシステムコールを数える
@@ -69,3 +71,20 @@ docker compose exec lab ./step2.sh
 - ファイルもソケットも epoll も同じ表に並び、番号は空いている一番小さいもの。番号は使い回されるので、閉じた後の番号を持ち続けると別の接続を触ることになる
 - Go は開いたファイルもノンブロッキングにして epoll に足そうとし、普通のファイルは `EPERM` で断られる。断られるとブロッキングに戻し（`fcntl` の4回はこの切り替え）、普通の `read` で読む
 - `read` は 512・512・0（終わり）の3回。最初の 512 は、net/http が Content-Type を決めるために先頭を読む分。書き込みはヘッダー＋前半と後半の2回
+
+## ステップ3: `epoll`（同時接続とスレッド）
+
+サーバーに `/sleep`（`time.Sleep(1s)`）と `/block`（`syscall.Nanosleep(1s)`）を足した。[conns/main.go](conns/main.go) で (a) 何もしない接続を持ち続ける、(b) 1,000 本から一斉に GET、(c) 100 本同時に叩く（[step3.sh](step3.sh)）。2回流して値はほぼ同じ。
+
+| | 予想 | 結果 |
+|---|---|---|
+| (a) 10,000 本でのスレッド | 変わらない（5〜8） | 5 → 10〜12 |
+| (a) RSS | 1本 約10KB、+100MB | 1本 約15KB、6 → 153 MB |
+| (b) `epoll_pwait` 1回あたりの知らせ | 平均 5件 | 平均 111件・最大 128（18回で 2,000件） |
+| (c) `/sleep` 100本同時のスレッド | 変わらない | 12 のまま |
+| (c) `/block` 100本同時のスレッド | 約100 | 104 |
+
+- 1万本の接続を、スレッド 10 本ほどで持てた。待っているソケットは epoll の網に入っているだけで、スレッドを使わない。メモリは goroutine のスタックと読み込みのバッファで1本 約15KB
+- (b) は 1,000 本の GET（`EPOLLIN`）と、クライアントが閉じた知らせ（`EPOLLRDHUP`）で 2,000件。Go は1回の `epoll_pwait` で最大 128件を受け取るので、一斉に来るほどまとめて受け取れる。1,000件の返事に 113 ms
+- `time.Sleep` はランタイムの中で goroutine を寝かせるだけでスレッドは要らない。`Nanosleep` はスレッドごとカーネルで止まるので、ランタイムは残りを回すために新しいスレッドを作り、同時の数だけ増えた。ブロックするシステムコール（cgo・普通のファイルの読み書きも同じ）は 1本に1スレッドになる
+- 一度増えたスレッド（104）と RSS（163 MB）は、終わった直後には減らなかった
