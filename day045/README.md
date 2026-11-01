@@ -16,10 +16,12 @@ Mac の dtruss は SIP を切らないと動かないので、Debian のコン�
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/server ./server
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/client ./client
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/conns ./conns
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/leak ./leak
 docker compose up -d --build
 docker compose exec lab ./step1.sh
 docker compose exec lab ./step2.sh
 docker compose exec lab ./step3.sh
+docker compose exec lab ./step4.sh
 ```
 
 ## ステップ1: 1リクエストのシステムコールを数える
@@ -88,3 +90,18 @@ docker compose exec lab ./step3.sh
 - (b) は 1,000 本の GET（`EPOLLIN`）と、クライアントが閉じた知らせ（`EPOLLRDHUP`）で 2,000件。Go は1回の `epoll_pwait` で最大 128件を受け取るので、一斉に来るほどまとめて受け取れる。1,000件の返事に 113 ms
 - `time.Sleep` はランタイムの中で goroutine を寝かせるだけでスレッドは要らない。`Nanosleep` はスレッドごとカーネルで止まるので、ランタイムは残りを回すために新しいスレッドを作り、同時の数だけ増えた。ブロックするシステムコール（cgo・普通のファイルの読み書きも同じ）は 1本に1スレッドになる
 - 一度増えたスレッド（104）と RSS（163 MB）は、終わった直後には減らなかった
+
+## ステップ4: `Close()` を忘れた時の漏れ
+
+`ulimit -n 1024`（軟・硬とも）で動かし、[leak/main.go](leak/main.go) で 3,000 回ずつ叩いた（[step4.sh](step4.sh)）。(a) はサーバーに足した `/leak`（`os.Open` して `Close` しない）を keep-alive の1本で叩く。(b) はクライアントで `http.Get` の Body を読まず閉じない。(c) は `defer Close()` ありの `/file` と、Body を読んで閉じるクライアント。
+
+| | 予想 | 結果 |
+|---|---|---|
+| (a) `/leak`（GC あり） | のこぎり型で上限に届かず、エラーなし | 1,016回で上限。1,500〜1,750回の間の GC で 214 に戻り、また上限へ。500 が 968件 |
+| (a') `/leak`（`GOGC=off`） | 約1,016回目から 500 | 1,016件の 200 の後、残り 1,984件が 500 |
+| (b) `Body.Close` 忘れ | 1回ごとに fd +1・goroutine +2、約1,020回で dial のエラー | 1回ごとに fd +1・goroutine +2、1,018件の後 `dial tcp: socket: too many open files` が 1,982件 |
+| (c) `defer Close()` あり | fd は一定 | サーバー・クライアントとも fd 8 のまま、3,000件とも 200 |
+
+- (a) のエラーは `open data.txt: too many open files`（`EMFILE`）。`os.File` は GC の finalizer で閉じられるが、GC はヒープの増え方で動き、fd の数では動かない。1回 1KB ほどしか確保しないので、上限に当たってから 500〜700回ほど GC が来なかった
+- (b) は Body を閉じないと接続がプールに戻らず、毎回新しい接続を作る。接続は Transport の読み書きの goroutine 2つが握るので GC でも戻らない。上限に当たると `/proc/self/fd` を開くこともできなくなった（fd が 0 と出る）
+- 最初、サーバーも上限 1024 で (b) を流したら、先にサーバーが上限に当たって `accept4: too many open files; retrying in 1s` を出し続けた。カーネルは接続を受け付け待ちの列に入れるのでクライアントの dial は通り、既定の `http.Client` にタイムアウトがないため、クライアントは応答を待ったまま止まった

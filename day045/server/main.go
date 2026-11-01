@@ -24,6 +24,15 @@ func main() {
 		defer f.Close()
 		io.Copy(w, f)
 	})
+	// Close を忘れる。fd が漏れるのを見る（day45 ステップ4）
+	http.HandleFunc("/leak", func(w http.ResponseWriter, r *http.Request) {
+		f, err := os.Open("data.txt")
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		io.Copy(w, f)
+	})
 	// goroutine だけが寝る（day45 ステップ3）
 	http.HandleFunc("/sleep", func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(time.Second)
