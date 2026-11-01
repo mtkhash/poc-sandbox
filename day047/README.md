@@ -16,3 +16,17 @@ docker compose up -d   # pg1:55431・pg2:55432・redis:56379・etcd:52379
 - 10 にした pg2 では PREPARE が通った。psql を抜けても `pg_prepared_xacts` に残り、確定前なので行は見えなかった
 - 設定の種類は `postmaster` で、起動時にしか変えられない。`ALTER SYSTEM` と `pg_reload_conf()` の後は `pending_restart = t` になり、再起動で効いた。再現しやすいように compose の `command` で渡す形にした
 - メモリは pg1 19MB・pg2 42MB・Redis 12MB・etcd 12MB で、合計約 85MB
+
+## ステップ2 2相コミットを組む
+
+[step2/main.go](step2/main.go)。A の口座は pg1、B の口座は pg2。1台の比較用に pg1 に B1 も置き、1円の送金を 1000 回ずつ実行した（`go run ./step2 setup && go run ./step2 bench`）。2PC は、各台に `BEGIN → UPDATE → PREPARE TRANSACTION 'gid'` を送り、両方の準備が済んだら `COMMIT PREPARED 'gid'` を送る。
+
+| 方式 | 往復 | 中央値（3回） | 1台との比 |
+|---|---|---|---|
+| ① 1台の COMMIT | 4 | 0.56〜0.66 ms | 1 |
+| ② 2PC を順に | 8 | 1.32〜1.71 ms | 約 2.6 倍 |
+| ③ 2PC を2台に並べて | 1本の道筋で 4 | 0.98〜1.05 ms | 約 1.7 倍 |
+
+- 1往復（`SELECT 1`）は 144µs で、fsync は 1回 84µs（`pg_test_fsync`。Docker Desktop の VM のディスク）。時間のほとんどは往復の回数で決まり、① は 4 往復 ≒ 0.58 ms とほぼ同じ。`synchronous_commit=off` でも ① は 0.56 ms で変わらなかった
+- ③ でも 1台より遅いのは、PREPARE と COMMIT PREPARED の2段を待つ間に、2台のうち遅い方を待つため
+- 3,000 回の後も合計は 1,000,000 のまま、`pg_prepared_xacts` の残りは 0
