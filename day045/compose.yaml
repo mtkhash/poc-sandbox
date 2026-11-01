@@ -1,0 +1,6 @@
+services:
+  lab:
+    build: .
+    cap_add: [SYS_PTRACE]
+    volumes: [".:/app"]
+    command: sleep infinity
