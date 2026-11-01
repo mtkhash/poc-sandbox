@@ -67,3 +67,29 @@ GUARD_EXIT=1 ./step1.sh B-exit1 on --allowedTools Bash
 - `PostToolUse` はもう実行した後なので、exit 2 は「止める」ではなく「結果に一言添える」。モデルは「フックも同じ失敗を報告しています」と書き、フックの出力は読んでいた
 - 仕様（指示）とテストが食い違うと、フックで知らせても勝手にどちらかを書き換えず、人に聞いた。テストにコメント「仕様と食い違うテスト（day46 ステップ2）」を残したので、モデルはそれも読んで判断に使った（実験の意図が漏れた）
 - 編集のたびに 0.7秒。編集が多い作業や重いテストでは、毎回の全テストより、`Stop` で1回だけ回すか、変わったパッケージだけにする方が安い
+
+## ステップ3: スキルとスラッシュコマンド
+
+[lab-skill/variants/](lab-skill/variants/) に「新しい day を始める」スキルを3通り置いた。本文は手順と雛形に AGENTS.md を足して 8.3KB。`specific` は description を「新しい dayNNN/ を始める時に使う。…」、`vague` は名前 `tips`・description「便利な手順」、`manual` は `specific` に `disable-model-invocation: true`。旧来の [commands/hello.md](lab-skill/.claude/commands/hello.md) も置いた（[step3.sh](step3.sh)）。
+
+初めはリポジトリの中の `lab-skill/` で動かしたが、モデルが `cd` で git のルートに出て、本物の `day047/README.md` を `Write` で作った（消した）。`Bash` は作業フォルダーの外で `needs approval` になるが、`--allowedTools Write` は場所を絞らない。リポジトリの外に `git init` したフォルダーへ複製し、`Edit(./**)` に絞って測り直した。
+
+```sh
+LAB_DIR=<リポジトリの外> ./step3.sh inv-specific-1 specific "次の day を始めてください。題材は「2相コミット」です。"
+```
+
+| | 予想 | 結果 |
+|---|---|---|
+| 置いただけの入力の増え方 | +50〜100 | `specific` +39・`vague` +7（同じ基準の回で） |
+| 呼んだ後 | +3,000 前後 | +3,095（本文は呼んだ時に初めて入る） |
+| `specific` で「次の day を始めて」 | 3回とも呼ぶ | 3回とも `Skill` を呼び、雛形どおり |
+| `vague` | 0〜1回 | 0回。ただし3回とも雛形どおり |
+| `manual`（`disable-model-invocation`） | 呼べない | 0回。ただし3回とも雛形どおり |
+| スキルなし | — | 3回とも雛形と違う形（`## 2相コミット (Two-Phase Commit)` など） |
+| `-p "/new-day 2相コミット"`（`manual`） | 動く | 動いた。1回目の入力が +3,020 |
+| `-p "/hello 世界"`（commands） | 動く | `hello from command`。`init` の `slash_commands` にスキルと並ぶ |
+| 1回の実行 | — | 4〜8ターン・$0.05〜0.12 |
+
+- 基準の入力は回ごとに 22.7k・24.2k・28.8k と揺れた（組み込みのスキル・ツールの出入り）。差は同じ基準の回どうしで見た
+- `vague`・`manual` が雛形どおりだったのは、モデルが最初に `ls`・`find` で周りを見て、`.claude/skills/*/SKILL.md` を**普通のファイルとして `cat` で読んだ**から。小さなフォルダーでは description に関係なく見つかる。`disable-model-invocation` は `Skill` ツールで呼べなくするだけで、ファイルは隠さない
+- description が効くのは、モデルが周りを探さずに決める時（大きなリポジトリ・最初の1手）。言い換えると、description は「いつ使うか」を書く所で、`specific` は1手目で `Skill` を呼んだ
