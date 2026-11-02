@@ -30,3 +30,24 @@ docker compose up -d   # pg1:55431・pg2:55432・redis:56379・etcd:52379
 - 1往復（`SELECT 1`）は 144µs で、fsync は 1回 84µs（`pg_test_fsync`。Docker Desktop の VM のディスク）。時間のほとんどは往復の回数で決まり、① は 4 往復 ≒ 0.58 ms とほぼ同じ。`synchronous_commit=off` でも ① は 0.56 ms で変わらなかった
 - ③ でも 1台より遅いのは、PREPARE と COMMIT PREPARED の2段を待つ間に、2台のうち遅い方を待つため
 - 3,000 回の後も合計は 1,000,000 のまま、`pg_prepared_xacts` の残りは 0
+
+## ステップ3 調整役が落ちた時
+
+[step3/main.go](step3/main.go)。A（1000）から B に 1 送る。2PC は2か所で調整役を `os.Exit` させ、同じ送金を outbox ＋補償（Saga）でも組んだ（`go build -o step3/s3 ./step3`、`s3 reset; s3 -crash X 2pc; s3 probe`）。
+
+| 場面 | 残るもの | A の行の UPDATE | 合計 |
+|---|---|---|---|
+| X: 2台の PREPARE の後 | pg1・pg2 に準備済み。pg1・pg2 を再起動しても残った | `lock_timeout` 3秒で失敗。SELECT は 0.2ms で古い残高を読んだ | 1000 |
+| Y: pg1 の COMMIT PREPARED の後 | pg2 だけに準備済み | 通った | **999**（片付けるまで） |
+| outbox: pg1 の COMMIT の後 | outbox の未送信1行。ロックなし | 通った | 999（relay まで） |
+| relay: 入金の後・送った印の前 | 次の relay が同じ入金を送り、inbox で重複として除いた | 通った | 1000 |
+
+- 準備済みのトランザクションは、`pg_locks` に pid のない行（`RowExclusiveLock` と `transactionid` の `ExclusiveLock`）として残る。持ち主の接続がないので、`pg_terminate_backend` でも外せない
+- 参加者の一覧（`pg_prepared_xacts`）からは、ほかの台が確定したか取り消したかが分からない。Y では pg1 の gid は確定で消えており、取り消しで消えた時と区別がつかない。調整役が、COMMIT PREPARED を送る前に決定をファイルに書いて fsync しておき、片付けの道具がそれを読んで、記録があれば COMMIT PREPARED、なければ ROLLBACK PREPARED を送る形にした。X は取り消し、Y は確定で合計 1000 に戻った
+- Saga: B の口座を凍結して入金を断らせ、relay が A に返金した。2ms ごとに合計を読む読み手は、3回とも約 **100〜115ms** の間（35〜38 回）合計が 999 を見た。凍結なしの成功でも同じ約 100ms で、合わない時間は補償の有無ではなく relay の間隔（100ms）で決まった
+
+| | 2PC | outbox ＋ Saga |
+|---|---|---|
+| 調整役が落ちた時 | 行のロックが残り、書き手が待つ。決定の記録がないと片付けられない | ロックは残らない。relay が送り直し、受け手が重複を除く |
+| 途中の状態 | 確定までは見えない（Y の片付けの前を除く） | relay の間隔のあいだ、合計の合わない状態が読み手に見える |
+| 取り消し | ROLLBACK PREPARED で何もなかったことになる | 逆の操作（返金）を業務として書く |
