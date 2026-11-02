@@ -1,0 +1,26 @@
+# day48 ジェネラティブアート（p5.js）
+
+分散系が続いた後の気楽な回。p5.js で、架空のブランドのトップページに動く背景を置く。`setup`/`draw` のループ、`random()` と Perlin noise の違い、パーティクルの数とフレームレート、止めるべき時（`prefers-reduced-motion`・見えていないタブ）を確かめる。使い捨ての実験なので `day048/` の中に置く。
+
+## 進め方
+
+1=準備（p5.js と1枚のページ）、2=random と noise、3=パーティクルの数とフレームレート、4=フローフィールドで背景にする、5=重さと止め方（reduced-motion・タブ・高解像度の画面）、6=まとめ
+
+```sh
+npm install && node serve.mjs   # http://localhost:8048/
+node measure.mjs                # 5秒間の fps と draw の平均時間（HEADED=1 で実際の画面）
+node lcp.mjs                    # 遅い回線での LCP と setup の時刻
+```
+
+## ステップ1 準備
+
+架空の茶のブランド「NAGI」の1枚のページ（[index.html](index.html)）に、p5.js 2.3.4 を npm で固定して読み、[sketch.js](sketch.js) で全画面のキャンバスに円を1つ動かした。文字は HTML のまま、キャンバスを `position: fixed` で後ろに敷いた。機械は MacBook Air（M1、内蔵の Retina 画面 2560×1600・60Hz）。
+
+| | 予想 | 結果 |
+|---|---|---|
+| fps | 120（ProMotion なら） | 60（headless も実際の画面も） |
+| `draw` 1回の時間 | 1ms 未満 | 0.06ms（headless）・0.17ms（実際の画面） |
+| p5.min.js の大きさ | 圧縮後 約 250KB | 圧縮前 991KB・gzip 284KB・brotli 234KB |
+| LCP | p5.js の読み込みで遅れる | 遅れない。約 1.6Mbps で LCP（`H1`）224ms、`setup` は 5372ms |
+
+fps は画面のリフレッシュレートで頭打ちになり、持ち時間 16.7ms のうち使ったのは 1% ほど。LCP は一番大きな要素の `<h1>` で決まり、キャンバスは中身が描かれても LCP の候補にならなかったので、p5.js の重さは「背景が出るまでの 5 秒」に出た。この 5 秒は `serve.mjs` が圧縮せずに 991KB を送ったためで、brotli なら約 1.2 秒になる計算。
