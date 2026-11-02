@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>day48 ステップ3 パーティクル</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0e1a1f; color: #f2efe6; font-family: system-ui, sans-serif; }
+    /* キャンバスは背景。文字は HTML のまま上に重ねる（検索エンジンにも読める） */
+    main { position: relative; z-index: 1; min-height: 100%; display: grid; place-content: center; text-align: center; pointer-events: none; }
+    h1 { font-size: clamp(3rem, 10vw, 8rem); letter-spacing: .3em; margin: 0; font-weight: 300; }
+    p { opacity: .8; }
+    canvas { position: fixed; inset: 0; z-index: 0; }
+    #hud { position: fixed; right: 8px; bottom: 8px; z-index: 2; font: 12px ui-monospace, monospace; opacity: .7; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>NAGI</h1>
+    <p>風のない日の、静かな一杯。</p>
+  </main>
+  <div id="hud"></div>
+  <script src="node_modules/p5/lib/p5.min.js"></script>
+  <script src="step3.js"></script>
+</body>
+</html>
