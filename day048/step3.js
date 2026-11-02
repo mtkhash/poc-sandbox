@@ -7,7 +7,7 @@ window.stats = stats;
 let ps;
 
 function setup() {
-  createCanvas(windowWidth, windowHeight);
+  createCanvas(windowWidth, windowHeight).parent('bg');
   window.setupAt = performance.now();
   ps = Array.from({ length: N }, () => ({
     x: random(width), y: random(height), vx: random(-1, 1), vy: random(-1, 1),

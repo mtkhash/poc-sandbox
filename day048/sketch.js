@@ -4,7 +4,7 @@ const stats = { frames: 0, drawMs: 0 }; // Playwright から読む
 window.stats = stats;
 
 function setup() {
-  createCanvas(windowWidth, windowHeight);
+  createCanvas(windowWidth, windowHeight).parent('bg');
   window.setupAt = performance.now();
 }
 

@@ -14,7 +14,7 @@ node lcp.mjs                    # 遅い回線での LCP と setup の時刻
 
 ## ステップ1 準備
 
-架空の茶のブランド「NAGI」の1枚のページ（[index.html](index.html)）に、p5.js 2.3.4 を npm で固定して読み、[sketch.js](sketch.js) で全画面のキャンバスに円を1つ動かした。文字は HTML のまま、キャンバスを `position: fixed` で後ろに敷いた。機械は MacBook Air（M1、内蔵の Retina 画面 2560×1600・60Hz）。
+架空の茶のブランド「NAGI」の1枚のページ（[index.html](index.html)）に、p5.js 2.3.4 を npm で固定して読み、[sketch.js](sketch.js) で全画面のキャンバスに円を1つ動かした。文字は HTML のまま、キャンバスを `position: fixed` で後ろに敷いた。ただし p5.js の `createCanvas` は、ページに `<main>` があるとその中にキャンバスを入れる。文字を書いた `<main>` の中で、位置を指定したキャンバスが文字より前に塗られ、文字はページを閉じる一瞬しか見えなかった。専用の `<div id="bg">` を置き、`.parent('bg')` で入れて直した（ステップ4の前）。機械は MacBook Air（M1、内蔵の Retina 画面 2560×1600・60Hz）。
 
 | | 予想 | 結果 |
 |---|---|---|
