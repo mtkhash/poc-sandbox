@@ -3,7 +3,7 @@ import { chromium } from 'playwright';
 
 const browser = await chromium.launch({ headless: false });
 const page = await browser.newPage();
-await page.goto(`http://localhost:8049/${process.env.Q ?? ''}`);
+await page.goto(`http://localhost:8049/step1.html${process.env.Q ?? ''}`);
 await page.waitForTimeout(1000);
 await page.evaluate(() => (window.stats.dts.length = 0));
 await page.waitForTimeout(10000);

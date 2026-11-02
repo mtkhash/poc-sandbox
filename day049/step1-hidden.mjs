@@ -22,7 +22,7 @@ for (const { clamp, extra } of runs) {
   const profile = mkdtempSync(join(tmpdir(), 'day49-'));
   const open = (url) => spawn(chromium.executablePath(), [`--user-data-dir=${profile}`, '--no-first-run', url]);
   const query = `?${extra}&report=http://localhost:8050/${clamp ? `&clamp=${clamp}` : ''}`;
-  const proc = open(`http://localhost:8049/${query}`);
+  const proc = open(`http://localhost:8049/step1.html${query}`);
   await sleep(3000);
   const before = last;
   open('http://localhost:8049/hide.html?ms=3000');
