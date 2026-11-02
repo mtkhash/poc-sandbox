@@ -10,8 +10,8 @@
 
 | 日 | day | 題材 | 中身 |
 |---|---|---|---|
-| 11/9（月） | 48 | ゲームの基本 | Canvas で動くオリジナルの小さなアクションゲーム。ゲームループ・固定のタイムステップ・当たり判定・入力のバッファ |
-| 11/10（火） | 49 | ベクトル検索 | 101projects の各 README を意味で検索する。埋め込み・pgvector・近似最近傍（HNSW）・RAG |
+| 11/10（火） | 49 | ゲームの基本 | Canvas で動くオリジナルの小さなアクションゲーム。ゲームループ・固定のタイムステップ・当たり判定・入力のバッファ |
+| 11/11（水） | 50 | ベクトル検索 | 101projects の各 README を意味で検索する。埋め込み・pgvector・近似最近傍（HNSW）・RAG |
 
 ## インフラ・運用
 
@@ -95,7 +95,7 @@ SNS の中の残りは改善案にある。ほかの案:
 
 | 表現 | 技術の候補 |
 |---|---|
-| ジェネラティブアート | p5.js（`setup`/`draw` のループ・Perlin noise・パーティクル） |
+| ジェネラティブアート | p5.js（`setup`/`draw` のループ・Perlin noise・パーティクル。day48） |
 | 3D | Three.js（React Three Fiber）・glTF |
 | シェーダー | GLSL（ShaderMaterial・素の WebGL） |
 | スクロールの演出 | GSAP（ScrollTrigger）・Lenis |

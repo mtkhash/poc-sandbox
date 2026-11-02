@@ -72,3 +72,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day45](day045/README.md) | システムコールを覗く（strace・fd・epoll・Close 忘れの漏れ） |
 | [day46](day046/README.md) | Claude Code のカスタマイズ（フック・スキル・サブエージェント） |
 | [day47](day047/README.md) | 2相コミットと分散ロック（PREPARE TRANSACTION・outbox と Saga・フェンシングトークン） |
+| [day48](day048/README.md) | ジェネラティブアート（p5.js・noise・パーティクルとフレームレート・止め方） |
