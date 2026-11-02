@@ -16,10 +16,12 @@ const server = createServer((req, res) => {
   req.on('end', () => { last = JSON.parse(body); res.end(); });
 }).listen(8050);
 
-for (const clamp of [null, 100]) {
+// Q を渡すと、その条件で上限なしの1回だけ（ステップ3: Q='?ledge=0&sweep=1'）
+const runs = process.env.Q ? [{ clamp: null, extra: process.env.Q.slice(1) }] : [{ clamp: null, extra: 'ledge=16' }, { clamp: 100, extra: 'ledge=16' }];
+for (const { clamp, extra } of runs) {
   const profile = mkdtempSync(join(tmpdir(), 'day49-'));
   const open = (url) => spawn(chromium.executablePath(), [`--user-data-dir=${profile}`, '--no-first-run', url]);
-  const query = `?ledge=16&report=http://localhost:8050/${clamp ? `&clamp=${clamp}` : ''}`;
+  const query = `?${extra}&report=http://localhost:8050/${clamp ? `&clamp=${clamp}` : ''}`;
   const proc = open(`http://localhost:8049/${query}`);
   await sleep(3000);
   const before = last;
@@ -27,7 +29,7 @@ for (const clamp of [null, 100]) {
   await sleep(1500);
   const hidden = last;
   await sleep(4000);
-  console.log(JSON.stringify({ clamp, before, hidden, after: last }));
+  console.log(JSON.stringify({ clamp, extra, before, hidden, after: last }));
   proc.kill();
   await sleep(500);
   rmSync(profile, { recursive: true, force: true });
