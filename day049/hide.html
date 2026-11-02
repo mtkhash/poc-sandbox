@@ -1,0 +1,4 @@
+<!doctype html>
+<!-- 前に出て元のタブを隠し、?ms 後に自分を閉じて元のタブに戻す（ステップ1） -->
+<title>hide</title>
+<script>setTimeout(() => window.close(), Number(new URLSearchParams(location.search).get('ms') ?? 3000));</script>
