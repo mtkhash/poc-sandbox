@@ -1,0 +1,26 @@
+# day47: 2相コミット（pg1・pg2）と分散ロック（Redis・etcd）の実験用
+name: day047
+services:
+  pg1:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: pass, POSTGRES_DB: bank }
+    ports: ["55431:5432"]
+    # ステップ1: 既定（0）では PREPARE TRANSACTION が断られる。起動時にしか変えられないので command で渡す
+    command: ["postgres", "-c", "max_prepared_transactions=10"]
+  pg2:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: pass, POSTGRES_DB: bank }
+    ports: ["55432:5432"]
+    command: ["postgres", "-c", "max_prepared_transactions=10"]
+  redis:
+    image: redis:8.0-alpine
+    ports: ["56379:6379"]
+  etcd:
+    image: quay.io/coreos/etcd:v3.6.5
+    command:
+      - etcd
+      - --name=etcd1
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+    ports: ["52379:2379"]
