@@ -2,6 +2,8 @@
 const q = new URLSearchParams(location.search);
 const N = Number(q.get('n') ?? 5000);
 const FADE = Number(q.get('fade') ?? 20); // 毎フレーム重ねる背景の不透明度（0〜255）
+const DENSITY = q.get('density'); // 1 にすると Retina でも 1 CSS ピクセル = 1 画素で塗る
+const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const BG = [14, 26, 31];
 const stats = { frames: 0, drawMs: 0, noiseMs: 0 };
 window.stats = stats;
@@ -10,10 +12,16 @@ let ps;
 
 function setup() {
   createCanvas(windowWidth, windowHeight).parent('bg');
+  if (DENSITY) pixelDensity(Number(DENSITY));
   window.setupAt = performance.now();
   noiseSeed(48);
   background(...BG);
   ps = Array.from({ length: N }, spawn);
+  if (REDUCE) {
+    // 動きを減らす設定の人には、200 フレーム分を先に描いた止まった1枚を見せる（ステップ5）
+    for (let i = 0; i < 200; i++) draw();
+    noLoop();
+  }
 }
 
 function spawn() {
@@ -66,3 +74,8 @@ window.residue = () => {
   }
   return { max, dirtyRatio: +(dirty / (d.length / 4)).toFixed(3), hist };
 };
+
+// ?report=URL の時は、毎秒 draw の回数と見えているかを送る（ステップ5。CDP でつながずに隠れたタブを測るため）
+if (q.get('report')) {
+  setInterval(() => navigator.sendBeacon(q.get('report'), JSON.stringify({ frames: stats.frames, vis: document.visibilityState })), 1000);
+}
