@@ -60,6 +60,11 @@ updates:
       # 型だけ先に上げると、実行環境にないAPIを使っても型チェックが通ってしまう。Node.js本体を上げる時に手動で合わせる
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # OTel JS は、パッケージ同士が互いの版を狭く指定していて、1つずつ上げると npm ci が ERESOLVE で落ちる
+      # （api 1.10 は core 3.x が要り、core 2.12・sdk-trace-base 2.12 は api <1.10 しか受けない。#161〜165）。
+      # @vercel/otel（2.2.0）が resources・sdk-trace-base などの 3.x をまだ受けないので、自動の更新から外す。
+      # 対応したら、products/sns/web の @opentelemetry/* をまとめて手で上げる
+      - dependency-name: "@opentelemetry/*"
     groups:
       npm-minor:
         update-types: [minor, patch]
