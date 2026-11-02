@@ -73,3 +73,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day46](day046/README.md) | Claude Code のカスタマイズ（フック・スキル・サブエージェント） |
 | [day47](day047/README.md) | 2相コミットと分散ロック（PREPARE TRANSACTION・outbox と Saga・フェンシングトークン） |
 | [day48](day048/README.md) | ジェネラティブアート（p5.js・noise・パーティクルとフレームレート・止め方） |
+| [day49](day049/README.md) | ゲームの基本（固定のタイムステップ・すり抜けと掃引・入力のバッファ・リプレイ） |
