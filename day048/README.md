@@ -2,6 +2,23 @@
 
 分散系が続いた後の気楽な回。p5.js で、架空のブランドのトップページに動く背景を置く。`setup`/`draw` のループ、`random()` と Perlin noise の違い、パーティクルの数とフレームレート、止めるべき時（`prefers-reduced-motion`・見えていないタブ）を確かめる。使い捨ての実験なので `day048/` の中に置く。
 
+## まとめ
+
+```
+重さ   : fps は画面の 60Hz で頭打ち。超えるかは draw が 16.7ms に収まるかで、数 × 1個の単価で決まる
+単価   : circle() 0.9µs ＞ POINTS 0.3µs ＞ 3次元の noise 0.24µs。画素の数（pixelDensity）は効かなかった
+止め方 : 隠れたタブはブラウザが止める。reduced-motion は自分で判定して止める
+```
+
+| 何を | 結果 | どうするか |
+|---|---|---|
+| 読み込み | p5.min.js は brotli で 234KB。LCP は HTML の `<h1>` で決まり、遅れたのは背景が出るまで | 文字は HTML に残し、キャンバスは後ろに敷く（`<main>` があると p5 がその中に入れて文字を覆うので、`.parent()` で別の入れ物に） |
+| noise | 隣との差は random の 1/100、値の 8割が 0.3〜0.7 に寄る | 0.2〜0.8 を `map()` で広げ直す |
+| 点の数 | `circle()` は 2万個で 47fps。`POINTS` は 5万個で 59fps | 1本の形にまとめて描く |
+| 背景 | 5,000 個で `draw` 4ms、Chrome 全体で 1コアの 44〜47% | 重いのは noise と移動。軽くするなら点か noise の回数を減らす |
+| 尾の跡 | 不透明度 20/255 で薄めると、背景色との差 6 で止まる | 残したくない時は時々塗りつぶす |
+| 止め方 | 隠れたタブ・reduced-motion とも `draw` 0 回、何も動かない Chrome と同じ 7〜9% | reduced-motion は止まった1枚を見せる |
+
 ## 進め方
 
 1=準備（p5.js と1枚のページ）、2=random と noise、3=パーティクルの数とフレームレート、4=フローフィールドで背景にする、5=重さと止め方（reduced-motion・タブ・高解像度の画面）、6=まとめ
@@ -10,6 +27,10 @@
 npm install && node serve.mjs   # http://localhost:8048/
 URL=http://localhost:8048/step1.html node measure.mjs   # 5秒間の fps と draw の平均時間（HEADED=1 で実際の画面）
 node lcp.mjs                    # 遅い回線での LCP と setup の時刻
+node step2-run.mjs              # random と noise
+URL='http://localhost:8048/step3.html?n=20000&mode=points' HEADED=1 node measure.mjs   # 点の数と描き方
+HEADED=1 node step4-run.mjs     # フローフィールドの重さと尾の跡
+node step5-run.mjs && node step5-hidden.mjs   # 状態ごとの CPU
 ```
 
 ## ステップ1 準備
@@ -44,7 +65,7 @@ noise は真ん中に寄るが、中央値は 0.46 で、9割ではなく8割だ
 
 [step3.js](step3.js) で N 個の点を毎フレーム動かして描いた（`step3.html?n=10000&mode=circle`）。1つずつ `circle()` で描く形と、全部を `beginShape(POINTS)` の1つの形にまとめる形を、実際の画面で5秒ずつ測った（`URL=... HEADED=1 node measure.mjs`）。
 
-![1万個の点](img/step3.png)
+![1万個の点](img/step3.jpg)
 
 | N | 予想 `draw`・fps | `circle()` | `POINTS` |
 |---|---|---|---|
@@ -86,3 +107,19 @@ noise は真ん中に寄るが、中央値は 0.46 で、9割ではなく8割だ
 止めた2つは、何も動かない Chrome と同じ所まで下がった。7〜9% は Chrome 自体が使っている分で、背景の分は 0 になった。`pixelDensity` 1 では、塗る画素が4分の1になっても `draw` は 4.03ms と 4.06ms で変わらなかった。重さは画素を塗る所ではなく、点ごとの noise と移動（JS）にあった。
 
 隠れたタブは Playwright では測れなかった。Playwright は既定でページを別のウィンドウに開き、`--disable-renderer-backgrounding` などのフラグを外しても、新しいタブを CDP で前に出しても、ウィンドウを最小化しても、ページは `visible` のまま描き続けた。そこで [step5-hidden.mjs](step5-hidden.mjs) で Chromium を CDP なしで起動し、同じプロフィールで2つ目の URL を渡して同じウィンドウに新しいタブを開いた。ページからは毎秒 `sendBeacon` で `draw` の回数と `visibilityState` を送らせた。この方法では `hidden` になり、`draw` は 0 回になった。止めるためのコードは書いていない。
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| fps は何で決まるか | 画面のリフレッシュレート（60Hz）。`draw` が 16.7ms を超えると数に反比例して落ちた |
+| p5.js の重さは LCP に効くか | 効かない。LCP は `<h1>` の 224ms。遅い回線で背景が出るのが 5.4秒後になった |
+| random と noise は何が違うか | 隣との差が 0.330 と 0.0033。noise は真ん中に寄り、1回 98ns で random の 2.7倍 |
+| 何個まで 60fps で動くか | `circle()` で1万〜2万個、`POINTS` で5万個 |
+| 背景にすると重いか | 5,000 個で `draw` 4ms・60fps。CPU は 1コアの 44〜47% |
+| `pixelDensity` を下げると軽くなるか | ならない。`draw` も CPU も同じ |
+| 止めるべき時に止まるか | 隠れたタブは何も書かずに止まり、reduced-motion は `noLoop()` で止めた。どちらも Chrome の地の 7〜9% まで下がった |
+
+## 後片付け
+
+`serve.mjs`（8048）を止めた。`node_modules` は git に入れていない。
