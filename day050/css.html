@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NAGI — CSS の scroll-driven animations</title>
+  <meta name="description" content="風のない日の、静かな一杯。架空の茶のブランド NAGI。">
+  <style>
+    :root { --bg: #0e1a1f; --fg: #f2efe6; --muted: #a9b3ad; --leaf: #7fa66b; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: system-ui, sans-serif; line-height: 1.8; }
+    section { min-height: 100vh; padding: 12vh 8vw; }
+    h1 { font-size: clamp(3rem, 10vw, 8rem); letter-spacing: .3em; margin: 0; font-weight: 300; }
+    h2 { font-size: clamp(1.6rem, 4vw, 2.8rem); font-weight: 300; letter-spacing: .1em; margin: 0 0 1em; }
+    p { color: var(--muted); max-width: 36em; }
+
+    /* 1. ヒーロー */
+    .hero { display: grid; place-content: center; text-align: center;
+      background: radial-gradient(ellipse at 50% 120%, #24453a 0%, var(--bg) 60%); }
+    .hero p { margin-inline: auto; }
+
+    /* 2. 理念: 1行ずつ読ませる */
+    .story p { font-size: clamp(1.2rem, 2.4vw, 1.8rem); color: var(--fg); margin: 0 0 1.2em; }
+
+    /* 3. 3種の茶 */
+    .teas ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4vw; }
+    .card { display: block; color: inherit; text-decoration: none; border-radius: 12px; overflow: hidden; background: #15262c; }
+    .card .swatch { aspect-ratio: 4 / 3; }
+    .card h3 { margin: .8em 1em 0; font-weight: 400; }
+    .card p { margin: 0 1.2em 1.2em; font-size: .9rem; }
+    .sencha .swatch { background: linear-gradient(160deg, #a6c97a, #4f7a3a); }
+    .hojicha .swatch { background: linear-gradient(160deg, #c08a5a, #6b3f22); }
+    .matcha .swatch { background: linear-gradient(160deg, #7fbf5a, #2f5e2a); }
+
+    /* 4. 産地: 横長の景色 */
+
+    footer { padding: 8vh 8vw; color: var(--muted); font-size: .85rem; border-top: 1px solid #22343a; }
+    /* 産地の山: 3層を別の要素に分け、層ごとにずらす量を変える（SVG の中の path の transform は合成で動かないため） */
+    .layers { position: relative; aspect-ratio: 4 / 1; margin-top: 4vh; overflow: clip; }
+    /* overflow: hidden だとここがスクロールの入れ物になり、中の view() はページのスクロールで進まない（50% で止まる） */
+    .layers svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .progress { display: none; }
+
+    /* day50 ステップ5: 詳細ページへの View Transition。色の四角に、詳細ページと同じ名前を付ける（1ページに同じ名前は1つだけ） */
+    .sencha .swatch { view-transition-name: tea-sencha; }
+    .hojicha .swatch { view-transition-name: tea-hojicha; }
+    .matcha .swatch { view-transition-name: tea-matcha; }
+    @media (prefers-reduced-motion: no-preference) {
+      @view-transition { navigation: auto; }
+    }
+  </style>
+  <!-- day50 ステップ2: JS なしのスクロールの演出。動かすのは transform と opacity だけ。
+       動きを減らす設定の人と、対応していないブラウザでは何もしない（文字は最初から見える） -->
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      @supports (animation-timeline: view()) {
+        /* 読んだ量のバー: ページ全体のスクロール量が時計 */
+        .progress { display: block; position: fixed; inset: 0 0 auto; height: 3px; z-index: 10; background: var(--leaf);
+          transform-origin: 0 50%; animation: grow linear both; animation-timeline: scroll(root); }
+        @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+        /* ヒーロー: ヒーローが画面の上から出ていく間（スクロール 0 → 100vh）に、文字が薄くなって上へ */
+        .hero { view-timeline: --hero; }
+        .hero h1, .hero p { animation: leave linear both; animation-timeline: --hero; animation-range: exit 0% exit 100%; }
+        @keyframes leave { to { opacity: 0; transform: translateY(-30vh); } }
+
+        /* 理念の各行とカード: 画面の下から入りきるまでに、40px 下から浮いて出る */
+        .story p, .teas li { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 100%; }
+        @keyframes rise { from { opacity: 0; transform: translateY(40px); } }
+
+        /* 産地: 画面を通り過ぎる間に、奥の層ほど大きくずらす */
+        .layers svg { animation: linear both; animation-timeline: view(); animation-range: cover 0% cover 100%; }
+        .layers .far { animation-name: far; }
+        .layers .mid { animation-name: mid; }
+        @keyframes far { from { transform: translateY(-30%); } to { transform: translateY(30%); } }
+        @keyframes mid { from { transform: translateY(-12%); } to { transform: translateY(12%); } }
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="progress"></div>
+  <main>
+    <section class="hero">
+      <h1>NAGI</h1>
+      <p>風のない日の、静かな一杯。</p>
+    </section>
+
+    <section class="story">
+      <h2>凪の時間</h2>
+      <p>朝の霧が晴れる前に、一芯二葉だけを摘む。</p>
+      <p>蒸しは短く、揉みはやさしく。</p>
+      <p>湯を注いだら、風が止むのを待つように三十秒。</p>
+    </section>
+
+    <section class="teas" id="teas">
+      <h2>三つの茶</h2>
+      <ul>
+        <li><a class="card sencha" href="tea/sencha.html"><div class="swatch"></div><h3>煎茶 凪</h3><p>若葉の香りと、すっきりした渋み。</p></a></li>
+        <li><a class="card hojicha" href="tea/hojicha.html"><div class="swatch"></div><h3>焙じ茶 夕凪</h3><p>強火で焙じた、甘く香ばしい一杯。</p></a></li>
+        <li><a class="card matcha" href="tea/matcha.html"><div class="swatch"></div><h3>抹茶 朝凪</h3><p>石臼で挽いた、濃い緑のうまみ。</p></a></li>
+      </ul>
+    </section>
+
+    <section class="origin">
+      <h2>産地</h2>
+      <p>海から 20km、標高 400m の山あいの段々畑。昼と夜の寒暖の差が、葉に甘みを残す。</p>
+      <div class="layers" role="img" aria-label="段々畑の山並み">
+        <svg class="far" viewBox="0 0 1200 300" preserveAspectRatio="none"><path d="M0 300 L0 180 Q200 80 400 160 T800 120 T1200 150 L1200 300 Z" fill="#1d3a32"/></svg>
+        <svg class="mid" viewBox="0 0 1200 300" preserveAspectRatio="none"><path d="M0 300 L0 220 Q300 150 600 210 T1200 200 L1200 300 Z" fill="#2c5442"/></svg>
+        <svg class="near" viewBox="0 0 1200 300" preserveAspectRatio="none"><path d="M0 300 L0 260 Q400 220 800 255 T1200 250 L1200 300 Z" fill="#3f7356"/></svg>
+      </div>
+    </section>
+  </main>
+  <footer>NAGI は day48 から使っている架空のブランドです。</footer>
+</body>
+</html>

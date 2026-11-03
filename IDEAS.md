@@ -10,7 +10,7 @@
 
 | 日 | day | 題材 | 中身 |
 |---|---|---|---|
-| 11/11（水） | 50 | ベクトル検索 | 101projects の各 README を意味で検索する。埋め込み・pgvector・近似最近傍（HNSW）・RAG |
+| 11/12（木） | 51 | ベクトル検索 | 101projects の各 README を意味で検索する。埋め込み・pgvector・近似最近傍（HNSW）・RAG |
 
 ## インフラ・運用
 
@@ -97,8 +97,8 @@ SNS の中の残りは改善案にある。ほかの案:
 | ジェネラティブアート | p5.js（`setup`/`draw` のループ・Perlin noise・パーティクル。day48） |
 | 3D | Three.js（React Three Fiber）・glTF |
 | シェーダー | GLSL（ShaderMaterial・素の WebGL） |
-| スクロールの演出 | GSAP（ScrollTrigger）・Lenis |
-| UI のアニメーション | CSS（View Transitions・scroll-driven animations）・Motion |
+| スクロールの演出 | GSAP（ScrollTrigger。day50）・Lenis |
+| UI のアニメーション | CSS（View Transitions・scroll-driven animations。day50）・Motion |
 | 文字の演出 | 可変フォント・SplitText・SVG |
 
 比べる観点: 読み込む JS の量と LCP・CLS、スマホのフレームレート、`prefers-reduced-motion`、テキストが読めて検索エンジンに読まれるか。
