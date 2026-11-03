@@ -12,6 +12,8 @@ HEADED=1 node measure.mjs       # LCP・CLS と、5秒間ホイールでスク�
 URL=http://localhost:8050/css.html HEADED=1 node measure.mjs
 node step2-check.mjs            # スクロール位置ごとの opacity と translateY（REDUCE=1 で動きを減らす設定）
 node step2-composite.mjs        # 合成スレッドで動かせなかったアニメを探す（CONTROL=1 で left と transform の比べる用）
+URL=http://localhost:8050/gsap.html node step2-check.mjs   # GSAP 版の値（measure.mjs・step2-composite.mjs も URL で同じように）
+node step3-load.mjs             # 読み込みの時のスクリプトの実行時間と DOMContentLoaded
 ```
 
 ## ステップ1 準備
@@ -55,3 +57,23 @@ JS も画像もない5つのセクションのページ（[index.html](index.htm
 | reduced-motion | 全部止まり、文字は見える | アニメ 0 個、全部 opacity 1・0px |
 
 メインスレッドの仕事は、同じ時に交互に測ったステップ1との差で +5〜+40ms。ステップ1の回ごとのばらつき（113〜154ms）と同じくらいで、はっきり増えたのはスタイルの再計算の 7ms だけだった。11個のアニメが合成スレッドで動いているかは、Chrome のトレースの `Animation` の記録で見た（`node step2-composite.mjs`）。比べる用に `left` を動かすと `compositeFailed: 8224`・`unsupported: left` が付き、`transform` には何も付かない。css.html の 11 個にはどれにも付かなかったので、全部が合成スレッドで動いている。
+
+## ステップ3 GSAP の ScrollTrigger で同じ演出
+
+[gsap.html](gsap.html) と [gsap.js](gsap.js) で、ステップ2と同じ5つの演出を GSAP 3.15.0 の ScrollTrigger で作った。範囲は CSS の `animation-range` に合わせ（`entry` = `start: 'top bottom', end: 'bottom bottom'` など）、`scrub: true`・`ease: 'none'`。スクリプトは `defer` で、動きを減らす設定では `gsap.matchMedia()` で何もしない。
+
+| | 予想（ステップ2） | 結果（ステップ2） |
+|---|---|---|
+| 読み込む JS | gzip 約 45KB（0KB） | gsap 28KB＋ScrollTrigger 18KB（gzip）。圧縮前 117KB |
+| 読み込みの時のスクリプト | （予想していない） | 8ms。DOMContentLoaded 5ms → 24ms |
+| スクロール中の fps | 60（60） | 57〜60（60） |
+| スクリプト（5秒） | +30〜60ms（約 10ms） | 28〜30ms（9〜10ms）＝ +19〜21ms |
+| スタイルの再計算（5秒） | 15〜30ms（約 7ms） | 6.7〜7.7ms（8.1〜8.8ms） |
+| レイアウト（スクロール中） | 0ms（0ms） | 0ms（0ms） |
+| LCP・CLS | 変わらない・0 | 76〜96ms・0（108〜136ms・0） |
+| トレースの `Animation` | 0 個（11 個） | 0 個（11 個） |
+| reduced-motion | | 全部 opacity 1・0px |
+
+スクロール位置ごとの値は、1か所を除いて CSS 版と同じだった。違ったのは、scrollY 1200 の1枚目のカード（CSS 0.53・19px、GSAP 0.41・23px）。ScrollTrigger は始まりの位置を 1061 と測っていて、これはカードのレイアウト上の位置 1821 に、GSAP 自身が `from` で付けた 40px を足した値（1821 + 40 − 800）。CSS の `view()` は transform を除いたレイアウトの位置で測るので、計算どおり 0.534 になる。GSAP で、動かす要素そのものを trigger にすると、範囲がずらした分だけ遅れる。
+
+スクロール中に増えたのはスクリプトの約 20ms（1秒に 4ms、1フレームに 0.07ms）だけで、スタイルの再計算は CSS 版と同じくらいだった。インラインの style を毎フレーム 11 個書いても、その再計算は CSS 版が毎フレーム進み具合を反映する分と変わらなかった。予想より小さく、何もしない時には差は 1フレームの持ち時間の 0.4% にとどまる。違いが出るのは、メインスレッドが詰まった時（ステップ4）。窓を開いた直後の1回だけ、最大 233ms の長いフレームがあった（ステップ1と同じ）。
