@@ -14,6 +14,7 @@ node step2-check.mjs            # スクロール位置ごとの opacity と tra
 node step2-composite.mjs        # 合成スレッドで動かせなかったアニメを探す（CONTROL=1 で left と transform の比べる用）
 URL=http://localhost:8050/gsap.html node step2-check.mjs   # GSAP 版の値（measure.mjs・step2-composite.mjs も URL で同じように）
 node step3-load.mjs             # 読み込みの時のスクリプトの実行時間と DOMContentLoaded
+node step5-vt.mjs               # 一覧のカードを押して詳細へ。遷移の有無・長さ・アニメの中身・LCP（NONAME=1・DUP=1・REDUCE=1・TRACE=1・SHOT=img/step5.jpg）
 URL=http://localhost:8050/gsap.html BLOCK=300 node step4-block.mjs   # 500ms ごとに 300ms 止めてスクロールし、画面のフレームからバーのずれを読む（SERIES=1 でフレームごと、WHEEL=1 で CDP のホイール）
 ```
 
@@ -113,3 +114,22 @@ GSAP 版のフレームごとの値（止める回の一部）:
 止めている約 300ms の間、GSAP のバーは 449px のまま止まり、スクロールは約 610px 進んだ。止めが解けると、次のフレームで 465 → 771px に跳んだ。CSS 版は同じ間もフレームごとにスクロールに合っていた。50px を超えた割合が予想の 60% より低いのは、止め始めから、ずれが 50px に届くまでの約 80ms を含めていたため。
 
 予想していなかったのは、止めていない時も GSAP は毎フレーム 16〜18px（スクロール1フレーム分の約 33px）遅れていたこと。合成スレッドがスクロールをすぐ絵にし、GSAP はその後のメインスレッドの rAF で値を書くので、常に1フレーム前の位置の絵になる。50ms ごとに 100px のホイール（headless では一度に動く）では、毎回1フレームだけ 50px ずれた。
+
+## ステップ5 View Transitions（一覧 → 詳細）
+
+詳細ページを3枚（[tea/sencha.html](tea/sencha.html) など、見た目は [tea/tea.css](tea/tea.css)）作り、一覧の css.html と詳細の両方に `@view-transition { navigation: auto; }` を、`@media (prefers-reduced-motion: no-preference)` の中に書いた。カードの色の四角と詳細の大きな色の四角に、同じ `view-transition-name: tea-sencha` などを付けた。[step5-vt.mjs](step5-vt.mjs) は、旧ページの `pageswap` と新ページの `pagereveal` で遷移の有無を受け、`viewTransition.ready` で `document.getAnimations()` を読む。
+
+![遷移の途中（125ms で止めた）](img/step5.jpg)
+
+| | 予想 | 結果 |
+|---|---|---|
+| 遷移の長さ | 250ms | アニメは全部 250ms。`pagereveal` から `finished` まで 258〜263ms |
+| 名前を付けた色の四角 | 一覧の位置から詳細の位置へ伸びる | `::view-transition-group(tea-sencha)` が `width`・`height`・`transform` を補間。125ms で幅 325 → 1089px（約 8 割） |
+| 押していないカード | （予想していない） | 焙じ茶・抹茶も名前があるので別にスナップショットを撮られ、旧だけが薄れて消えた |
+| 名前なし（`body *` の名前を消す） | 全体のクロスフェードだけ | `root` の group・old・new だけ（5個のアニメ） |
+| 同じ名前が2つ | 遷移は飛ばされ、ページは移る | `Unexpected duplicate view-transition-name: tea-sencha` が出て、新ページの `viewTransition` は null |
+| 合成 | root の opacity は合成、group の width/height に `compositeFailed` | opacity の fade は合成。名前付きの group は `compositeFailed: 8192`・`width,height`。`mix-blend-mode` と root の group は別の番号の 131072 |
+| 詳細ページの LCP | 遷移では遅れない（100ms 前後） | `<h1>`・遷移あり 52〜60ms、reduced-motion で遷移なし 28〜40ms |
+| reduced-motion | 自分で切る必要がある | `@media` の中に書いたので、旧ページの `pageswap` から遷移なし |
+
+125ms で約 8 割まで進んでいるのは、既定のイージング `ease` が前半に速く進むため。名前なしを試した時、初めは `*` で名前を消し、遷移が 11ms で終わってアニメが 0 個になった。ブラウザの既定の `:root { view-transition-name: root }` まで消えたためで、全体のクロスフェードも `root` という名前の1つの要素として扱われている。名前付きの group は、大きさの補間が合成できないので、ステップ4と同じくメインスレッドが詰まると止まる。LCP は遷移ありの方が 20ms ほど遅かった。

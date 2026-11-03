@@ -1,0 +1,18 @@
+/* day50 ステップ5: 詳細ページの共通の見た目 */
+:root { --bg: #0e1a1f; --fg: #f2efe6; --muted: #a9b3ad; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: system-ui, sans-serif; line-height: 1.8; }
+header { padding: 3vh 8vw; }
+header a { color: var(--muted); text-decoration: none; letter-spacing: .3em; }
+.swatch { height: 55vh; }
+.sencha { background: linear-gradient(160deg, #a6c97a, #4f7a3a); }
+.hojicha { background: linear-gradient(160deg, #c08a5a, #6b3f22); }
+.matcha { background: linear-gradient(160deg, #7fbf5a, #2f5e2a); }
+article { padding: 6vh 8vw; }
+h1 { font-weight: 300; letter-spacing: .1em; margin: 0 0 .5em; font-size: clamp(2rem, 5vw, 3.6rem); }
+p { color: var(--muted); max-width: 36em; }
+
+/* ページをまたぐ View Transition。動きを減らす設定では使わない（ブラウザは自動では切らない） */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+}

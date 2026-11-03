@@ -40,6 +40,14 @@
     /* overflow: hidden だとここがスクロールの入れ物になり、中の view() はページのスクロールで進まない（50% で止まる） */
     .layers svg { position: absolute; inset: 0; width: 100%; height: 100%; }
     .progress { display: none; }
+
+    /* day50 ステップ5: 詳細ページへの View Transition。色の四角に、詳細ページと同じ名前を付ける（1ページに同じ名前は1つだけ） */
+    .sencha .swatch { view-transition-name: tea-sencha; }
+    .hojicha .swatch { view-transition-name: tea-hojicha; }
+    .matcha .swatch { view-transition-name: tea-matcha; }
+    @media (prefers-reduced-motion: no-preference) {
+      @view-transition { navigation: auto; }
+    }
   </style>
   <!-- day50 ステップ2: JS なしのスクロールの演出。動かすのは transform と opacity だけ。
        動きを減らす設定の人と、対応していないブラウザでは何もしない（文字は最初から見える） -->
@@ -85,7 +93,7 @@
       <p>湯を注いだら、風が止むのを待つように三十秒。</p>
     </section>
 
-    <section class="teas">
+    <section class="teas" id="teas">
       <h2>三つの茶</h2>
       <ul>
         <li><a class="card sencha" href="tea/sencha.html"><div class="swatch"></div><h3>煎茶 凪</h3><p>若葉の香りと、すっきりした渋み。</p></a></li>
