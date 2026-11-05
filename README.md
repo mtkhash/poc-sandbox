@@ -75,3 +75,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day48](day048/README.md) | ジェネラティブアート（p5.js・noise・パーティクルとフレームレート・止め方） |
 | [day49](day049/README.md) | ゲームの基本（固定のタイムステップ・すり抜けと掃引・入力のバッファ・リプレイ） |
 | [day50](day050/README.md) | ブランドサイト（CSS の scroll-driven animations と GSAP・メインスレッドを止めた時・View Transitions） |
+| [day51](day051/README.md) | ベクトル検索（pgvector・全文検索との比較とハイブリッド・HNSW・RAG） |
