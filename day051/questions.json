@@ -1,0 +1,21 @@
+[
+  {"kind":"言い換え","q":"パスワードを忘れた時はどうする？","words":["パスワード","忘れ"],"days":["day31"]},
+  {"kind":"言い換え","q":"本番で起きた例外を、圧縮する前のコードの行で見たい","words":["例外","圧縮"],"days":["day12"]},
+  {"kind":"言い換え","q":"定期的に動く処理が二重に走らないようにしたい","words":["定期","二重"],"days":["day11"]},
+  {"kind":"言い換え","q":"指紋や顔でログインしたい","words":["指紋","顔","ログイン"],"days":["day38"]},
+  {"kind":"言い換え","q":"サーバーが1台壊れても動き続けるようにしたい","words":["サーバー","壊れ"],"days":["day34","day43"]},
+  {"kind":"言い換え","q":"DB の更新と別のサービスへの通知を、取りこぼさずにやりたい","words":["通知","取りこぼ"],"days":["day42","day47"]},
+  {"kind":"言い換え","q":"ブラウザの中で重い画像処理を速くしたい","words":["ブラウザ","画像"],"days":["day41"]},
+  {"kind":"言い換え","q":"何人かで同じ文書を同時に書き換えたい","words":["同時","文書"],"days":["day39"]},
+  {"kind":"言い換え","q":"プログラムが OS に何を頼んでいるか覗きたい","words":["OS","覗"],"days":["day45"]},
+  {"kind":"言い換え","q":"画面が固まっている間もページの動きを滑らかに保ちたい","words":["固ま","滑らか"],"days":["day50"]},
+  {"kind":"固有名詞","q":"PREPARE TRANSACTION","words":["PREPARE TRANSACTION"],"days":["day47"]},
+  {"kind":"固有名詞","q":"Patroni","words":["Patroni"],"days":["day43","day44"]},
+  {"kind":"固有名詞","q":"strace","words":["strace"],"days":["day45"]},
+  {"kind":"固有名詞","q":"provenance","words":["provenance"],"days":["day30","day7"]},
+  {"kind":"固有名詞","q":"fingerprint","words":["fingerprint"],"days":["day12"]},
+  {"kind":"day33","q":"タイムライン","words":["タイムライン"],"source":"docs","heading":"getTimeline"},
+  {"kind":"day33","q":"非推奨","words":["非推奨"],"source":"docs","version":"v1"},
+  {"kind":"day33","q":"likeCount","words":["likeCount"],"source":"docs","version":"v1"},
+  {"kind":"day33","q":"回数の上限を超えた時に返るもの","words":["回数","超え"],"source":"docs","heading":"回数の制限|429"}
+]
