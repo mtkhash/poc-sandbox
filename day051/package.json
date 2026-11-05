@@ -1,0 +1,11 @@
+{
+  "name": "day051",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2",
+    "pg": "8.23.1",
+    "pgvector": "0.2.1",
+    "yaml": "2.8.1"
+  }
+}
