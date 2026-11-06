@@ -1,0 +1,45 @@
+services:
+  solr:
+    image: solr:9
+    command: solr-precreate chunks
+    ports:
+      - "127.0.0.1:8952:8983"
+    volumes:
+      - solr-data:/var/solr
+  es:
+    build:
+      context: .
+      dockerfile: Dockerfile.es
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+      # Docker の VM のディスクが 92% でシャードが配置されないので、実験用に判定を切る
+      cluster.routing.allocation.disk.threshold_enabled: "false"
+    ports:
+      - "127.0.0.1:9252:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+  kibana:
+    image: kibana:9.2.0
+    environment:
+      ELASTICSEARCH_HOSTS: http://es:9200
+    ports:
+      - "127.0.0.1:5652:5601"
+    depends_on:
+      - es
+  db:
+    image: groonga/pgroonga:latest-debian-18
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: search
+    ports:
+      - "127.0.0.1:5452:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+    shm_size: 1g
+volumes:
+  db-data:
+  solr-data:
+  es-data:
