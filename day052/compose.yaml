@@ -28,6 +28,18 @@ services:
       - "127.0.0.1:5652:5601"
     depends_on:
       - es
+  db:
+    image: groonga/pgroonga:latest-debian-18
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: search
+    ports:
+      - "127.0.0.1:5452:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+    shm_size: 1g
 volumes:
+  db-data:
   solr-data:
   es-data:

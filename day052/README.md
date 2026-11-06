@@ -12,6 +12,7 @@ docker compose up -d --build     # Solr :8952・Elasticsearch :9252・Kibana :56
 node load.mjs                    # 同じチャンクを Solr と Elasticsearch に入れる
 node step1-analyze.mjs           # 同じ文の分かち書きを比べる
 node step2.mjs                   # day51 の 19 問と 50 語で Solr・ES・意味・意味＋BM25 を比べる
+npm install && node step3.mjs    # PostgreSQL の GIN・PGroonga と比べる（Solr の chunks は 10 万本に置き換わる）
 ```
 
 ## ステップ1 準備
@@ -58,6 +59,31 @@ day51 の 19 問と 50 語を、人が語を選ばず、文のまま投げた。
 - **語がないものは届かない**。`タイムライン`・`非推奨` は 0 位で、day33 が 50%
 - **稀な語は語に切れても当たる**。`rows_affected` は `rows` と `affected` に切れるが、珍しい語は BM25 で重くなる。外したのは `http.Get` だけ（`http` と `get` はよくある語）
 - **しきい値なしでも RRF は壊れなかった**。day51 の E（言い換え 70%・MRR 0.53）と違い、BM25 は語の合わない文書を返さない。意味が外した「DB の更新と通知」は 4 位に入った。「本番の例外」は BM25 が 1 位でも意味の上位 50 件になく、RRF では 1/61 しか取れず上位5件から落ちた
+
+## ステップ3 PostgreSQL の索引
+
+`groonga/pgroonga`（PostgreSQL 18.6・PGroonga 4.1.0）で、GIN + pg_trgm と PGroonga を比べた。PGroonga の既定は文字の 2 文字切り（TokenBigram）で、語で切る TokenMecab も試し、`&@*` の類似検索に文を渡した。
+
+| 検索の質（1,477 本） | 言い換え | MRR | 固有名詞 | day33 |
+|---|---|---|---|---|
+| pg_trgm | 50% | 0.27 | 100% | 25% |
+| PGroonga 2文字 | 30% | 0.25 | 100% | 0% |
+| PGroonga MeCab | 60% | 0.45 | 100% | 0% |
+| 参考: Solr・ES | 80% | 0.60 | 100% | 50% |
+
+| 10 万行 | 語を探す1回（p50） | 索引 | 作る時間 |
+|---|---|---|---|
+| ILIKE 索引なし | 563ms | なし | なし |
+| GIN + pg_trgm | 14.3ms | 85MB | 5.2 秒 |
+| PGroonga 2文字 | 2.3ms | 139MB | 4.2 秒 |
+| ES | 3.4ms | 20MB | 15.8 秒 |
+| Solr | 2.8ms | 20.6MB | 34.1 秒 |
+
+10 万行は 1,477 本を 68 回複製したもの。ES と Solr の 20MB は、同じ本文の圧縮が効いた値で、実際の 10 万本の大きさではない。PGroonga の索引は PostgreSQL の外のファイルなので `pg_relation_size` は 0 で、ディスクの `pgrn*`（`small_*` の 2 表の分も含む）で測った。ES と Solr は body だけ、ほかはタイトルと見出しも含めて探す。
+
+- **速さは DB の索引で足りる**。ILIKE の 563ms が GIN で 14ms、PGroonga で 2.3ms。Solr・ES と同じ桁
+- **検索の質は分かち書きと順位で決まる**。同じ PGroonga でも、語で切ると言い換えが 30% → 60%。文字で切る方法は語の境界が分からず、順位も弱い。kuromoji と BM25 の Solr・ES が一番高い
+- **`パスキー` は分かち書きの差が見える**。ILIKE は 2,176 件、ES は 612 件（body のみ）で、`パスキー` が 2 語に切れて探している
 
 ## 全文検索の索引の中身
 
