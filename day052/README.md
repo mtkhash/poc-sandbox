@@ -13,6 +13,8 @@ node load.mjs                    # 同じチャンクを Solr と Elasticsearch 
 node step1-analyze.mjs           # 同じ文の分かち書きを比べる
 node step2.mjs                   # day51 の 19 問と 50 語で Solr・ES・意味・意味＋BM25 を比べる
 npm install && node step3.mjs    # PostgreSQL の GIN・PGroonga と比べる（Solr の chunks は 10 万本に置き換わる）
+node step4.mjs                   # ファセット。GROUP BY・CTE・Solr の facet・ES の aggregation を比べる
+node step4-kibana.mjs            # Kibana の Discover で ES|QL を動かして画面を撮る
 ```
 
 ## ステップ1 準備
@@ -83,7 +85,24 @@ day51 の 19 問と 50 語を、人が語を選ばず、文のまま投げた。
 
 - **速さは DB の索引で足りる**。ILIKE の 563ms が GIN で 14ms、PGroonga で 2.3ms。Solr・ES と同じ桁
 - **検索の質は分かち書きと順位で決まる**。同じ PGroonga でも、語で切ると言い換えが 30% → 60%。文字で切る方法は語の境界が分からず、順位も弱い。kuromoji と BM25 の Solr・ES が一番高い
-- **`パスキー` は分かち書きの差が見える**。ILIKE は 2,176 件、ES は 612 件（body のみ）で、`パスキー` が 2 語に切れて探している
+- **ヒット数は比べられない**。ILIKE・PGroonga はタイトルと見出しも含み、ES・Solr は body だけを探している（`パスキー` は 2,176 件と 612 件）
+
+## ステップ4 ファセットと Kibana
+
+語を探して day・source・version ごとの件数も出す1回の画面を、10 万本で比べた。語は 8 語の中央値。1回目と2回目を分けた。
+
+| | 語あり 1回目 | 語あり 2回目 | 全件 1回目 | 全件 2回目 | 予想 |
+|---|---|---|---|---|---|
+| GROUP BY 3回 | 43.5ms | 41.1ms | 50ms | 46ms | 約 60ms |
+| CTE で1回に | 18.3ms | 14.9ms | 66ms | 50ms | 約 25ms |
+| Solr（facet） | 13.7ms | 4.6ms | 20ms | 6ms | 約 10ms |
+| ES（terms aggregation） | 8.1ms | 5.7ms | 27ms | 9ms | 約 10ms |
+
+全件の件数は 4 つとも readme 96,628・docs 3,808 で一致し、day の件数も Solr と ES で同じ。語ありの候補も 7 語は一致し、`ページ` だけ ILIKE が 10,268、kuromoji が 9,452（`ページング` などの一部の語は別の語になる）。
+
+- **差は1回目より2回目に出る**。Solr と ES はキャッシュで 5ms ほどになるが、PostgreSQL の 2 回目はほとんど速くならない。文書の値は docValues から読むだけで済む
+- **DB でも CTE で半分以下になる**。同じ検索を3回しないだけで 43.5ms → 18.3ms
+- **Kibana は検索しない**。KQL の `body:検索` は、ES のスローログに `match` の `bool` クエリ（`size: 500`、強調表示つき）と `size: 0` の件数の2本として届いた。それぞれ 3ms ほど。ES|QL は `_query` API を使い、`FROM chunks | STATS ... BY day` の結果を棒グラフにする（[img/step4-kibana.png](img/step4-kibana.png)）。別名の日本語は構文エラーになる
 
 ## 全文検索の索引の中身
 
