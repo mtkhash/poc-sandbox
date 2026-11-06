@@ -15,3 +15,9 @@ export const json = async (url, body, method = 'POST') => {
   if (!res.ok) throw new Error(`${res.status} ${url}: ${(await res.text()).slice(0, 300)}`)
   return res.json()
 }
+
+// Solr のマージ。空の JSON や {"optimize":{}} では動かず、XML の <optimize/> を送る
+export const solrOptimize = async () => {
+  const res = await fetch(`${SOLR}/update`, { method: 'POST', headers: { 'content-type': 'text/xml' }, body: '<optimize maxSegments="1" waitSearcher="true"/>' })
+  if (!res.ok) throw new Error(`optimize ${res.status}`)
+}

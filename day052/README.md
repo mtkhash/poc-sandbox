@@ -15,6 +15,7 @@ node step2.mjs                   # day51 の 19 問と 50 語で Solr・ES・意
 npm install && node step3.mjs    # PostgreSQL の GIN・PGroonga と比べる（Solr の chunks は 10 万本に置き換わる）
 node step4.mjs                   # ファセット。GROUP BY・CTE・Solr の facet・ES の aggregation を比べる
 node step4-kibana.mjs            # Kibana の Discover で ES|QL を動かして画面を撮る
+node step5.mjs                   # 書いてから検索に出るまでの遅れ、URL を ID にした時の重複、更新の中身
 ```
 
 ## ステップ1 準備
@@ -98,11 +99,39 @@ day51 の 19 問と 50 語を、人が語を選ばず、文のまま投げた。
 | Solr（facet） | 13.7ms | 4.6ms | 20ms | 6ms | 約 10ms |
 | ES（terms aggregation） | 8.1ms | 5.7ms | 27ms | 9ms | 約 10ms |
 
-全件の件数は 4 つとも readme 96,628・docs 3,808 で一致し、day の件数も Solr と ES で同じ。語ありの候補も 7 語は一致し、`ページ` だけ ILIKE が 10,268、kuromoji が 9,452（`ページング` などの一部の語は別の語になる）。
+全件の件数は 4 つとも readme 96,628・docs 3,808 で一致し、day の件数も Solr と ES で同じ。語ありの候補も 7 語は一致し、`ページ` だけ ILIKE が 10,268、kuromoji が 9,452（kuromoji は `ページング` を1語に切るので、`ページ` の検索に当たらない）。
 
 - **差は1回目より2回目に出る**。Solr と ES はキャッシュで 5ms ほどになるが、PostgreSQL の 2 回目はほとんど速くならない。文書の値は docValues から読むだけで済む
 - **DB でも CTE で半分以下になる**。同じ検索を3回しないだけで 43.5ms → 18.3ms
 - **Kibana は検索しない**。KQL の `body:検索` は、ES のスローログに `match` の `bool` クエリ（`size: 500`、強調表示つき）と `size: 0` の件数の2本として届いた。それぞれ 3ms ほど。ES|QL は `_query` API を使い、`FROM chunks | STATS ... BY day` の結果を棒グラフにする（[img/step4-kibana.png](img/step4-kibana.png)）。別名の日本語は構文エラーになる
+
+## ステップ5 更新の反映
+
+| 書いてから検索に出るまで | 予想 | 結果 |
+|---|---|---|
+| ES（既定 `refresh_interval` 1s） | 1 秒以内 | 501〜1,010ms |
+| ES（40 秒検索がなかった後） | 最初の検索が待たされる | 書いて 3 秒後の最初の検索が 63ms で 1 件 |
+| Solr（既定 `autoSoftCommit` 3s） | 約 3 秒 | 3,020〜3,069ms |
+| Solr（`commitWithin=100`） | | 111〜123ms |
+| PostgreSQL + GIN | 0 秒 | 書いて検索するまで 3.4ms で 1 件 |
+
+| URL が `/old/a` → `/new/a` に変わった時 | 予想 | 結果 |
+|---|---|---|
+| 変わらない ID | 1 件 | 1 件 |
+| URL が ID | 2 件 | 2 件（旧 URL を消して 1 件） |
+
+| 10 万本のうち 2,000 本を更新 | 時間 | 本数 | 削除の印 | 部品 | 大きさ |
+|---|---|---|---|---|---|
+| ES 更新前 | | 100,436 | 0 | 1 | 20.4MB |
+| ES 更新後 | 413ms | 100,436 | 2,000 | 2 | 20.7MB |
+| ES マージ後 | | 100,436 | 0 | 1 | 20.7MB |
+| Solr 更新後 | 839ms | 100,446 | 2,000 | 9 | 20.95MB |
+| Solr マージ後 | | 100,446 | 0 | 1 | 20.78MB |
+
+- **全文検索エンジンは書いてもすぐ検索に出ない**。Lucene は部品を作って開き直すまで見せない。遅れは設定で決まり、Solr の `commitWithin` で 115ms まで縮むが、部品が増えてマージの仕事が増える。PostgreSQL はコミットで見える
+- **検索が止まっていた索引は refresh も止まる**。ES は 30 秒検索がないと refresh をやめ、次の検索の時に行うので、書いた直後の検索が普段の 3ms でなく 63ms になる
+- **更新は「削除の印＋追加」**。2,000 本の更新で本数は変わらず、削除の印が 2,000 付き、部品が 1 つ増える。印はマージで消える
+- **Solr のマージは XML で送る**。`update?optimize=true` に空の JSON、`{"optimize":{}}` は 12ms で返って何も起きず、`<optimize/>` は 1.3 秒かかって削除の印 0・部品 1 になった。ステップ1 の 975KB はマージ後も同じ。ステップ3 の 20.6MB はマージ前の値で、マージ後は 20.78MB
 
 ## 全文検索の索引の中身
 

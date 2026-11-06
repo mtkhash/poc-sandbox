@@ -1,7 +1,7 @@
 // PostgreSQL の索引（GIN + pg_trgm・PGroonga）を、検索の質（1,477 本）と速さ（10 万行）で比べる
 import { readFileSync } from 'node:fs'
 import pg from 'pg'
-import { SOLR, ES, chunks, json } from './lib.mjs'
+import { SOLR, ES, chunks, json, solrOptimize } from './lib.mjs'
 
 const db = new pg.Client({ connectionString: 'postgres://app:app@127.0.0.1:5452/search' })
 await db.connect()
@@ -80,7 +80,8 @@ console.log(`ES 作成 ${secs(t)}s ${(st._all.primaries.store.size_in_bytes / 10
 t = performance.now()
 await json(`${SOLR}/update?commit=true`, { delete: { query: '*:*' } })
 for (let i = 0; i < big.length; i += 5000) await json(`${SOLR}/update`, big.slice(i, i + 5000))
-await json(`${SOLR}/update?commit=true&optimize=true`, {})
+await json(`${SOLR}/update?commit=true`, {})
+await solrOptimize()
 const solr = await json(`${SOLR.replace('/chunks', '')}/admin/cores?action=STATUS&core=chunks`, undefined, 'GET')
 console.log(`Solr 作成 ${secs(t)}s ${solr.status.chunks.index.size}（${solr.status.chunks.index.numDocs} 本）`)
 

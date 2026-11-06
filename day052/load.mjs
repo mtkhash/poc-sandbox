@@ -1,5 +1,5 @@
 // 同じチャンクを Solr と Elasticsearch に入れ、時間と索引の大きさを見る
-import { SOLR, ES, chunks, json } from './lib.mjs'
+import { SOLR, ES, chunks, json, solrOptimize } from './lib.mjs'
 
 const docs = chunks()
 const chars = docs.reduce((a, d) => a + Buffer.byteLength(d.body), 0)
@@ -27,7 +27,7 @@ const bulk = docs.map((d) => `${JSON.stringify({ index: { _index: 'chunks', _id:
 const res = await fetch(`${ES}/_bulk?refresh=true`, { method: 'POST', headers: { 'content-type': 'application/x-ndjson' }, body: bulk })
 const r = await res.json()
 console.log(`ES 投入 ${(performance.now() - t0).toFixed(0)}ms  errors=${r.errors}`)
-await json(`${SOLR}/update?optimize=true`, {})
+await solrOptimize()
 await fetch(`${ES}/chunks/_forcemerge?max_num_segments=1`, { method: 'POST' })
 
 const solr = await json(`${SOLR.replace('/chunks', '')}/admin/cores?action=STATUS&core=chunks`, undefined, 'GET')
