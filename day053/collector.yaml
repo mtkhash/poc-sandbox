@@ -1,0 +1,27 @@
+# 同じログを2か所へ配る（day10 ステップ7 の形）
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch: {}
+
+exporters:
+  # lgtm の中の Collector が Loki に渡す
+  otlp_http/lgtm:
+    endpoint: http://lgtm:4318
+  elasticsearch:
+    endpoints: [http://es:9200]
+    # 既定は 10 秒溜めてから送る（ステップ1）。1 にすると検索に出るまでが約 12 秒 → 約 2 秒になる
+    sending_queue:
+      batch:
+        flush_timeout: 1s
+
+service:
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp_http/lgtm, elasticsearch]
