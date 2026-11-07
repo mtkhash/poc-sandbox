@@ -1,0 +1,131 @@
+# day54 コーポレートサイト。同じ 120 本の記事を4つの構成で出す（手元だけ。127.0.0.1）
+#   A WordPress        http://localhost:5401/        （管理画面 /wp-admin/）
+#   B Astro + Strapi    http://localhost:5402/        （静的ファイル。docker compose run --rm astro-build で作り直す）
+#   C Next.js + Strapi  http://localhost:5403/
+#   D Next.js + WP      http://localhost:5404/        （ヘッドレス WordPress。A の WordPress を読む）
+#   Strapi の管理画面   http://localhost:5410/admin
+# パスワード・合言葉はどれも手元だけの値。Strapi の鍵は strapi/.env（create-strapi が作り、.gitignore 済み）
+name: day54
+
+services:
+  # --- A: WordPress ---
+  wpdb:
+    image: mariadb:11.8
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wp
+      MARIADB_PASSWORD: wp-pass
+      MARIADB_ROOT_PASSWORD: root-pass
+    volumes: [wpdb:/var/lib/mysql]
+  wp:
+    image: wordpress:php8.4-fpm
+    environment:
+      WORDPRESS_DB_HOST: wpdb
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_USER: wp
+      WORDPRESS_DB_PASSWORD: wp-pass
+    volumes:
+      - wpfiles:/var/www/html
+      - ./wordpress/corp:/var/www/html/wp-content/themes/corp:ro
+    depends_on: [wpdb]
+  wpweb:
+    image: nginx:1.30-alpine
+    volumes:
+      - ./wordpress/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - wpfiles:/var/www/html:ro
+      - ./wordpress/corp:/var/www/html/wp-content/themes/corp:ro
+    ports: ["127.0.0.1:5401:80"]
+    depends_on: [wp]
+  # 入れる時だけ使う（docker compose run --rm wpcli ...）
+  wpcli:
+    image: wordpress:cli-php8.4
+    profiles: [tools]
+    user: "33:33"   # wp（www-data）と同じ持ち主で書く
+    environment:
+      WORDPRESS_DB_HOST: wpdb
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_USER: wp
+      WORDPRESS_DB_PASSWORD: wp-pass
+    volumes:
+      - wpfiles:/var/www/html
+      - ./wordpress/corp:/var/www/html/wp-content/themes/corp:ro
+      - ./wordpress/seed.php:/seed.php:ro
+      - ./data:/seed:ro
+
+  # --- ヘッドレス CMS: Strapi（B・C が読む）---
+  cmsdb:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: strapi
+      POSTGRES_USER: strapi
+      POSTGRES_PASSWORD: strapi
+    volumes: [cmsdb:/var/lib/postgresql/data]
+  strapi:
+    image: node:24-alpine
+    working_dir: /app
+    command: sh -c "npm run build && npm run start"
+    environment:
+      NODE_ENV: production
+      STRAPI_TELEMETRY_DISABLED: "true"
+    volumes:
+      - ./strapi:/app
+      - ./data:/seed:ro
+    ports: ["127.0.0.1:5410:1337"]
+    depends_on: [cmsdb]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:1337/_health"]
+      interval: 5s
+      retries: 60
+
+  # --- B: Astro（ビルドは常駐しない）---
+  astro-build:
+    image: node:24-alpine
+    profiles: [tools]
+    working_dir: /site
+    command: sh /site/build.sh
+    environment:
+      CMS_URL: http://strapi:1337
+      CMS_PUBLIC_URL: http://localhost:5410
+      ASTRO_TELEMETRY_DISABLED: "1"
+    volumes: [./astro:/site]
+  astro:
+    image: nginx:1.30-alpine
+    volumes:
+      - ./astro/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./astro:/site:ro
+    ports: ["127.0.0.1:5402:80"]
+
+  # --- C・D: Next.js（同じコード。読む先と出力先だけ違う）---
+  next-strapi:
+    image: node:24-alpine
+    working_dir: /app
+    command: sh -c "npm run build && npm run start"
+    environment: &next
+      SOURCE: strapi
+      CMS_URL: http://strapi:1337
+      CMS_PUBLIC_URL: http://localhost:5410
+      NEXT_DIST: .next-strapi
+      REVALIDATE_SECRET: local-revalidate-secret
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes: [./next:/app]
+    ports: ["127.0.0.1:5403:3000"]
+    depends_on:
+      strapi: { condition: service_healthy }
+  next-wp:
+    image: node:24-alpine
+    working_dir: /app
+    command: sh -c "npm run build && npm run start"
+    environment:
+      <<: *next
+      SOURCE: wp
+      CMS_URL: http://wpweb
+      CMS_PUBLIC_URL: ""
+      NEXT_DIST: .next-wp
+    volumes: [./next:/app]
+    ports: ["127.0.0.1:5404:3000"]
+    depends_on: [wpweb]
+
+volumes:
+  wpdb:
+  wpfiles:
+  cmsdb:

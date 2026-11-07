@@ -1,0 +1,8 @@
+---
+const { title } = Astro.props;
+---
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} | Example Holdings</title><link rel="stylesheet" href="/site.css"></head>
+<body><header><a href="/" class="logo">Example Holdings</a><nav><a href="/news/">ニュース</a><a href="/ir/">IR</a><a href="/contact/">お問い合わせ</a></nav></header><main>
+<slot />
+</main><footer>© Example Holdings（架空の会社）</footer></body></html>
