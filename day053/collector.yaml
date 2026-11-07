@@ -1,0 +1,48 @@
+# 同じログを2か所へ配る（day10 ステップ7 の形）
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+  # ステップ2 以降: 速さが遅い方に引きずられないよう、同じ内容を別々の口から1か所ずつ流す
+  otlp/es:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4319
+  otlp/loki:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4320
+
+processors:
+  batch: {}
+  # Loki の distributor → ingester の gRPC は 4MB まで。既定の 8192 行だと超えて、その束は永久に再送され入らない（ステップ2）
+  batch/loki:
+    send_batch_size: 2000
+    send_batch_max_size: 2000
+
+exporters:
+  # lgtm の中の Collector が Loki に渡す
+  otlp_http/lgtm:
+    endpoint: http://lgtm:4318
+  elasticsearch:
+    endpoints: [http://es:9200]
+    # 既定は 10 秒溜めてから送る（ステップ1）。1 にすると検索に出るまでが約 12 秒 → 約 2 秒になる
+    sending_queue:
+      batch:
+        flush_timeout: 1s
+
+service:
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp_http/lgtm, elasticsearch]
+    logs/es:
+      receivers: [otlp/es]
+      processors: [batch]
+      exporters: [elasticsearch]
+    logs/loki:
+      receivers: [otlp/loki]
+      processors: [batch/loki]
+      exporters: [otlp_http/lgtm]

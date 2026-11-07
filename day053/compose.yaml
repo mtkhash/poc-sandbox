@@ -1,0 +1,61 @@
+# 同じログを Elasticsearch + Kibana と LGTM に配って比べる。Collector が1か所で受けて2か所へ送る。
+# ステップ1 だけ SNS の api から受けるので、SNS のネットワーク（sns_default）に入る
+services:
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.162.0
+    command: ["--config=/etc/otel/collector.yaml"]
+    volumes:
+      - ./collector.yaml:/etc/otel/collector.yaml:ro
+    ports:
+      - "127.0.0.1:4353:4318"
+      - "127.0.0.1:4354:4319"
+      - "127.0.0.1:4355:4320"
+    networks:
+      default:
+      sns:
+        aliases: [collector]
+    depends_on:
+      - es
+      - lgtm
+  es:
+    image: elasticsearch:9.2.0
+    # 1800m ではステップ5 で OOM になった（ES は 1.7GiB まで使う）。VM 3.84GiB に全部は入らないので同時に動かさない
+    mem_limit: 2400m
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    ports:
+      - "127.0.0.1:9253:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+  kibana:
+    image: kibana:9.2.0
+    environment:
+      ELASTICSEARCH_HOSTS: http://es:9200
+    ports:
+      - "127.0.0.1:5653:5601"
+    depends_on:
+      - es
+  # Grafana は既定でログインなしに Admin を与えるので、必ず 127.0.0.1 に限る（day10）
+  lgtm:
+    image: grafana/otel-lgtm:0.38.0
+    # 2g だと 100 万行の投入で張り付く（最大 2.6GB）
+    mem_limit: 3200m
+    environment:
+      # 既定では Loki のログを捨てる。取り込みの失敗を見るために出す
+      ENABLE_LOGS_LOKI: "true"
+      ENABLE_LOGS_OTELCOL: "true"
+    ports:
+      - "127.0.0.1:3053:3000"
+      - "127.0.0.1:3153:3100"
+    volumes:
+      - ./${LOKI_CONFIG:-loki-config.yaml}:/otel-lgtm/loki-config.yaml:ro
+
+volumes:
+  es-data:
+
+networks:
+  sns:
+    external: true
+    name: sns_default
