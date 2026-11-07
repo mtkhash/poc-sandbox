@@ -19,8 +19,8 @@ services:
       - lgtm
   es:
     image: elasticsearch:9.2.0
-    # VM 3.84GiB を分け合う。片方が膨らんでももう片方を落とさない（ステップ2 で lgtm が ES を OOM にした）
-    mem_limit: 1800m
+    # 1800m ではステップ5 で OOM になった（ES は 1.7GiB まで使う）。VM 3.84GiB に全部は入らないので同時に動かさない
+    mem_limit: 2400m
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
@@ -40,7 +40,8 @@ services:
   # Grafana は既定でログインなしに Admin を与えるので、必ず 127.0.0.1 に限る（day10）
   lgtm:
     image: grafana/otel-lgtm:0.38.0
-    mem_limit: 2g
+    # 2g だと 100 万行の投入で張り付く（最大 2.6GB）
+    mem_limit: 3200m
     environment:
       # 既定では Loki のログを捨てる。取り込みの失敗を見るために出す
       ENABLE_LOGS_LOKI: "true"

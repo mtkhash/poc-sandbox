@@ -18,6 +18,7 @@ sh step2-size.sh         # ディスクの大きさ
 node step2-bulk.mjs logs-bench.otel-default 100000     # Collector を通さず ES に直接入れる
 docker compose start es; node step2.mjs dump /tmp/lines.ndjson; node step3.mjs /tmp/lines.ndjson   # 5 種類の探し方を比べる
 node step4-es.mjs        # 項目名を 2,000 種類に増やす
+node step5.mjs grafana <from> <to>; node step5.mjs kibana <from> <to>   # 画面の調査を Playwright で（片方ずつ。Kibana はデータビュー day53 を先に作る）
 sh step4-loki.sh ラベルなし ""; sh step4-loki.sh 既定 1   # user_id をラベルにする。上限なしは loki-config.yaml の limits_config に max_global_streams_per_user: 100000 を足す
 ```
 
@@ -132,3 +133,25 @@ Elasticsearch・Kibana 9.2.0、`grafana/otel-lgtm` 0.38.0、Collector 0.162.0。
 - 上限 1,000 を超えると、`ignore_dynamic_beyond_limit` で黙って索引しなくなる。文書は欠けないが、探しても当たらない
 - 例: `attr_0` は 1 万件中 34 件の `_source` にあるのに、`attributes.attr_0` の検索は 0 件
 - 気づく口は `_ignored`。データストリームの `failure store` は有効だが空のまま
+
+## ステップ5 Kibana と Grafana の画面
+
+同じ調査を画面で行い、裏のクエリの本数と、最初から最後のクエリが返るまでの時間を測った。VM に全部は入らないので、片方ずつ動かした。
+
+| | 予想（Kibana） | Kibana（KQL） | 予想（Grafana） | Grafana（LogQL） |
+|---|---|---|---|---|
+| 全サービスの 5xx（1 時間） | 0.5 秒 | 0.78 秒 | 3 秒 | 4.85 秒 |
+| `service` で絞る | 0.5 秒 | 1.55 秒 | 0.2 秒 | 0.32 秒 |
+| `trace_id` | 0.5 秒 | 0.33 秒 | 1.5 秒 | 5.65 秒 |
+| `trace_id` を `service` で絞る | | 0.34 秒 | | 0.60 秒 |
+| 裏のクエリ | 2〜3 本 | 2〜4 本 | 2〜3 本 | 2 本 |
+| 画面の部品のメモリ | 750MiB | 847〜990MiB | 330MiB | 235MiB |
+
+![Grafana](img/step5-grafana-1.png)
+![Kibana](img/step5-kibana-1.png)
+
+- **画面が違っても調べられることは同じ**。5xx は Kibana 20,042 行、Grafana 20.3K 行（再送の重複）で、棒グラフもほぼ同じ形
+- **Grafana は 2 本を同時に投げる**。行の一覧（1,558ms）と棒グラフ `sum by (level, detected_level) (count_over_time(...))`（4,845ms）。遅いのは棒グラフで、`trace_id` では API で 1 秒の検索が 5.6 秒になった
+- **Grafana の Logs volume はクエリの費用を先に見せる**。`This query will process approximately 486.3 MiB`
+- Kibana の KQL は `term`・`range` の `bool` クエリになる。`trace_id` は 130ms と 197ms の 2 本
+- ES のメモリは 1.7GiB まで増え、`mem_limit` 1800m では OOM になった。上限を付けても、合計が VM に入らなければ守れない
