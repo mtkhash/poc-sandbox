@@ -50,7 +50,7 @@ services:
       - "127.0.0.1:3053:3000"
       - "127.0.0.1:3153:3100"
     volumes:
-      - ./loki-config.yaml:/otel-lgtm/loki-config.yaml:ro
+      - ./${LOKI_CONFIG:-loki-config.yaml}:/otel-lgtm/loki-config.yaml:ro
 
 volumes:
   es-data:

@@ -10,7 +10,6 @@
 
 | 日 | day | 題材 | 中身 |
 |---|---|---|---|
-| 未定 | 53 | Elastic Stack のログ | 同じログを Elasticsearch + Kibana と LGTM で見て比べる（下の「計測・監視」） |
 | 未定 | 54 | コーポレートサイト | WordPress・ヘッドレス CMS・Next.js で運用の構成を比べる（下の「コーポレートサイト」） |
 
 ## インフラ・運用
@@ -29,8 +28,7 @@
 組み込みまでやらず、各ツールの GUI でログの検索・ダッシュボード・アラートを作る「使い方」だけを1日で触るのも十分。デモ環境やサンプルデータ（`grafana/otel-lgtm`・Kibana のサンプル・Sentry のデモ・day2〜5 のクラウドのログ）で準備を軽くする。
 
 - **GA4**: gtag.js を埋め、ページビューとカスタムイベント（QR 生成のクリックなど）を送る。手元で何がいつ送られるか（タグ・イベント・UTM）を確かめる。SPA のページ遷移と Cookie の同意も
-- **Elastic Stack**: 同じログを Elasticsearch + Kibana で見て LGTM と比べる（全文の索引で自由に引けるが重い ↔ Loki はラベルだけ索引して軽い）。ES 1.5GB・Kibana 約 700MB で手元で動く（day52）。ライセンスを先に確かめる
-- **監視ツールの比較表**: Sentry・LGTM・Elastic・クラウド標準（CloudWatch / X-Ray、Cloud Logging / Trace）の重なりと違い。day5 のアプリがクラウド標準にどう出ているかを先に見る。OTel で計測を1回書き、送り先を切り替えて比べる
+- **監視ツールの比較表**: Sentry・LGTM・Elastic（day53）・クラウド標準（CloudWatch / X-Ray、Cloud Logging / Trace）の重なりと違い。day5 のアプリがクラウド標準にどう出ているかを先に見る。OTel で計測を1回書き、送り先を切り替えて比べる
 
 ### CI
 

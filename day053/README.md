@@ -2,6 +2,30 @@
 
 同じログを Elasticsearch + Kibana と LGTM に配り、全文の索引で自由に引く方法と、ラベルだけ索引して軽くする方法を比べる。使い捨ての実験なので `day053/` の中に置く。
 
+## まとめ
+
+```
+ES      : 重いが、どの項目でもすぐ探せる。落ちても欠けなかった
+Loki    : 軽いが、ラベルで絞れない検索は全部読む。既定の上限に当たると静かに欠ける
+選び方  : データの意味でなく、どう探すかで選ぶ。数えるだけならメトリクス
+ID      : ES では索引の 42%。Loki のラベルにすると壊れる
+監査ログ: どちらも正本にしない。DB と同じトランザクションで書く（day42 の outbox）
+```
+
+| 100 万行 | Elasticsearch | Loki |
+|---|---|---|
+| ディスク（生 270MB） | 195.8MB | 57MB |
+| 投入 | 1,951 行/秒 | 14,224 行/秒 |
+| 画面込みのメモリ（静かな時） | 約 1.9GB | 約 0.7GB |
+| サービスと時間で絞って読む | 23ms | 153ms |
+| `service` で絞って語を探す | 15ms | 37ms |
+| ID・稀な語を全体から探す | 9〜25ms | 1.0〜1.2 秒 |
+| ステータスごとの件数 | 9ms | 3 秒 |
+| 画面で `trace_id` を探す | 0.33 秒 | 5.65 秒（`service` で絞ると 0.60 秒） |
+| 1 人分の行を消す | 206ms（容量は書き直しで戻る） | 約 5 分 |
+
+サービスごとの構成なら、全部を Loki に入れ、エラーや業務の出来事だけ Collector で ES に分けるのがよい。サービスをまたいで追う入口はトレース（day10）で、サービスと時刻が分かれば Loki を絞れる。
+
 ## 進め方
 
 1=準備と配線、2=大量のログを入れる、3=引く速さ、4=ラベルと項目を増やして壊す、5=Kibana と Grafana の画面、6=保持とまとめ
@@ -18,6 +42,8 @@ sh step2-size.sh         # ディスクの大きさ
 node step2-bulk.mjs logs-bench.otel-default 100000     # Collector を通さず ES に直接入れる
 docker compose start es; node step2.mjs dump /tmp/lines.ndjson; node step3.mjs /tmp/lines.ndjson   # 5 種類の探し方を比べる
 node step4-es.mjs        # 項目名を 2,000 種類に増やす
+node step6-es.mjs        # ILM で消える時間と 1 行の削除
+LOKI_CONFIG=loki-step6.yaml docker compose up -d --force-recreate --no-deps lgtm; AGE_H=48 SVC=old48- node step2.mjs loki 20000; node step6-loki.mjs   # 保持と delete API
 node step5.mjs grafana <from> <to>; node step5.mjs kibana <from> <to>   # 画面の調査を Playwright で（片方ずつ。Kibana はデータビュー day53 を先に作る）
 sh step4-loki.sh ラベルなし ""; sh step4-loki.sh 既定 1   # user_id をラベルにする。上限なしは loki-config.yaml の limits_config に max_global_streams_per_user: 100000 を足す
 ```
@@ -155,3 +181,32 @@ Elasticsearch・Kibana 9.2.0、`grafana/otel-lgtm` 0.38.0、Collector 0.162.0。
 - **Grafana の Logs volume はクエリの費用を先に見せる**。`This query will process approximately 486.3 MiB`
 - Kibana の KQL は `term`・`range` の `bool` クエリになる。`trace_id` は 130ms と 197ms の 2 本
 - ES のメモリは 1.7GiB まで増え、`mem_limit` 1800m では OOM になった。上限を付けても、合計が VM に入らなければ守れない
+
+## ステップ6 保持と削除
+
+| | 予想（ES） | 結果（ES） | 予想（Loki） | 結果（Loki） |
+|---|---|---|---|---|
+| 既定の保持 | 消えない | そのとおり（`logs` は rollover 30d・50GB だけ） | 消えない | `retention_period: 0s` |
+| 短い保持 | 数分で動く | rollover 30 秒・削除 1 分で 108 秒後に 0 件 | 24 時間未満は断られる | `1h` は `--verify-config` を通る |
+| 消える単位 | 索引 | 索引 | チャンク | 古い行と新しい行が混ざると残る |
+| 1 人分の行を消す | すぐ消える | 89 行を 206ms。検索はすぐ 0 件 | 待たされる | 約 2 分で `processed`、約 5 分で検索から消えた（`delete_request_cancel_period: 30s`） |
+
+- **ES の削除は印だけ**。削除後の `docs.deleted` は 178 のまま（1 行が内部で 2 文書）、大きさも同じ。`only_expunge_deletes` は 10% 未満の削除を対象にせず何もしない。`max_num_segments=1` の書き直し（10 秒）で印が 0 になる
+- **Loki は同じ束の最新より約 1 時間古い行を断る**（`too_far_behind`、永久エラー）。新しい順に入れた 48 時間前の 2 万行が全部断られた。止まった後の追いつきや古いログの流し込みでは、新しい行より先に入れる必要がある
+- **保持は確かめきれなかった**。`retention_period: 1h`・`retention_enabled: true` で compactor は動いた（成功 11 回）が、別の束にした 48 時間前の行も約 28 分では検索から消えず、チャンクが 8 → 7 個に減っただけ。古い日の索引が `chunks/index` に出ていなかった
+
+## 確かめたいことと結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| 同じログを両方に入れられるか | Collector で 100 行が両方に届く。ES は既定で 12 秒遅れる |
+| 全文の索引は重く、Loki は軽いか | ディスク 3.4 倍、投入 7 倍。ただし重いのは本文でなく ID |
+| Loki はどの検索に弱いか | ラベルで絞れない検索。語の珍しさは効かない |
+| 同じ調査が画面でできるか | できる。件数も棒グラフもほぼ一致 |
+| ログは欠けるか | Loki の既定の設定で欠ける（4MB の gRPC、ストリーム 5000）。ES は項目が探せなくなる |
+| 古いログをどう消すか | ES は ILM で 108 秒。Loki は確かめきれなかった |
+| ライセンス | Elasticsearch・Kibana は AGPLv3・SSPL・ELv2 の選択、Loki は AGPLv3 |
+
+## 後片付け
+
+`docker compose down -v` でコンテナとボリュームを消し、Elasticsearch と Kibana のイメージも消した。`docker builder prune` で Docker の空きを 88% → 44% にした。SNS の api は送り先と `LAB_LOG` を外して元の設定に戻した。VM 3.84GiB に全部は入らないので、作り直す時は ES と lgtm を同時に投入しない。

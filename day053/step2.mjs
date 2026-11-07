@@ -14,7 +14,8 @@ const CONC = 4;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const r = rng(SEED);
 const stepMs = 3_000_000 / N; // 50 分に散らす
-const start = Math.floor(Date.now() / 60000) * 60000 - 3_000_000;
+// AGE_H: ステップ6 で保持を超えた古い行を作る
+const start = Math.floor(Date.now() / 60000) * 60000 - 3_000_000 - Number(process.env.AGE_H ?? 0) * 3_600_000;
 
 if (dumpFile) {
   const w = createWriteStream(dumpFile);

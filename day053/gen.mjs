@@ -49,7 +49,7 @@ export function toOtlp(lines) {
   const key = (l) => process.env.CARD ? `${l.service}|${l.user_id}` : l.service;
   for (const l of lines) (by.get(key(l)) ?? by.set(key(l), []).get(key(l))).push(l);
   return { resourceLogs: [...by].map(([k, ls]) => ({
-    resource: { attributes: [attr('service.name', ls[0].service), ...(process.env.CARD ? [attr('service.namespace', ls[0].user_id)] : []), ...(process.env.DATASET ? [attr('data_stream.dataset', process.env.DATASET)] : [])] },
+    resource: { attributes: [attr('service.name', `${process.env.SVC ?? ''}${ls[0].service}`), ...(process.env.CARD ? [attr('service.namespace', ls[0].user_id)] : []), ...(process.env.DATASET ? [attr('data_stream.dataset', process.env.DATASET)] : [])] },
     scopeLogs: [{ scope: { name: 'day53' }, logRecords: ls.map((l) => ({
       timeUnixNano: `${Math.floor(l.ts)}000000`,
       severityNumber: SEV[l.level], severityText: l.level,
