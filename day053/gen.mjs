@@ -45,9 +45,11 @@ const attr = (key, v) => ({ key, value: typeof v === 'number' ? { intValue: Stri
 // OTLP/JSON。Collector に POST する形。サービスごとに resourceLogs を分ける
 export function toOtlp(lines) {
   const by = new Map();
-  for (const l of lines) (by.get(l.service) ?? by.set(l.service, []).get(l.service)).push(l);
-  return { resourceLogs: [...by].map(([service, ls]) => ({
-    resource: { attributes: [attr('service.name', service), ...(process.env.DATASET ? [attr('data_stream.dataset', process.env.DATASET)] : [])] },
+  // ステップ4: CARD=1 で user_id を service.namespace（Loki の既定のラベル）に入れ、束を利用者の数だけ増やす
+  const key = (l) => process.env.CARD ? `${l.service}|${l.user_id}` : l.service;
+  for (const l of lines) (by.get(key(l)) ?? by.set(key(l), []).get(key(l))).push(l);
+  return { resourceLogs: [...by].map(([k, ls]) => ({
+    resource: { attributes: [attr('service.name', ls[0].service), ...(process.env.CARD ? [attr('service.namespace', ls[0].user_id)] : []), ...(process.env.DATASET ? [attr('data_stream.dataset', process.env.DATASET)] : [])] },
     scopeLogs: [{ scope: { name: 'day53' }, logRecords: ls.map((l) => ({
       timeUnixNano: `${Math.floor(l.ts)}000000`,
       severityNumber: SEV[l.level], severityText: l.level,

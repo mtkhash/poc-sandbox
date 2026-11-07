@@ -17,6 +17,8 @@ docker compose stop es kibana && node step2.mjs loki   # 100 万行を Loki へ�
 sh step2-size.sh         # ディスクの大きさ
 node step2-bulk.mjs logs-bench.otel-default 100000     # Collector を通さず ES に直接入れる
 docker compose start es; node step2.mjs dump /tmp/lines.ndjson; node step3.mjs /tmp/lines.ndjson   # 5 種類の探し方を比べる
+node step4-es.mjs        # 項目名を 2,000 種類に増やす
+sh step4-loki.sh ラベルなし ""; sh step4-loki.sh 既定 1   # user_id をラベルにする。上限なしは loki-config.yaml の limits_config に max_global_streams_per_user: 100000 を足す
 ```
 
 ## ステップ1 準備と配線
@@ -94,3 +96,39 @@ Elasticsearch・Kibana 9.2.0、`grafana/otel-lgtm` 0.38.0、Collector 0.162.0。
 - **E は読むだけより 2.5 倍遅い**（106MB/秒）。行ごとに structured metadata を取り出して数える。ES は docValues を読むだけなので 9.1ms
 - ES は C・E が速い（`took` 2〜3ms）。D は 89 行の本文を返す分だけ遅い（`took` 15ms）
 - 同じ VM で交互に測ると、Loki の直後の ES は約 75ms に見えた。分けて測ると 9〜25ms
+
+## ステップ4 ラベルと項目を増やして壊す
+
+**Loki**: 10 万行で、`user_id`（1 万種）をラベルにした。束はサービスとの掛け算になる。
+
+| 10 万行 | ラベルなし | ラベル・既定の上限 | ラベル・上限なし | 予想（上限なし） |
+|---|---|---|---|---|
+| 検索に出た行 | 100,000 | **19,965** | 100,000 | 100,000 |
+| 束 | 5 | 5,000（上限） | 34,702 | 10,000 |
+| 投入 | 22,022 行/秒 | 265 行/秒 | 2,361 行/秒 | |
+| Loki のメモリ | 419MiB | 327MiB | 1,089MiB | +500MiB |
+| チャンクの実データ | 5.7MB | 4.3MB | 26.4MB | 30MB |
+| ファイル数 | 14 | 5,001 | 34,703 | |
+| ディスク（`du`） | 5.7MB | 40MB | 279MB | |
+| `user_id` で探す（ラベル） | | | 18〜60ms（読んだ 8 行） | 5ms |
+| `user_id` で探す（metadata） | 239ms | 2,231ms | **60 秒で 504** | |
+| 本文の語を全体で探す | 283ms | 501ms | **60 秒で 504** | |
+
+- 既定の上限では `stream_limit` が 32.5 万回出て 8 割が欠けた
+- ラベルは絞れる検索だけ速くし、**絞らない検索を壊す**。読むチャンクが 14 個から 34,703 個になる
+- ファイルが小さいので、`du` は実データの 10 倍以上になる
+- `trace_id` のような ID はラベルにせず structured metadata に入れるのが正しい。代わりに探すのは全読みになる（ステップ3）
+
+**ES**: 2 万件に 5 個ずつ、`attr_0`〜`attr_1999` を入れた。
+
+| | OTel のログ用（`logs-*`） | 素の索引 |
+|---|---|---|
+| 書き込みのエラー | **0** | 19,870（`Limit of total fields [1000]`） |
+| 保存された文書 | 20,000 | 130 |
+| 定義された項目 | 878 | 497 |
+| 超えた項目で探す | 0 件（`_source` にはある） | |
+| 記録 | 19,469 件に `_ignored` | |
+
+- 上限 1,000 を超えると、`ignore_dynamic_beyond_limit` で黙って索引しなくなる。文書は欠けないが、探しても当たらない
+- 例: `attr_0` は 1 万件中 34 件の `_source` にあるのに、`attributes.attr_0` の検索は 0 件
+- 気づく口は `_ignored`。データストリームの `failure store` は有効だが空のまま
