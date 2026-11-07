@@ -16,6 +16,7 @@ node step2.mjs es        # 100 万行を ES へ（約 9 分）
 docker compose stop es kibana && node step2.mjs loki   # 100 万行を Loki へ（約 1 分。VM 4GB では同時に動かさない）
 sh step2-size.sh         # ディスクの大きさ
 node step2-bulk.mjs logs-bench.otel-default 100000     # Collector を通さず ES に直接入れる
+docker compose start es; node step2.mjs dump /tmp/lines.ndjson; node step3.mjs /tmp/lines.ndjson   # 5 種類の探し方を比べる
 ```
 
 ## ステップ1 準備と配線
@@ -73,3 +74,23 @@ Elasticsearch・Kibana 9.2.0、`grafana/otel-lgtm` 0.38.0、Collector 0.162.0。
 - **Loki の `lines_received` は保存した数ではない**。再送も数えるので 161 万まで増えた。保存の確認は検索で数えるか `chunk_entries` を見る
 - **失敗は静かに起きる**。lgtm は Loki と中の Collector のログを既定で捨てるので、`ENABLE_LOGS_LOKI`・`ENABLE_LOGS_OTELCOL` を付けて初めてエラーの文言が見えた
 - ES は OOM で落ちた後も 100 万件で欠けなかった。起動後の復旧の間はシャードが red で、`_count` は 503
+
+## ステップ3 引く速さ
+
+入った 100 万行を引いた（ES は 1 セグメントにマージ済み、Loki は flush 済み）。値は 2〜6 回目の中央値で、HTTP の往復込み。
+
+| 探し方 | 予想（ES） | ES | 予想（Loki） | Loki | 差 | Loki が読んだ行 |
+|---|---|---|---|---|---|---|
+| A. `service=api` の 5 分の 100 行 | 20ms | 22.9ms | 50ms | 153ms | 7 倍 | 10,628 |
+| B. 本文の稀な語（10 行） | 10ms | 17.6ms | 1 秒 | 1,161ms | 66 倍 | 108.8 万 |
+| B2. B を `service=mailer` に絞る | | 14.6ms | | 37ms | 3 倍 | 32,016 |
+| C. `trace_id` で 1 行 | 5ms | 9.1ms | 1.5 秒 | 1,023ms | 112 倍 | 109.0 万 |
+| D. `user_id` で探す | 5ms | 25.2ms | 1.5 秒 | 1,213ms | 48 倍 | 108.9 万 |
+| E. 1 時間のステータスごとの件数 | 100ms | 9.1ms | 1.5 秒 | 2,965ms | 326 倍 | 105.3 万 |
+
+1 回目は ES 65〜127ms、Loki は A 196ms・B2 69ms・ほか 1,054〜2,428ms。D の行数は ES 89・Loki 94（再送の重複）。
+
+- **Loki の時間は読んだ行数で決まる**。B・C・D は同じ 320MB を約 320MB/秒で読むので 1.0〜1.2 秒に揃った。B2 はラベルで 3% に絞り、時間も 3%（37ms）になった。**探す語の珍しさは効かず、ラベルで絞れるかだけが効く**
+- **E は読むだけより 2.5 倍遅い**（106MB/秒）。行ごとに structured metadata を取り出して数える。ES は docValues を読むだけなので 9.1ms
+- ES は C・E が速い（`took` 2〜3ms）。D は 89 行の本文を返す分だけ遅い（`took` 15ms）
+- 同じ VM で交互に測ると、Loki の直後の ES は約 75ms に見えた。分けて測ると 9〜25ms
