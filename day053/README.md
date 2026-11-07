@@ -12,6 +12,10 @@ docker compose up -d     # Elasticsearch :9253・Kibana :5653・Grafana :3053・
 (cd ../products/sns && OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 LAB_LOG=1 docker compose up -d --no-deps api)
 node step1.mjs
 (cd ../products/sns && docker compose up -d --no-deps api)   # 元に戻す
+node step2.mjs es        # 100 万行を ES へ（約 9 分）
+docker compose stop es kibana && node step2.mjs loki   # 100 万行を Loki へ（約 1 分。VM 4GB では同時に動かさない）
+sh step2-size.sh         # ディスクの大きさ
+node step2-bulk.mjs logs-bench.otel-default 100000     # Collector を通さず ES に直接入れる
 ```
 
 ## ステップ1 準備と配線
@@ -40,3 +44,32 @@ Elasticsearch・Kibana 9.2.0、`grafana/otel-lgtm` 0.38.0、Collector 0.162.0。
 - **両方とも、本文を探しても `path` は当たらない**。Loki の `|= "..."` は本文だけを見る。ES の `keyword` は語に切らず値全体で持つので、部分一致の `match_phrase` は当たらない。`path` の項目を指定して、Loki は `| path=~"..."`、ES は `prefix` で探す
 - **ES が OTel のログ用の既定を選ぶ**。データストリーム `logs-generic.otel-default`、`index.mode: logsdb`、`best_compression`、ILM のポリシー `logs`。Loki のラベルは `service_name` の1つだけ
 - ライセンス: 3つの LICENSE で確かめた。Elasticsearch・Kibana の既定は AGPLv3・SSPL・ELv2 の3択（ファイルごとに ELv2 だけのものもある）、Loki は AGPLv3
+
+## ステップ2 大量のログを入れる
+
+`gen.mjs` が決まった乱数で同じ 100 万行を作る（サービス 5 種・`user_id` 1 万種・ランダムな `trace_id`）。生のログは 270MB（1 行 283 バイト）、gzip で 51MB。Collector の別々の口から1か所ずつ流した。
+
+| 100 万行 | 予想（ES） | 結果（ES） | 予想（Loki） | 結果（Loki） |
+|---|---|---|---|---|
+| ディスク | 80MB | 195.8MB | 40MB | 57MB（WAL 280MB は別） |
+| 投入 | 2 万行/秒 | 1,951 行/秒 | 3 万行/秒 | 14,224 行/秒 |
+| 全部入るまで | 50 秒 | 513 秒 | 33 秒 | 73 秒 |
+| メモリの最大 | 1.5GB | 1,471MiB | 1GB | 2,641MiB（lgtm 全体） |
+
+- **ES のディスクの内訳**（`_disk_usage`、計 195.8MB）: `_source` 63.7MB、`trace_id` 55.1MB、`span_id` 27.5MB、`url.path` 21.6MB、`body.text` 4.1MB。**ランダムな ID の索引が 42% を占める**。本文の索引は 4.1MB しかない
+- **ES は ES の中で詰まる**。Collector の CPU は 2.7%、ES は 400〜490%。書き込みスレッドは Lucene の `flush` にいて、時間の約 6 割が CPU 以外の待ち。100 万行で 1 行あたり CPU 時間 2.9ms、マージ 284 秒、refresh 156 秒
+- 直接の `_bulk` は 10 万行で 6,330 行/秒（logsdb）、5,703 行/秒（素の索引）で、logsdb は遅くしていない。Collector 経由の 10 万行は 2,165〜2,560 行/秒
+- Loki の 14,224 行/秒には、100 万行で 2〜7% の再送の重複が混ざる（下）
+
+### Loki の既定の設定で失敗すること
+
+| 起きたこと | 原因 | 結果 | 直し方 |
+|---|---|---|---|
+| 特定の束が永久に入らない | distributor → ingester の gRPC は 4MB まで。8192 行の束が 4.4〜5.1MB になる | 100 万行で 27 万行しか検索に出ない。断られた数は 0 | Collector の束を 2,000 行に |
+| 既定の取り込みの上限 | `ingestion_rate_mb: 4` | 20 万行で 7 万行が `rate_limited`。再送で全部入り 13,773 行/秒 | 上げる |
+| 再送の重複 | ingester の待ちが `DeadlineExceeded` になり束ごと再送 | 100 万行が保存 107 万・検索 102〜103 万 | 冪等でない（day42）ことを前提にする |
+| lgtm が膨らむ | 中の Collector が再送の束を抱える（約 1GB。Loki は約 640MB） | lgtm 2.6GB で VM 3.84GiB を超え、**ES が OOM で落ちた**（exit 137） | 別の VM に分けるか上限を付ける |
+
+- **Loki の `lines_received` は保存した数ではない**。再送も数えるので 161 万まで増えた。保存の確認は検索で数えるか `chunk_entries` を見る
+- **失敗は静かに起きる**。lgtm は Loki と中の Collector のログを既定で捨てるので、`ENABLE_LOGS_LOKI`・`ENABLE_LOGS_OTELCOL` を付けて初めてエラーの文言が見えた
+- ES は OOM で落ちた後も 100 万件で欠けなかった。起動後の復旧の間はシャードが red で、`_count` は 503

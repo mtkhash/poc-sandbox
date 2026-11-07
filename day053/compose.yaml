@@ -8,6 +8,8 @@ services:
       - ./collector.yaml:/etc/otel/collector.yaml:ro
     ports:
       - "127.0.0.1:4353:4318"
+      - "127.0.0.1:4354:4319"
+      - "127.0.0.1:4355:4320"
     networks:
       default:
       sns:
@@ -36,9 +38,15 @@ services:
   # Grafana は既定でログインなしに Admin を与えるので、必ず 127.0.0.1 に限る（day10）
   lgtm:
     image: grafana/otel-lgtm:0.38.0
+    environment:
+      # 既定では Loki のログを捨てる。取り込みの失敗を見るために出す
+      ENABLE_LOGS_LOKI: "true"
+      ENABLE_LOGS_OTELCOL: "true"
     ports:
       - "127.0.0.1:3053:3000"
       - "127.0.0.1:3153:3100"
+    volumes:
+      - ./loki-config.yaml:/otel-lgtm/loki-config.yaml:ro
 
 volumes:
   es-data:
