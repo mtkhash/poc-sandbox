@@ -28,6 +28,10 @@ docker compose run --rm wpcli wp config set WP_ENVIRONMENT_TYPE local
 docker compose run --rm wpcli wp user application-password create admin day54 --porcelain > data/out/wp-app-password.txt
 DAY54_WEBHOOKS=1 docker compose up -d strapi astro-hook   # strapi は data/out/strapi-tokens.json を書く
 node step2.mjs publish 3 20; node step2-preview.mjs; node step2.mjs cleanup
+# ステップ3: 予約公開（Strapi の cron と、WordPress を外から呼ぶ cron）
+docker compose run --rm wpcli wp config set DISABLE_WP_CRON true --raw
+DAY54_WEBHOOKS=1 DAY54_CRON=1 docker compose up -d strapi wpcron
+node step3.mjs 90 150; node step2.mjs cleanup
 ```
 
 Strapi は起動の時に記事を入れ、公開の役（Public）に `find`・`findOne` を許す（[strapi/src/index.js](strapi/src/index.js)）。WordPress は 4 つと同じ HTML を出す最小のテーマ `corp`（[wordpress/corp/](wordpress/corp/)）にした。C と D は同じ Next.js のコード（[next/lib/cms.js](next/lib/cms.js)）で、`SOURCE` と出力先だけが違う。
@@ -99,6 +103,23 @@ WordPress 7.1.3（php 8.4・MariaDB 11.8）・Strapi 5.61.0（PostgreSQL 17）�
 
 測るまわりの失敗: php-fpm のコンテナを作り直すと、nginx が起動の時に引いた古い IP へ送り続けて 502 になった。nginx の再起動で直る。
 
+## ステップ3 予約公開
+
+IR を 70〜110 秒後に予約し、予定の時刻から何秒遅れてトップに出るか（[step3.mjs](step3.mjs)。トップを 0.5 秒ごとに読む）。WordPress は `status: future`、Strapi は自分で足した `publishAt` の項目に入れた。
+
+| 予定から出るまで | A | B | C | D |
+|---|---|---|---|---|
+| 予想（そのまま） | 出ない | 最大 60 秒＋3 秒 | 最大 60 秒＋0.5 秒 | 出ない |
+| そのまま | 150 秒で出ない（`future` のまま） | 出ない | 出ない | 出ない |
+| 直した後（3 回） | +8.6・+28.6・+58.4 秒 | +12.9・+43.2・+53.2 秒 | +10.8・+41.0・+51.1 秒 | A の 0.5 秒後 |
+| 予定より前に出た | 0 回 | 0 回 | 0 回 | 0 回 |
+
+- **A は WordPress が自分を呼べずに止まった**。WP-Cron は、アクセスのたびに自分の URL の `wp-cron.php` を HTTP で呼ぶ。php のコンテナから `http://localhost:5401/wp-cron.php` は `Failed to connect`（`localhost` はコンテナ自身）で、期限切れの cron が 7 件溜まった。`DISABLE_WP_CRON` にして、外のコンテナ（`wpcron`）から 1 分ごとに呼ぶ形にした。予約は WordPress の画面では「予約投稿に失敗」と出る
+- **溜まった鍵で 1 回空振りした**。届かない自分呼びが `doing_cron` の鍵（60 秒）だけを残し、直後の外からの呼び出しは何もせずに 200 を返した。次の回で公開した
+- **Strapi 5 の予約（Releases）は有料のライセンスだけ**。無料版の一覧は空で、使えない。毎分の cron（[strapi/config/cron-tasks.js](strapi/config/cron-tasks.js)）で「`publishAt` を過ぎた下書き」を公開し、ステップ2 の Webhook で B・C に知らせた。初めは `env.bool('DAY54_CRON')` にしたため、`1` が偽になって cron が動かなかった（`env.bool` は `'true'` だけを真にする）
+- **遅れは cron の時計で決まる**。Strapi の cron は毎分 0 秒で、遅れは 40.1・10.1・50.1 秒。B はそこからビルドの約 3 秒、C は約 1 秒。WordPress の外の cron は毎分 17 秒で、遅れは 57・27・7 秒。A は約 1.5 秒、D はその 0.5 秒後。時刻の厳守が要る IR は、cron の間隔を縮めるか、時刻ちょうどに動く仕組みにする
+- **C は作り置きを捨てた後、しばらく古い版を返す**。`revalidateTag(tag, { expire: 0 })` でも、最初のアクセスで裏の作り直しが始まり、終わるまでに来た 3 本は `STALE` だった。公開の後に誰も来なければ、古い版のまま残る
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
@@ -106,4 +127,5 @@ WordPress 7.1.3（php 8.4・MariaDB 11.8）・Strapi 5.61.0（PostgreSQL 17）�
 | 4 つで同じ中身を出せるか | 本文の文字は 4 つとも一致（C・D はページごとの `<title>` だけない） |
 | 見る時の速さと重さ | B が最速・最軽量。A は php-fpm の 5 本で 193〜279 req/s。C・D は同じ |
 | 書いてから公開までの時間 | A 0.2〜0.8 秒、C・D 0.3〜1.7 秒、B 3〜12 秒。B・C・D は知らせが要り、届かないと次の公開まで古い |
+| 予約公開 | そのままでは 4 つとも出ない。直すと cron の間隔（1 分）の分だけ遅れ、早くは出ない |
 | 下書きのプレビュー | A は標準、C・D は Draft Mode。D は公開済みの記事の直しを見られない。Strapi は公開の API から下書きが漏れた |

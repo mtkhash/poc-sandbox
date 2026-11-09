@@ -1,6 +1,7 @@
 // day54 ステップ2: ニュースを公開してから、各構成のトップに出るまでの時間。
 //   node step2.mjs publish [回数] [待つ秒]  … Strapi に1本公開して B・C を、WordPress に1本公開して A・D を見張る
 //   node step2.mjs cleanup                  … このスクリプトが入れた記事（slug が t- で始まる）を消す
+// （cleanup は本文の「測る」で探す。ステップ3 の予約の記事も消す）
 // トップを 50ms ごとに読み、題が出た時刻を、公開の API を送った時刻から数える
 import { readFileSync } from 'node:fs';
 
@@ -60,7 +61,7 @@ async function publishOnce(i, limitMs) {
 async function cleanup() {
   const { data } = await json(`${STRAPI}/api/articles?filters[slug][$startsWith]=t-&pagination[pageSize]=100&status=draft`, { headers: { authorization: strapiAuth } });
   for (const a of data) await fetch(`${STRAPI}/api/articles/${a.documentId}`, { method: 'DELETE', headers: { authorization: strapiAuth } });
-  const posts = await json(`${WP}/wp-json/wp/v2/posts?search=速報&per_page=100&status=publish,draft,future&_fields=id,slug`, { headers: { authorization: wpAuth } });
+  const posts = await json(`${WP}/wp-json/wp/v2/posts?search=測る&per_page=100&status=publish,draft,future&_fields=id,slug`, { headers: { authorization: wpAuth } });
   for (const p of posts.filter((p) => p.slug.startsWith('t-'))) await fetch(`${WP}/wp-json/wp/v2/posts/${p.id}?force=true`, { method: 'DELETE', headers: { authorization: wpAuth } });
   console.log(`deleted strapi=${data.length} wp=${posts.length}`);
 }

@@ -37,6 +37,13 @@ services:
       - ./wordpress/corp:/var/www/html/wp-content/themes/corp:ro
     ports: ["127.0.0.1:5401:80"]
     depends_on: [wp]
+  # WP-Cron を外から 1 分ごとに呼ぶ（ステップ3。サーバーの crontab と同じ役）。
+  # WordPress は既定で、アクセスのたびに自分の URL（localhost:5401）の wp-cron.php を呼ぶが、php のコンテナの中の
+  # localhost はコンテナ自身なので届かず、予約公開が動かなかった。wp config で DISABLE_WP_CRON を true にして使う
+  wpcron:
+    image: curlimages/curl:8.17.0
+    entrypoint: ["sh", "-c", "while true; do curl -s -o /dev/null -H 'Host: localhost:5401' http://wpweb/wp-cron.php; sleep 60; done"]
+    depends_on: [wpweb]
   # 入れる時だけ使う（docker compose run --rm wpcli ...）
   wpcli:
     image: wordpress:cli-php8.4
@@ -70,6 +77,7 @@ services:
       NODE_ENV: production
       STRAPI_TELEMETRY_DISABLED: "true"
       DAY54_WEBHOOKS: ${DAY54_WEBHOOKS:-0}   # 1 で B・C へ知らせる Webhook を作る（ステップ2）
+      DAY54_CRON: ${DAY54_CRON:-0}           # 1 で予約公開の cron を動かす（ステップ3）
     volumes:
       - ./strapi:/app
       - ./data:/seed:ro
