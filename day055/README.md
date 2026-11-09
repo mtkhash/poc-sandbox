@@ -21,6 +21,8 @@ LAB_UPLOAD_PAUSE=3s [LAB_UPLOAD_NO_IF_MATCH=1] docker compose up -d api && pytho
 python3 day055/step3.py                                          # 書き直す・爆弾を上限で断る
 UPLOAD_MAX_PIXELS=off docker compose up -d api && python3 day055/step3.py bomb bomb-gray.png   # 上限なし（bomb-rgba.png は api が落ちる）
 (cd products/sns/api && go test ./internal/social/internal/adapter/imaging/ -bench . -benchtime 5x)
+(cd day055/makeimg && go run . exif) && python3 day055/step4.py  # GPS と向きの入った写真。macOS の ImageIO で読み比べる
+(cd products/sns/api && go test ./internal/social/internal/adapter/imaging/ -run '^$' -fuzz FuzzOrientation -fuzztime 20s)
 (cd products/sns/api && go test ./internal/social/internal/adapter/s3/ -bench .)
 ```
 
@@ -99,3 +101,18 @@ complete は、元のファイルを写さずに、全体を1回読み（ETag �
 | ステップ2の差し替え（ETag の条件なし） | 確かめていない物は公開されない | 公開されたのは差し替える前の JPEG を書き直した物 |
 
 ファイルの大きさの上限（10MB）は、展開した後の大きさを縛らない。圧縮率は真っ黒な PNG で約 1000 倍。爆弾は、寸法の欄だけを読めば展開の前に断れる。書き直すと、公開する物は Go が自分で作ったバイト列だけになり、ステップ2の polyglot・壊れた画像・写す前の差し替えがまとめてなくなる。
+
+## ステップ4: EXIF（位置情報）と向き
+
+[makeimg](makeimg/main.go) で、GPS（35.6802, 139.7695）と Orientation = 6（表示の時に右へ 90° 回す）の EXIF を手で組み立て、JPEG の APP1 と PNG の eXIf に入れた。読み比べには macOS の ImageIO を使った（sips の `orientation` は EXIF の向きを出さなかった）。
+
+| 物 | 予想 | 向きを直す前 | 直した後 |
+|---|---|---|---|
+| 隔離の元（JPEG 4000×3000・PNG 1200×900） | GPS と向きが読める | 向き 6・GPS あり | 同じ |
+| display.jpg | EXIF なし・横倒し | 2048×1536、EXIF なし | 1536×2048、EXIF なし |
+| thumb.jpg | 同じ | 400×300 | 300×400 |
+| display.png・thumb.png | 同じ | 1200×900・400×300 | 900×1200・300×400 |
+
+ステップ3の書き直しで EXIF はすべて落ちるので、位置情報は何も足さずに消えていた。代わりに向きの印も落ち、縦の写真が横倒しになった（ブラウザは元の写真なら EXIF の向きに従って回すので、利用者には「載せたら倒れた」と見える）。直し方は、展開の前に向きだけを読み（[exif.go](../products/sns/api/internal/social/internal/adapter/imaging/exif.go)。JPEG の APP1・PNG の eXIf・WebP の EXIF から TIFF の 0x0112）、表示用に縮めた後で回す（14ms。サムネイルは表示用から縮めるので向きを引き継ぐ）。EXIF の読み取りは信頼できない入力の解析なので、ファズテスト（20 秒・250 万回）で範囲の外を読まないことを確かめた。
+
+位置情報が残るのは、complete されずに隔離の置き場所に残った元の写真だけ（非公開、ライフサイクルで1日）。色の範囲（iPhone の Display P3 の ICC プロファイル）は Go が読まずに sRGB として書くので、色は少しくすむはず。今回は扱っていない。

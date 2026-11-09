@@ -57,6 +57,8 @@ func (p Processor) Process(ctx context.Context, data []byte, ct string, sizes []
 		return nil, media.ErrNotImage
 	}
 	tDecode := time.Since(t0)
+	o := orientation(data, ct) // 書き直すと EXIF は落ちるので、向きだけ先に読む（ステップ4）
+	var tOrient time.Duration
 
 	out := make([]media.Rendition, 0, len(sizes))
 	t1 := time.Now()
@@ -69,6 +71,12 @@ func (p Processor) Process(ctx context.Context, data []byte, ct string, sizes []
 			k = draw.ApproxBiLinear
 		}
 		dst := scale(from, s.LongEdge, k)
+		if i == 0 {
+			// 回すのは最初に縮めた物（表示用）。後の物はそこから縮めるので、回した向きを引き継ぐ
+			t := time.Now()
+			dst = orient(dst, o)
+			tOrient = time.Since(t)
+		}
 		from = dst
 		var b bytes.Buffer
 		r := media.Rendition{Name: s.Name, Width: dst.Bounds().Dx(), Height: dst.Bounds().Dy()}
@@ -88,7 +96,7 @@ func (p Processor) Process(ctx context.Context, data []byte, ct string, sizes []
 	runtime.ReadMemStats(&after)
 	// 測る（ステップ3）。展開と、縮めて書き出すまでの時間・確保した量
 	slog.InfoContext(ctx, "image processed", "w", cfg.Width, "h", cfg.Height, "type", ct,
-		"decodeMs", tDecode.Milliseconds(), "resizeEncodeMs", time.Since(t1).Milliseconds(), "allocMiB", (after.TotalAlloc-before.TotalAlloc)>>20)
+		"orientation", o, "orientMs", tOrient.Milliseconds(), "decodeMs", tDecode.Milliseconds(), "resizeEncodeMs", time.Since(t1).Milliseconds(), "allocMiB", (after.TotalAlloc-before.TotalAlloc)>>20)
 	return out, nil
 }
 
