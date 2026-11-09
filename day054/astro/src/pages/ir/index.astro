@@ -1,0 +1,7 @@
+---
+import Base from '../../layouts/Base.astro';
+import List from '../../layouts/List.astro';
+import { articles } from '../../lib/cms.js';
+const items = await articles('ir');
+---
+<Base title="IR"><h1>IR</h1><List items={items} /></Base>

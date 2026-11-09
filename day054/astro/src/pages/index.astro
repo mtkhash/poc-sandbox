@@ -1,0 +1,8 @@
+---
+import Base from '../layouts/Base.astro';
+import List from '../layouts/List.astro';
+import { articles } from '../lib/cms.js';
+const news = (await articles('news')).slice(0, 5);
+const ir = (await articles('ir')).slice(0, 3);
+---
+<Base title="トップ"><h1>Example Holdings</h1><h2>ニュース</h2><List items={news} /><h2>IR</h2><List items={ir} /></Base>
