@@ -78,3 +78,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day51](day051/README.md) | ベクトル検索（pgvector・文字列の検索との比較とハイブリッド・HNSW・RAG） |
 | [day52](day052/README.md) | 全文検索（Solr・Elasticsearch・Kibana・BM25・PostgreSQL の索引・ファセット・更新の反映） |
 | [day53](day053/README.md) | ログの集約（Elasticsearch + Kibana と Loki・索引とラベル・欠け方・画面・保持） |
+| [day54](day054/README.md) | コーポレートサイト（WordPress・Astro + Strapi・Next.js の ISR・ヘッドレス WordPress。公開・予約・IR・集中・問い合わせ） |
