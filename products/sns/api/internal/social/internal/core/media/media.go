@@ -1,7 +1,8 @@
 // Package media は、投稿に添える画像（day55）。画像の本体は Go を通さず、ブラウザがストレージへ直に置く。
 // Go がするのは「誰が・どの場所に・何バイトまで・いつまでに置けるか」を決めて署名すること（presigned URL）。
 // 署名はストレージに問い合わせず、手元の鍵で計算するだけ（ステップ1）。
-// 置かれた物は信じない。隔離の置き場所（incoming）から Go が読んで確かめ、合格した物だけを公開の置き場所（media）へ移す（ステップ2）
+// 置かれた物は信じない。隔離の置き場所（incoming）から Go が読んで確かめ、合格した物だけを公開の置き場所（media）へ移す（ステップ2）。
+// 移すのは元のファイルではなく、展開して縮めて書き直した物（ステップ3）。元のピクセル以外は残らない
 package media
 
 import (
@@ -24,6 +25,8 @@ var (
 	ErrNotImage    = errors.New("not an image") // 中身が受け付ける種類の画像ではない
 	ErrChanged     = errors.New("changed")      // 確かめている間に差し替えられた
 	ErrExpired     = errors.New("expired")
+	// ErrTooManyPixels は、寸法が大きすぎる（展開するとメモリを食いつぶす。デコード爆弾）
+	ErrTooManyPixels = errors.New("too many pixels")
 )
 
 // Types は、受け付ける種類。名乗るだけの値なので、中身は置かれた後で確かめる（ステップ2）
@@ -47,19 +50,42 @@ type Upload struct {
 
 // Record は、表に残す切符
 type Record struct {
-	ID, Owner   uuid.UUID
-	Size        int64
-	State       string // pending・ready・rejected
-	ContentType string // ready の時だけ。中身から決めた種類
-	ExpiresAt   time.Time
+	ID, Owner     uuid.UUID
+	Size          int64
+	State         string // pending・ready・rejected
+	ContentType   string // ready の時だけ。書き直した物の種類
+	Width, Height int
+	ExpiresAt     time.Time
 }
 
-// Media は、確かめて公開の置き場所に移した画像
+// Media は、確かめて公開の置き場所に書き直した画像
 type Media struct {
-	ID          uuid.UUID
-	Key         string
-	ContentType string
-	Size        int64
+	ID            uuid.UUID
+	ContentType   string // 書き直した物の種類
+	Size          int64  // 置かれた元の大きさ
+	Width, Height int    // 表示用の寸法
+}
+
+// Size は、書き直す大きさ（長い辺の画素）
+type Size struct {
+	Name     string
+	LongEdge int
+}
+
+// Sizes は、作る物。表示用とサムネイル
+var Sizes = []Size{{"display", 2048}, {"thumb", 400}}
+
+// Rendition は、書き直した1つ
+type Rendition struct {
+	Name          string
+	ContentType   string
+	Width, Height int
+	Data          []byte
+}
+
+// Processor は、展開して縮め、書き直す口。実装は adapter/imaging。展開できなければ ErrNotImage、寸法が大きすぎれば ErrTooManyPixels
+type Processor interface {
+	Process(ctx context.Context, data []byte, contentType string, sizes []Size) ([]Rendition, error)
 }
 
 // Object は、置かれた物の目印。ETag は中身が変われば変わる
@@ -78,8 +104,10 @@ type Storage interface {
 	Stat(ctx context.Context, key string) (Object, error)
 	// ReadHead は、隔離の置き場所の物の先頭 n バイト。etag が違えば ErrChanged
 	ReadHead(ctx context.Context, key, etag string, n int64) ([]byte, error)
-	// Publish は、隔離の置き場所から公開の置き場所へ、Content-Type を付け直して写す。etag が空でなく、違えば ErrChanged
-	Publish(ctx context.Context, from, etag, to, contentType string) error
+	// Read は、隔離の置き場所の物の全体（max バイトまで）。etag が空でなく、違えば ErrChanged
+	Read(ctx context.Context, key, etag string, max int64) ([]byte, error)
+	// PutMedia は、公開の置き場所に書く
+	PutMedia(ctx context.Context, key, contentType string, data []byte) error
 	// Discard は、隔離の置き場所から消す
 	Discard(ctx context.Context, key string) error
 }
@@ -88,23 +116,24 @@ type Storage interface {
 type Uploads interface {
 	Create(ctx context.Context, r Record) error
 	Get(ctx context.Context, id uuid.UUID) (Record, error) // なければ ErrNotFound
-	MarkReady(ctx context.Context, id uuid.UUID, contentType string, size int64) error
+	MarkReady(ctx context.Context, id uuid.UUID, m Media) error
 	MarkRejected(ctx context.Context, id uuid.UUID) error
 }
 
-// Lab は、実験用の口（環境変数を付けた時だけ）。確かめてから写すまでの間に止まる・ETag を条件にしない
+// Lab は、実験用の口（環境変数を付けた時だけ）。読んでから書くまでの間に止まる・ETag を条件にしない
 type Lab struct {
 	Pause     time.Duration
 	NoIfMatch bool
 }
 
 type Service struct {
-	Storage Storage
-	Uploads Uploads
-	MaxSize int64         // 1枚の上限（バイト）
-	TTL     time.Duration // 署名の期限
-	Now     func() time.Time
-	Lab     Lab
+	Storage   Storage
+	Uploads   Uploads
+	Processor Processor
+	MaxSize   int64         // 1枚の上限（バイト）
+	TTL       time.Duration // 署名の期限
+	Now       func() time.Time
+	Lab       Lab
 }
 
 func incomingKey(owner, id uuid.UUID) string { return owner.String() + "/" + id.String() }
@@ -154,9 +183,14 @@ func Sniff(b []byte) string {
 	return ""
 }
 
-var exts = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+var exts = map[string]string{"image/jpeg": ".jpg", "image/png": ".png"}
 
-// Complete は、置かれた物を確かめ、合格なら公開の置き場所へ移す。2回目以降は同じ結果を返す
+// MediaKey は、公開の置き場所の中の場所（<持ち主>/<id>/<display か thumb>.<拡張子>）
+func MediaKey(owner, id uuid.UUID, name, contentType string) string {
+	return owner.String() + "/" + id.String() + "/" + name + exts[contentType]
+}
+
+// Complete は、置かれた物を確かめ、合格なら書き直して公開の置き場所へ置く。2回目以降は同じ結果を返す
 func (s *Service) Complete(ctx context.Context, me caller.Caller, id uuid.UUID) (Media, error) {
 	r, err := s.Uploads.Get(ctx, id)
 	if err != nil {
@@ -168,7 +202,7 @@ func (s *Service) Complete(ctx context.Context, me caller.Caller, id uuid.UUID) 
 	from := incomingKey(r.Owner, id)
 	switch r.State {
 	case "ready":
-		return Media{ID: id, Key: from + exts[r.ContentType], ContentType: r.ContentType, Size: r.Size}, nil
+		return Media{ID: id, ContentType: r.ContentType, Size: r.Size, Width: r.Width, Height: r.Height}, nil
 	case "rejected":
 		return Media{}, ErrNotImage
 	}
@@ -179,38 +213,56 @@ func (s *Service) Complete(ctx context.Context, me caller.Caller, id uuid.UUID) 
 	if err != nil {
 		return Media{}, err
 	}
-	// 種類は名乗った値ではなく、中身の先頭で決める。読むのは先頭だけ（ETag を条件に、確かめた物と同じ物を読む）
+	// 種類は名乗った値ではなく、中身の先頭で決める。画像でなければ、全体を読む前に断る（ステップ2）
 	head, err := s.Storage.ReadHead(ctx, from, obj.ETag, sniffLen)
 	if err != nil {
 		return Media{}, err
 	}
 	ct := Sniff(head)
 	if ct == "" {
-		if err := s.Storage.Discard(ctx, from); err != nil {
-			return Media{}, err
-		}
-		if err := s.Uploads.MarkRejected(ctx, id); err != nil {
-			return Media{}, err
-		}
-		return Media{}, ErrNotImage
+		return Media{}, s.reject(ctx, id, from, ErrNotImage)
 	}
-	if s.Lab.Pause > 0 {
-		time.Sleep(s.Lab.Pause) // 実験用（ステップ2）。確かめてから写すまでの隙間を広げる
-	}
-	// 確かめた物（ETag）と同じ時だけ写す。差し替えられていれば ErrChanged（ステップ2の TOCTOU）
+	// 全体を1回だけ読み、そのバイト列から書き直す。確かめた物と公開する物が同じになる（ステップ3。ステップ2の写す前の差し替えがなくなる）
 	etag := obj.ETag
 	if s.Lab.NoIfMatch {
 		etag = ""
 	}
-	to := from + exts[ct]
-	if err := s.Storage.Publish(ctx, from, etag, to, ct); err != nil {
+	data, err := s.Storage.Read(ctx, from, etag, s.MaxSize)
+	if err != nil {
 		return Media{}, err
+	}
+	if s.Lab.Pause > 0 {
+		time.Sleep(s.Lab.Pause) // 実験用（ステップ2・3）。読んでから書くまでの隙間を広げる
+	}
+	out, err := s.Processor.Process(ctx, data, ct, Sizes)
+	if errors.Is(err, ErrNotImage) || errors.Is(err, ErrTooManyPixels) {
+		return Media{}, s.reject(ctx, id, from, err)
+	}
+	if err != nil {
+		return Media{}, err
+	}
+	for _, o := range out {
+		if err := s.Storage.PutMedia(ctx, MediaKey(r.Owner, id, o.Name, o.ContentType), o.ContentType, o.Data); err != nil {
+			return Media{}, err
+		}
 	}
 	if err := s.Storage.Discard(ctx, from); err != nil {
 		return Media{}, err
 	}
-	if err := s.Uploads.MarkReady(ctx, id, ct, obj.Size); err != nil {
+	m := Media{ID: id, ContentType: out[0].ContentType, Size: int64(len(data)), Width: out[0].Width, Height: out[0].Height}
+	if err := s.Uploads.MarkReady(ctx, id, m); err != nil {
 		return Media{}, err
 	}
-	return Media{ID: id, Key: to, ContentType: ct, Size: obj.Size}, nil
+	return m, nil
+}
+
+// reject は、隔離の置き場所から消し、表を rejected にして、cause を返す
+func (s *Service) reject(ctx context.Context, id uuid.UUID, key string, cause error) error {
+	if err := s.Storage.Discard(ctx, key); err != nil {
+		return err
+	}
+	if err := s.Uploads.MarkRejected(ctx, id); err != nil {
+		return err
+	}
+	return cause
 }

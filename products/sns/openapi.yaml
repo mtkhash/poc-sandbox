@@ -1010,7 +1010,8 @@ paths:
       summary: 置いた画像を確かめて、公開の置き場所へ移す
       description: |
         隔離の置き場所から先頭だけを読み、中身（マジックバイト）で種類を決める。名乗った Content-Type は使わない（day55 ステップ2）。
-        画像でなければ 422 で、隔離の置き場所から消す。2回目以降は同じ結果を返す
+        合格なら全体を読んで展開し、表示用（長い辺 2048）とサムネイル（400）に書き直して公開の置き場所へ置く（ステップ3）。
+        画像でない・展開できない・寸法が大きすぎる時は 422 で、隔離の置き場所から消す。2回目以降は同じ結果を返す
       responses:
         '200':
           description: 確かめて移した
@@ -1023,7 +1024,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: まだ置かれていない、または確かめている間に差し替えられた
+          description: まだ置かれていない、または読んでいる間に差し替えられた
           content:
             application/problem+json:
               schema:
@@ -2010,18 +2011,24 @@ components:
           $ref: '#/components/schemas/SignedRequest'
     Media:
       type: object
-      required: [id, contentType, size]
+      required: [id, contentType, size, width, height]
       properties:
         id:
           type: string
           format: uuid
         contentType:
           type: string
-          enum: [image/jpeg, image/png, image/webp]
-          description: 中身から決めた種類
+          enum: [image/jpeg, image/png]
+          description: 書き直した物の種類（PNG は PNG のまま、JPEG・WebP は JPEG。ステップ3）
         size:
           type: integer
           format: int64
+          description: 置かれた元の大きさ
+        width:
+          type: integer
+          description: 表示用（長い辺 2048 まで）の寸法
+        height:
+          type: integer
     PostCreate:
       type: object
       additionalProperties: false

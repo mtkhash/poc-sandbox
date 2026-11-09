@@ -22,19 +22,21 @@ func (u *Uploads) Create(ctx context.Context, r media.Record) error {
 func (u *Uploads) Get(ctx context.Context, id uuid.UUID) (media.Record, error) {
 	r := media.Record{ID: id}
 	var ct *string
-	err := u.Pool.QueryRow(ctx, `SELECT owner_id, size, state, content_type, expires_at FROM uploads WHERE id = $1`, id).
-		Scan(&r.Owner, &r.Size, &r.State, &ct, &r.ExpiresAt)
+	var w, h *int
+	err := u.Pool.QueryRow(ctx, `SELECT owner_id, size, state, content_type, width, height, expires_at FROM uploads WHERE id = $1`, id).
+		Scan(&r.Owner, &r.Size, &r.State, &ct, &w, &h, &r.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, media.ErrNotFound
 	}
 	if ct != nil {
-		r.ContentType = *ct
+		r.ContentType, r.Width, r.Height = *ct, *w, *h
 	}
 	return r, err
 }
 
-func (u *Uploads) MarkReady(ctx context.Context, id uuid.UUID, contentType string, size int64) error {
-	_, err := u.Pool.Exec(ctx, `UPDATE uploads SET state = 'ready', content_type = $2, size = $3 WHERE id = $1`, id, contentType, size)
+func (u *Uploads) MarkReady(ctx context.Context, id uuid.UUID, m media.Media) error {
+	_, err := u.Pool.Exec(ctx, `UPDATE uploads SET state = 'ready', content_type = $2, size = $3, width = $4, height = $5 WHERE id = $1`,
+		id, m.ContentType, m.Size, m.Width, m.Height)
 	return err
 }
 

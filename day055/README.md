@@ -18,6 +18,9 @@ sh day055/step1-check.sh                                         # 置かれた�
 (cd day055/makeimg && go run .)                                  # 試す画像を makeimg/out/ に作る
 python3 day055/step2.py                                          # 中身で種類を確かめる
 LAB_UPLOAD_PAUSE=3s [LAB_UPLOAD_NO_IF_MATCH=1] docker compose up -d api && python3 day055/step2.py race
+python3 day055/step3.py                                          # 書き直す・爆弾を上限で断る
+UPLOAD_MAX_PIXELS=off docker compose up -d api && python3 day055/step3.py bomb bomb-gray.png   # 上限なし（bomb-rgba.png は api が落ちる）
+(cd products/sns/api && go test ./internal/social/internal/adapter/imaging/ -bench . -benchtime 5x)
 (cd products/sns/api && go test ./internal/social/internal/adapter/s3/ -bench .)
 ```
 
@@ -68,3 +71,31 @@ MinIO は 2025 年に公式のイメージの配布をやめていたので、S3
 | 同じ（`CopySourceIfMatch` に ETag） | 412 で止まる | 409（ストレージの 412 を「差し替えられた」に直した）。pending のままなので、もう一度 complete すれば新しい中身を確かめる |
 
 マジックバイトで分かるのは先頭だけなので、後ろに何がつながっていても、中身が壊れていても通る。差し替えの隙間は、ステップ1の「同じ送り先は期限まで何度でも使える」から生まれる。確かめた物と写す物を ETag で同じにすれば止まる。
+
+## ステップ3: 書き直す（縮める）とデコード爆弾
+
+complete は、元のファイルを写さずに、全体を1回読み（ETag を条件）、展開して表示用（長い辺 2048）とサムネイル（400）に書き直して `sns-media` の `<持ち主>/<id>/{display,thumb}.jpg` に置く（PNG は透明を残すため `.png`。Go には WebP を書く道具がないので、WebP は JPEG にする）。展開の前に `DecodeConfig` で寸法だけ読み、4000 万画素（`UPLOAD_MAX_PIXELS`）を超えれば 422。処理は [adapter/imaging](../products/sns/api/internal/social/internal/adapter/imaging/imaging.go)。
+
+縮め方は、4000×3000 から 2048 と 400 への2回で測ると、次のとおりだった。
+
+| 縮め方 | 時間 | 確保 |
+|---|---|---|
+| NearestNeighbor | 24ms | 13MB |
+| ApproxBiLinear | 61ms | 13MB |
+| BiLinear | 356ms | 249MB |
+| CatmullRom | 600ms | 249MB |
+| 段にする（表示用は ApproxBiLinear、サムネイルは表示用から CatmullRom） | 90ms | 33MB |
+
+`draw.Kernel`（BiLinear・CatmullRom）は縦と横を2回に分けて、その間を「縮めた幅 × 元の高さ」の float64 ×4 色で持つので、2048×3000×32 = 196MB になる。採ったのは段にする形。
+
+| 試したこと | 予想 | 結果 |
+|---|---|---|
+| 4000×3000 の JPEG（730KB）を complete | 約 300ms・約 60MB | 259ms（展開 77ms・縮めて書く 144ms）・確保 49MiB。display 224KB・thumb 21KB |
+| polyglot を書き直した物 | `<script>` が消える | 消えた |
+| 先頭だけ WebP の壊れた物 | 422 | 422 |
+| 30000×30000 の灰色の PNG（852KB）、上限あり | 422、1ms 未満 | 422、complete 全体で 36ms（多くは 3.4MB までの全体の読み込み） |
+| 同じ、上限なし | 900MB 以上・数秒 | 200。確保 902MiB、展開 2.3 秒、complete 2.8 秒。コンテナのメモリの最大 918MiB |
+| 30000×30000 の RGBA の PNG（3.4MB）、上限なし | 落ちる | コンテナのメモリが 2.8GiB に達して OOMKilled（終了コード 137）。再起動の決まりがないので、api は止まったまま |
+| ステップ2の差し替え（ETag の条件なし） | 確かめていない物は公開されない | 公開されたのは差し替える前の JPEG を書き直した物 |
+
+ファイルの大きさの上限（10MB）は、展開した後の大きさを縛らない。圧縮率は真っ黒な PNG で約 1000 倍。爆弾は、寸法の欄だけを読めば展開の前に断れる。書き直すと、公開する物は Go が自分で作ったバイト列だけになり、ステップ2の polyglot・壊れた画像・写す前の差し替えがまとめてなくなる。

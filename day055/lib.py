@@ -1,5 +1,5 @@
 """day55 の実験で共通の道具（標準ライブラリだけ）。API（Go、8101）を呼び、署名付きの送り先へ PUT・POST する"""
-import json, os, time, urllib.request, urllib.error, uuid
+import json, os, subprocess, time, urllib.request, urllib.error, uuid
 
 BASE = "http://127.0.0.1:8101"
 
@@ -55,3 +55,36 @@ def code(raw):
     t = raw.decode(errors="replace")
     i = t.find("<Code>")
     return t[i + 6:t.find("</Code>")] if i >= 0 else t[:60]
+
+
+# ---- ステップ2から: 置く・確かめる・公開の置き場所から読む ----
+HERE = os.path.dirname(os.path.abspath(__file__))
+IMG = os.path.join(HERE, "makeimg", "out")
+ENV = {**os.environ, "AWS_ACCESS_KEY_ID": "local-only-storage-key", "AWS_SECRET_ACCESS_KEY": "local-only-storage-secret-sns", "AWS_DEFAULT_REGION": "us-east-1"}
+
+
+def s3(*args):
+    r = subprocess.run(["aws", "--endpoint-url", "http://localhost:9100", "s3api", *args], capture_output=True, text=True, env=ENV)
+    return r.returncode, r.stdout
+
+
+def media_bytes(key):
+    path = os.path.join(HERE, "makeimg", "out", "_got")
+    s3("get-object", "--bucket", "sns-media", "--key", key, path)
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def upload(body, ct="image/jpeg", how="put", token=None):
+    token = token or login()
+    s, u, _ = call("POST", "/uploads", {"contentType": ct, "size": len(body)}, token)
+    assert s == 201, (s, u)
+    s, raw, _ = put(u["put"], body) if how == "put" else post(u["post"], body)
+    assert s in (200, 204), (s, raw)
+    return u
+
+
+def complete(u, token=None):
+    token = token or login()
+    s, b, _ = call("POST", f"/uploads/{u['id']}/complete", None, token)
+    return s, b

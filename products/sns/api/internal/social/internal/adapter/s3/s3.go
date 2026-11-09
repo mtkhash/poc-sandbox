@@ -4,6 +4,7 @@
 package s3
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -28,7 +29,7 @@ type Config struct {
 	AccessKey      string
 	SecretKey      string
 	Incoming       string // 隔離の置き場所のバケツ。配らない
-	Media          string // 確かめた物だけを置くバケツ（ステップ2）
+	Media          string // 確かめて書き直した物だけを置くバケツ（ステップ2・3）
 	AppOrigin      string // CORS で許す画面のオリジン
 }
 
@@ -116,19 +117,24 @@ func (s *Store) ReadHead(ctx context.Context, key, etag string, n int64) ([]byte
 	return b, err
 }
 
-func (s *Store) Publish(ctx context.Context, from, etag, to, contentType string) error {
-	in := &s3.CopyObjectInput{
-		Bucket: &s.cfg.Media, Key: &to, CopySource: aws.String(s.cfg.Incoming + "/" + from),
-		// 名乗った Content-Type は引き継がず、中身から決めた値に付け直す
-		MetadataDirective: types.MetadataDirectiveReplace, ContentType: &contentType,
-	}
+func (s *Store) Read(ctx context.Context, key, etag string, max int64) ([]byte, error) {
+	in := &s3.GetObjectInput{Bucket: &s.cfg.Incoming, Key: &key}
 	if etag != "" {
-		in.CopySourceIfMatch = &etag
+		in.IfMatch = &etag
 	}
-	_, err := s.inside.CopyObject(ctx, in)
+	o, err := s.inside.GetObject(ctx, in)
 	if status(err) == http.StatusPreconditionFailed {
-		return media.ErrChanged
+		return nil, media.ErrChanged
 	}
+	if err != nil {
+		return nil, err
+	}
+	defer o.Body.Close()
+	return io.ReadAll(io.LimitReader(o.Body, max))
+}
+
+func (s *Store) PutMedia(ctx context.Context, key, contentType string, data []byte) error {
+	_, err := s.inside.PutObject(ctx, &s3.PutObjectInput{Bucket: &s.cfg.Media, Key: &key, ContentType: &contentType, Body: bytes.NewReader(data)})
 	return err
 }
 

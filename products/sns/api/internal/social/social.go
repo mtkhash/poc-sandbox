@@ -10,6 +10,7 @@ import (
 	"sns-api/internal/shared/httpenv"
 	"sns-api/internal/social/internal/adapter/claude"
 	"sns-api/internal/social/internal/adapter/httpapi"
+	"sns-api/internal/social/internal/adapter/imaging"
 	"sns-api/internal/social/internal/adapter/pg"
 	"sns-api/internal/social/internal/adapter/s3"
 	"sns-api/internal/social/internal/core/ai"
@@ -34,10 +35,11 @@ type StorageLab = media.Lab
 // StorageConfig は、画像の置き場所（S3 互換。day55）。Endpoint が空なら画像は使わない
 type StorageConfig struct {
 	s3.Config
-	MaxSize int64
-	TTL     time.Duration
-	Setup   bool // 起動の時にバケツ・CORS・期限の決まりを作る（手元だけ）
-	Lab     media.Lab
+	MaxSize   int64
+	TTL       time.Duration
+	Setup     bool  // 起動の時にバケツ・CORS・期限の決まりを作る（手元だけ）
+	MaxPixels int64 // 展開する前に寸法で縛る画素の数（ステップ3）。0 なら縛らない
+	Lab       media.Lab
 }
 
 // Notifier は、データが変わった時に、BFF の作り置きを消す知らせの口
@@ -84,7 +86,7 @@ func New(d Deps) (*Module, error) {
 		if sc.Setup {
 			setupStorage(store)
 		}
-		mediaAPI.Core = &media.Service{Storage: store, Uploads: &pg.Uploads{Pool: pool}, MaxSize: sc.MaxSize, TTL: sc.TTL, Now: time.Now, Lab: sc.Lab}
+		mediaAPI.Core = &media.Service{Storage: store, Uploads: &pg.Uploads{Pool: pool}, Processor: imaging.Processor{MaxPixels: sc.MaxPixels}, MaxSize: sc.MaxSize, TTL: sc.TTL, Now: time.Now, Lab: sc.Lab}
 	}
 	return &Module{
 		FollowAPI: &httpapi.FollowAPI{Core: followSvc, Env: d.Env},

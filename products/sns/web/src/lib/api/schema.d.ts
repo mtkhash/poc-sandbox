@@ -637,7 +637,8 @@ export interface paths {
         /**
          * 置いた画像を確かめて、公開の置き場所へ移す
          * @description 隔離の置き場所から先頭だけを読み、中身（マジックバイト）で種類を決める。名乗った Content-Type は使わない（day55 ステップ2）。
-         *     画像でなければ 422 で、隔離の置き場所から消す。2回目以降は同じ結果を返す
+         *     合格なら全体を読んで展開し、表示用（長い辺 2048）とサムネイル（400）に書き直して公開の置き場所へ置く（ステップ3）。
+         *     画像でない・展開できない・寸法が大きすぎる時は 422 で、隔離の置き場所から消す。2回目以降は同じ結果を返す
          */
         post: operations["completeUpload"];
         delete?: never;
@@ -1117,12 +1118,18 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
-             * @description 中身から決めた種類
+             * @description 書き直した物の種類（PNG は PNG のまま、JPEG・WebP は JPEG。ステップ3）
              * @enum {string}
              */
-            contentType: "image/jpeg" | "image/png" | "image/webp";
-            /** Format: int64 */
+            contentType: "image/jpeg" | "image/png";
+            /**
+             * Format: int64
+             * @description 置かれた元の大きさ
+             */
             size: number;
+            /** @description 表示用（長い辺 2048 まで）の寸法 */
+            width: number;
+            height: number;
         };
         PostCreate: {
             body: components["schemas"]["PostBody"];
@@ -2366,7 +2373,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
-            /** @description まだ置かれていない、または確かめている間に差し替えられた */
+            /** @description まだ置かれていない、または読んでいる間に差し替えられた */
             409: {
                 headers: {
                     [name: string]: unknown;

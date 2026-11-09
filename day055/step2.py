@@ -1,37 +1,9 @@
 """day55 ステップ2: 中身で種類を確かめ、隔離から公開へ移す。
 引数 race で、確かめてから写すまでの間に差し替える（api を LAB_UPLOAD_PAUSE=3s で起動しておく。LAB_UPLOAD_NO_IF_MATCH=1 で ETag を条件にしない）"""
 import os, subprocess, sys, threading, time
-from lib import call, login, post, put
+from lib import IMG, call, complete, login, media_bytes, post, put, s3, upload
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-IMG = os.path.join(HERE, "makeimg", "out")
 tok = login()
-ENV = {**os.environ, "AWS_ACCESS_KEY_ID": "local-only-storage-key", "AWS_SECRET_ACCESS_KEY": "local-only-storage-secret-sns", "AWS_DEFAULT_REGION": "us-east-1"}
-
-
-def s3(*args):
-    r = subprocess.run(["aws", "--endpoint-url", "http://localhost:9100", "s3api", *args], capture_output=True, text=True, env=ENV)
-    return r.returncode, r.stdout
-
-
-def media_bytes(key):
-    path = os.path.join(HERE, "makeimg", "out", "_got")
-    s3("get-object", "--bucket", "sns-media", "--key", key, path)
-    with open(path, "rb") as f:
-        return f.read()
-
-
-def upload(body, ct="image/jpeg", how="put", token=tok):
-    s, u, _ = call("POST", "/uploads", {"contentType": ct, "size": len(body)}, token)
-    assert s == 201, (s, u)
-    s, raw, _ = put(u["put"], body) if how == "put" else post(u["post"], body)
-    assert s in (200, 204), (s, raw)
-    return u
-
-
-def complete(u, token=tok):
-    s, b, _ = call("POST", f"/uploads/{u['id']}/complete", None, token)
-    return s, b
 
 
 def row(name, s, b, extra=""):
@@ -56,7 +28,10 @@ if sys.argv[1:] == ["race"]:
     s2, b = got["r"]
     print(f"差し替え: {s}、complete: {s2} {b.get('contentType') or b.get('detail')}")
     if s2 == 200:
-        print("公開された物の先頭:", media_bytes(u["key"] + ".jpg")[:20])
+        # ステップ2は写した物（<key>.jpg）、ステップ3からは書き直した物（<持ち主>/<id>/display.jpg）
+        rc, _ = s3("head-object", "--bucket", "sns-media", "--key", u["key"] + ".jpg")
+        key = u["key"] + ".jpg" if rc == 0 else f"{u['key'].split('/')[0]}/{u['id']}/display.jpg"
+        print("公開された物の先頭:", media_bytes(key)[:20])
     sys.exit()
 
 print("| 試したこと | 結果 |")

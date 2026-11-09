@@ -65,10 +65,12 @@ func (h *MediaAPI) CompleteUpload(ctx context.Context, req oapi.CompleteUploadRe
 		return oapi.CompleteUpload409ApplicationProblemPlusJSONResponse(problem(409, "Conflict", "確かめている間に差し替えられました。もう一度確かめてください")), nil
 	case errors.Is(err, media.ErrExpired):
 		return oapi.CompleteUpload410ApplicationProblemPlusJSONResponse(problem(410, "Gone", "期限までに置かれませんでした")), nil
+	case errors.Is(err, media.ErrTooManyPixels):
+		return oapi.CompleteUpload422ApplicationProblemPlusJSONResponse(problem(422, "Unprocessable Content", "画像の寸法が大きすぎます")), nil
 	case errors.Is(err, media.ErrNotImage):
 		return oapi.CompleteUpload422ApplicationProblemPlusJSONResponse(problem(422, "Unprocessable Content", "JPEG・PNG・WebP の画像ではありません")), nil
 	case err != nil:
 		return nil, err
 	}
-	return oapi.CompleteUpload200JSONResponse{Id: m.ID, ContentType: oapi.MediaContentType(m.ContentType), Size: m.Size}, nil
+	return oapi.CompleteUpload200JSONResponse{Id: m.ID, ContentType: oapi.MediaContentType(m.ContentType), Size: m.Size, Width: m.Width, Height: m.Height}, nil
 }

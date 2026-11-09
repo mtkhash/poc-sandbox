@@ -82,11 +82,15 @@ func main() {
 			Region: cmp.Or(os.Getenv("STORAGE_REGION"), "us-east-1"), AccessKey: os.Getenv("STORAGE_ACCESS_KEY"), SecretKey: os.Getenv("STORAGE_SECRET_KEY"),
 			Incoming: cmp.Or(os.Getenv("STORAGE_INCOMING_BUCKET"), "sns-incoming"), Media: cmp.Or(os.Getenv("STORAGE_MEDIA_BUCKET"), "sns-media"), AppOrigin: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"),
 		},
-		MaxSize: int64(floatEnv("UPLOAD_MAX_BYTES", 10<<20)), TTL: durationEnv("UPLOAD_TTL", 10*time.Minute), Setup: os.Getenv("STORAGE_SETUP") == "1",
+		MaxSize: int64(floatEnv("UPLOAD_MAX_BYTES", 10<<20)), TTL: durationEnv("UPLOAD_TTL", 10*time.Minute),
+		MaxPixels: int64(floatEnv("UPLOAD_MAX_PIXELS", 40e6)), Setup: os.Getenv("STORAGE_SETUP") == "1",
 		// 実験用（ステップ2）。確かめてから写すまで止まる・ETag を条件にしない
 		Lab: social.StorageLab{Pause: durationEnv("LAB_UPLOAD_PAUSE", 0), NoIfMatch: os.Getenv("LAB_UPLOAD_NO_IF_MATCH") == "1"},
 	}
-	slog.Info("storage", "enabled", storage.Endpoint != "")
+	if os.Getenv("UPLOAD_MAX_PIXELS") == "off" {
+		storage.MaxPixels = 0 // 実験用（ステップ3）。寸法で縛らない
+	}
+	slog.Info("storage", "enabled", storage.Endpoint != "", "maxPixels", storage.MaxPixels)
 	// Google でのログイン（day29）。Go が持つのはクライアント ID（aud を確かめる）だけで、秘密の値は BFF が持つ
 	var gv *account.Google
 	if id := os.Getenv("GOOGLE_CLIENT_ID"); id != "" {
