@@ -9,12 +9,45 @@
 | C | Next.js（ISR）+ Strapi | 作り置き。無い時だけ Strapi を読む | Next.js が読む API |
 | D | Next.js（ISR）+ WordPress の REST | 作り置き。無い時だけ WordPress を読む | Next.js が読む API |
 
+## まとめ
+
+```
+A WordPress     : 1 か所で済む。公開・プレビューは標準。作り置きなしは php-fpm の 5 本で約 300 req/s、1 秒の作り置きで 2 万を超える
+B Astro+Strapi  : 配るのは軽く速い。公開はビルドの約 3 秒遅れる。下書きを見る口も、問い合わせの受け手もない
+C Next+Strapi   : 作り直しを 1 回にまとめて CMS を守る。知らせが届かないと古いまま。捨てた直後は古い版（STALE）を返す
+D Next+WP       : 読者からは C と同じ。知らせは自分で書き、削除と CLI で抜けた。公開済みの記事の直しをプレビューできない
+共通            : 添付の PDF は記事と別に配られ、公開前でも取れ、取り下げても残る。メールの From は自社のドメインにする
+```
+
+| | A | B | C | D |
+|---|---|---|---|---|
+| 記事の TTFB | 10〜15ms | 0.7〜1.0ms | 1.4〜2.2ms | 1.4〜2.4ms |
+| 公開からトップまで | 0.2〜0.8 秒 | 3〜12 秒 | 0.3〜0.8 秒 | 0.4〜1.7 秒 |
+| 知らせが要るか | 要らない | Webhook とビルドフック | Webhook | 自分で書く mu-plugin |
+| 予約公開（毎分の cron） | +8.6〜58.4 秒 | +12.9〜53.2 秒 | +10.8〜51.1 秒 | A の 0.5 秒後 |
+| 下書きのプレビュー | 標準 | なし | Draft Mode | Draft Mode（公開済みの直しは見えない） |
+| 同時 200 本の req/s | 294〜343（作り置き 1 秒で 17,075〜23,154） | 5,844〜6,419 | 3,153〜3,965 | 3,178〜4,006 |
+| そのとき CMS に届く数 | 全部（作り置きで 1 秒に 1 本） | 0 | 1 回分 | 1 回分 |
+| 問い合わせの受け手 | `admin-post.php` | なし（405） | Route Handler | Route Handler |
+| 配る時のメモリ | 約 165MB | 8MB | 185〜196MB | 192〜223MB |
+
+**選び方**: 架空の会社のような、記事と問い合わせだけのサイトなら、A に nginx の 1 秒の作り置きを足すのが一番手堅い。公開・予約・プレビュー・問い合わせが 1 か所で済み、知らせの抜けと STALE がなく、速さも B に並ぶ（B の遅さは手元のファイル共有のせい）。
+
+- 予約は WP-Cron を外から呼ぶ
+- メールは `wp_mail_from` で自社のドメインから送る
+- IR の PDF は、公開の時刻まで上げない
+
+B は書く頻度が低く、静的な配信（CDN）に置きたい時。C・D は、ログインのある画面などのアプリを同じ Next.js に載せる時に選ぶ。C・D は CMS と表示の 2 つを運用し、知らせ（公開・取り下げ・削除・CLI）の抜けを全部塞ぐ必要がある。
+
 ## 進め方
 
 1=準備（同じデータを 4 つで出す）、2=ニュース（公開までの時間・プレビュー）、3=予約公開、4=IR（公開前の漏れ）、5=発表直後の集中、6=問い合わせ、7=まとめ
 
 ```sh
-node gen.mjs                               # data/ にニュース 100・IR 20（PDF 付き）
+# 依存はコンテナの中で入れる（sharp などがホストの macOS とずれないように）
+docker run --rm -v "$PWD/next":/w -w /w node:24-alpine npm ci; docker run --rm -v "$PWD/astro":/w -w /w node:24-alpine npm install
+docker run --rm -v "$PWD/strapi":/w -w /w node:24-alpine npm ci   # strapi/ は create-strapi@5.61.0（--js --dbclient=postgres）で作った。.env は作り直す
+node gen.mjs && mkdir -p data/out          # data/ にニュース 100・IR 20（PDF 付き）。data/out はトークンと鍵（git の外）
 docker compose up -d wpdb wp wpweb cmsdb strapi astro
 docker compose run --rm wpcli wp core install --url=http://localhost:5401 --title="Example Holdings" --admin_user=admin --admin_password=admin-pass --admin_email=admin@example.com --skip-email
 docker compose run --rm wpcli wp theme activate corp
@@ -255,3 +288,7 @@ Mailpit に届いたメールを、受け取る側と同じ手順で判定した
 | 発表直後のアクセスの集中 | どれも落ちない。C・D は CMS へ 1 回分しか読まない。A は作り置きなしだと 294〜343 req/s・p50 約 0.6 秒、1 秒の作り置きで 2 万 req/s を超え、PHP に届くのは 1 秒に 1 本 |
 | 問い合わせ | B は受け手がなく 405。ハニーポットで素朴なボットは 0 本、人と同じボットは回数の制限で 5 本。既定の WordPress は送り主が不正でメールを送れず、From を問い合わせた人にすると DMARC で届かない |
 | 下書きのプレビュー | A は標準、C・D は Draft Mode。D は公開済みの記事の直しを見られない。Strapi は公開の API から下書きが漏れた |
+
+## 後片付け
+
+`docker compose down -v` で、コンテナとボリュームを消した。この day で取ったイメージ（mariadb・wordpress:cli・mailpit・coredns・python・httpd・curl）も消した。手元の `node_modules`・ビルドの出力・`data/`（トークン・DKIM の秘密鍵・アプリケーションパスワード）は消し、記録として残すのはコードと設定だけにした。
