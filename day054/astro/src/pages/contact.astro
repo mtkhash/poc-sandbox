@@ -1,0 +1,20 @@
+---
+import Base from '../layouts/Base.astro';
+// B は静的なので受け手がない（自分に POST すると nginx が 405）。C の受け口に送る（day54 ステップ6）。
+// 時刻と署名はビルドの時に埋めると古くなるので、開いた時に C から取る
+---
+<Base title="お問い合わせ"><h1>お問い合わせ</h1>
+<form method="post" action="http://localhost:5403/api/contact/">
+  <input type="hidden" name="ts"><input type="hidden" name="sig">
+  <p><label>お名前 <input name="name" required></label></p>
+  <p><label>メール <input name="email" type="email" required></label></p>
+  <p><label>内容 <textarea name="message" required maxlength="2000"></textarea></label></p>
+  <p class="hp" aria-hidden="true"><label>Web サイト <input name="website" tabindex="-1" autocomplete="off"></label></p>
+  <p><button>送る</button></p>
+</form>
+<script is:inline>
+  fetch('http://localhost:5403/api/contact/token/').then((r) => r.json()).then(({ ts, sig }) => {
+    document.querySelector('[name=ts]').value = ts; document.querySelector('[name=sig]').value = sig;
+  });
+</script>
+</Base>

@@ -27,3 +27,17 @@ function corp_list($category, $n) {
     }
     echo '</ul>';
 }
+// 問い合わせのフォーム（ステップ6）。受けるのは mu-plugins/day54-contact.php
+function corp_contact_form() {
+    if (isset($_GET['sent'])) { echo '<p class="ok">送信しました。</p>'; return; }
+    if (isset($_GET['error'])) printf('<p class="ng">送れませんでした（%s）</p>', esc_html($_GET['error']));
+    [$ts, $sig] = day54_form_token(); ?>
+<form method="post" action="/wp-admin/admin-post.php">
+  <input type="hidden" name="action" value="day54_contact"><input type="hidden" name="ts" value="<?= $ts ?>"><input type="hidden" name="sig" value="<?= esc_attr($sig) ?>">
+  <p><label>お名前 <input name="name" required></label></p>
+  <p><label>メール <input name="email" type="email" required></label></p>
+  <p><label>内容 <textarea name="message" required maxlength="2000"></textarea></label></p>
+  <p class="hp" aria-hidden="true"><label>Web サイト <input name="website" tabindex="-1" autocomplete="off"></label></p>
+  <p><button>送る</button></p>
+</form>
+<?php }

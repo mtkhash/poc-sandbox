@@ -1,0 +1,6 @@
+$ORIGIN gmail.test.
+@ 60 IN SOA ns.gmail.test. root.gmail.test. 1 60 60 600 60
+@ 60 IN NS ns.gmail.test.
+ns 60 IN A 127.0.0.1
+@ 60 IN TXT "v=spf1 -all"
+_dmarc 60 IN TXT "v=DMARC1; p=reject"

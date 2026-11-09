@@ -38,6 +38,12 @@ node step4.mjs before; node step4.mjs after; node step4.mjs cleanup
 sh step5.sh top; sh step5.sh article
 WPWEB_CONF=nginx-cache.conf docker compose up -d --force-recreate wpweb; sh step5.sh top A; docker compose up -d --force-recreate wpweb
 node step2.mjs cleanup
+# ステップ6: 問い合わせ。data/out/corp.test.zone は DKIM の鍵から作る（openssl genrsa -out data/out/dkim.pem 2048。公開鍵を d54._domainkey の TXT に入れる）
+docker compose up -d mailpit dns   # 受信箱は http://localhost:5425/
+docker compose run --rm wpcli wp post create --post_type=page --post_status=publish --post_name=contact --post_title=お問い合わせ
+DAY54_MAIL_FROM=noreply@corp.test DAY54_SPAM_GUARD=1 docker compose up -d --force-recreate wp next-strapi next-wp
+node step6.mjs 100
+docker compose run --rm mailcheck sh -c "pip -q install dkimpy dnspython && python step6-mail.py"
 ```
 
 Strapi は起動の時に記事を入れ、公開の役（Public）に `find`・`findOne` を許す（[strapi/src/index.js](strapi/src/index.js)）。WordPress は 4 つと同じ HTML を出す最小のテーマ `corp`（[wordpress/corp/](wordpress/corp/)）にした。C と D は同じ Next.js のコード（[next/lib/cms.js](next/lib/cms.js)）で、`SOURCE` と出力先だけが違う。
@@ -178,6 +184,65 @@ IR を 70〜110 秒後に予約し、予定の時刻から何秒遅れてトッ�
 - **B が A＋作り置きより遅いのは、手元のファイル共有のせい**。B の nginx は Mac のフォルダを bind mount で読んでいる。同じファイルをコンテナの中に写すと 22,523 req/s で、A＋作り置きと同じになった。本番のサーバーや CDN では起きない差
 - `ab` は 1 本目と長さの違う応答を失敗に数える。1 本目が古い版だと、作り直した後の新しい版が全部失敗に入るので、「全数 − 失敗（Length）」を古い版の数にした
 
+## ステップ6 問い合わせ
+
+| | 受け手 | 送る |
+|---|---|---|
+| A | `admin-post.php`（[wordpress/mu-plugins/day54-contact.php](wordpress/mu-plugins/day54-contact.php)） | `wp_mail` → Mailpit |
+| B | なし（自分への POST は nginx が 405）。C の受け口に送り、時刻と署名は開いた時に C から取る | |
+| C・D | Route Handler（[next/app/api/contact/route.js](next/app/api/contact/route.js)） | nodemailer → Mailpit |
+
+どれも会社あてと自動返信の 2 通を送り、問い合わせは保存しない。迷惑な送信の対策は `DAY54_SPAM_GUARD=1` の時だけ有効で、次の 3 つ。
+
+- ハニーポット: 人には見えない欄 `website`
+- 署名付きの時刻: 開いてから 3 秒〜1 時間だけ受け付ける
+- 回数の制限: IP ごとに 10 分で 5 回
+
+送った後に、ログ（6 つのコンテナ）に問い合わせのメールアドレスは 0 行だった。
+
+**既定の WordPress はメールを送れない**。`wp_mail` は `false` を返し、理由は `Invalid address: (From): wordpress@localhost` だった。PHPMailer が `localhost` を不正なドメインとして断るため。コンテナには `sendmail` もない。フォームには「送れませんでした」と出るが、受け手が `wp_mail` の戻り値を見ないと「送信しました」のまま消える。`phpmailer_init` の中で送り主を変えても直らなかった。`wp_mail` はその前に既定の送り主を設定して失敗するので、`wp_mail_from` のフィルターで変える。
+
+### ボット
+
+ボットに 100 回ずつ送らせた（[step6.mjs](step6.mjs)）。
+
+- **素朴**: 全部の欄を埋めて直接 POST する
+- **読む**: フォームの隠れた欄を写し、全部の欄を埋めてすぐ送る
+- **慎重**: ハニーポットを空にし、3.5 秒待つ。B では C から時刻を取る
+
+| 通った数 | 予想 | A | B | C | D |
+|---|---|---|---|---|---|
+| 対策なし（3 種とも） | 100 | 100 | 100 | 100 | 100 |
+| 対策あり・素朴 | 0 | 0（ハニーポット） | 0 | 0 | 0 |
+| 対策あり・読む | 0 | 0（ハニーポット） | 0 | 0 | 0 |
+| 対策あり・慎重 | すり抜ける | 5（残りは回数の制限） | 5 | 0 | 5 |
+
+- 全部の欄を埋めるボットは、ハニーポットで全部止まった。人と同じに振る舞うボットには、回数の制限だけが効く
+- **C の慎重が 0 だったのは、B と受け口を共有したため**。B の試験で同じ IP の 5 回を使い切っていた。Next.js の回数は 1 台のメモリの中なので、台を増やすと台の数だけ通る（day34）
+- Mailpit は既定で 500 通までしか残さない。対策なしの 1,200 回（2,400 通）は 500 通で頭打ちだったので、受け付けた数（戻り先の `?sent=1`）で数えた
+
+### メールの送り主の判定
+
+手元の DNS（CoreDNS）に、2 つのドメインの記録を置いた。
+
+- `corp.test`: SPF（`ip4:172.16.0.0/12 -all`）、DKIM の公開鍵（セレクタ `d54`）、DMARC（`p=reject`）
+- `gmail.test`: SPF（`-all`）、DMARC（`p=reject`）
+
+Mailpit に届いたメールを、受け取る側と同じ手順で判定した（[step6-mail.py](step6-mail.py)。dkimpy と dnspython を使う）。
+
+| From | 封筒の送り主（Return-Path） | SPF | DKIM | DMARC |
+|---|---|---|---|---|
+| `wordpress@localhost`（既定） | | 送れない | | |
+| `noreply@corp.test`・署名なし | `noreply@corp.test` | pass | none | pass（SPF で揃う） |
+| `noreply@corp.test`・DKIM | `noreply@corp.test` | pass | pass | pass |
+| `taro@gmail.test`（問い合わせた人）・DKIM | `noreply@corp.test` | pass | pass（`d=corp.test`） | **fail → reject** |
+| `taro@gmail.test`・署名なし | `noreply@corp.test` | pass | none | **fail → reject** |
+| C（nodemailer）・DKIM | `noreply@corp.test` | pass | pass | pass |
+
+- **SPF と DKIM が通っても、DMARC は From のドメインで決まる**。問い合わせた人を From にすると、会社のドメインで通った SPF・DKIM が From と揃わず、`gmail.test` の `reject` で届かない。問い合わせた人のアドレスは `Reply-To` に入れる
+- **DKIM の `i=` は `d=` の中でないと署名が無効になる**。From を `gmail.test` にした時に `i=` も合わせたら、DKIM が fail になった
+- 判定のスクリプトで、接続元の IP を読み違えた。nodemailer は HELO（挨拶）で `[127.0.0.1]` と名乗るので、`Received` の最初の `[ ]` を読むと SPF が fail に見えた。括弧の中の接続元を読むように直した
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
@@ -188,4 +253,5 @@ IR を 70〜110 秒後に予約し、予定の時刻から何秒遅れてトッ�
 | 予約公開 | そのままでは 4 つとも出ない。直すと cron の間隔（1 分）の分だけ遅れ、早くは出ない |
 | IR が公開前に漏れないか | 記事はどれも漏れない。WordPress の PDF は推測した URL で公開前に取れ、取り下げても残る。C・D は取り下げの直後の 1 回、B は約 3 秒見える |
 | 発表直後のアクセスの集中 | どれも落ちない。C・D は CMS へ 1 回分しか読まない。A は作り置きなしだと 294〜343 req/s・p50 約 0.6 秒、1 秒の作り置きで 2 万 req/s を超え、PHP に届くのは 1 秒に 1 本 |
+| 問い合わせ | B は受け手がなく 405。ハニーポットで素朴なボットは 0 本、人と同じボットは回数の制限で 5 本。既定の WordPress は送り主が不正でメールを送れず、From を問い合わせた人にすると DMARC で届かない |
 | 下書きのプレビュー | A は標準、C・D は Draft Mode。D は公開済みの記事の直しを見られない。Strapi は公開の API から下書きが漏れた |

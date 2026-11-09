@@ -24,10 +24,15 @@ services:
       WORDPRESS_DB_NAME: wordpress
       WORDPRESS_DB_USER: wp
       WORDPRESS_DB_PASSWORD: wp-pass
+      # ステップ6: 問い合わせ。迷惑な送信の対策・送り主・DKIM の署名を切り替える
+      DAY54_SPAM_GUARD: ${DAY54_SPAM_GUARD:-0}
+      DAY54_MAIL_FROM: ${DAY54_MAIL_FROM:-}
+      DAY54_DKIM: ${DAY54_DKIM:-0}
     volumes:
       - wpfiles:/var/www/html
       - ./wordpress/corp:/var/www/html/wp-content/themes/corp:ro
-      - ./wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins:ro   # D へ知らせる（ステップ2）
+      - ./wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins:ro   # D へ知らせる（ステップ2）・問い合わせ（ステップ6）
+      - ./data/out:/out:ro   # DKIM の秘密鍵（ステップ6）
     depends_on: [wpdb]
   wpweb:
     image: nginx:1.30-alpine
@@ -59,6 +64,7 @@ services:
       - ./wordpress/corp:/var/www/html/wp-content/themes/corp:ro
       # これを付けるまで、wp-cli で公開・取り下げた時に D へ知らせが行かなかった（ステップ4）
       - ./wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+      - ./data/out:/out:ro   # DKIM の秘密鍵（ステップ6。wp-cli から送り主の組み合わせを試す）
       - ./wordpress/seed.php:/seed.php:ro
       - ./data:/seed:ro
 
@@ -131,6 +137,10 @@ services:
       NEXT_DIST: .next-strapi
       REVALIDATE_SECRET: local-revalidate-secret
       PREVIEW_SECRET: local-preview-secret   # 下書きのプレビューに入る合言葉（ステップ2）
+      CONTACT_SECRET: local-contact-secret   # 問い合わせのフォームの時刻に付ける署名の鍵（ステップ6）
+      DAY54_SPAM_GUARD: ${DAY54_SPAM_GUARD:-0}
+      DAY54_MAIL_FROM: ${DAY54_MAIL_FROM:-}
+      DAY54_DKIM: ${DAY54_DKIM:-0}
       NEXT_TELEMETRY_DISABLED: "1"
     volumes: [./next:/app, ./data/out:/out:ro]   # /out: CMS の下書きを読む資格（ステップ2）
     ports: ["127.0.0.1:5403:3000"]
@@ -149,6 +159,23 @@ services:
     volumes: [./next:/app, ./data/out:/out:ro]
     ports: ["127.0.0.1:5404:3000"]
     depends_on: [wpweb]
+
+  # --- ステップ6: 問い合わせのメールと、メールの判定に使う DNS ---
+  mailpit:   # 手元の SMTP（1025）と受信箱の画面（http://localhost:5425/）
+    image: axllent/mailpit:v1.29
+    ports: ["127.0.0.1:5425:8025"]
+  dns:       # corp.test（SPF・DKIM・DMARC）と gmail.test だけを答える
+    image: coredns/coredns:1.13.1
+    command: ["-conf", "/etc/coredns/Corefile"]
+    volumes:
+      - ./dns/Corefile:/etc/coredns/Corefile:ro
+      - ./dns/gmail.test.zone:/zones/gmail.test.zone:ro
+      - ./data/out/corp.test.zone:/zones/corp.test.zone:ro   # DKIM の公開鍵を入れるので鍵から作る（README）
+  mailcheck: # Mailpit に届いたメールを、受け取る側の目で SPF・DKIM・DMARC を判定する（step6-mail.py）
+    image: python:3.13-alpine
+    profiles: [tools]
+    working_dir: /w
+    volumes: [./step6-mail.py:/w/step6-mail.py:ro]
 
 volumes:
   wpdb:
