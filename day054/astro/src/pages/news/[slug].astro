@@ -1,0 +1,12 @@
+---
+import Base from '../../layouts/Base.astro';
+import { articles } from '../../lib/cms.js';
+export async function getStaticPaths() {
+  return (await articles('news')).map((a) => ({ params: { slug: a.slug }, props: { a } }));
+}
+const { a } = Astro.props;
+---
+<Base title={a.title}><article><h1>{a.title}</h1><time>{a.date}</time>
+{a.paragraphs.map((p) => <p>{p}</p>)}
+{a.pdf && <p><a href={a.pdf}>PDF</a></p>}
+</article></Base>
