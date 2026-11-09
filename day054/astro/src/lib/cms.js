@@ -6,7 +6,7 @@ const PUBLIC = process.env.CMS_PUBLIC_URL ?? 'http://localhost:5410';
 export async function articles(category) {
   const out = [];
   for (let page = 1; ; page++) {
-    const q = `filters[category][$eq]=${category}&sort=date:desc&populate=attachment&pagination[pageSize]=100&pagination[page]=${page}`;
+    const q = `filters[category][$eq]=${category}&sort[0]=date:desc&sort[1]=publishedAt:desc&populate=attachment&pagination[pageSize]=100&pagination[page]=${page}`;
     const res = await fetch(`${CMS}/api/articles?${q}`);
     if (!res.ok) throw new Error(`strapi ${res.status}`);
     const { data, meta } = await res.json();

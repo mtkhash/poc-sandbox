@@ -1,4 +1,5 @@
 import 'server-only';
+import { readFileSync } from 'node:fs';
 import { cacheLife, cacheTag } from 'next/cache';
 
 // C は Strapi、D は WordPress の REST から読む（day54 ステップ1）。画面の側は同じ形 { slug, title, date, category, html, pdf } だけを見る。
@@ -28,7 +29,7 @@ const get = async (url) => {
 async function fromStrapi(category) {
   const out = [];
   for (let page = 1; ; page++) {
-    const q = `filters[category][$eq]=${category}&sort=date:desc&populate=attachment&pagination[pageSize]=100&pagination[page]=${page}`;
+    const q = `filters[category][$eq]=${category}&sort[0]=date:desc&sort[1]=publishedAt:desc&populate=attachment&pagination[pageSize]=100&pagination[page]=${page}`;
     const [{ data, meta }] = await get(`${CMS}/api/articles?${q}`);
     out.push(...data.map((a) => ({
       slug: a.slug, title: a.title, date: a.date, category,
@@ -52,3 +53,20 @@ async function fromWordPress(category) {
 
 const escape = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const unescape = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+
+// 下書きのプレビュー（day54 ステップ2）。作り置きを通らず、CMS の資格で下書きを読む。
+// 資格は /out（data/out。git の外）から読む: Strapi は読むだけのトークン、WordPress はアプリケーションパスワード
+
+export async function draftArticle(category, slug) {
+  if (SOURCE === 'wp') {
+    const pw = readFileSync('/out/wp-app-password.txt', 'utf8').trim();
+    const auth = 'Basic ' + Buffer.from(`admin:${pw}`).toString('base64');
+    const res = await fetch(`${CMS}/wp-json/wp/v2/posts?slug=${slug}&status=draft,pending,future,publish&_fields=slug,title,date,content,pdf_url`, { cache: 'no-store', headers: { authorization: auth } });
+    const [p] = res.ok ? await res.json() : [];
+    return p ? { slug: p.slug, title: unescape(p.title.rendered), date: p.date.slice(0, 10), category, html: p.content.rendered, pdf: p.pdf_url } : null;
+  }
+  const token = JSON.parse(readFileSync('/out/strapi-tokens.json', 'utf8'))['day54-preview'];
+  const res = await fetch(`${CMS}/api/articles?filters[slug][$eq]=${slug}&status=draft&populate=attachment`, { cache: 'no-store', headers: { authorization: `Bearer ${token}` } });
+  const a = res.ok ? (await res.json()).data[0] : null;
+  return a ? { slug: a.slug, title: a.title, date: a.date, category, html: (a.body ?? '').split('\n\n').map((p) => `<p>${escape(p)}</p>`).join(''), pdf: a.attachment ? PUBLIC + a.attachment.url : null } : null;
+}

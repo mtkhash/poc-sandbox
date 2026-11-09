@@ -27,6 +27,7 @@ services:
     volumes:
       - wpfiles:/var/www/html
       - ./wordpress/corp:/var/www/html/wp-content/themes/corp:ro
+      - ./wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins:ro   # D へ知らせる（ステップ2）
     depends_on: [wpdb]
   wpweb:
     image: nginx:1.30-alpine
@@ -63,13 +64,16 @@ services:
   strapi:
     image: node:24-alpine
     working_dir: /app
-    command: sh -c "npm run build && npm run start"
+    # 管理画面のビルドは 134 秒かかる（ステップ1）。build/ が無い時だけ作る
+    command: sh -c "[ -f build/index.html ] || npm run build; npm run start"
     environment:
       NODE_ENV: production
       STRAPI_TELEMETRY_DISABLED: "true"
+      DAY54_WEBHOOKS: ${DAY54_WEBHOOKS:-0}   # 1 で B・C へ知らせる Webhook を作る（ステップ2）
     volumes:
       - ./strapi:/app
       - ./data:/seed:ro
+      - ./data/out:/out   # API トークンの書き出し先（git の外）
     ports: ["127.0.0.1:5410:1337"]
     depends_on: [cmsdb]
     healthcheck:
@@ -83,6 +87,16 @@ services:
     profiles: [tools]
     working_dir: /site
     command: sh /site/build.sh
+    environment:
+      CMS_URL: http://strapi:1337
+      CMS_PUBLIC_URL: http://localhost:5410
+      ASTRO_TELEMETRY_DISABLED: "1"
+    volumes: [./astro:/site]
+  # B のビルドフック（ステップ2。day20 の builder と同じ）。POST /hook で build.sh を走らせる
+  astro-hook:
+    image: node:24-alpine
+    working_dir: /site
+    command: node hook.js
     environment:
       CMS_URL: http://strapi:1337
       CMS_PUBLIC_URL: http://localhost:5410
@@ -106,8 +120,9 @@ services:
       CMS_PUBLIC_URL: http://localhost:5410
       NEXT_DIST: .next-strapi
       REVALIDATE_SECRET: local-revalidate-secret
+      PREVIEW_SECRET: local-preview-secret   # 下書きのプレビューに入る合言葉（ステップ2）
       NEXT_TELEMETRY_DISABLED: "1"
-    volumes: [./next:/app]
+    volumes: [./next:/app, ./data/out:/out:ro]   # /out: CMS の下書きを読む資格（ステップ2）
     ports: ["127.0.0.1:5403:3000"]
     depends_on:
       strapi: { condition: service_healthy }
@@ -121,7 +136,7 @@ services:
       CMS_URL: http://wpweb
       CMS_PUBLIC_URL: ""
       NEXT_DIST: .next-wp
-    volumes: [./next:/app]
+    volumes: [./next:/app, ./data/out:/out:ro]
     ports: ["127.0.0.1:5404:3000"]
     depends_on: [wpweb]
 

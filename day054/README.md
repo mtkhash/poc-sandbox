@@ -23,6 +23,11 @@ docker compose run --rm wpcli wp eval-file /seed.php          # 120 本と PDF
 docker compose run --rm astro-build                            # B のビルド
 docker compose up -d next-strapi; docker compose up -d next-wp # C・D（起動の時に next build。同時に作ると遅い）
 sh step1.sh ttfb; sh step1.sh ab; sh step1.sh cold
+# ステップ2: 知らせ（Strapi の Webhook・B のビルドフック）と WordPress のアプリケーションパスワード
+docker compose run --rm wpcli wp config set WP_ENVIRONMENT_TYPE local
+docker compose run --rm wpcli wp user application-password create admin day54 --porcelain > data/out/wp-app-password.txt
+DAY54_WEBHOOKS=1 docker compose up -d strapi astro-hook   # strapi は data/out/strapi-tokens.json を書く
+node step2.mjs publish 3 20; node step2-preview.mjs; node step2.mjs cleanup
 ```
 
 Strapi は起動の時に記事を入れ、公開の役（Public）に `find`・`findOne` を許す（[strapi/src/index.js](strapi/src/index.js)）。WordPress は 4 つと同じ HTML を出す最小のテーマ `corp`（[wordpress/corp/](wordpress/corp/)）にした。C と D は同じ Next.js のコード（[next/lib/cms.js](next/lib/cms.js)）で、`SOURCE` と出力先だけが違う。
@@ -57,9 +62,48 @@ WordPress 7.1.3（php 8.4・MariaDB 11.8）・Strapi 5.61.0（PostgreSQL 17）�
 | A の値がすべて 301 だった | WordPress は登録した URL（`localhost:5401`）と違う Host で来ると飛ばす。`ab` は 301 を失敗に数えない | `Host` を付け、`Non-2xx` も出す。301 でも速さはほぼ同じ（WordPress の起動が大半） |
 | 作り置きを捨てたつもりで HIT を測った | `trailingSlash: true` で `POST /api/revalidate` が 308 になり、curl は追わない | `/api/revalidate/` に送る。CMS の Webhook でも同じことが起きる |
 
+## ステップ2 ニュース（公開までの時間・プレビュー）
+
+公開の API を送ってから、トップに題が出るまで（[step2.mjs](step2.mjs)。トップを 50ms ごとに読む）。Strapi への 1 回の公開で B と C を、WordPress への 1 回の公開で A と D を測った。時間は公開の API（Strapi 49〜244ms、WordPress 114〜654ms）を含む。
+
+| 公開からトップに出るまで | A | B | C | D |
+|---|---|---|---|---|
+| 予想 | 0 秒 | 5〜7 秒 | 1 秒以内 | 1 秒以内 |
+| 知らせなし | 0.16〜0.55 秒 | 出ない | 出ない | 1 回目 0.85 秒、2・3 回目は出ない |
+| 知らせあり | 0.19〜0.83 秒 | 3.0〜12.0 秒 | 0.32〜0.83 秒 | 0.35〜1.69 秒 |
+| 知らせの仕組み | 要らない | Strapi の Webhook → ビルドフック（[astro/hook.js](astro/hook.js)） | Strapi の Webhook → `revalidateTag` | 自分で書いた mu-plugin（[wordpress/mu-plugins/](wordpress/mu-plugins/day54-revalidate.php)） |
+
+- **B は 1 回のビルドが約 3 秒**。12 秒の回は、消した時の知らせのビルドが前に溜まっていた。Webhook は `entry.publish`・`entry.unpublish`・`entry.delete` に付け、下書きの保存ではビルドしなかった
+- **知らせなしの D の 1 回目だけ出た**。2 日ぶりの最初のアクセスで D が WordPress を一度読み直していた。続けて公開した 2 回と、何もしない 30 秒では読み直さず、C では起きなかった
+- **知らせが届かないと、次の公開まで古いまま**。C をネットワークから外して公開し、つなぎ直して 2 分たっても出なかった。Strapi は送り直さず、ログにも残らない。一時停止（`pause`）では、OS が接続を溜めて再開後に処理したので、届かない状態にならなかった
+- **消した時に知らせない口がある**。WordPress は REST の `force=true` でゴミ箱を通らずに消すと `transition_post_status` を呼ばない。`deleted_post` を足すまで、消した 3 本が D のトップに残った。C は消した直後の数秒だけ古い版を返した
+
+並べ方の失敗が 1 つあった。トップは「日付の新しい順に 5 本」だが、同じ日の記事が 6 本になると、Strapi では新しい記事が 5 本に入らず、知らせが届いても出なかった。同じ日付の中の順が決まっていないため。`sort[1]=publishedAt:desc` を足した。WordPress は時刻まで持つので起きない。
+
+### プレビュー
+
+下書きを 1 本ずつ作り、外から・プレビューで・プレビューの後に見た（[step2-preview.mjs](step2-preview.mjs)）。C・D は合言葉付きの `/api/draft/` で Draft Mode の Cookie（`__prerender_bypass`）を付け、その時だけ作り置きを通らずに CMS の資格で下書きを読む。
+
+| 下書き | A | B | C | D |
+|---|---|---|---|---|
+| 外から記事のページ | 404 | 404 | 1 回目 200・2 回目 404 | 同じ |
+| プレビュー | ログインの Cookie で見える | できない | 見える（合言葉違いは 403） | 見える |
+| プレビューの後に外から | | | 404 | 404 |
+| 公開済みを下書きで直した題 | | 公開版のまま | プレビューで見える | **見えない** |
+
+- **Strapi の公開の API から下書きが読めた**。公開の役に `find` を許すと、トークンなしで `?status=draft` の下書きが返った（124 件、公開版は 123 件）。B・C の画面には出ないが、API から読める。コントローラーで、トークンのない呼び出しの `status` を捨てて塞いだ（[strapi/src/api/article/controllers/article.js](strapi/src/api/article/controllers/article.js)）。トークンの方式の名前を `api-token` で比べたら、プレビューのトークンでも 0 件になった。5.61 では `content-api-token`
+- WordPress の REST は、資格なしの `status=draft` を 400、下書きの ID を 401 で断った
+- **D は公開済みの記事の直しをプレビューできない**。WordPress は公開済みの記事を REST で直すとすぐ公開になるので、直しは自動保存（`autosaves`）に入る。D は `posts` を読むので公開版を出す。A は WordPress の画面で見る
+- **C・D の無い記事の 1 回目は 200**。外枠を先に 200 で返し、中身で「見つからない」を流すため。2 回目からは 404
+- **B は下書きを見る口がない**。静的ファイルは公開版だけで作るので、見るには C のような動く口が別に要る
+
+測るまわりの失敗: php-fpm のコンテナを作り直すと、nginx が起動の時に引いた古い IP へ送り続けて 502 になった。nginx の再起動で直る。
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
 |---|---|
 | 4 つで同じ中身を出せるか | 本文の文字は 4 つとも一致（C・D はページごとの `<title>` だけない） |
 | 見る時の速さと重さ | B が最速・最軽量。A は php-fpm の 5 本で 193〜279 req/s。C・D は同じ |
+| 書いてから公開までの時間 | A 0.2〜0.8 秒、C・D 0.3〜1.7 秒、B 3〜12 秒。B・C・D は知らせが要り、届かないと次の公開まで古い |
+| 下書きのプレビュー | A は標準、C・D は Draft Mode。D は公開済みの記事の直しを見られない。Strapi は公開の API から下書きが漏れた |
