@@ -1,0 +1,4 @@
+---
+const { items } = Astro.props;
+---
+<ul class="list">{items.map((a) => <li><time>{a.date}</time> <a href={`/${a.category}/${a.slug}/`}>{a.title}</a></li>)}</ul>
