@@ -1,0 +1,8 @@
+data/
+astro/node_modules/
+astro/releases/
+astro/.astro/
+next/node_modules/
+next/.next*/
+strapi/node_modules/
+strapi/.env.example

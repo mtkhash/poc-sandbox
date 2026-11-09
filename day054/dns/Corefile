@@ -1,0 +1,8 @@
+# 手元の DNS（day54 ステップ6）。架空の会社 corp.test と、問い合わせた人のドメイン gmail.test だけを答える
+corp.test {
+    file /zones/corp.test.zone
+    log
+}
+gmail.test {
+    file /zones/gmail.test.zone
+}
