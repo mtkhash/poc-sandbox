@@ -623,6 +623,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/uploads/{uploadId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uploadId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 置いた画像を確かめて、公開の置き場所へ移す
+         * @description 隔離の置き場所から先頭だけを読み、中身（マジックバイト）で種類を決める。名乗った Content-Type は使わない（day55 ステップ2）。
+         *     画像でなければ 422 で、隔離の置き場所から消す。2回目以降は同じ結果を返す
+         */
+        post: operations["completeUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/posts": {
         parameters: {
             query?: never;
@@ -1089,6 +1112,17 @@ export interface components {
             expiresAt: string;
             put: components["schemas"]["SignedRequest"];
             post: components["schemas"]["SignedRequest"];
+        };
+        Media: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description 中身から決めた種類
+             * @enum {string}
+             */
+            contentType: "image/jpeg" | "image/png" | "image/webp";
+            /** Format: int64 */
+            size: number;
         };
         PostCreate: {
             body: components["schemas"]["PostBody"];
@@ -2301,6 +2335,57 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             /** @description 大きすぎる */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    completeUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uploadId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 確かめて移した */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Media"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description まだ置かれていない、または確かめている間に差し替えられた */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 期限までに置かれなかった */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 受け付ける種類の画像ではない */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -6,11 +6,16 @@ package s3
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
 	"time"
 
 	"sns-api/internal/social/internal/core/media"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
@@ -23,6 +28,7 @@ type Config struct {
 	AccessKey      string
 	SecretKey      string
 	Incoming       string // 隔離の置き場所のバケツ。配らない
+	Media          string // 確かめた物だけを置くバケツ（ステップ2）
 	AppOrigin      string // CORS で許す画面のオリジン
 }
 
@@ -76,17 +82,74 @@ func (s *Store) PresignPost(ctx context.Context, key, contentType string, maxSiz
 	return media.Signed{URL: r.URL, Fields: r.Values}, nil
 }
 
+// status は、ストレージの応答の状態コード（応答がなければ 0）
+func status(err error) int {
+	var re *awshttp.ResponseError
+	if errors.As(err, &re) {
+		return re.HTTPStatusCode()
+	}
+	return 0
+}
+
+func (s *Store) Stat(ctx context.Context, key string) (media.Object, error) {
+	o, err := s.inside.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &s.cfg.Incoming, Key: &key})
+	if status(err) == http.StatusNotFound {
+		return media.Object{}, media.ErrNotUploaded
+	}
+	if err != nil {
+		return media.Object{}, err
+	}
+	return media.Object{Size: aws.ToInt64(o.ContentLength), ETag: aws.ToString(o.ETag)}, nil
+}
+
+func (s *Store) ReadHead(ctx context.Context, key, etag string, n int64) ([]byte, error) {
+	o, err := s.inside.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.cfg.Incoming, Key: &key, IfMatch: &etag, Range: aws.String(fmt.Sprintf("bytes=0-%d", n-1))})
+	if status(err) == http.StatusPreconditionFailed {
+		return nil, media.ErrChanged
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer o.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(o.Body, n))
+	slog.InfoContext(ctx, "storage read", "key", key, "bytes", len(b)) // 読んだ量（ステップ2で、全部を読んでいないことを見る）
+	return b, err
+}
+
+func (s *Store) Publish(ctx context.Context, from, etag, to, contentType string) error {
+	in := &s3.CopyObjectInput{
+		Bucket: &s.cfg.Media, Key: &to, CopySource: aws.String(s.cfg.Incoming + "/" + from),
+		// 名乗った Content-Type は引き継がず、中身から決めた値に付け直す
+		MetadataDirective: types.MetadataDirectiveReplace, ContentType: &contentType,
+	}
+	if etag != "" {
+		in.CopySourceIfMatch = &etag
+	}
+	_, err := s.inside.CopyObject(ctx, in)
+	if status(err) == http.StatusPreconditionFailed {
+		return media.ErrChanged
+	}
+	return err
+}
+
+func (s *Store) Discard(ctx context.Context, key string) error {
+	_, err := s.inside.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.cfg.Incoming, Key: &key})
+	return err
+}
+
 // Setup は、バケツ・CORS・期限で消す決まりを用意する（手元だけ。STORAGE_SETUP=1 の時に起動で呼ぶ）。
 // 本番ではインフラの設定（Terraform など）で持ち、アプリには作る権限を持たせない
 func (s *Store) Setup(ctx context.Context) error {
-	_, err := s.inside.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: &s.cfg.Incoming})
-	var owned *types.BucketAlreadyOwnedByYou
-	var exists *types.BucketAlreadyExists
-	if err != nil && !errors.As(err, &owned) && !errors.As(err, &exists) {
-		return err
+	for _, b := range []string{s.cfg.Incoming, s.cfg.Media} {
+		_, err := s.inside.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: &b})
+		var owned *types.BucketAlreadyOwnedByYou
+		var exists *types.BucketAlreadyExists
+		if err != nil && !errors.As(err, &owned) && !errors.As(err, &exists) {
+			return err
+		}
 	}
 	// ブラウザは画面（:8100）と別のオリジン（:9100）へ送るので、CORS で画面のオリジンだけを許す
-	_, err = s.inside.PutBucketCors(ctx, &s3.PutBucketCorsInput{Bucket: &s.cfg.Incoming, CORSConfiguration: &types.CORSConfiguration{
+	_, err := s.inside.PutBucketCors(ctx, &s3.PutBucketCorsInput{Bucket: &s.cfg.Incoming, CORSConfiguration: &types.CORSConfiguration{
 		CORSRules: []types.CORSRule{{
 			AllowedOrigins: []string{s.cfg.AppOrigin},
 			AllowedMethods: []string{"PUT", "POST"},

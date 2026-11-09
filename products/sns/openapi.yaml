@@ -996,6 +996,51 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+  /uploads/{uploadId}/complete:
+    parameters:
+      - name: uploadId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [media]
+      operationId: completeUpload
+      summary: 置いた画像を確かめて、公開の置き場所へ移す
+      description: |
+        隔離の置き場所から先頭だけを読み、中身（マジックバイト）で種類を決める。名乗った Content-Type は使わない（day55 ステップ2）。
+        画像でなければ 422 で、隔離の置き場所から消す。2回目以降は同じ結果を返す
+      responses:
+        '200':
+          description: 確かめて移した
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Media'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: まだ置かれていない、または確かめている間に差し替えられた
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '410':
+          description: 期限までに置かれなかった
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: 受け付ける種類の画像ではない
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /posts:
     post:
       tags: [posts]
@@ -1963,6 +2008,20 @@ components:
           $ref: '#/components/schemas/SignedRequest'
         post:
           $ref: '#/components/schemas/SignedRequest'
+    Media:
+      type: object
+      required: [id, contentType, size]
+      properties:
+        id:
+          type: string
+          format: uuid
+        contentType:
+          type: string
+          enum: [image/jpeg, image/png, image/webp]
+          description: 中身から決めた種類
+        size:
+          type: integer
+          format: int64
     PostCreate:
       type: object
       additionalProperties: false

@@ -15,6 +15,9 @@ cd products/sns && docker compose --profile web up -d --build   # storage（Rust
 python3 day055/step1.py                                          # 署名で何が縛れるか
 UPLOAD_TTL=5s docker compose up -d api && python3 day055/step1.py expire
 sh day055/step1-check.sh                                         # 置かれた物・CORS・期限で消す決まり
+(cd day055/makeimg && go run .)                                  # 試す画像を makeimg/out/ に作る
+python3 day055/step2.py                                          # 中身で種類を確かめる
+LAB_UPLOAD_PAUSE=3s [LAB_UPLOAD_NO_IF_MATCH=1] docker compose up -d api && python3 day055/step2.py race
 (cd products/sns/api && go test ./internal/social/internal/adapter/s3/ -bench .)
 ```
 
@@ -46,3 +49,22 @@ MinIO は 2025 年に公式のイメージの配布をやめていたので、S3
 | CORS（`localhost:8100` / ほかのオリジン） | 設定がないと止まる | 200 と許可のヘッダー / 403 |
 
 外れたのは PUT の大きさで、aws-sdk-go-v2 は `ContentLength` を渡すと `Content-Length` を署名するヘッダーに入れる。このため PUT は「ちょうど何バイト」と縛れ、POST は「何バイトまで」の範囲で縛れる。名乗る種類（Content-Type）はどちらでも縛れるが、中身は縛れない。HTML が `image/jpeg` として置かれ、そのまま返る。同じ送り先は期限まで何度でも使えて後勝ちになる。このため、置かれた物はステップ2で確かめるまで配らない。
+
+## ステップ2: 中身で種類を確かめ、隔離から公開へ
+
+置いた後にブラウザが `POST /uploads/{id}/complete` を呼ぶ。Go は表 `uploads`（[012_uploads.sql](../products/sns/db/migrations/012_uploads.sql)。pending・ready・rejected）で持ち主を確かめ、隔離のバケツから先頭 512 バイトだけを Range で読み、マジックバイト（JPEG `FF D8 FF`・PNG `89 50 4E 47…`・WebP `RIFF….WEBP`）で種類を決める。合格なら公開のバケツ `sns-media` へ、Go が決めた Content-Type で写して隔離から消す。不合格なら 422 で隔離から消す。
+
+| 試したこと | 予想 | 結果 |
+|---|---|---|
+| `image/jpeg` を名乗った HTML | 422 | 422。隔離から消えた |
+| 本物の JPEG（730KB）で Go が読む量 | 数百バイト | 512 バイト |
+| `image/jpeg` を名乗った PNG | 200、png で公開 | 200。公開の Content-Type は `image/png` |
+| JPEG の後ろに HTML（polyglot） | 通る | 通る。公開された物の末尾に `<script>` が残る |
+| 先頭だけ WebP の壊れた物 | — | 通る |
+| 置く前に complete | — | 409 |
+| 他人の id で complete | 404 | 404 |
+| 同じ id でもう一度 | — | 200（同じ結果） |
+| 確かめた後・写す前に差し替え（ETag の条件なし） | 確かめていない物が公開される | 公開された物の先頭が `<html><script>`、Content-Type は `image/jpeg` |
+| 同じ（`CopySourceIfMatch` に ETag） | 412 で止まる | 409（ストレージの 412 を「差し替えられた」に直した）。pending のままなので、もう一度 complete すれば新しい中身を確かめる |
+
+マジックバイトで分かるのは先頭だけなので、後ろに何がつながっていても、中身が壊れていても通る。差し替えの隙間は、ステップ1の「同じ送り先は期限まで何度でも使える」から生まれる。確かめた物と写す物を ETag で同じにすれば止まる。

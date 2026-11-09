@@ -99,6 +99,9 @@ services:
       # 1枚の上限と、署名の期限
       UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-10485760}
       UPLOAD_TTL: ${UPLOAD_TTL:-10m}
+      # 実験用（day55 ステップ2）。確かめてから公開へ写すまで止まる・写す時に ETag を条件にしない
+      LAB_UPLOAD_PAUSE: ${LAB_UPLOAD_PAUSE:-}
+      LAB_UPLOAD_NO_IF_MATCH: ${LAB_UPLOAD_NO_IF_MATCH:-}
       # トレースの送り先（day26 ステップ1）。既定は空で送らない。見る時は OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 と profile trace で起動する（day27）
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: api
