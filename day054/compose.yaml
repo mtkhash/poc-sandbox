@@ -57,6 +57,8 @@ services:
     volumes:
       - wpfiles:/var/www/html
       - ./wordpress/corp:/var/www/html/wp-content/themes/corp:ro
+      # これを付けるまで、wp-cli で公開・取り下げた時に D へ知らせが行かなかった（ステップ4）
+      - ./wordpress/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
       - ./wordpress/seed.php:/seed.php:ro
       - ./data:/seed:ro
 

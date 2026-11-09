@@ -17,4 +17,9 @@ module.exports = factories.createCoreController('api::article.article', () => ({
     publishedOnly(ctx);
     return super.findOne(ctx);
   },
+  // ステップ4: 取り下げ（routes/unpublish.js）。unpublish は entry.unpublish の Webhook を飛ばす
+  async unpublish(ctx) {
+    await strapi.documents('api::article.article').unpublish({ documentId: ctx.params.id });
+    ctx.body = { unpublished: ctx.params.id };
+  },
 }));

@@ -32,6 +32,8 @@ node step2.mjs publish 3 20; node step2-preview.mjs; node step2.mjs cleanup
 docker compose run --rm wpcli wp config set DISABLE_WP_CRON true --raw
 DAY54_WEBHOOKS=1 DAY54_CRON=1 docker compose up -d strapi wpcron
 node step3.mjs 90 150; node step2.mjs cleanup
+# ステップ4: 公開前の IR と取り下げ
+node step4.mjs before; node step4.mjs after; node step4.mjs cleanup
 ```
 
 Strapi は起動の時に記事を入れ、公開の役（Public）に `find`・`findOne` を許す（[strapi/src/index.js](strapi/src/index.js)）。WordPress は 4 つと同じ HTML を出す最小のテーマ `corp`（[wordpress/corp/](wordpress/corp/)）にした。C と D は同じ Next.js のコード（[next/lib/cms.js](next/lib/cms.js)）で、`SOURCE` と出力先だけが違う。
@@ -120,6 +122,36 @@ IR を 70〜110 秒後に予約し、予定の時刻から何秒遅れてトッ�
 - **遅れは cron の時計で決まる**。Strapi の cron は毎分 0 秒で、遅れは 40.1・10.1・50.1 秒。B はそこからビルドの約 3 秒、C は約 1 秒。WordPress の外の cron は毎分 17 秒で、遅れは 57・27・7 秒。A は約 1.5 秒、D はその 0.5 秒後。時刻の厳守が要る IR は、cron の間隔を縮めるか、時刻ちょうどに動く仕組みにする
 - **C は作り置きを捨てた後、しばらく古い版を返す**。`revalidateTag(tag, { expire: 0 })` でも、最初のアクセスで裏の作り直しが始まり、終わるまでに来た 3 本は `STALE` だった。公開の後に誰も来なければ、古い版のまま残る
 
+## ステップ4 IR（公開前の漏れ・取り下げの後）
+
+1 時間後に予約した IR に、推測しやすい名前の PDF（`2026-q2-kessan.pdf`）を付け、外から取れる道を試した（[step4.mjs](step4.mjs)）。その後に公開して一覧に出し、取り下げた直後を見た。
+
+| 公開の前 | 予想 | 結果 |
+|---|---|---|
+| A 記事・`?p=ID`・添付のページ | 404 | 404 |
+| A の PDF（`uploads/2026/11/2026-q2-kessan.pdf` を推測） | 200 | **200** |
+| A の REST（`/media/ID`・`/media` の一覧）・検索・RSS・サイトマップ | | 401・出ない・出ない・出ない・出ない |
+| A の `uploads/2026/11/` の一覧 | | 403 |
+| C・D の記事 | 404 | 404 |
+| Strapi の PDF（URL を知っている） | 200 | 200 |
+| Strapi の PDF（ハッシュを外して推測） | 推測できない | 404。名前は `2026_q2_kessan_f3ca8e6240.pdf`（16 進 10 桁） |
+| Strapi の `/api/upload/files`・`?status=draft`（公開の役） | | 403・0 件（ステップ2 で塞いだ） |
+
+- **WordPress の添付は記事の公開と関係なく置かれる**。nginx が PHP を通さずにファイルを返すので、記事が予約中でも PDF は取れる。フォルダは記事の日付でなく、上げた年月。D の PDF も同じ WordPress の URL を指す
+- **取り下げても PDF は消えない**。取り下げの後も、A・Strapi とも PDF は 200 のまま。添付ごと消して初めて 404 になった
+
+| 取り下げてから | A | B | C | D |
+|---|---|---|---|---|
+| 予想 | 404 | ビルドの約 3 秒は見える | 1 回目は見える | 1 回目は見える |
+| 直後 | 404 | 見える | 見える | 見える |
+| 1 秒後 | 404 | 見える | 404 | 404 |
+| 5 秒後 | 404 | 404 | 404 | 404 |
+
+- C・D は、取り下げの後の最初のアクセスに古い版（`STALE`）を返し、裏で作り直す（ステップ3 と同じ）
+- **wp-cli で状態を変えると D に知らせなかった**。wp-cli のコンテナに mu-plugin を置いておらず、知らせのフックが読み込まれなかった。Web のサーバーにだけ入れたプラグインは、cron や CLI の側では動かない
+- Strapi 5 の REST には取り下げの口がない（`/actions/unpublish` は 405）。トークンでだけ呼べる口を足した（[strapi/src/api/article/routes/unpublish.js](strapi/src/api/article/routes/unpublish.js)。トークンなしは 403）
+- 測るまわりの失敗: wp-cli で `post_date` だけを今にすると、`post_date_gmt` が未来のまま残り、WordPress が予約に戻した。題の時刻の数字で探したら、404 のページのデータに入る slug に当たった
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
@@ -128,4 +160,5 @@ IR を 70〜110 秒後に予約し、予定の時刻から何秒遅れてトッ�
 | 見る時の速さと重さ | B が最速・最軽量。A は php-fpm の 5 本で 193〜279 req/s。C・D は同じ |
 | 書いてから公開までの時間 | A 0.2〜0.8 秒、C・D 0.3〜1.7 秒、B 3〜12 秒。B・C・D は知らせが要り、届かないと次の公開まで古い |
 | 予約公開 | そのままでは 4 つとも出ない。直すと cron の間隔（1 分）の分だけ遅れ、早くは出ない |
+| IR が公開前に漏れないか | 記事はどれも漏れない。WordPress の PDF は推測した URL で公開前に取れ、取り下げても残る。C・D は取り下げの直後の 1 回、B は約 3 秒見える |
 | 下書きのプレビュー | A は標準、C・D は Draft Mode。D は公開済みの記事の直しを見られない。Strapi は公開の API から下書きが漏れた |
