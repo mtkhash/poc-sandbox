@@ -46,7 +46,7 @@ B は書く頻度が低く、静的な配信（CDN）に置きたい時。C・D 
 ```sh
 # 依存はコンテナの中で入れる（sharp などがホストの macOS とずれないように）
 docker run --rm -v "$PWD/next":/w -w /w node:24-alpine npm ci; docker run --rm -v "$PWD/astro":/w -w /w node:24-alpine npm install
-docker run --rm -v "$PWD/strapi":/w -w /w node:24-alpine npm ci   # strapi/ は create-strapi@5.61.0（--js --dbclient=postgres）で作った。.env は作り直す
+docker run --rm -v "$PWD/strapi":/w -w /w node:24-alpine npm install   # strapi/ は create-strapi@5.61.0（--js --dbclient=postgres）で作った。.env は作り直す。ロックファイルは Dependabot のセキュリティ更新が失敗し続けたので消した
 node gen.mjs && mkdir -p data/out          # data/ にニュース 100・IR 20（PDF 付き）。data/out はトークンと鍵（git の外）
 docker compose up -d wpdb wp wpweb cmsdb strapi astro
 docker compose run --rm wpcli wp core install --url=http://localhost:5401 --title="Example Holdings" --admin_user=admin --admin_password=admin-pass --admin_email=admin@example.com --skip-email
