@@ -34,6 +34,10 @@ DAY54_WEBHOOKS=1 DAY54_CRON=1 docker compose up -d strapi wpcron
 node step3.mjs 90 150; node step2.mjs cleanup
 # ステップ4: 公開前の IR と取り下げ
 node step4.mjs before; node step4.mjs after; node step4.mjs cleanup
+# ステップ5: 公開の直後に同時 200 本・10 秒
+sh step5.sh top; sh step5.sh article
+WPWEB_CONF=nginx-cache.conf docker compose up -d --force-recreate wpweb; sh step5.sh top A; docker compose up -d --force-recreate wpweb
+node step2.mjs cleanup
 ```
 
 Strapi は起動の時に記事を入れ、公開の役（Public）に `find`・`findOne` を許す（[strapi/src/index.js](strapi/src/index.js)）。WordPress は 4 つと同じ HTML を出す最小のテーマ `corp`（[wordpress/corp/](wordpress/corp/)）にした。C と D は同じ Next.js のコード（[next/lib/cms.js](next/lib/cms.js)）で、`SOURCE` と出力先だけが違う。
@@ -152,6 +156,28 @@ IR を 70〜110 秒後に予約し、予定の時刻から何秒遅れてトッ�
 - Strapi 5 の REST には取り下げの口がない（`/actions/unpublish` は 405）。トークンでだけ呼べる口を足した（[strapi/src/api/article/routes/unpublish.js](strapi/src/api/article/routes/unpublish.js)。トークンなしは 403）
 - 測るまわりの失敗: wp-cli で `post_date` だけを今にすると、`post_date_gmt` が未来のまま残り、WordPress が予約に戻した。題の時刻の数字で探したら、404 のページのデータに入る slug に当たった
 
+## ステップ5 発表直後の集中
+
+公開して C・D の作り置きを捨てさせ、誰も来ないうちに、4 つを順に同時 200 本で 10 秒ずつ叩いた（[step5.sh](step5.sh)）。叩いている間に CMS へ届いた数を、ログの時刻で区切って数えた。B のビルドが終わるまで 15 秒待った（6 秒では A を叩く間に B のビルドが走り、A が 51 req/s に落ちた）。
+
+| 同時 200 本・10 秒 | 予想 A | A | A＋作り置き 1 秒 | B | C | D |
+|---|---|---|---|---|---|---|
+| トップの req/s | 270 | 294 | 17,075〜22,711 | 5,844 | 3,404〜3,965 | 4,006 |
+| トップの p99 | 1 秒超 | 860ms | 17〜52ms | 97ms | 97〜169ms | 112ms |
+| 新しい記事の req/s | | 343 | 22,823〜23,154 | 6,419 | 3,153〜3,441 | 3,178 |
+| 失敗・2xx 以外 | 0 | 0 | 0 | 0 | 0 | 0 |
+| CMS に届いた数（トップ） | 全部 | 全部（約 3,000） | PHP に 6 本 | 0 | Strapi 3 | wp-json 6 |
+| CMS に届いた数（新しい記事） | 全部 | 全部 | | 0 | Strapi 2 | wp-json 4 |
+| 古い版を受け取った数 | | 0 | | 0 | トップ 115〜116 | トップ 186〜245 |
+
+予想は A＋作り置き 4,000・B 5,000・C と D 1,500 req/s、CMS に届くのは C・D で 1〜2 本、新しい記事は数本。
+
+- **C・D は CMS への読み出しを 1 回の作り直しにまとめる**。トップは Strapi 3 本（ニュースの 2 ページと IR）、WordPress 6 本（カテゴリー 2・一覧 4）で、どちらも 1 回分。ビルドの時になかった新しい記事のページも、同時 200 本で 1 回分（Strapi 2・wp-json 4）だった。古い版を受け取ったのはトップで 115〜245 本（叩き始めの約 0.05 秒分）。新しい記事は最初の 1 本だけが外枠を流す形で、残りは作り置き
+- **A は php-fpm の 5 本のまま**。同時 200 本でも 294〜343 req/s で、残りは待つので p50 は 566〜647ms。止まりはしなかった
+- **1 秒の作り置きで A が一番速くなった**。nginx の `fastcgi_cache` を 1 秒、`fastcgi_cache_lock`（同時に来た人には 1 本だけ作らせる）と `use_stale updating`（作り直しの間は古い版）で、22.7 万本の応答のうち PHP に届いたのは 6 本。ログインの Cookie を持つ人は `BYPASS`（[wordpress/nginx-cache.conf](wordpress/nginx-cache.conf)。`WPWEB_CONF=nginx-cache.conf` で使う）。公開の反映は最大 1 秒遅れる
+- **B が A＋作り置きより遅いのは、手元のファイル共有のせい**。B の nginx は Mac のフォルダを bind mount で読んでいる。同じファイルをコンテナの中に写すと 22,523 req/s で、A＋作り置きと同じになった。本番のサーバーや CDN では起きない差
+- `ab` は 1 本目と長さの違う応答を失敗に数える。1 本目が古い版だと、作り直した後の新しい版が全部失敗に入るので、「全数 − 失敗（Length）」を古い版の数にした
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 結果 |
@@ -161,4 +187,5 @@ IR を 70〜110 秒後に予約し、予定の時刻から何秒遅れてトッ�
 | 書いてから公開までの時間 | A 0.2〜0.8 秒、C・D 0.3〜1.7 秒、B 3〜12 秒。B・C・D は知らせが要り、届かないと次の公開まで古い |
 | 予約公開 | そのままでは 4 つとも出ない。直すと cron の間隔（1 分）の分だけ遅れ、早くは出ない |
 | IR が公開前に漏れないか | 記事はどれも漏れない。WordPress の PDF は推測した URL で公開前に取れ、取り下げても残る。C・D は取り下げの直後の 1 回、B は約 3 秒見える |
+| 発表直後のアクセスの集中 | どれも落ちない。C・D は CMS へ 1 回分しか読まない。A は作り置きなしだと 294〜343 req/s・p50 約 0.6 秒、1 秒の作り置きで 2 万 req/s を超え、PHP に届くのは 1 秒に 1 本 |
 | 下書きのプレビュー | A は標準、C・D は Draft Mode。D は公開済みの記事の直しを見られない。Strapi は公開の API から下書きが漏れた |

@@ -32,7 +32,7 @@ services:
   wpweb:
     image: nginx:1.30-alpine
     volumes:
-      - ./wordpress/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./wordpress/${WPWEB_CONF:-nginx.conf}:/etc/nginx/conf.d/default.conf:ro   # WPWEB_CONF=nginx-cache.conf で 1 秒の作り置き（ステップ5）
       - wpfiles:/var/www/html:ro
       - ./wordpress/corp:/var/www/html/wp-content/themes/corp:ro
     ports: ["127.0.0.1:5401:80"]
