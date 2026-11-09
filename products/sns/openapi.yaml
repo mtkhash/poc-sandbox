@@ -33,6 +33,8 @@ tags:
     description: 外の利用者が本人の代わりに呼ぶための API キー
   - name: ai
     description: Claude API を使う操作（day28）
+  - name: media
+    description: 投稿に添える画像（day55）。本体は Go を通さず、署名した URL でストレージへ直に置く
   - name: parts
     description: 画面の形にせず、部品ごとに返す（ステップ4で、BFF が組み立てる形と比べるため）
 
@@ -961,6 +963,39 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /uploads:
+    post:
+      tags: [media]
+      operationId: createUpload
+      summary: 画像を置くための署名付きの送り先をもらう
+      description: |
+        画像の本体はこの API に送らず、返した送り先（ストレージ）へブラウザが直に送る（day55）。
+        置き場所（key）は Go が決める。届いた中身はまだ確かめていないので、隔離の置き場所に入り、配らない。
+        ステップ1では PUT と POST の2つの形を返して比べる
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadCreate'
+      responses:
+        '201':
+          description: 署名した
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Upload'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          description: 大きすぎる
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /posts:
     post:
       tags: [posts]
@@ -1882,6 +1917,52 @@ components:
         byMe:
           type: boolean
           description: 見ている人がいいねしているか（ログインしていなければ false）
+    UploadCreate:
+      type: object
+      additionalProperties: false
+      required: [contentType, size]
+      properties:
+        contentType:
+          type: string
+          enum: [image/jpeg, image/png, image/webp]
+          description: 名乗る種類。中身は置かれた後で確かめる
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          description: バイト数
+    SignedRequest:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: PUT の時に付けるヘッダー（署名に入っている）
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+          description: POST の時にフォームに並べる値（最後に file を置く）
+    Upload:
+      type: object
+      required: [id, key, expiresAt, put, post]
+      properties:
+        id:
+          type: string
+          format: uuid
+        key:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        put:
+          $ref: '#/components/schemas/SignedRequest'
+        post:
+          $ref: '#/components/schemas/SignedRequest'
     PostCreate:
       type: object
       additionalProperties: false

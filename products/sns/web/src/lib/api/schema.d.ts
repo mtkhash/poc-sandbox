@@ -601,6 +601,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 画像を置くための署名付きの送り先をもらう
+         * @description 画像の本体はこの API に送らず、返した送り先（ストレージ）へブラウザが直に送る（day55）。
+         *     置き場所（key）は Go が決める。届いた中身はまだ確かめていないので、隔離の置き場所に入り、配らない。
+         *     ステップ1では PUT と POST の2つの形を返して比べる
+         */
+        post: operations["createUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/posts": {
         parameters: {
             query?: never;
@@ -1035,6 +1057,38 @@ export interface components {
             count: number;
             /** @description 見ている人がいいねしているか（ログインしていなければ false） */
             byMe: boolean;
+        };
+        UploadCreate: {
+            /**
+             * @description 名乗る種類。中身は置かれた後で確かめる
+             * @enum {string}
+             */
+            contentType: "image/jpeg" | "image/png" | "image/webp";
+            /**
+             * Format: int64
+             * @description バイト数
+             */
+            size: number;
+        };
+        SignedRequest: {
+            url: string;
+            /** @description PUT の時に付けるヘッダー（署名に入っている） */
+            headers?: {
+                [key: string]: string;
+            };
+            /** @description POST の時にフォームに並べる値（最後に file を置く） */
+            fields?: {
+                [key: string]: string;
+            };
+        };
+        Upload: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            /** Format: date-time */
+            expiresAt: string;
+            put: components["schemas"]["SignedRequest"];
+            post: components["schemas"]["SignedRequest"];
         };
         PostCreate: {
             body: components["schemas"]["PostBody"];
@@ -2219,6 +2273,41 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    createUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadCreate"];
+            };
+        };
+        responses: {
+            /** @description 署名した */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Upload"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description 大きすぎる */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     createPost: {

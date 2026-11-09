@@ -1,0 +1,54 @@
+package s3_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"sns-api/internal/social/internal/adapter/s3"
+)
+
+// どこにもつながらない宛先（127.0.0.1:1）でも署名できる = 署名にストレージへの往復は要らない（day55 ステップ1）
+func unreachable() *s3.Store {
+	return s3.New(s3.Config{
+		Endpoint: "http://127.0.0.1:1", PublicEndpoint: "http://127.0.0.1:1", Region: "us-east-1",
+		AccessKey: "k", SecretKey: "s", Incoming: "sns-incoming",
+	})
+}
+
+func TestPresignWithoutStorage(t *testing.T) {
+	st := unreachable()
+	put, err := st.PresignPut(context.Background(), "u/1", "image/jpeg", 100, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(put.URL, "X-Amz-Signature=") || put.Headers["Content-Type"] != "image/jpeg" {
+		t.Fatalf("PUT: %+v", put)
+	}
+	post, err := st.PresignPost(context.Background(), "u/1", "image/jpeg", 100, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if post.Fields["policy"] == "" || post.Fields["key"] != "u/1" {
+		t.Fatalf("POST: %+v", post)
+	}
+}
+
+func BenchmarkPresignPut(b *testing.B) {
+	st := unreachable()
+	for b.Loop() {
+		if _, err := st.PresignPut(context.Background(), "u/1", "image/jpeg", 100, time.Minute); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkPresignPost(b *testing.B) {
+	st := unreachable()
+	for b.Loop() {
+		if _, err := st.PresignPost(context.Background(), "u/1", "image/jpeg", 100, time.Minute); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

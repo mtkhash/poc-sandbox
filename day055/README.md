@@ -1,0 +1,48 @@
+# day55: SNS: 画像の添付
+
+## ステータス
+
+進行中
+
+投稿に画像を添える。画像の本体は Go を通さず、署名付きの URL（presigned URL）でブラウザからストレージへ直に置く。置かれた物は信じずに隔離し、Go が中身を確かめて作り直した物だけを配る。コードは [products/sns/](../products/sns/) を直す。
+
+## 進め方
+
+1=S3 互換のストレージと presigned PUT・POST、2=中身で種類を確かめる・隔離から公開へ、3=サムネイルとデコード爆弾、4=EXIF（位置情報）と向き、5=投稿に結ぶ・孤児の掃除、6=見せ方（鍵アカウント）と画面、7=まとめ。
+
+```sh
+cd products/sns && docker compose --profile web up -d --build   # storage（RustFS、9100・管理画面 9101）が増えた
+python3 day055/step1.py                                          # 署名で何が縛れるか
+UPLOAD_TTL=5s docker compose up -d api && python3 day055/step1.py expire
+sh day055/step1-check.sh                                         # 置かれた物・CORS・期限で消す決まり
+(cd products/sns/api && go test ./internal/social/internal/adapter/s3/ -bench .)
+```
+
+## ステップ1: presigned PUT と POST で何が縛れるか
+
+MinIO は 2025 年に公式のイメージの配布をやめていたので、S3 互換のストレージは RustFS 1.0.4（Apache-2.0）にした。Go は aws-sdk-go-v2 で署名する。
+
+- `POST /uploads`（`contentType`・`size`）で、Go が置き場所 `<利用者 id>/<UUIDv7>` を決め、隔離のバケツ `sns-incoming` への PUT と POST の2つの形で署名して返す（応答は 1649 バイト）
+- 署名には宛先のホスト名が入るので、Go からの操作（`storage:9000`）とブラウザに渡す URL（`localhost:9100`）とでクライアントを2つ持つ
+- バケツ・CORS（画面のオリジンだけ）・1日で消す決まりは、手元だけ起動の時に Go が作る（`STORAGE_SETUP=1`）
+
+署名は HMAC の計算だけなので、つながらない宛先（`127.0.0.1:1`）でも作れて、1回あたり約 19µs（PUT 18.8µs・POST 19.4µs、約 27KB・約 380 回の確保）だった。API の往復を含めた発行は中央値 2.1ms。10MB の PUT（197ms）では、Go を通ったのは発行の 1649 バイトだけだった。
+
+| 試したこと | 予想 | 結果 |
+|---|---|---|
+| 署名どおりに PUT（10MB） | 200 | 200 |
+| PUT: 同じ URL で2回目 | 200（上書き） | 200（上書き） |
+| PUT: パスを書き換え | 403 | 403 `SignatureDoesNotMatch` |
+| PUT: Content-Type を `text/html` に | 403 | 403 `SignatureDoesNotMatch` |
+| PUT: 1MB で署名して 20MB（20MB と名乗る） | 通る（大きさは縛れない） | **403** `SignatureDoesNotMatch` |
+| PUT: 1MB で署名して 0.5MB | 通る | **403** |
+| PUT: 1MB と名乗ったまま 20MB を送る | — | 1MB で読むのをやめて切断。**最初の 1MB は置かれた** |
+| POST: 中身が HTML、Content-Type は `image/jpeg` | 204 | 204。置かれた物は `image/jpeg`・52 バイト |
+| POST: 同じ送り先で2回目 | — | 204（上書き） |
+| POST: 上限 10MB を超える 11MB | 400 | 400 `EntityTooLarge` |
+| POST: Content-Type を `text/html` に | 403 | **400** `InvalidPolicyDocument` |
+| 期限切れ（PUT・POST） | 403 | 403 `AccessDenied` |
+| 署名なしで GET | 403 | 403 |
+| CORS（`localhost:8100` / ほかのオリジン） | 設定がないと止まる | 200 と許可のヘッダー / 403 |
+
+外れたのは PUT の大きさで、aws-sdk-go-v2 は `ContentLength` を渡すと `Content-Length` を署名するヘッダーに入れる。このため PUT は「ちょうど何バイト」と縛れ、POST は「何バイトまで」の範囲で縛れる。名乗る種類（Content-Type）はどちらでも縛れるが、中身は縛れない。HTML が `image/jpeg` として置かれ、そのまま返る。同じ送り先は期限まで何度でも使えて後勝ちになる。このため、置かれた物はステップ2で確かめるまで配らない。
