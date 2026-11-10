@@ -143,6 +143,11 @@ func (s *Store) Discard(ctx context.Context, key string) error {
 	return err
 }
 
+func (s *Store) DeleteMedia(ctx context.Context, key string) error {
+	_, err := s.inside.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.cfg.Media, Key: &key})
+	return err
+}
+
 // Setup は、バケツ・CORS・期限で消す決まりを用意する（手元だけ。STORAGE_SETUP=1 の時に起動で呼ぶ）。
 // 本番ではインフラの設定（Terraform など）で持ち、アプリには作る権限を持たせない
 func (s *Store) Setup(ctx context.Context) error {

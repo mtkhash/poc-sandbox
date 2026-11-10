@@ -2,33 +2,53 @@ package pg
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"sns-api/internal/social/internal/core/post"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Post は、post.Posts を満たす
 type Post struct{ Pool *pgxpool.Pool }
 
-// postSelect は、投稿に書いた人・いいねの数・自分がいいねしたかを添える（$1 は見ている人）
+// postSelect は、投稿に書いた人・いいねの数・自分がいいねしたか・添えた画像（day55）を添える（$1 は見ている人）
 const postSelect = `
 	SELECT p.id, p.body, p.created_at, u.name, u.display_name,
 	  (SELECT count(*) FROM likes l WHERE l.post_id = p.id),
-	  COALESCE(EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $1), false)
+	  COALESCE(EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $1), false),
+	  (SELECT COALESCE(json_agg(json_build_object('id', up.id, 'ct', up.content_type, 'w', up.width, 'h', up.height) ORDER BY pm.position), '[]')
+	     FROM post_media pm JOIN uploads up ON up.id = pm.upload_id WHERE pm.post_id = p.id)
 	FROM posts p JOIN users u ON u.id = p.author_id`
 
 func scanPost(row pgx.Row) (post.Post, error) {
 	var p post.Post
-	err := row.Scan(&p.ID, &p.Body, &p.CreatedAt, &p.Author.Name, &p.Author.DisplayName, &p.Likes.Count, &p.Likes.ByMe)
+	var media []byte
+	err := row.Scan(&p.ID, &p.Body, &p.CreatedAt, &p.Author.Name, &p.Author.DisplayName, &p.Likes.Count, &p.Likes.ByMe, &media)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return post.Post{}, post.ErrNotFound
 	}
+	if err != nil {
+		return post.Post{}, err
+	}
+	var ms []struct {
+		ID   uuid.UUID `json:"id"`
+		CT   string    `json:"ct"`
+		W, H int
+	}
+	if err := json.Unmarshal(media, &ms); err != nil {
+		return post.Post{}, err
+	}
+	p.Media = make([]post.Media, 0, len(ms))
+	for _, m := range ms {
+		p.Media = append(p.Media, post.Media{ID: m.ID, ContentType: m.CT, Width: m.W, Height: m.H})
+	}
 	p.CreatedAt = p.CreatedAt.UTC()
-	return p, err
+	return p, nil
 }
 
 func collectPosts(rows pgx.Rows, err error) ([]post.Post, error) {
@@ -38,19 +58,55 @@ func collectPosts(rows pgx.Rows, err error) ([]post.Post, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (post.Post, error) { return scanPost(r) })
 }
 
-func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, mod post.Moderation) (post.Post, error) {
+func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, media []uuid.UUID, mod post.Moderation) (post.Post, error) {
 	var id uuid.UUID
 	categories := mod.Categories
 	if categories == nil {
 		categories = []string{}
 	}
-	if err := p.Pool.QueryRow(ctx, `
-		WITH p AS (INSERT INTO posts (author_id, body) VALUES ($1, $2) RETURNING id),
-		  m AS (INSERT INTO moderations (post_id, verdict, categories, reason, model) SELECT id, $3, $4, $5, $6 FROM p)
-		SELECT id FROM p`, author, body, mod.Verdict, categories, mod.Reason, mod.Model).Scan(&id); err != nil {
+	err := pgx.BeginFunc(ctx, p.Pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `
+			WITH p AS (INSERT INTO posts (author_id, body) VALUES ($1, $2) RETURNING id),
+			  m AS (INSERT INTO moderations (post_id, verdict, categories, reason, model) SELECT id, $3, $4, $5, $6 FROM p)
+			SELECT id FROM p`, author, body, mod.Verdict, categories, mod.Reason, mod.Model).Scan(&id); err != nil {
+			return err
+		}
+		if len(media) == 0 {
+			return nil
+		}
+		return attach(ctx, tx, id, author, media)
+	})
+	if err != nil {
 		return post.Post{}, err
 	}
 	return p.Get(ctx, &author, id)
+}
+
+// attach は、画像を投稿に結ぶ（day55 ステップ5）。uploads の行を ready → attached にしてから post_media に入れる。
+// 行を書き換えるので、同じ画像を同時に付けようとした2つ目と、消すと決める処理（Sweep）は、1つ目が終わるまで待つ。
+// 待った後の2つ目は state = 'ready' に当たらないので ErrMediaUnusable。もう付いている物（attached）も ready ではないので同じ
+func attach(ctx context.Context, tx pgx.Tx, postID, author uuid.UUID, media []uuid.UUID) error {
+	tag, err := tx.Exec(ctx, `UPDATE uploads SET state = 'attached' WHERE id = ANY($1) AND owner_id = $2 AND state = 'ready'`, media, author)
+	if err != nil {
+		return err
+	}
+	if int(tag.RowsAffected()) != len(media) {
+		// 付いているかだけは、自分の画像なら教える（409）。他人の画像は、ない時と同じ 400
+		var inUse bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM uploads WHERE id = ANY($1) AND owner_id = $2 AND state = 'attached')`, media, author).Scan(&inUse); err != nil {
+			return err
+		}
+		if inUse {
+			return post.ErrMediaInUse
+		}
+		return post.ErrMediaUnusable
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO post_media (post_id, position, upload_id) SELECT $1, n - 1, id FROM unnest($2::uuid[]) WITH ORDINALITY AS t(id, n)`, postID, media)
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" { // 一意の制約。上の UPDATE で止まるので、ここに来るのは表を直に書き換えた時だけ
+		return post.ErrMediaInUse
+	}
+	return err
 }
 
 // Get は、見ている人に見える投稿だけを返す。見えなければ、ない時と同じ ErrNotFound
@@ -67,8 +123,12 @@ func (p *Post) Author(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (uui
 	return author, err
 }
 
+// Delete は、投稿を消す。添えた画像は deleting にしておき、ストレージからは次に回った時に消す（day55 ステップ5。
+// post_media の行は CASCADE で消えるが、ストレージの物は DB からは消せない）
 func (p *Post) Delete(ctx context.Context, id uuid.UUID) error {
-	_, err := p.Pool.Exec(ctx, `DELETE FROM posts WHERE id = $1`, id)
+	_, err := p.Pool.Exec(ctx, `
+		WITH m AS (UPDATE uploads SET state = 'deleting' WHERE id IN (SELECT upload_id FROM post_media WHERE post_id = $1))
+		DELETE FROM posts WHERE id = $1`, id)
 	return err
 }
 

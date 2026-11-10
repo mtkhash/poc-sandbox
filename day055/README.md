@@ -8,7 +8,7 @@
 
 ## 進め方
 
-1=S3 互換のストレージと presigned PUT・POST、2=中身で種類を確かめる・隔離から公開へ、3=サムネイルとデコード爆弾、4=EXIF（位置情報）と向き、5=投稿に結ぶ・孤児の掃除、6=見せ方（鍵アカウント）と画面、7=まとめ。
+1=S3 互換のストレージと presigned PUT・POST、2=中身で種類を確かめる・隔離から公開へ、3=サムネイルとデコード爆弾、4=EXIF（位置情報）と向き、5=投稿に結ぶ・使われていない画像を消す、6=見せ方（鍵アカウント）と画面、7=まとめ。
 
 ```sh
 cd products/sns && docker compose --profile web up -d --build   # storage（RustFS、9100・管理画面 9101）が増えた
@@ -116,3 +116,31 @@ complete は、元のファイルを写さずに、全体を1回読み（ETag �
 ステップ3の書き直しで EXIF はすべて落ちるので、位置情報は何も足さずに消えていた。代わりに向きの印も落ち、縦の写真が横倒しになった（ブラウザは元の写真なら EXIF の向きに従って回すので、利用者には「載せたら倒れた」と見える）。直し方は、展開の前に向きだけを読み（[exif.go](../products/sns/api/internal/social/internal/adapter/imaging/exif.go)。JPEG の APP1・PNG の eXIf・WebP の EXIF から TIFF の 0x0112）、表示用に縮めた後で回す（14ms。サムネイルは表示用から縮めるので向きを引き継ぐ）。EXIF の読み取りは信頼できない入力の解析なので、ファズテスト（20 秒・250 万回）で範囲の外を読まないことを確かめた。
 
 位置情報が残るのは、complete されずに隔離の置き場所に残った元の写真だけ（非公開、ライフサイクルで1日）。色の範囲（iPhone の Display P3 の ICC プロファイル）は Go が読まずに sRGB として書くので、色は少しくすむはず。今回は扱っていない。
+
+## ステップ5: 投稿に結ぶ・使われていない画像を消す
+
+`POST /posts` に省略できる `mediaIds`（4枚まで）を、投稿の応答に `media`（id・種類・表示用の寸法）を足した。結び付きは [013_post_media.sql](../products/sns/db/migrations/013_post_media.sql) の `post_media`（`upload_id` は一意）。投稿・判定の記録・画像を1つのトランザクションで入れ、画像は uploads の行を `ready → attached` に書き換えてから結ぶ（[pg/post.go](../products/sns/api/internal/social/internal/adapter/pg/post.go)）。同じ行を書き換えるので、同時に付けた2つ目は1つ目を待ち、もう ready でないので止まる。
+
+| 試したこと | 予想 | 結果 |
+|---|---|---|
+| 自分の ready の画像2枚 | 201 | 201、付けた順に media 2枚、state attached |
+| 他人の・pending の・ない id | 400（区別しない） | 400・400・400 |
+| 付いている画像をもう一度 | 409 | 409 |
+| 同じ画像を2つの投稿で同時に（10回） | 1つだけ通る | 10回とも 201 と 409、2つの投稿に付いた画像 0 |
+| 5枚 | 400（仕様で止まる） | 400 `maximum number of items is 4` |
+| v2 の互換の検査 | 通る | v1・v2 とも通る（項目と 409 を足すだけ） |
+| v1 で読む・送る | v1 は変えない | 応答に media なし（版の変換で消す）、`mediaIds` は 400 |
+
+使われていない画像は2通りある。complete したが投稿しなかった物と、投稿を消した物（`post_media` は CASCADE で消えるが、ストレージは DB から消せない）。前者は作ってから `UPLOAD_UNUSED_AFTER`（既定 24h）より古い pending・ready・rejected、後者は投稿を消す文で `deleting` にした物として、api が `UPLOAD_SWEEP_EVERY`（既定 1h）ごとに拾う（[media.go](../products/sns/api/internal/social/internal/core/media/media.go) の `Sweep`）。順番は「行を deleting にする → ストレージ（隔離の元・display・thumb）を消す → 行を消す」。行を先に消すと、ストレージで失敗した物の記録がなくなり二度と消せない。拾う問い合わせは `FOR UPDATE SKIP LOCKED` なので、付けている途中の画像は飛ばし、api を何台並べても取り合わない。
+
+5秒・2秒にして測った（[step5.py](step5.py)）。
+
+| 試したこと | 予想 | 結果 |
+|---|---|---|
+| ① 投稿に付けなかった画像 | 消える | 表・sns-media・隔離のどれからも消えた |
+| ② 投稿を消した直後 | ストレージに残り、次の回で消える | 次の回まで残る。2秒ごとなので、見に行く前に消えていた |
+| 投稿に付いている画像（10秒以上たった後） | 残る | 残る（state attached、media 1枚） |
+| ストレージを止めて②（`step5.py fail`） | — | 1回目は失敗して行は deleting のまま、戻すと次の回（2秒後）に消えた |
+| ない物を S3 で消す | 成功（冪等） | 成功 |
+
+1回に消す時間は、1枚（隔離・display・thumb の3つの削除）で 100〜400ms。消す物がない回はログを出さない。

@@ -84,6 +84,8 @@ func main() {
 		},
 		MaxSize: int64(floatEnv("UPLOAD_MAX_BYTES", 10<<20)), TTL: durationEnv("UPLOAD_TTL", 10*time.Minute),
 		MaxPixels: int64(floatEnv("UPLOAD_MAX_PIXELS", 40e6)), Setup: os.Getenv("STORAGE_SETUP") == "1",
+		// 投稿に付けなかった画像を残す長さと、消しに回る間隔（ステップ5）
+		UnusedAfter: durationEnv("UPLOAD_UNUSED_AFTER", 24*time.Hour), SweepEvery: durationEnv("UPLOAD_SWEEP_EVERY", time.Hour),
 		// 実験用（ステップ2）。確かめてから写すまで止まる・ETag を条件にしない
 		Lab: social.StorageLab{Pause: durationEnv("LAB_UPLOAD_PAUSE", 0), NoIfMatch: os.Getenv("LAB_UPLOAD_NO_IF_MATCH") == "1"},
 	}

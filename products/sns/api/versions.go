@@ -50,6 +50,8 @@ var v2Changes = []change{
 		p["errors"] = []any{map[string]any{"field": "body", "code": "invalid", "message": p["detail"]}}
 		return http.StatusBadRequest
 	}},
+	// day55 ステップ5 で投稿に画像を添えた。v2 には足すだけ（互換を壊さない）。凍結した v1 の投稿には media がないので消す
+	{name: "投稿に画像（media）を添えた", down: walkPosts(func(p map[string]any) { delete(p, "media") })},
 }
 
 // walkPosts は、JSON の中の投稿（author と likes を持つもの）を全部たどる（1つ・一覧の items のどちらでも）

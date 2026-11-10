@@ -40,6 +40,8 @@ type StorageConfig struct {
 	Setup     bool  // 起動の時にバケツ・CORS・期限の決まりを作る（手元だけ）
 	MaxPixels int64 // 展開する前に寸法で縛る画素の数（ステップ3）。0 なら縛らない
 	Lab       media.Lab
+	// どの投稿にも付いていない画像を、UnusedAfter より古ければ、SweepEvery ごとに消す（ステップ5）。SweepEvery が 0 なら回さない
+	UnusedAfter, SweepEvery time.Duration
 }
 
 // Notifier は、データが変わった時に、BFF の作り置きを消す知らせの口
@@ -86,7 +88,12 @@ func New(d Deps) (*Module, error) {
 		if sc.Setup {
 			setupStorage(store)
 		}
-		mediaAPI.Core = &media.Service{Storage: store, Uploads: &pg.Uploads{Pool: pool}, Processor: imaging.Processor{MaxPixels: sc.MaxPixels}, MaxSize: sc.MaxSize, TTL: sc.TTL, Now: time.Now, Lab: sc.Lab}
+		mediaAPI.Core = &media.Service{Storage: store, Uploads: &pg.Uploads{Pool: pool}, Processor: imaging.Processor{MaxPixels: sc.MaxPixels},
+			MaxSize: sc.MaxSize, TTL: sc.TTL, Now: time.Now, Lab: sc.Lab, UnusedAfter: sc.UnusedAfter}
+		if sc.SweepEvery > 0 {
+			// api を何台並べても、行を SKIP LOCKED で取り合い、ストレージの削除は冪等なので、二重に消しても壊れない
+			go mediaAPI.Core.Run(context.Background(), sc.SweepEvery)
+		}
 	}
 	return &Module{
 		FollowAPI: &httpapi.FollowAPI{Core: followSvc, Env: d.Env},

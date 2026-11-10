@@ -18,6 +18,9 @@ var (
 	ErrNotFound  = errors.New("not found") // ない、または見えない（鍵アカウントの投稿は、id を知っていても「ある」と教えない）
 	ErrForbidden = errors.New("forbidden") // 見えるが、自分の投稿ではない
 	ErrPrivate   = errors.New("private")   // 鍵アカウントで、承認されていない
+	// 添える画像（day55 ステップ5）。他人の・complete の前の・ない画像は、区別せずに ErrMediaUnusable（他人の画像が「ある」ことを教えない）
+	ErrMediaUnusable = errors.New("media unusable")
+	ErrMediaInUse    = errors.New("media in use") // もうほかの投稿に付いている
 )
 
 // BlockedError は、判定が block で、載せなかったこと
@@ -34,6 +37,14 @@ type Post struct {
 	CreatedAt time.Time
 	Author    Author
 	Likes     Likes
+	Media     []Media // 添えた順（day55）
+}
+
+// Media は、投稿に添えた画像。寸法は表示用の物
+type Media struct {
+	ID            uuid.UUID
+	ContentType   string
+	Width, Height int
 }
 
 type Author struct{ Name, DisplayName string }
@@ -72,8 +83,9 @@ type Moderation struct {
 
 // Posts は、表に対する口。実装は adapter/pg。一覧は limit+1 件まで返してよい（余りがあれば次のページがある）
 type Posts interface {
-	// Create は、投稿と判定の記録を1つの文で入れる（判定のない投稿を残さない）。書いた本人から見た投稿を返す
-	Create(ctx context.Context, author uuid.UUID, body string, mod Moderation) (Post, error)
+	// Create は、投稿と判定の記録と添える画像を1つのトランザクションで入れる（判定のない投稿・画像の欠けた投稿を残さない）。
+	// media は author の ready の画像だけ。そうでなければ ErrMediaUnusable、ほかの投稿に付いていれば ErrMediaInUse。書いた本人から見た投稿を返す
+	Create(ctx context.Context, author uuid.UUID, body string, media []uuid.UUID, mod Moderation) (Post, error)
 	Get(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (Post, error)         // 見えなければ ErrNotFound
 	Author(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (uuid.UUID, error) // 見える投稿の書いた人。見えなければ ErrNotFound
 	Delete(ctx context.Context, id uuid.UUID) error
@@ -104,7 +116,7 @@ type Service struct {
 }
 
 // Create は、判定してから載せる（day28 ステップ2）。AI を呼べない時は、判定せずに載せて unchecked で残す（ステップ4）。block は載せない
-func (s *Service) Create(ctx context.Context, me caller.Caller, body string) (Post, error) {
+func (s *Service) Create(ctx context.Context, me caller.Caller, body string, media ...uuid.UUID) (Post, error) {
 	mod := Moderation{Verdict: "unchecked"}
 	m, err := s.Moderator.Moderate(ctx, body)
 	switch {
@@ -117,7 +129,7 @@ func (s *Service) Create(ctx context.Context, me caller.Caller, body string) (Po
 	default:
 		mod = Moderation{Verdict: m.Verdict, Categories: m.Categories, Reason: m.Reason, Model: m.Model}
 	}
-	p, err := s.Posts.Create(ctx, me.ID, body, mod)
+	p, err := s.Posts.Create(ctx, me.ID, body, media, mod)
 	if err != nil {
 		return Post{}, err
 	}

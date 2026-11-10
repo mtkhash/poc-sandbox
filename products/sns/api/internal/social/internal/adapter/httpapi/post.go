@@ -44,7 +44,11 @@ type PostAPI struct {
 }
 
 func toPost(p post.Post) oapi.Post {
-	return oapi.Post{Id: p.ID, Body: p.Body, CreatedAt: p.CreatedAt,
+	media := make([]oapi.PostMedia, 0, len(p.Media))
+	for _, m := range p.Media {
+		media = append(media, oapi.PostMedia{Id: m.ID, ContentType: oapi.PostMediaContentType(m.ContentType), Width: m.Width, Height: m.Height})
+	}
+	return oapi.Post{Id: p.ID, Body: p.Body, CreatedAt: p.CreatedAt, Media: media,
 		Author: oapi.UserSummary{Name: p.Author.Name, DisplayName: p.Author.DisplayName},
 		Likes:  oapi.PostLikes{Count: p.Likes.Count, ByMe: p.Likes.ByMe}}
 }
@@ -62,10 +66,19 @@ func (h *PostAPI) CreatePost(ctx context.Context, req oapi.CreatePostRequestObje
 	if err != nil {
 		return oapi.CreatePost401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
 	}
-	p, err := h.Core.Create(ctx, me, req.Body.Body)
+	var media []uuid.UUID
+	if req.Body.MediaIds != nil {
+		media = *req.Body.MediaIds
+	}
+	p, err := h.Core.Create(ctx, me, req.Body.Body, media...)
 	var blocked *post.BlockedError
-	if errors.As(err, &blocked) {
+	switch {
+	case errors.As(err, &blocked):
 		return oapi.CreatePost422ApplicationProblemPlusJSONResponse(problem(422, "Unprocessable Content", blocked.Reason)), nil
+	case errors.Is(err, post.ErrMediaUnusable):
+		return oapi.CreatePost400ApplicationProblemPlusJSONResponse{BadRequestApplicationProblemPlusJSONResponse: badRequest("mediaIds", "使えない画像があります（complete まで済んだ自分の画像だけ添えられます）")}, nil
+	case errors.Is(err, post.ErrMediaInUse):
+		return oapi.CreatePost409ApplicationProblemPlusJSONResponse(problem(409, "Conflict", "画像がもうほかの投稿に付いています")), nil
 	}
 	if err != nil {
 		return nil, err

@@ -101,6 +101,9 @@ services:
       UPLOAD_TTL: ${UPLOAD_TTL:-10m}
       # 展開する前に寸法で縛る画素の数（day55 ステップ3。デコード爆弾）。off で縛らない（実験用）
       UPLOAD_MAX_PIXELS: ${UPLOAD_MAX_PIXELS:-40000000}
+      # どの投稿にも付いていない画像を、この長さより古ければ、この間隔で消す（day55 ステップ5）
+      UPLOAD_UNUSED_AFTER: ${UPLOAD_UNUSED_AFTER:-24h}
+      UPLOAD_SWEEP_EVERY: ${UPLOAD_SWEEP_EVERY:-1h}
       # 実験用（day55 ステップ2）。確かめてから公開へ写すまで止まる・写す時に ETag を条件にしない
       LAB_UPLOAD_PAUSE: ${LAB_UPLOAD_PAUSE:-}
       LAB_UPLOAD_NO_IF_MATCH: ${LAB_UPLOAD_NO_IF_MATCH:-}

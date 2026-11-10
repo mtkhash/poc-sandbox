@@ -84,7 +84,7 @@ func TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf(t *testing.
 	follow(t, p, follower, bob, "accepted")
 	follow(t, p, pending, bob, "pending")
 	posts := &pg.Post{Pool: mp}
-	created, err := posts.Create(ctx, bob, "private harbor note", post.Moderation{Verdict: "ok"})
+	created, err := posts.Create(ctx, bob, "private harbor note", nil, post.Moderation{Verdict: "ok"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -52,7 +53,7 @@ type Upload struct {
 type Record struct {
 	ID, Owner     uuid.UUID
 	Size          int64
-	State         string // pending・ready・rejected
+	State         string // pending・ready・rejected・attached（投稿に付けた）・deleting（消すと決めた）
 	ContentType   string // ready の時だけ。書き直した物の種類
 	Width, Height int
 	ExpiresAt     time.Time
@@ -110,6 +111,8 @@ type Storage interface {
 	PutMedia(ctx context.Context, key, contentType string, data []byte) error
 	// Discard は、隔離の置き場所から消す
 	Discard(ctx context.Context, key string) error
+	// DeleteMedia は、公開の置き場所から消す。なくてもエラーにしない（S3 の削除は冪等）
+	DeleteMedia(ctx context.Context, key string) error
 }
 
 // Uploads は、表に対する口。実装は adapter/pg
@@ -118,6 +121,11 @@ type Uploads interface {
 	Get(ctx context.Context, id uuid.UUID) (Record, error) // なければ ErrNotFound
 	MarkReady(ctx context.Context, id uuid.UUID, m Media) error
 	MarkRejected(ctx context.Context, id uuid.UUID) error
+	// Claim は、消す物を deleting にして返す（ステップ5）。before より前に作った pending・ready・rejected と、
+	// もう deleting の物（投稿を消した時に付く・前に消し損ねた物）。limit 件まで
+	Claim(ctx context.Context, before time.Time, limit int) ([]Record, error)
+	// Delete は、deleting の行を消す
+	Delete(ctx context.Context, id uuid.UUID) error
 }
 
 // Lab は、実験用の口（環境変数を付けた時だけ）。読んでから書くまでの間に止まる・ETag を条件にしない
@@ -134,6 +142,8 @@ type Service struct {
 	TTL       time.Duration // 署名の期限
 	Now       func() time.Time
 	Lab       Lab
+	// UnusedAfter は、complete しても投稿に付けなかった画像（と、置かれなかった・断った切符）を残す長さ（ステップ5）
+	UnusedAfter time.Duration
 }
 
 func incomingKey(owner, id uuid.UUID) string { return owner.String() + "/" + id.String() }
@@ -265,4 +275,60 @@ func (s *Service) reject(ctx context.Context, id uuid.UUID, key string, cause er
 		return err
 	}
 	return cause
+}
+
+// Sweep は、どの投稿にも付いていない画像を消す（day55 ステップ5）。DB とストレージは1つのトランザクションにできないので、
+// 行を deleting にしてから（消すと決めた印）ストレージを消し、最後に行を消す。ストレージで失敗したら行は deleting のまま残り、
+// 次に回った時にやり直す。逆（行を先に消す）だと、ストレージで失敗した物は記録がなくなり、二度と見つけられない
+func (s *Service) Sweep(ctx context.Context) (deleted, failed int, err error) {
+	rs, err := s.Uploads.Claim(ctx, s.Now().Add(-s.UnusedAfter), 100)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, r := range rs {
+		if err := s.purge(ctx, r); err != nil {
+			slog.WarnContext(ctx, "画像を消せませんでした。次に回った時にやり直します", "id", r.ID, "err", err)
+			failed++
+			continue
+		}
+		deleted++
+	}
+	return deleted, failed, nil
+}
+
+func (s *Service) purge(ctx context.Context, r Record) error {
+	// 隔離の置き場所の元（complete の前なら残っている）と、書き直した物の両方。ない物を消してもエラーにならない
+	if err := s.Storage.Discard(ctx, incomingKey(r.Owner, r.ID)); err != nil {
+		return err
+	}
+	if r.ContentType != "" {
+		for _, sz := range Sizes {
+			if err := s.Storage.DeleteMedia(ctx, MediaKey(r.Owner, r.ID, sz.Name, r.ContentType)); err != nil {
+				return err
+			}
+		}
+	}
+	return s.Uploads.Delete(ctx, r.ID)
+}
+
+// Run は、every ごとに Sweep を回す。ctx が終わると止まる
+func (s *Service) Run(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		start := time.Now()
+		deleted, failed, err := s.Sweep(ctx)
+		if err != nil {
+			slog.WarnContext(ctx, "使われていない画像を探せませんでした", "err", err)
+			continue
+		}
+		if deleted+failed > 0 {
+			slog.InfoContext(ctx, "unused media swept", "deleted", deleted, "failed", failed, "ms", time.Since(start).Milliseconds())
+		}
+	}
 }

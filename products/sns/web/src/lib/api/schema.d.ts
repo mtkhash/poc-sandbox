@@ -658,7 +658,8 @@ export interface paths {
         put?: never;
         /**
          * 投稿する
-         * @description 載せる前に荒らしかどうかを判定し、block なら 422 で断る（day28）
+         * @description 載せる前に荒らしかどうかを判定し、block なら 422 で断る（day28）。
+         *     `mediaIds` で、complete まで済んだ自分の画像を添えられる（day55）。他人の・済んでいない・ない画像は、区別せずに 400
          */
         post: operations["createPost"];
         delete?: never;
@@ -1074,8 +1075,18 @@ export interface components {
             author: components["schemas"]["UserSummary"];
             body: components["schemas"]["PostBody"];
             likes: components["schemas"]["PostLikes"];
+            /** @description 添えた画像（day55）。添えた順。なければ空 */
+            media: components["schemas"]["PostMedia"][];
             /** Format: date-time */
             createdAt: string;
+        };
+        PostMedia: {
+            id: components["schemas"]["Id"];
+            /** @enum {string} */
+            contentType: "image/jpeg" | "image/png";
+            /** @description 表示用（長い辺 2048 まで）の寸法 */
+            width: number;
+            height: number;
         };
         PostLikes: {
             count: number;
@@ -1133,6 +1144,8 @@ export interface components {
         };
         PostCreate: {
             body: components["schemas"]["PostBody"];
+            /** @description 添える画像（`POST /uploads/{uploadId}/complete` まで済んだ自分の物）。4枚まで。1枚は1つの投稿にだけ付く（day55） */
+            mediaIds?: components["schemas"]["Id"][];
         };
         PostPage: {
             items: components["schemas"]["Post"][];
@@ -2427,6 +2440,15 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description 添えた画像が、もうほかの投稿に付いている（day55） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description 荒らしと判定したので載せない。`detail` に理由 */
             422: {
                 headers: {

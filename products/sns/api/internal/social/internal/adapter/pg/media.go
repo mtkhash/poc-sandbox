@@ -3,6 +3,7 @@ package pg
 import (
 	"context"
 	"errors"
+	"time"
 
 	"sns-api/internal/social/internal/core/media"
 
@@ -42,5 +43,29 @@ func (u *Uploads) MarkReady(ctx context.Context, id uuid.UUID, m media.Media) er
 
 func (u *Uploads) MarkRejected(ctx context.Context, id uuid.UUID) error {
 	_, err := u.Pool.Exec(ctx, `UPDATE uploads SET state = 'rejected' WHERE id = $1`, id)
+	return err
+}
+
+// Claim は、消す物を deleting にする（day55 ステップ5）。ready → attached（投稿に付ける）と同じ行を書き換えるので、
+// 付けている途中の行は SKIP LOCKED で飛ばし、付け終わった行は state が ready でなくなるので当たらない
+func (u *Uploads) Claim(ctx context.Context, before time.Time, limit int) ([]media.Record, error) {
+	rows, err := u.Pool.Query(ctx, `
+		UPDATE uploads SET state = 'deleting' WHERE id IN (
+		  SELECT id FROM uploads
+		  WHERE (state IN ('pending', 'ready', 'rejected') AND created_at < $1) OR state = 'deleting'
+		  ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+		RETURNING id, owner_id, COALESCE(content_type, '')`, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (media.Record, error) {
+		var m media.Record
+		err := r.Scan(&m.ID, &m.Owner, &m.ContentType)
+		return m, err
+	})
+}
+
+func (u *Uploads) Delete(ctx context.Context, id uuid.UUID) error {
+	_, err := u.Pool.Exec(ctx, `DELETE FROM uploads WHERE id = $1 AND state = 'deleting'`, id)
 	return err
 }

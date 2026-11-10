@@ -36,7 +36,7 @@ func newFake() *fakePosts {
 		}{}}
 }
 
-func (f *fakePosts) Create(_ context.Context, author uuid.UUID, body string, mod post.Moderation) (post.Post, error) {
+func (f *fakePosts) Create(_ context.Context, author uuid.UUID, body string, _ []uuid.UUID, mod post.Moderation) (post.Post, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	p := post.Post{ID: uuid.Must(uuid.NewV7()), Body: body, Author: post.Author{Name: f.names[author]}}
