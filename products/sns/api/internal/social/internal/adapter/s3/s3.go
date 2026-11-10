@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -97,21 +96,6 @@ func (s *Store) PresignGet(ctx context.Context, key string, at time.Time, ttl ti
 	return signed, err
 }
 
-func (s *Store) PresignPost(ctx context.Context, key, contentType string, maxSize int64, ttl time.Duration) (media.Signed, error) {
-	r, err := s.presign.PresignPostObject(ctx, &s3.PutObjectInput{Bucket: &s.cfg.Incoming, Key: &key}, func(o *s3.PresignPostOptions) {
-		o.Expires = ttl
-		o.Conditions = []any{
-			[]any{"content-length-range", 1, maxSize},
-			[]any{"eq", "$Content-Type", contentType},
-		}
-	})
-	if err != nil {
-		return media.Signed{}, err
-	}
-	r.Values["Content-Type"] = contentType
-	return media.Signed{URL: r.URL, Fields: r.Values}, nil
-}
-
 // status は、ストレージの応答の状態コード（応答がなければ 0）
 func status(err error) int {
 	var re *awshttp.ResponseError
@@ -141,9 +125,7 @@ func (s *Store) ReadHead(ctx context.Context, key, etag string, n int64) ([]byte
 		return nil, err
 	}
 	defer o.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(o.Body, n))
-	slog.InfoContext(ctx, "storage read", "key", key, "bytes", len(b)) // 読んだ量（ステップ2で、全部を読んでいないことを見る）
-	return b, err
+	return io.ReadAll(io.LimitReader(o.Body, n))
 }
 
 func (s *Store) Read(ctx context.Context, key, etag string, max int64) ([]byte, error) {

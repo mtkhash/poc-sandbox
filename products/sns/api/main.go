@@ -88,11 +88,6 @@ func main() {
 		UnusedAfter: durationEnv("UPLOAD_UNUSED_AFTER", 24*time.Hour), SweepEvery: durationEnv("UPLOAD_SWEEP_EVERY", time.Hour),
 		// 読む URL（ステップ6）。1時間の区切りで同じ URL にし、期限は区切り + BFF の作り置きの最長（web/src/lib/public.ts の expire 3600 秒）
 		URLWindow: durationEnv("MEDIA_URL_WINDOW", time.Hour), URLTTL: durationEnv("MEDIA_URL_TTL", 2*time.Hour),
-		// 実験用（ステップ2）。確かめてから写すまで止まる・ETag を条件にしない
-		Lab: social.StorageLab{Pause: durationEnv("LAB_UPLOAD_PAUSE", 0), NoIfMatch: os.Getenv("LAB_UPLOAD_NO_IF_MATCH") == "1"},
-	}
-	if os.Getenv("UPLOAD_MAX_PIXELS") == "off" {
-		storage.MaxPixels = 0 // 実験用（ステップ3）。寸法で縛らない
 	}
 	slog.Info("storage", "enabled", storage.Endpoint != "", "maxPixels", storage.MaxPixels)
 	// Google でのログイン（day29）。Go が持つのはクライアント ID（aud を確かめる）だけで、秘密の値は BFF が持つ

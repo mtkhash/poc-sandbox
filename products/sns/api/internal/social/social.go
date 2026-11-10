@@ -29,9 +29,6 @@ type AIConfig = claude.Config
 // StorageConn は、ストレージへのつなぎ方（宛先・鍵・バケツ）
 type StorageConn = s3.Config
 
-// StorageLab は、画像の実験用の口（day55 ステップ2）
-type StorageLab = media.Lab
-
 // StorageConfig は、画像の置き場所（S3 互換。day55）。Endpoint が空なら画像は使わない
 type StorageConfig struct {
 	s3.Config
@@ -39,7 +36,6 @@ type StorageConfig struct {
 	TTL       time.Duration
 	Setup     bool  // 起動の時にバケツ・CORS・期限の決まりを作る（手元だけ）
 	MaxPixels int64 // 展開する前に寸法で縛る画素の数（ステップ3）。0 なら縛らない
-	Lab       media.Lab
 	// どの投稿にも付いていない画像を、UnusedAfter より古ければ、SweepEvery ごとに消す（ステップ5）。SweepEvery が 0 なら回さない
 	UnusedAfter, SweepEvery time.Duration
 	// 読む URL の署名の時刻を丸める区切りと、その期限（ステップ6）
@@ -91,7 +87,7 @@ func New(d Deps) (*Module, error) {
 			setupStorage(store)
 		}
 		mediaAPI.Core = &media.Service{Storage: store, Uploads: &pg.Uploads{Pool: pool}, Processor: imaging.Processor{MaxPixels: sc.MaxPixels},
-			MaxSize: sc.MaxSize, TTL: sc.TTL, Now: time.Now, Lab: sc.Lab, UnusedAfter: sc.UnusedAfter,
+			MaxSize: sc.MaxSize, TTL: sc.TTL, Now: time.Now, UnusedAfter: sc.UnusedAfter,
 			URLWindow: sc.URLWindow, URLTTL: sc.URLTTL}
 		if sc.SweepEvery > 0 {
 			// api を何台並べても、行を SKIP LOCKED で取り合い、ストレージの削除は冪等なので、二重に消しても壊れない

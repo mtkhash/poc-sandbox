@@ -34,17 +34,7 @@ func (h *MediaAPI) CreateUpload(ctx context.Context, req oapi.CreateUploadReques
 	case err != nil:
 		return nil, err
 	}
-	signed := func(s media.Signed) oapi.SignedRequest {
-		r := oapi.SignedRequest{Url: s.URL}
-		if s.Headers != nil {
-			r.Headers = &s.Headers
-		}
-		if s.Fields != nil {
-			r.Fields = &s.Fields
-		}
-		return r
-	}
-	return oapi.CreateUpload201JSONResponse{Id: u.ID, Key: u.Key, ExpiresAt: u.ExpiresAt, Put: signed(u.Put), Post: signed(u.Post)}, nil
+	return oapi.CreateUpload201JSONResponse{Id: u.ID, Key: u.Key, ExpiresAt: u.ExpiresAt, Put: oapi.SignedRequest{Url: u.Put.URL, Headers: u.Put.Headers}}, nil
 }
 
 func (h *MediaAPI) CompleteUpload(ctx context.Context, req oapi.CompleteUploadRequestObject) (oapi.CompleteUploadResponseObject, error) {

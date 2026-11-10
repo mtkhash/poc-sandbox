@@ -33,11 +33,10 @@ var (
 // Types は、受け付ける種類。名乗るだけの値なので、中身は置かれた後で確かめる（ステップ2）
 var Types = []string{"image/jpeg", "image/png", "image/webp"}
 
-// Signed は、署名した送り先。PUT なら Headers を付けて本体を送り、POST なら Fields をフォームに並べて最後に file を送る
+// Signed は、署名した送り先。Headers を付けて本体を PUT する
 type Signed struct {
 	URL     string
 	Headers map[string]string
-	Fields  map[string]string
 }
 
 // Upload は、1つの画像を置くための切符。Key は Go が決める（利用者に選ばせないので、他人の場所に置けない）
@@ -46,7 +45,6 @@ type Upload struct {
 	Key       string
 	ExpiresAt time.Time
 	Put       Signed
-	Post      Signed
 }
 
 // Record は、表に残す切符
@@ -99,8 +97,6 @@ type Object struct {
 type Storage interface {
 	// PresignPut は、key に contentType・size ちょうどで PUT してよい URL
 	PresignPut(ctx context.Context, key, contentType string, size int64, ttl time.Duration) (Signed, error)
-	// PresignPost は、key に contentType・maxSize 以下でフォームの POST をしてよい送り先
-	PresignPost(ctx context.Context, key, contentType string, maxSize int64, ttl time.Duration) (Signed, error)
 	// Stat は、隔離の置き場所の物の目印。なければ ErrNotUploaded
 	Stat(ctx context.Context, key string) (Object, error)
 	// ReadHead は、隔離の置き場所の物の先頭 n バイト。etag が違えば ErrChanged
@@ -130,12 +126,6 @@ type Uploads interface {
 	Delete(ctx context.Context, id uuid.UUID) error
 }
 
-// Lab は、実験用の口（環境変数を付けた時だけ）。読んでから書くまでの間に止まる・ETag を条件にしない
-type Lab struct {
-	Pause     time.Duration
-	NoIfMatch bool
-}
-
 type Service struct {
 	Storage   Storage
 	Uploads   Uploads
@@ -143,7 +133,6 @@ type Service struct {
 	MaxSize   int64         // 1枚の上限（バイト）
 	TTL       time.Duration // 署名の期限
 	Now       func() time.Time
-	Lab       Lab
 	// URLWindow は、読む URL の署名の時刻を丸める区切り。URLTTL はその期限（ステップ6）。
 	// 区切りの中では同じ URL になり、ブラウザのキャッシュが効く。期限は「区切り + BFF の作り置きの最長」にして、作り置きから出しても切れないようにする
 	URLWindow, URLTTL time.Duration
@@ -171,15 +160,11 @@ func (s *Service) NewUpload(ctx context.Context, me caller.Caller, contentType s
 	if err != nil {
 		return Upload{}, err
 	}
-	post, err := s.Storage.PresignPost(ctx, key, contentType, s.MaxSize, s.TTL)
-	if err != nil {
-		return Upload{}, err
-	}
 	exp := s.Now().Add(s.TTL)
 	if err := s.Uploads.Create(ctx, Record{ID: id, Owner: me.ID, Size: size, State: "pending", ExpiresAt: exp}); err != nil {
 		return Upload{}, err
 	}
-	return Upload{ID: id, Key: key, ExpiresAt: exp, Put: put, Post: post}, nil
+	return Upload{ID: id, Key: key, ExpiresAt: exp, Put: put}, nil
 }
 
 // sniffLen は、種類を決めるのに読む先頭のバイト数
@@ -238,16 +223,9 @@ func (s *Service) Complete(ctx context.Context, me caller.Caller, id uuid.UUID) 
 		return Media{}, s.reject(ctx, id, from, ErrNotImage)
 	}
 	// 全体を1回だけ読み、そのバイト列から書き直す。確かめた物と公開する物が同じになる（ステップ3。ステップ2の写す前の差し替えがなくなる）
-	etag := obj.ETag
-	if s.Lab.NoIfMatch {
-		etag = ""
-	}
-	data, err := s.Storage.Read(ctx, from, etag, s.MaxSize)
+	data, err := s.Storage.Read(ctx, from, obj.ETag, s.MaxSize)
 	if err != nil {
 		return Media{}, err
-	}
-	if s.Lab.Pause > 0 {
-		time.Sleep(s.Lab.Pause) // 実験用（ステップ2・3）。読んでから書くまでの隙間を広げる
 	}
 	out, err := s.Processor.Process(ctx, data, ct, Sizes)
 	if errors.Is(err, ErrNotImage) || errors.Is(err, ErrTooManyPixels) {

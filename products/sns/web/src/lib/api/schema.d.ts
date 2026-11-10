@@ -614,7 +614,7 @@ export interface paths {
          * 画像を置くための署名付きの送り先をもらう
          * @description 画像の本体はこの API に送らず、返した送り先（ストレージ）へブラウザが直に送る（day55）。
          *     置き場所（key）は Go が決める。届いた中身はまだ確かめていないので、隔離の置き場所に入り、配らない。
-         *     ステップ1では PUT と POST の2つの形を返して比べる
+         *     送り方は PUT で、`size` ちょうどの大きさと `contentType` が署名に入る（フォームの POST は day55 ステップ1で比べたが、画面が使わないので外した）
          */
         post: operations["createUpload"];
         delete?: never;
@@ -1118,11 +1118,7 @@ export interface components {
         SignedRequest: {
             url: string;
             /** @description PUT の時に付けるヘッダー（署名に入っている） */
-            headers?: {
-                [key: string]: string;
-            };
-            /** @description POST の時にフォームに並べる値（最後に file を置く） */
-            fields?: {
+            headers: {
                 [key: string]: string;
             };
         };
@@ -1133,7 +1129,6 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
             put: components["schemas"]["SignedRequest"];
-            post: components["schemas"]["SignedRequest"];
         };
         Media: {
             /** Format: uuid */

@@ -971,7 +971,7 @@ paths:
       description: |
         画像の本体はこの API に送らず、返した送り先（ストレージ）へブラウザが直に送る（day55）。
         置き場所（key）は Go が決める。届いた中身はまだ確かめていないので、隔離の置き場所に入り、配らない。
-        ステップ1では PUT と POST の2つの形を返して比べる
+        送り方は PUT で、`size` ちょうどの大きさと `contentType` が署名に入る（フォームの POST は day55 ステップ1で比べたが、画面が使わないので外した）
       requestBody:
         required: true
         content:
@@ -2015,7 +2015,7 @@ components:
           description: バイト数
     SignedRequest:
       type: object
-      required: [url]
+      required: [url, headers]
       properties:
         url:
           type: string
@@ -2024,14 +2024,9 @@ components:
           additionalProperties:
             type: string
           description: PUT の時に付けるヘッダー（署名に入っている）
-        fields:
-          type: object
-          additionalProperties:
-            type: string
-          description: POST の時にフォームに並べる値（最後に file を置く）
     Upload:
       type: object
-      required: [id, key, expiresAt, put, post]
+      required: [id, key, expiresAt, put]
       properties:
         id:
           type: string
@@ -2042,8 +2037,6 @@ components:
           type: string
           format: date-time
         put:
-          $ref: '#/components/schemas/SignedRequest'
-        post:
           $ref: '#/components/schemas/SignedRequest'
     Media:
       type: object

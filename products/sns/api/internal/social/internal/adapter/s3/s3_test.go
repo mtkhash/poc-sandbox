@@ -26,28 +26,12 @@ func TestPresignWithoutStorage(t *testing.T) {
 	if !strings.Contains(put.URL, "X-Amz-Signature=") || put.Headers["Content-Type"] != "image/jpeg" {
 		t.Fatalf("PUT: %+v", put)
 	}
-	post, err := st.PresignPost(context.Background(), "u/1", "image/jpeg", 100, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if post.Fields["policy"] == "" || post.Fields["key"] != "u/1" {
-		t.Fatalf("POST: %+v", post)
-	}
 }
 
 func BenchmarkPresignPut(b *testing.B) {
 	st := unreachable()
 	for b.Loop() {
 		if _, err := st.PresignPut(context.Background(), "u/1", "image/jpeg", 100, time.Minute); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkPresignPost(b *testing.B) {
-	st := unreachable()
-	for b.Loop() {
-		if _, err := st.PresignPost(context.Background(), "u/1", "image/jpeg", 100, time.Minute); err != nil {
 			b.Fatal(err)
 		}
 	}

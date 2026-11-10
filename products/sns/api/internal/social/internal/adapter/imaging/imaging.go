@@ -10,7 +10,6 @@ import (
 	"image/png"
 	"io"
 	"log/slog"
-	"runtime"
 	"time"
 
 	"sns-api/internal/social/internal/core/media"
@@ -20,7 +19,7 @@ import (
 )
 
 type Processor struct {
-	MaxPixels int64 // 展開する前に、寸法から画素の数を縛る。0 なら縛らない（実験用。ステップ3）
+	MaxPixels int64 // 展開する前に、寸法から画素の数を縛る（ステップ3）。0 なら縛らない
 }
 
 func decoder(ct string) (decode func(io.Reader) (image.Image, error), config func(io.Reader) (image.Config, error)) {
@@ -49,8 +48,6 @@ func (p Processor) Process(ctx context.Context, data []byte, ct string, sizes []
 	if p.MaxPixels > 0 && int64(cfg.Width)*int64(cfg.Height) > p.MaxPixels {
 		return nil, media.ErrTooManyPixels
 	}
-	var before runtime.MemStats
-	runtime.ReadMemStats(&before)
 	t0 := time.Now()
 	src, err := decode(bytes.NewReader(data))
 	if err != nil {
@@ -92,11 +89,9 @@ func (p Processor) Process(ctx context.Context, data []byte, ct string, sizes []
 		r.Data = b.Bytes()
 		out = append(out, r)
 	}
-	var after runtime.MemStats
-	runtime.ReadMemStats(&after)
-	// 測る（ステップ3）。展開と、縮めて書き出すまでの時間・確保した量
+	// 展開と、縮めて書き出すまでの時間（ステップ3）。確保した量は runtime.ReadMemStats（Go の全体を一瞬止める）で測っていたが、測る時だけの物なので外した（ステップ7）
 	slog.InfoContext(ctx, "image processed", "w", cfg.Width, "h", cfg.Height, "type", ct,
-		"orientation", o, "orientMs", tOrient.Milliseconds(), "decodeMs", tDecode.Milliseconds(), "resizeEncodeMs", time.Since(t1).Milliseconds(), "allocMiB", (after.TotalAlloc-before.TotalAlloc)>>20)
+		"orientation", o, "orientMs", tOrient.Milliseconds(), "decodeMs", tDecode.Milliseconds(), "resizeEncodeMs", time.Since(t1).Milliseconds())
 	return out, nil
 }
 
