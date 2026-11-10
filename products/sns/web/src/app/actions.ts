@@ -206,11 +206,31 @@ export async function logout() {
 export async function createPost(_: FormState, f: FormData): Promise<FormState> {
   return guard(async () => {
     const { session, go } = await requireLogin();
-    const r = await go.POST("/posts", { body: { body: str(f, "body") } });
+    // mediaId は、ブラウザが置いて complete まで済ませた画像の id（day55 ステップ6）。自分の物か・済んでいるかは Go が確かめる
+    const mediaIds = f.getAll("mediaId").map(String);
+    const r = await go.POST("/posts", { body: { body: str(f, "body"), ...(mediaIds.length ? { mediaIds } : {}) } });
     if (!r.data) return toFormState(r);
     touch(`user:${session.userName}`, `posts:${session.userName}`);
     return { ok: true };
   });
+}
+
+// ---- 画像（day55 ステップ6） ----
+// 画像の本体は BFF を通さない。BFF は Go に署名を頼んで送り先を返すだけで、ブラウザがストレージへ直に PUT する
+
+export type UploadTicket = { id: string; url: string; headers: Record<string, string> } | { error: string };
+
+export async function startUpload(contentType: string, size: number): Promise<UploadTicket> {
+  const { go } = await requireLogin();
+  const r = await go.POST("/uploads", { body: { contentType: contentType as Schemas["UploadCreate"]["contentType"], size } });
+  if (!r.data) return { error: r.error?.detail ?? "画像を置けません" };
+  return { id: r.data.id, url: r.data.put.url, headers: r.data.put.headers ?? {} };
+}
+
+export async function completeUpload(id: string): Promise<{ ok: true } | { error: string }> {
+  const { go } = await requireLogin();
+  const r = await go.POST("/uploads/{uploadId}/complete", { params: { path: { uploadId: id } } });
+  return r.data ? { ok: true } : { error: r.error?.detail ?? "画像を確かめられません" };
 }
 
 // bind で渡した値（postId など）はブラウザを通って戻ってくるので、書き換えられうる。見えるか・持ち主かは Go が確かめる

@@ -52,3 +52,25 @@ func BenchmarkPresignPost(b *testing.B) {
 		}
 	}
 }
+
+// 同じ署名の時刻なら同じ URL、区切りが変われば違う URL（ステップ6）
+func TestPresignGetSameWithinWindow(t *testing.T) {
+	st := unreachable()
+	at := time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
+	a, _ := st.PresignGet(context.Background(), "u/1/display.jpg", at, 2*time.Hour)
+	b, _ := st.PresignGet(context.Background(), "u/1/display.jpg", at, 2*time.Hour)
+	c, _ := st.PresignGet(context.Background(), "u/1/display.jpg", at.Add(time.Hour), 2*time.Hour)
+	if a != b || a == c || !strings.Contains(a, "response-cache-control=") {
+		t.Fatalf("a=%s\nb=%s\nc=%s", a, b, c)
+	}
+}
+
+func BenchmarkPresignGet(b *testing.B) {
+	st := unreachable()
+	at := time.Now().Truncate(time.Hour)
+	for b.Loop() {
+		if _, err := st.PresignGet(context.Background(), "u/1/display.jpg", at, 2*time.Hour); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

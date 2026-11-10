@@ -104,6 +104,9 @@ services:
       # どの投稿にも付いていない画像を、この長さより古ければ、この間隔で消す（day55 ステップ5）
       UPLOAD_UNUSED_AFTER: ${UPLOAD_UNUSED_AFTER:-24h}
       UPLOAD_SWEEP_EVERY: ${UPLOAD_SWEEP_EVERY:-1h}
+      # 画像を読む URL の署名の時刻を丸める区切りと期限（day55 ステップ6）
+      MEDIA_URL_WINDOW: ${MEDIA_URL_WINDOW:-1h}
+      MEDIA_URL_TTL: ${MEDIA_URL_TTL:-2h}
       # 実験用（day55 ステップ2）。確かめてから公開へ写すまで止まる・写す時に ETag を条件にしない
       LAB_UPLOAD_PAUSE: ${LAB_UPLOAD_PAUSE:-}
       LAB_UPLOAD_NO_IF_MATCH: ${LAB_UPLOAD_NO_IF_MATCH:-}

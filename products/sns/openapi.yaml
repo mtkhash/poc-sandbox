@@ -1968,7 +1968,7 @@ components:
           format: date-time
     PostMedia:
       type: object
-      required: [id, contentType, width, height]
+      required: [id, contentType, width, height, url, thumbUrl]
       properties:
         id:
           $ref: '#/components/schemas/Id'
@@ -1980,6 +1980,15 @@ components:
           description: 表示用（長い辺 2048 まで）の寸法
         height:
           type: integer
+        url:
+          type: string
+          format: uri
+          description: |
+            表示用の画像。署名した URL で、期限（2時間まで）が切れると読めない。1時間の区切りの中では同じ URL（ブラウザのキャッシュが効く）（day55 ステップ6）
+        thumbUrl:
+          type: string
+          format: uri
+          description: サムネイル（長い辺 400 まで）。`url` と同じ決まり
     PostLikes:
       type: object
       required: [count, byMe]
@@ -2056,6 +2065,15 @@ components:
           description: 表示用（長い辺 2048 まで）の寸法
         height:
           type: integer
+        url:
+          type: string
+          format: uri
+          description: |
+            表示用の画像。署名した URL で、期限（2時間まで）が切れると読めない。1時間の区切りの中では同じ URL（ブラウザのキャッシュが効く）（day55 ステップ6）
+        thumbUrl:
+          type: string
+          format: uri
+          description: サムネイル（長い辺 400 まで）。`url` と同じ決まり
     PostCreate:
       type: object
       additionalProperties: false

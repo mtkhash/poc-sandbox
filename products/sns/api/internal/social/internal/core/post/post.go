@@ -42,7 +42,7 @@ type Post struct {
 
 // Media は、投稿に添えた画像。寸法は表示用の物
 type Media struct {
-	ID            uuid.UUID
+	ID, Owner     uuid.UUID
 	ContentType   string
 	Width, Height int
 }

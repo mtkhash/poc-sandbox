@@ -42,6 +42,8 @@ type StorageConfig struct {
 	Lab       media.Lab
 	// どの投稿にも付いていない画像を、UnusedAfter より古ければ、SweepEvery ごとに消す（ステップ5）。SweepEvery が 0 なら回さない
 	UnusedAfter, SweepEvery time.Duration
+	// 読む URL の署名の時刻を丸める区切りと、その期限（ステップ6）
+	URLWindow, URLTTL time.Duration
 }
 
 // Notifier は、データが変わった時に、BFF の作り置きを消す知らせの口
@@ -89,16 +91,21 @@ func New(d Deps) (*Module, error) {
 			setupStorage(store)
 		}
 		mediaAPI.Core = &media.Service{Storage: store, Uploads: &pg.Uploads{Pool: pool}, Processor: imaging.Processor{MaxPixels: sc.MaxPixels},
-			MaxSize: sc.MaxSize, TTL: sc.TTL, Now: time.Now, Lab: sc.Lab, UnusedAfter: sc.UnusedAfter}
+			MaxSize: sc.MaxSize, TTL: sc.TTL, Now: time.Now, Lab: sc.Lab, UnusedAfter: sc.UnusedAfter,
+			URLWindow: sc.URLWindow, URLTTL: sc.URLTTL}
 		if sc.SweepEvery > 0 {
 			// api を何台並べても、行を SKIP LOCKED で取り合い、ストレージの削除は冪等なので、二重に消しても壊れない
 			go mediaAPI.Core.Run(context.Background(), sc.SweepEvery)
 		}
 	}
+	postAPI := &httpapi.PostAPI{Core: postSvc, Env: d.Env}
+	if mediaAPI.Core != nil { // nil の *media.Service を入れると、nil でない口になる
+		postAPI.Media = mediaAPI.Core
+	}
 	return &Module{
 		FollowAPI: &httpapi.FollowAPI{Core: followSvc, Env: d.Env},
 		UserAPI:   &httpapi.UserAPI{Core: userSvc, Env: d.Env},
-		PostAPI:   &httpapi.PostAPI{Core: postSvc, Env: d.Env},
+		PostAPI:   postAPI,
 		AIAPI:     &httpapi.AIAPI{Core: aiSvc, Env: d.Env},
 		MediaAPI:  mediaAPI,
 		AIEnabled: cl != nil,

@@ -1087,6 +1087,16 @@ export interface components {
             /** @description 表示用（長い辺 2048 まで）の寸法 */
             width: number;
             height: number;
+            /**
+             * Format: uri
+             * @description 表示用の画像。署名した URL で、期限（2時間まで）が切れると読めない。1時間の区切りの中では同じ URL（ブラウザのキャッシュが効く）（day55 ステップ6）
+             */
+            url: string;
+            /**
+             * Format: uri
+             * @description サムネイル（長い辺 400 まで）。`url` と同じ決まり
+             */
+            thumbUrl: string;
         };
         PostLikes: {
             count: number;
@@ -1141,6 +1151,16 @@ export interface components {
             /** @description 表示用（長い辺 2048 まで）の寸法 */
             width: number;
             height: number;
+            /**
+             * Format: uri
+             * @description 表示用の画像。署名した URL で、期限（2時間まで）が切れると読めない。1時間の区切りの中では同じ URL（ブラウザのキャッシュが効く）（day55 ステップ6）
+             */
+            url?: string;
+            /**
+             * Format: uri
+             * @description サムネイル（長い辺 400 まで）。`url` と同じ決まり
+             */
+            thumbUrl?: string;
         };
         PostCreate: {
             body: components["schemas"]["PostBody"];

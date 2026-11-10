@@ -21,7 +21,7 @@ const postSelect = `
 	SELECT p.id, p.body, p.created_at, u.name, u.display_name,
 	  (SELECT count(*) FROM likes l WHERE l.post_id = p.id),
 	  COALESCE(EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $1), false),
-	  (SELECT COALESCE(json_agg(json_build_object('id', up.id, 'ct', up.content_type, 'w', up.width, 'h', up.height) ORDER BY pm.position), '[]')
+	  (SELECT COALESCE(json_agg(json_build_object('id', up.id, 'owner', up.owner_id, 'ct', up.content_type, 'w', up.width, 'h', up.height) ORDER BY pm.position), '[]')
 	     FROM post_media pm JOIN uploads up ON up.id = pm.upload_id WHERE pm.post_id = p.id)
 	FROM posts p JOIN users u ON u.id = p.author_id`
 
@@ -36,16 +36,17 @@ func scanPost(row pgx.Row) (post.Post, error) {
 		return post.Post{}, err
 	}
 	var ms []struct {
-		ID   uuid.UUID `json:"id"`
-		CT   string    `json:"ct"`
-		W, H int
+		ID    uuid.UUID `json:"id"`
+		Owner uuid.UUID `json:"owner"`
+		CT    string    `json:"ct"`
+		W, H  int
 	}
 	if err := json.Unmarshal(media, &ms); err != nil {
 		return post.Post{}, err
 	}
 	p.Media = make([]post.Media, 0, len(ms))
 	for _, m := range ms {
-		p.Media = append(p.Media, post.Media{ID: m.ID, ContentType: m.CT, Width: m.W, Height: m.H})
+		p.Media = append(p.Media, post.Media{ID: m.ID, Owner: m.Owner, ContentType: m.CT, Width: m.W, Height: m.H})
 	}
 	p.CreatedAt = p.CreatedAt.UTC()
 	return p, nil

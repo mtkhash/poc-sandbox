@@ -11,11 +11,14 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"sns-api/internal/social/internal/core/media"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -66,6 +69,32 @@ func (s *Store) PresignPut(ctx context.Context, key, contentType string, size in
 		}
 	}
 	return media.Signed{URL: r.URL, Headers: h}, nil
+}
+
+// PresignGet は、公開の置き場所の key を読める URL（ステップ6）。署名の時刻 at を呼ぶ側が決められるように、
+// SDK の PresignGetObject（署名の時刻は今の時刻で固定）ではなく、署名の部品（v4.Signer）を直に使う。
+// 同じ at・ttl なら同じ URL になるので、ブラウザのキャッシュが効く。キャッシュの長さは、S3 の応答の
+// Cache-Control を上書きする response-cache-control で決める（RustFS は既定で Cache-Control を付けない）
+func (s *Store) PresignGet(ctx context.Context, key string, at time.Time, ttl time.Duration) (string, error) {
+	u, err := url.Parse(s.cfg.PublicEndpoint + "/" + s.cfg.Media + "/" + key)
+	if err != nil {
+		return "", err
+	}
+	q := u.Query()
+	q.Set("X-Amz-Expires", strconv.Itoa(int(ttl.Seconds())))
+	// 署名に入るので、URL ごとに決まった値にする。期限が切れた後にブラウザが手元から出すのは、もう読めた画像なのでかまわない
+	q.Set("response-cache-control", "private, max-age="+strconv.Itoa(int(ttl.Seconds())))
+	u.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", err
+	}
+	creds, err := s.inside.Options().Credentials.Retrieve(ctx)
+	if err != nil {
+		return "", err
+	}
+	signed, _, err := v4.NewSigner().PresignHTTP(ctx, creds, req, "UNSIGNED-PAYLOAD", "s3", s.cfg.Region, at)
+	return signed, err
 }
 
 func (s *Store) PresignPost(ctx context.Context, key, contentType string, maxSize int64, ttl time.Duration) (media.Signed, error) {

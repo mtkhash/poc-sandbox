@@ -144,3 +144,36 @@ complete は、元のファイルを写さずに、全体を1回読み（ETag �
 | ない物を S3 で消す | 成功（冪等） | 成功 |
 
 1回に消す時間は、1枚（隔離・display・thumb の3つの削除）で 100〜400ms。消す物がない回はログを出さない。
+
+## ステップ6: 見せ方（鍵アカウント）と画面
+
+sns-media は公開にせず、Go が投稿を返す時に、表示用とサムネイルの**署名した GET の URL** を付ける（`media[].url`・`thumbUrl`）。見てよいかは、投稿を読む SQL（day25 からの見える範囲の決まり）が先に決めているので、見えない投稿の画像には URL が渡らない。バケツを誰でも読めるようにすると、鍵アカウントの画像も URL を知る人がいつまでも見られ、フォローを外しても止められない。
+
+署名の時刻を1時間の区切りに丸め、期限は2時間にした（`MEDIA_URL_WINDOW`・`MEDIA_URL_TTL`）。区切りの中では同じ URL になり、ブラウザのキャッシュが効く。期限は「区切り + BFF の作り置き（[public.ts](../products/sns/web/src/lib/public.ts)）の最長 3600 秒」。SDK の `PresignGetObject` は署名の時刻を今に固定するので、署名の部品 `v4.Signer` を直に使った（[s3.go](../products/sns/api/internal/social/internal/adapter/s3/s3.go) の `PresignGet`）。キャッシュの長さは `response-cache-control=private, max-age=7200` を署名に入れて、ストレージの応答に付けさせる。
+
+| 試したこと（[step6.py](step6.py)） | 予想 | 結果 |
+|---|---|---|
+| 承認された人が鍵アカウントの投稿の画像を読む | 200 | 200、`cache-control: private, max-age=7200` |
+| 同じ区切りでもう一度読む | 同じ URL | 同じ URL |
+| 承認されていない人が投稿を読む | 404（URL も渡らない） | 404 |
+| 承認された人から URL をもらって読む | 期限までは見られる | 200 |
+| 署名を外す・thumb の署名で display を読む | 403 | 403・403 |
+| 期限 15 秒にして 20 秒後に読む | 403 | 403 |
+| 期限 15 秒のまま、作り置きのある画面を 20 秒あけて2回 | 古い URL が出て 403 | 同じ URL が出て、画像は 403 |
+| 署名の手間（20 件 × 4枚 = URL 160 個） | +3ms ほど | Go の中で +2.2ms（1つ 14µs）、JSON 0.14ms。外から測ると +5〜10ms |
+
+外から測った差が大きいのは、応答が 4KB から 88KB になり（URL 1つ 435 文字で、70KB ほどが URL）、応答の検査・転送・読む側の解析が重くなるため。SQL（`json_agg` で画像を添える）は画像あり・なしで変わらなかった（どちらも 4〜6ms）。
+
+画面（[forms.tsx](../products/sns/web/src/components/forms.tsx) の `PostForm`、[PostList.tsx](../products/sns/web/src/components/PostList.tsx)）は、ファイルをフォームから外し、1枚ずつ「BFF に署名を頼む → ブラウザがストレージへ直に PUT → BFF から complete」として、置き終えた画像の id だけを投稿の Server Action に渡す。Playwright（[ui/post.mjs](ui/post.mjs)）で JPEG（730KB、向き 6）と PNG を投稿した。
+
+| 時刻 | 送り先 | 何を | 送ったバイト |
+|---|---|---|---|
+| 0ms | BFF（Server Action） | 署名を頼む | 21 |
+| 265ms | ストレージ（9100） | PUT（CORS） | 本体 |
+| 1855ms | BFF | complete | 40 |
+| 1978〜2668ms | 2枚目 | 同じ | |
+| 3002ms | BFF | 投稿（id 2つ） | 534 |
+
+BFF に届いたのはどれも 534 バイト以下で、画像の本体は BFF も Go も通らない。縦の写真は 300×400 のサムネイルで正しい向きに出た。読み直すと同じ URL になり、CDP で見ると画像はストレージに行かずキャッシュから出た（`transferSize` は、別のオリジンの画像では `Timing-Allow-Origin` がないと常に 0 なので、キャッシュの証拠にならない）。
+
+この時の complete は、4000×3000 の JPEG で 0.9〜1.2 秒かかった（展開 215〜347ms・回す 120〜259ms・縮めて書く 498〜820ms）。ステップ3・4 の 259ms・14ms より遅いが、Mac の上で同じベンチマークを流すと 210ms で変わらず、コンテナの中だけが遅かった。原因は突き止めていない。

@@ -111,6 +111,8 @@ type Storage interface {
 	PutMedia(ctx context.Context, key, contentType string, data []byte) error
 	// Discard は、隔離の置き場所から消す
 	Discard(ctx context.Context, key string) error
+	// PresignGet は、公開の置き場所の key を、at から ttl の間だけ読める URL（ステップ6）
+	PresignGet(ctx context.Context, key string, at time.Time, ttl time.Duration) (string, error)
 	// DeleteMedia は、公開の置き場所から消す。なくてもエラーにしない（S3 の削除は冪等）
 	DeleteMedia(ctx context.Context, key string) error
 }
@@ -142,6 +144,9 @@ type Service struct {
 	TTL       time.Duration // 署名の期限
 	Now       func() time.Time
 	Lab       Lab
+	// URLWindow は、読む URL の署名の時刻を丸める区切り。URLTTL はその期限（ステップ6）。
+	// 区切りの中では同じ URL になり、ブラウザのキャッシュが効く。期限は「区切り + BFF の作り置きの最長」にして、作り置きから出しても切れないようにする
+	URLWindow, URLTTL time.Duration
 	// UnusedAfter は、complete しても投稿に付けなかった画像（と、置かれなかった・断った切符）を残す長さ（ステップ5）
 	UnusedAfter time.Duration
 }
@@ -331,4 +336,15 @@ func (s *Service) Run(ctx context.Context, every time.Duration) {
 			slog.InfoContext(ctx, "unused media swept", "deleted", deleted, "failed", failed, "ms", time.Since(start).Milliseconds())
 		}
 	}
+}
+
+// URLs は、投稿を見てよい人に渡す、表示用とサムネイルの URL（ステップ6）。見てよいかは、投稿を読む SQL が先に決めている。
+// 渡した URL は期限（URLTTL）まで誰でも使える。フォローを外されても、それまでは止められない（署名した URL の限界）
+func (s *Service) URLs(ctx context.Context, owner, id uuid.UUID, contentType string) (display, thumb string, err error) {
+	at := s.Now().Truncate(s.URLWindow)
+	if display, err = s.Storage.PresignGet(ctx, MediaKey(owner, id, "display", contentType), at, s.URLTTL); err != nil {
+		return "", "", err
+	}
+	thumb, err = s.Storage.PresignGet(ctx, MediaKey(owner, id, "thumb", contentType), at, s.URLTTL)
+	return display, thumb, err
 }
