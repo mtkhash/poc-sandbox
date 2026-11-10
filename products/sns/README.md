@@ -6,6 +6,7 @@
 ブラウザ ──Cookie（sid）──▶ nginx（edge）──▶ Next.js の BFF（web）──Bearer JWT──▶ Go の API（api）/     ──▶ PostgreSQL（db）
 外のスクリプト ─────────────── Bearer sns_…（API キー）─────────────────────▶ Go の API（api）/v2・/v1
                                                                             Go ──SMTP──▶ Mailpit（mailpit）
+ブラウザ ──署名した URL で PUT・GET（画像の本体）──▶ RustFS（storage、S3 互換）◀── Go（確かめて書き直す・署名する）
 ```
 
 ## 動かす
@@ -21,13 +22,14 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 (cd products/sns/api && go test ./...)       # core のテスト（偽物の表）・依存の向きの検査。TEST_DATABASE_URL=postgres://app:app@127.0.0.1:5436/sns を付けると adapter/pg の本物の DB のテストも流れる（day35）
 ```
 
-- ポート（どれも `127.0.0.1`）: edge（nginx → Next.js）8100・Go 8101（profile lb では 2台目 8102、lb 8103）・Redis 6379（lb）・PostgreSQL 5436・Mailpit 8025・Grafana 3000・OTLP 4318・Tempo 3200
+- ポート（どれも `127.0.0.1`）: edge（nginx → Next.js）8100・Go 8101（profile lb では 2台目 8102、lb 8103）・Redis 6379（lb）・PostgreSQL 5436・Mailpit 8025・RustFS 9100（S3）・9101（管理の画面）・Grafana 3000・OTLP 4318・Tempo 3200
 - web（Next.js）はホストに出さず、edge からだけ受ける。edge が `X-Forwarded-For` を接続の相手の IP で上書きし、BFF が合言葉（`PROXY_SECRET`）付きで Go に伝える（day31。ログインの回数を IP ごとに数えるため）
 - DB のボリュームが day35 以前のものなら、`db/migrations/009_module_roles.sql`（モジュールごとの DB のロール。day36）を手で流すか `down -v` で作り直す。流さないと API が `sns_account` で繋げず起動しない（compose の `DATABASE_URL_ACCOUNT`・`DATABASE_URL_SOCIAL` を空にすれば、従来どおり `DATABASE_URL` の superuser 1つで動く）
 - メール（パスワードのリセット・メールの確認）は Mailpit が受けるだけで、外には送らない。http://127.0.0.1:8025 で見る。DB のボリュームが古ければ、足りない `db/migrations/006〜008` を手で流すか `down -v` で作り直す
 - ログインの回数の上限・漏えい済みのパスワードの照らし先は、Compose の `LOGIN_*`・`PWNED_PASSWORDS_URL`（`off` で照らさない）
 - Next.js を開発サーバーで動かす時は `cd web && npm run dev`（同じ 8100）
 - 2 段階認証・パスキー（day38）: `TOTP_KEY`（16 進 64 文字。TOTP の秘密を暗号化する鍵）と `WEBAUTHN_RP_ID`・`WEBAUTHN_ORIGINS`（画面のオリジン）を Compose が既定の手元の値で渡す。空にすると、その機能の API は 404 で、ほかは今までどおり。DB のボリュームが day37 以前のものなら、`db/migrations/010_mfa.sql`・`011_passkeys.sql` を手で流すか `down -v` で作り直す
+- 画像（day55）: RustFS の2つのバケツ（`sns-incoming` は隔離・1日で消える、`sns-media` は書き直した物）を、api が起動の時に作る（`STORAGE_SETUP=1`。CORS で画面のオリジンから PUT を許す）。大きさ・画素の上限・使われていない画像を消す間隔・読む URL の期限は Compose の `UPLOAD_*`・`MEDIA_URL_*`。`STORAGE_ENDPOINT` を空にすると画像の API は 500 で、投稿は画像なしで動く。DB のボリュームが day54 以前のものなら、`db/migrations/012_uploads.sql`・`013_post_media.sql` を手で流すか `down -v` で作り直す
 - 実験用の口（`LAB_*`・`/lab/timeline`）は環境変数を付けた時だけ開く。値は [compose.yaml](compose.yaml) のコメント
 - 外向けのドキュメント: http://localhost:8101/docs/v2（v1・移行の案内 `/docs/v1-to-v2`、仕様は `/v2/openapi.yaml`）。API キーは画面の設定で発行する
 - 外向けの回数の制限・応答の確かめ・v1 の終わりの日は、Compose の `V1_*`・`CHECK_RESPONSES`
@@ -40,11 +42,11 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | 場所 | 中身 |
 |---|---|
 | [openapi.yaml](openapi.yaml) | 約束。Go（[api/oapi/](api/oapi/)）と TS（[web/src/lib/api/schema.d.ts](web/src/lib/api/schema.d.ts)）をここから生成する |
-| [api/](api/) | Go の API。モジュールに分かれる（day36）: `internal/account`（誰か: 登録・ログイン・Google・API キー・リセット・メールの確認）と `internal/social`（何を見せるか: プロフィール・フォロー・投稿・AI）。それぞれの中身は `<module>/internal/{core,adapter}` にあり、別のモジュールと package main からはコンパイラが止める。core は決まり・口〔インターフェース〕・偽物の表のテスト（HTTP・SQL・SMTP・oapi を import しない）、adapter は口を満たす外側（`httpapi`・`pg`・`google`・`password`・`claude`）。共有は `internal/shared`（caller・httpenv・fake）と、モジュールに属さない外の相手の `internal/adapter`（`smtp`・`hibp`・`nextjs`）。`main.go`・`wire.go` が組み立て、認証のミドルウェア（`auth.go`）・回数の制限・計装・外向けの入口と版・ドキュメントは package main に残る。依存の向きは `internal/archtest` が検査する |
+| [api/](api/) | Go の API。モジュールに分かれる（day36）: `internal/account`（誰か: 登録・ログイン・Google・API キー・リセット・メールの確認）と `internal/social`（何を見せるか: プロフィール・フォロー・投稿・AI）。それぞれの中身は `<module>/internal/{core,adapter}` にあり、別のモジュールと package main からはコンパイラが止める。core は決まり・口〔インターフェース〕・偽物の表のテスト（HTTP・SQL・SMTP・oapi を import しない）、adapter は口を満たす外側（`httpapi`・`pg`・`google`・`password`・`claude`・`s3`・`imaging`）。共有は `internal/shared`（caller・httpenv・fake）と、モジュールに属さない外の相手の `internal/adapter`（`smtp`・`hibp`・`nextjs`）。`main.go`・`wire.go` が組み立て、認証のミドルウェア（`auth.go`）・回数の制限・計装・外向けの入口と版・ドキュメントは package main に残る。依存の向きは `internal/archtest` が検査する |
 | [edge/](edge/) | いちばん外側の nginx の設定（day31） |
 | [api/oapi/v1.yaml](api/oapi/v1.yaml)・[v2.yaml](api/oapi/v2.yaml) | 外向けの仕様。v1 は凍結（手でも形を変えない）、v2 は openapi.yaml の `x-public` の操作から [redocly/public.js](redocly/public.js) で作る |
 | [mcp/](mcp/) | MCP サーバー（Go、別モジュール。day37）。`/v2` を API キーで呼ぶだけの読み取りの道具6つ。stdio（`SNS_API_KEY=sns_… go run ./mcp`）か、`-http 127.0.0.1:8104` で Streamable HTTP（キーは Bearer で毎回受ける）。`-write` で書く道具（`create_post`・`approve_follow_request`。day37 ステップ6の実験用）も出す |
-| [web/](web/) | Next.js の BFF。画面・ログインの状態（BFF の表）・作り置き・エラーの言葉・Google との往復（`lib/oidc.ts`・`app/auth/google/`） |
+| [web/](web/) | Next.js の BFF。画面・ログインの状態（BFF の表）・作り置き・エラーの言葉・Google との往復（`lib/oidc.ts`・`app/auth/google/`）。画像はブラウザがストレージへ直に PUT し、BFF は署名を頼むだけ（`components/forms.tsx` の `PostForm`） |
 | [db/migrations/](db/migrations/) | 表と、モジュールごとのロール（009）。初回の起動で番号順に流れる（作り直す時は `down -v`） |
 
 ## 改善案（未着手）
@@ -87,6 +89,15 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 - **package main に残した所**: 認証のミドルウェア・回数の制限・計装・版の変換。機能ではなく全部の操作にかかる所を、どう置くか
 - **見える範囲（鍵アカウント）の決まり**は問い合わせの絞り込みなので、core に出せず SQL に残った。偽物で確かめられないので、本物の DB のテストで受け持っている。別の持ち方（絞り込みを値にして core が組み立てる）はあるか。デシジョンテーブルで全組合せと絞った組合せを比べる案は、[IDEAS.md](../../IDEAS.md) の「非機能要件と開発の外の「事前の決め」」の「テスト計画と線引き」
 
+### 画像（day55 の続き）
+
+- **色の範囲**: iPhone の写真は Display P3 の ICC プロファイルを持つが、Go は読まずに sRGB として書き直すので、ICC は落ちる。プロファイルを読んで変換するか、残すか（色の差を並べて見る）
+- **書き出す形式**: Go の標準と `x/image` には WebP・AVIF を書く道具がなく、今は JPEG と PNG。libvips（cgo）や別のサービスで書くと、大きさと時間はどう変わるか
+- **退会の時のストレージ**: 利用者の行を消すと uploads は CASCADE で消えるが、ストレージの物は残る（今は利用者を消す機能がないので起きない）。上の「退会とデータの削除」と一緒に
+- **配る仕組み**: 署名した URL の前に CDN を置く（CloudFront の署名付き Cookie など、URL ごとの署名をやめる）。今は URL が1つ 435 文字で、20 件 × 4 枚のタイムラインの応答の 88KB のうち 70KB が URL
+- **大きい物**: 動画や 100MB を超える物は、マルチパートのアップロード（部分ごとに署名）と、途中からの再開が要る
+- **元のファイルを配る時**: 書き直さずに配るなら（原寸のダウンロードなど）、ウイルスの検査（ClamAV）と、別のドメイン・`Content-Disposition: attachment` が要る
+
 ### 前処理・後処理とイメージ
 
 - **CSP と graceful shutdown**（day31 の案出しで、単独の day には軽いと判断した）: Next.js の nonce 付きの CSP（わざと XSS を仕込んで止まるか）、Go の graceful shutdown（再起動の間に負荷をかけ、失敗するリクエストの数を比べる）
@@ -111,5 +122,6 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day36](../../day036/README.md) | モジュラーモノリス: api を `internal/account` と `internal/social` に分け、中身は各モジュールの `internal` に置いて口だけ出す。境界はコンパイラと archtest、`users` の列の持ち主は列ごとの GRANT と2つのロール（`009_module_roles.sql`）で守る。`users` は分けない | `day36` |
 | [day37](../../day037/README.md) | MCP サーバー（`mcp/`、別の Go モジュール）: `/v2` を API キーで呼ぶ読み取りの道具6つ。stdio と Streamable HTTP（キーは Bearer を素通し、セッションなしが既定）。`-write` で書く道具（実験用） | `day37` |
 | [day38](../../day038/README.md) | 2 段階認証: TOTP（秘密を AES-GCM で持つ・回復コード・パスワード後の切符・Google で入る人にも2段目）とパスキー（WebAuthn、ユーザー名なしのログイン）。`core/mfa`・`core/passkey`・`010_mfa.sql`・`011_passkeys.sql` | `day38` |
+| [day55](../../day055/README.md) | 画像の添付: RustFS（S3 互換）と presigned PUT、隔離と公開の2つのバケツ、マジックバイトで種類を確かめる、書き直し（表示用 2048・サムネイル 400）・画素の上限・EXIF を落として向きを焼き込む、`post_media`・使われていない画像を消す処理、署名した GET の URL（1時間の区切り）、画面からの添付。`core/media`・`adapter/s3`・`adapter/imaging`・`012_uploads.sql`・`013_post_media.sql` | `day55` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。

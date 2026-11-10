@@ -4,13 +4,18 @@ package social
 
 import (
 	"context"
+	"log/slog"
+	"time"
 
 	"sns-api/internal/shared/httpenv"
 	"sns-api/internal/social/internal/adapter/claude"
 	"sns-api/internal/social/internal/adapter/httpapi"
+	"sns-api/internal/social/internal/adapter/imaging"
 	"sns-api/internal/social/internal/adapter/pg"
+	"sns-api/internal/social/internal/adapter/s3"
 	"sns-api/internal/social/internal/core/ai"
 	"sns-api/internal/social/internal/core/follow"
+	"sns-api/internal/social/internal/core/media"
 	"sns-api/internal/social/internal/core/post"
 	"sns-api/internal/social/internal/core/user"
 
@@ -21,17 +26,34 @@ import (
 // AIConfig は、Claude の設定。APIKey が空なら AI は使わない
 type AIConfig = claude.Config
 
+// StorageConn は、ストレージへのつなぎ方（宛先・鍵・バケツ）
+type StorageConn = s3.Config
+
+// StorageConfig は、画像の置き場所（S3 互換。day55）。Endpoint が空なら画像は使わない
+type StorageConfig struct {
+	s3.Config
+	MaxSize   int64
+	TTL       time.Duration
+	Setup     bool  // 起動の時にバケツ・CORS・期限の決まりを作る（手元だけ）
+	MaxPixels int64 // 展開する前に寸法で縛る画素の数（ステップ3）。0 なら縛らない
+	// どの投稿にも付いていない画像を、UnusedAfter より古ければ、SweepEvery ごとに消す（ステップ5）。SweepEvery が 0 なら回さない
+	UnusedAfter, SweepEvery time.Duration
+	// 読む URL の署名の時刻を丸める区切りと、その期限（ステップ6）
+	URLWindow, URLTTL time.Duration
+}
+
 // Notifier は、データが変わった時に、BFF の作り置きを消す知らせの口
 type Notifier interface {
 	Invalidate(ctx context.Context, users, posts []string)
 }
 
 type Deps struct {
-	Pool   *pgxpool.Pool
-	Env    httpenv.Env
-	Notify Notifier
-	AI     AIConfig
-	Spec   *openapi3.T // AI の答えの形（JSON Schema）を仕様から作る
+	Pool    *pgxpool.Pool
+	Env     httpenv.Env
+	Notify  Notifier
+	AI      AIConfig
+	Spec    *openapi3.T // AI の答えの形（JSON Schema）を仕様から作る
+	Storage StorageConfig
 }
 
 // Module は、この機能の HTTP の口。AIEnabled は AI を使うか
@@ -40,6 +62,7 @@ type Module struct {
 	*httpapi.UserAPI   // 自分・プロフィール・部品としての利用者
 	*httpapi.PostAPI   // 投稿・いいね・タイムライン・部品としての投稿
 	*httpapi.AIAPI     // 判定・要約
+	*httpapi.MediaAPI  // 画像を置く（day55）
 	AIEnabled          bool
 }
 
@@ -57,11 +80,45 @@ func New(d Deps) (*Module, error) {
 		aiSvc.Moderator, aiSvc.Summarizer = cl, cl
 	}
 	postSvc := &post.Service{Posts: &pg.Post{Pool: pool}, Moderator: aiSvc, Notify: d.Notify}
+	mediaAPI := &httpapi.MediaAPI{Env: d.Env}
+	if sc := d.Storage; sc.Endpoint != "" {
+		store := s3.New(sc.Config)
+		if sc.Setup {
+			setupStorage(store)
+		}
+		mediaAPI.Core = &media.Service{Storage: store, Uploads: &pg.Uploads{Pool: pool}, Processor: imaging.Processor{MaxPixels: sc.MaxPixels},
+			MaxSize: sc.MaxSize, TTL: sc.TTL, Now: time.Now, UnusedAfter: sc.UnusedAfter,
+			URLWindow: sc.URLWindow, URLTTL: sc.URLTTL}
+		if sc.SweepEvery > 0 {
+			// api を何台並べても、行を SKIP LOCKED で取り合い、ストレージの削除は冪等なので、二重に消しても壊れない
+			go mediaAPI.Core.Run(context.Background(), sc.SweepEvery)
+		}
+	}
+	postAPI := &httpapi.PostAPI{Core: postSvc, Env: d.Env}
+	if mediaAPI.Core != nil { // nil の *media.Service を入れると、nil でない口になる
+		postAPI.Media = mediaAPI.Core
+	}
 	return &Module{
 		FollowAPI: &httpapi.FollowAPI{Core: followSvc, Env: d.Env},
 		UserAPI:   &httpapi.UserAPI{Core: userSvc, Env: d.Env},
-		PostAPI:   &httpapi.PostAPI{Core: postSvc, Env: d.Env},
+		PostAPI:   postAPI,
 		AIAPI:     &httpapi.AIAPI{Core: aiSvc, Env: d.Env},
+		MediaAPI:  mediaAPI,
 		AIEnabled: cl != nil,
 	}, nil
+}
+
+// setupStorage は、ストレージが起き上がるまで数回やり直す（Compose では api と同時に起動するため）
+func setupStorage(store *s3.Store) {
+	for i := range 15 {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		err := store.Setup(ctx)
+		cancel()
+		if err == nil {
+			slog.Info("storage ready")
+			return
+		}
+		slog.Warn("storage setup", "try", i+1, "err", err)
+		time.Sleep(time.Second)
+	}
 }

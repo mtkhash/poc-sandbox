@@ -39,22 +39,43 @@ func nextCursor(id *uuid.UUID) *string {
 
 // PostAPI は、投稿・いいね・タイムライン・部品としての投稿の操作
 type PostAPI struct {
-	Core *post.Service
-	Env  httpenv.Env
+	Core  *post.Service
+	Env   httpenv.Env
+	Media MediaURLs // 画像を読む URL を作る（day55 ステップ6）。ストレージを使わない設定では nil
 }
 
-func toPost(p post.Post) oapi.Post {
-	return oapi.Post{Id: p.ID, Body: p.Body, CreatedAt: p.CreatedAt,
+// MediaURLs は、*media.Service が満たす。投稿を読む SQL が「見てよい」と決めた投稿の画像にだけ、署名した URL を付ける
+type MediaURLs interface {
+	URLs(ctx context.Context, owner, id uuid.UUID, contentType string) (display, thumb string, err error)
+}
+
+func (h *PostAPI) toPost(ctx context.Context, p post.Post) (oapi.Post, error) {
+	media := make([]oapi.PostMedia, 0, len(p.Media))
+	for _, m := range p.Media {
+		if h.Media == nil {
+			break
+		}
+		display, thumb, err := h.Media.URLs(ctx, m.Owner, m.ID, m.ContentType)
+		if err != nil {
+			return oapi.Post{}, err
+		}
+		media = append(media, oapi.PostMedia{Id: m.ID, ContentType: oapi.PostMediaContentType(m.ContentType), Width: m.Width, Height: m.Height, Url: display, ThumbUrl: thumb})
+	}
+	return oapi.Post{Id: p.ID, Body: p.Body, CreatedAt: p.CreatedAt, Media: media,
 		Author: oapi.UserSummary{Name: p.Author.Name, DisplayName: p.Author.DisplayName},
-		Likes:  oapi.PostLikes{Count: p.Likes.Count, ByMe: p.Likes.ByMe}}
+		Likes:  oapi.PostLikes{Count: p.Likes.Count, ByMe: p.Likes.ByMe}}, nil
 }
 
-func toPosts(page post.Page[post.Post]) []oapi.Post {
+func (h *PostAPI) toPosts(ctx context.Context, page post.Page[post.Post]) ([]oapi.Post, error) {
 	out := make([]oapi.Post, 0, len(page.Items))
 	for _, p := range page.Items {
-		out = append(out, toPost(p))
+		op, err := h.toPost(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, op)
 	}
-	return out
+	return out, nil
 }
 
 func (h *PostAPI) CreatePost(ctx context.Context, req oapi.CreatePostRequestObject) (oapi.CreatePostResponseObject, error) {
@@ -62,15 +83,28 @@ func (h *PostAPI) CreatePost(ctx context.Context, req oapi.CreatePostRequestObje
 	if err != nil {
 		return oapi.CreatePost401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
 	}
-	p, err := h.Core.Create(ctx, me, req.Body.Body)
+	var media []uuid.UUID
+	if req.Body.MediaIds != nil {
+		media = *req.Body.MediaIds
+	}
+	p, err := h.Core.Create(ctx, me, req.Body.Body, media...)
 	var blocked *post.BlockedError
-	if errors.As(err, &blocked) {
+	switch {
+	case errors.As(err, &blocked):
 		return oapi.CreatePost422ApplicationProblemPlusJSONResponse(problem(422, "Unprocessable Content", blocked.Reason)), nil
+	case errors.Is(err, post.ErrMediaUnusable):
+		return oapi.CreatePost400ApplicationProblemPlusJSONResponse{BadRequestApplicationProblemPlusJSONResponse: badRequest("mediaIds", "使えない画像があります（complete まで済んだ自分の画像だけ添えられます）")}, nil
+	case errors.Is(err, post.ErrMediaInUse):
+		return oapi.CreatePost409ApplicationProblemPlusJSONResponse(problem(409, "Conflict", "画像がもうほかの投稿に付いています")), nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return oapi.CreatePost201JSONResponse(toPost(p)), nil
+	op, err := h.toPost(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return oapi.CreatePost201JSONResponse(op), nil
 }
 
 func (h *PostAPI) GetPost(ctx context.Context, req oapi.GetPostRequestObject) (oapi.GetPostResponseObject, error) {
@@ -82,7 +116,11 @@ func (h *PostAPI) GetPost(ctx context.Context, req oapi.GetPostRequestObject) (o
 	if err != nil {
 		return nil, err
 	}
-	return oapi.GetPost200JSONResponse(toPost(p)), nil
+	op, err := h.toPost(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return oapi.GetPost200JSONResponse(op), nil
 }
 
 func (h *PostAPI) DeletePost(ctx context.Context, req oapi.DeletePostRequestObject) (oapi.DeletePostResponseObject, error) {
@@ -145,7 +183,11 @@ func (h *PostAPI) GetTimeline(ctx context.Context, req oapi.GetTimelineRequestOb
 	if err != nil {
 		return nil, err
 	}
-	return oapi.GetTimeline200JSONResponse{Items: toPosts(pg), NextCursor: nextCursor(pg.Next)}, nil
+	items, err := h.toPosts(ctx, pg)
+	if err != nil {
+		return nil, err
+	}
+	return oapi.GetTimeline200JSONResponse{Items: items, NextCursor: nextCursor(pg.Next)}, nil
 }
 
 func (h *PostAPI) ListUserPosts(ctx context.Context, req oapi.ListUserPostsRequestObject) (oapi.ListUserPostsResponseObject, error) {
@@ -162,7 +204,11 @@ func (h *PostAPI) ListUserPosts(ctx context.Context, req oapi.ListUserPostsReque
 	case err != nil:
 		return nil, err
 	}
-	return oapi.ListUserPosts200JSONResponse{Items: toPosts(pg), NextCursor: nextCursor(pg.Next)}, nil
+	items, err := h.toPosts(ctx, pg)
+	if err != nil {
+		return nil, err
+	}
+	return oapi.ListUserPosts200JSONResponse{Items: items, NextCursor: nextCursor(pg.Next)}, nil
 }
 
 func (h *PostAPI) GetTimelineEntries(ctx context.Context, req oapi.GetTimelineEntriesRequestObject) (oapi.GetTimelineEntriesResponseObject, error) {

@@ -75,6 +75,21 @@ func main() {
 		Model: cmp.Or(os.Getenv("AI_MODEL"), "claude-haiku-5-5"), Effort: cmp.Or(os.Getenv("AI_EFFORT"), "low"), Retries: retries,
 		Timeout: durationEnv("AI_TIMEOUT", 20*time.Second), ModerationBudget: durationEnv("AI_MODERATION_BUDGET", 4*time.Second),
 	}
+	// 画像の置き場所（day55）。STORAGE_ENDPOINT が空なら画像は使わない
+	storage := social.StorageConfig{
+		Config: social.StorageConn{
+			Endpoint: os.Getenv("STORAGE_ENDPOINT"), PublicEndpoint: os.Getenv("STORAGE_PUBLIC_ENDPOINT"),
+			Region: cmp.Or(os.Getenv("STORAGE_REGION"), "us-east-1"), AccessKey: os.Getenv("STORAGE_ACCESS_KEY"), SecretKey: os.Getenv("STORAGE_SECRET_KEY"),
+			Incoming: cmp.Or(os.Getenv("STORAGE_INCOMING_BUCKET"), "sns-incoming"), Media: cmp.Or(os.Getenv("STORAGE_MEDIA_BUCKET"), "sns-media"), AppOrigin: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"),
+		},
+		MaxSize: int64(floatEnv("UPLOAD_MAX_BYTES", 10<<20)), TTL: durationEnv("UPLOAD_TTL", 10*time.Minute),
+		MaxPixels: int64(floatEnv("UPLOAD_MAX_PIXELS", 40e6)), Setup: os.Getenv("STORAGE_SETUP") == "1",
+		// 投稿に付けなかった画像を残す長さと、消しに回る間隔（ステップ5）
+		UnusedAfter: durationEnv("UPLOAD_UNUSED_AFTER", 24*time.Hour), SweepEvery: durationEnv("UPLOAD_SWEEP_EVERY", time.Hour),
+		// 読む URL（ステップ6）。1時間の区切りで同じ URL にし、期限は区切り + BFF の作り置きの最長（web/src/lib/public.ts の expire 3600 秒）
+		URLWindow: durationEnv("MEDIA_URL_WINDOW", time.Hour), URLTTL: durationEnv("MEDIA_URL_TTL", 2*time.Hour),
+	}
+	slog.Info("storage", "enabled", storage.Endpoint != "", "maxPixels", storage.MaxPixels)
 	// Google でのログイン（day29）。Go が持つのはクライアント ID（aud を確かめる）だけで、秘密の値は BFF が持つ
 	var gv *account.Google
 	if id := os.Getenv("GOOGLE_CLIENT_ID"); id != "" {
@@ -103,7 +118,7 @@ func main() {
 		pwned = &hibp.Checker{Base: u, Client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
 	}
 	slog.Info("pwned passwords", "enabled", pwned != nil)
-	f, err := newFeatures(deps{accountPool: accountPool, socialPool: socialPool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, spec: spec, rs: rs, fail: fail, logins: logins})
+	f, err := newFeatures(deps{accountPool: accountPool, socialPool: socialPool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, storage: storage, spec: spec, rs: rs, fail: fail, logins: logins})
 	if err != nil {
 		slog.Error("AI の設定に失敗しました", "err", err)
 		os.Exit(1)

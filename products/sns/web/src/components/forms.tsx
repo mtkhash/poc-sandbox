@@ -1,8 +1,8 @@
 "use client";
 
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
-import { useActionState, useEffect, useRef, useState } from "react";
-import { changeEmail, confirmEmail, confirmReset, confirmTotp, createApiKey, createPost, deletePasskey, disableTotp, login, loginMfa, passkeyBegin, passkeyFinish, passkeyLoginBegin, passkeyLoginFinish, register, registerWithGoogle, requestReset, startTotp, summarize, updateMe } from "~/app/actions";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { changeEmail, completeUpload, confirmEmail, confirmReset, confirmTotp, createApiKey, createPost, deletePasskey, disableTotp, login, loginMfa, passkeyBegin, passkeyFinish, passkeyLoginBegin, passkeyLoginFinish, register, registerWithGoogle, requestReset, startTotp, startUpload, summarize, updateMe } from "~/app/actions";
 import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
@@ -272,17 +272,53 @@ export function GoogleSignupForm({ displayName }: { displayName: string }) {
   );
 }
 
+// putImage は、1枚を置いて確かめ、画像の id を返す（day55 ステップ6）。
+// ①BFF に署名を頼む → ②ブラウザがストレージへ直に PUT（CORS）→ ③BFF から Go に確かめさせる（書き直し・EXIF を落とす）
+async function putImage(file: File): Promise<string> {
+  const t = await startUpload(file.type, file.size);
+  if ("error" in t) throw new Error(t.error);
+  const res = await fetch(t.url, { method: "PUT", headers: t.headers, body: file });
+  if (!res.ok) throw new Error(`画像を置けませんでした（${res.status}）`);
+  const c = await completeUpload(t.id);
+  if ("error" in c) throw new Error(c.error);
+  return t.id;
+}
+
 export function PostForm() {
   const [state, action, pending] = useActionState(createPost, {});
+  const [uploading, setUploading] = useState("");
+  const [error, setError] = useState("");
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => { if (state.ok) ref.current?.reset(); }, [state]);
+  async function submit(f: FormData) {
+    // ファイルはフォームから外す（Server Action に本体を送らない）。代わりに、置き終えた画像の id を足す
+    const files = f.getAll("files").filter((x): x is File => x instanceof File && x.size > 0);
+    f.delete("files");
+    setError("");
+    try {
+      for (const [i, file] of files.entries()) {
+        setUploading(`画像を置いています（${i + 1}/${files.length}）`);
+        f.append("mediaId", await putImage(file));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return;
+    } finally {
+      setUploading("");
+    }
+    startTransition(() => action(f)); // await の後は、フォームの action の遷移から外れるので、包み直す
+  }
   return (
-    <form action={action} ref={ref} className="card">
+    <form action={submit} ref={ref} className="card">
       {/* ブラウザでの確かめは親切（文字数を超えて打てない）。守りは Go（空白だけ・文字数） */}
       <textarea name="body" rows={3} placeholder="いまどうしてる？" required maxLength={280} />
       {state.fields?.body && <small className="error">{state.fields.body}</small>}
-      {state.message && !state.ok && <p className="error">{state.message}</p>}
-      <button disabled={pending}>投稿する</button>
+      {/* accept は選ぶ画面の絞り込みだけ。中身の種類は Go がマジックバイトで確かめる */}
+      <input type="file" name="files" accept="image/jpeg,image/png,image/webp" multiple />
+      {state.fields?.mediaIds && <small className="error">{state.fields.mediaIds}</small>}
+      {(error || (state.message && !state.ok)) && <p className="error">{error || state.message}</p>}
+      {uploading && <p className="muted">{uploading}</p>}
+      <button disabled={pending || !!uploading}>投稿する</button>
     </form>
   );
 }

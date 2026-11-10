@@ -21,6 +21,20 @@ export function PostList({ page, me, moreHref }: {
               <time className="muted" dateTime={p.createdAt}>{fmt.format(new Date(p.createdAt))}</time>
             </div>
             <p className="post-body">{p.body}</p>
+            {p.media.length > 0 && (
+              // 画像の URL は Go が署名した物（day55 ステップ6）。見てよい投稿にだけ付き、2時間で切れる。サムネイルを出し、押すと表示用
+              <div className="post-media">
+                {p.media.map((m) => {
+                  const k = Math.min(1, 400 / Math.max(m.width, m.height));
+                  return (
+                    <a key={m.id} href={m.url} target="_blank" rel="noreferrer">
+                      {/* 署名した URL は毎時変わるので、next/image の変換（取りに行って作り置き）を通さない */}
+                      <img src={m.thumbUrl} width={Math.round(m.width * k)} height={Math.round(m.height * k)} alt="" loading="lazy" />
+                    </a>
+                  );
+                })}
+              </div>
+            )}
             <div className="post-actions">
               {me ? (
                 <form action={setLike.bind(null, p.id, !p.likes.byMe, p.author.name)}>

@@ -252,7 +252,9 @@ paths:
         - apiKey:
             - write
       summary: 投稿する
-      description: 載せる前に荒らしかどうかを判定し、block なら 422 で断る（day28）
+      description: |
+        載せる前に荒らしかどうかを判定し、block なら 422 で断る（day28）。
+        `mediaIds` で、complete まで済んだ自分の画像を添えられる（day55）。他人の・済んでいない・ない画像は、区別せずに 400
       requestBody:
         required: true
         content:
@@ -272,6 +274,12 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 添えた画像が、もうほかの投稿に付いている（day55）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '422':
@@ -626,6 +634,7 @@ components:
         - author
         - body
         - likes
+        - media
         - createdAt
       properties:
         id:
@@ -636,9 +645,45 @@ components:
           $ref: '#/components/schemas/PostBody'
         likes:
           $ref: '#/components/schemas/PostLikes'
+        media:
+          type: array
+          description: 添えた画像（day55）。添えた順。なければ空
+          items:
+            $ref: '#/components/schemas/PostMedia'
         createdAt:
           type: string
           format: date-time
+    PostMedia:
+      type: object
+      required:
+        - id
+        - contentType
+        - width
+        - height
+        - url
+        - thumbUrl
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        contentType:
+          type: string
+          enum:
+            - image/jpeg
+            - image/png
+        width:
+          type: integer
+          description: 表示用（長い辺 2048 まで）の寸法
+        height:
+          type: integer
+        url:
+          type: string
+          format: uri
+          description: |
+            表示用の画像。署名した URL で、期限（2時間まで）が切れると読めない。1時間の区切りの中では同じ URL（ブラウザのキャッシュが効く）（day55 ステップ6）
+        thumbUrl:
+          type: string
+          format: uri
+          description: サムネイル（長い辺 400 まで）。`url` と同じ決まり
     PostLikes:
       type: object
       required:
@@ -659,6 +704,13 @@ components:
       properties:
         body:
           $ref: '#/components/schemas/PostBody'
+        mediaIds:
+          type: array
+          description: 添える画像（`POST /uploads/{uploadId}/complete` まで済んだ自分の物）。4枚まで。1枚は1つの投稿にだけ付く（day55）
+          maxItems: 4
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Id'
     PostPage:
       type: object
       required:

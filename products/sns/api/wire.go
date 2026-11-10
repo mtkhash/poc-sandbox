@@ -67,6 +67,7 @@ type deps struct {
 	pwned       *hibp.Checker   // 照らさない設定なら nil
 	google      *account.Google // Google でのログインを使わない設定なら nil
 	ai          social.AIConfig
+	storage     social.StorageConfig
 	spec        *openapi3.T
 	rs          *redisBuckets
 	fail        failMode
@@ -110,7 +111,7 @@ func newFeatures(d deps) (*features, error) {
 	if err != nil {
 		return nil, err
 	}
-	soc, err := social.New(social.Deps{Pool: d.socialPool, Env: env, Notify: d.notify, AI: d.ai, Spec: d.spec})
+	soc, err := social.New(social.Deps{Pool: d.socialPool, Env: env, Notify: d.notify, AI: d.ai, Spec: d.spec, Storage: d.storage})
 	if err != nil {
 		return nil, err
 	}

@@ -601,6 +601,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 画像を置くための署名付きの送り先をもらう
+         * @description 画像の本体はこの API に送らず、返した送り先（ストレージ）へブラウザが直に送る（day55）。
+         *     置き場所（key）は Go が決める。届いた中身はまだ確かめていないので、隔離の置き場所に入り、配らない。
+         *     送り方は PUT で、`size` ちょうどの大きさと `contentType` が署名に入る（フォームの POST は day55 ステップ1で比べたが、画面が使わないので外した）
+         */
+        post: operations["createUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/uploads/{uploadId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uploadId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 置いた画像を確かめて、公開の置き場所へ移す
+         * @description 隔離の置き場所から先頭だけを読み、中身（マジックバイト）で種類を決める。名乗った Content-Type は使わない（day55 ステップ2）。
+         *     合格なら全体を読んで展開し、表示用（長い辺 2048）とサムネイル（400）に書き直して公開の置き場所へ置く（ステップ3）。
+         *     画像でない・展開できない・寸法が大きすぎる時は 422 で、隔離の置き場所から消す。2回目以降は同じ結果を返す
+         */
+        post: operations["completeUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/posts": {
         parameters: {
             query?: never;
@@ -612,7 +658,8 @@ export interface paths {
         put?: never;
         /**
          * 投稿する
-         * @description 載せる前に荒らしかどうかを判定し、block なら 422 で断る（day28）
+         * @description 載せる前に荒らしかどうかを判定し、block なら 422 で断る（day28）。
+         *     `mediaIds` で、complete まで済んだ自分の画像を添えられる（day55）。他人の・済んでいない・ない画像は、区別せずに 400
          */
         post: operations["createPost"];
         delete?: never;
@@ -1028,16 +1075,92 @@ export interface components {
             author: components["schemas"]["UserSummary"];
             body: components["schemas"]["PostBody"];
             likes: components["schemas"]["PostLikes"];
+            /** @description 添えた画像（day55）。添えた順。なければ空 */
+            media: components["schemas"]["PostMedia"][];
             /** Format: date-time */
             createdAt: string;
+        };
+        PostMedia: {
+            id: components["schemas"]["Id"];
+            /** @enum {string} */
+            contentType: "image/jpeg" | "image/png";
+            /** @description 表示用（長い辺 2048 まで）の寸法 */
+            width: number;
+            height: number;
+            /**
+             * Format: uri
+             * @description 表示用の画像。署名した URL で、期限（2時間まで）が切れると読めない。1時間の区切りの中では同じ URL（ブラウザのキャッシュが効く）（day55 ステップ6）
+             */
+            url: string;
+            /**
+             * Format: uri
+             * @description サムネイル（長い辺 400 まで）。`url` と同じ決まり
+             */
+            thumbUrl: string;
         };
         PostLikes: {
             count: number;
             /** @description 見ている人がいいねしているか（ログインしていなければ false） */
             byMe: boolean;
         };
+        UploadCreate: {
+            /**
+             * @description 名乗る種類。中身は置かれた後で確かめる
+             * @enum {string}
+             */
+            contentType: "image/jpeg" | "image/png" | "image/webp";
+            /**
+             * Format: int64
+             * @description バイト数
+             */
+            size: number;
+        };
+        SignedRequest: {
+            url: string;
+            /** @description PUT の時に付けるヘッダー（署名に入っている） */
+            headers: {
+                [key: string]: string;
+            };
+        };
+        Upload: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            /** Format: date-time */
+            expiresAt: string;
+            put: components["schemas"]["SignedRequest"];
+        };
+        Media: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description 書き直した物の種類（PNG は PNG のまま、JPEG・WebP は JPEG。ステップ3）
+             * @enum {string}
+             */
+            contentType: "image/jpeg" | "image/png";
+            /**
+             * Format: int64
+             * @description 置かれた元の大きさ
+             */
+            size: number;
+            /** @description 表示用（長い辺 2048 まで）の寸法 */
+            width: number;
+            height: number;
+            /**
+             * Format: uri
+             * @description 表示用の画像。署名した URL で、期限（2時間まで）が切れると読めない。1時間の区切りの中では同じ URL（ブラウザのキャッシュが効く）（day55 ステップ6）
+             */
+            url?: string;
+            /**
+             * Format: uri
+             * @description サムネイル（長い辺 400 まで）。`url` と同じ決まり
+             */
+            thumbUrl?: string;
+        };
         PostCreate: {
             body: components["schemas"]["PostBody"];
+            /** @description 添える画像（`POST /uploads/{uploadId}/complete` まで済んだ自分の物）。4枚まで。1枚は1つの投稿にだけ付く（day55） */
+            mediaIds?: components["schemas"]["Id"][];
         };
         PostPage: {
             items: components["schemas"]["Post"][];
@@ -2221,6 +2344,92 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    createUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadCreate"];
+            };
+        };
+        responses: {
+            /** @description 署名した */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Upload"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description 大きすぎる */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    completeUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uploadId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 確かめて移した */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Media"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description まだ置かれていない、または読んでいる間に差し替えられた */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 期限までに置かれなかった */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 受け付ける種類の画像ではない */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     createPost: {
         parameters: {
             query?: never;
@@ -2246,6 +2455,15 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description 添えた画像が、もうほかの投稿に付いている（day55） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description 荒らしと判定したので載せない。`detail` に理由 */
             422: {
                 headers: {
