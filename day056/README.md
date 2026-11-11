@@ -15,6 +15,7 @@ cd products/sns && docker compose --profile web up -d --build
 (cd day056/lab && npm install && node step1.mjs)        # いいねから届くまでを経路ごとに
 LAB_SSE=raw docker compose --profile web up -d web      # BFF が溜めない印を付けない
 node day056/lab/step1.mjs idle                          # 何も送らずに開いたまま、いつ切れるか
+node day056/lab/step3.mjs upgrade|latency|bytes|mem go|mem bff N|tabs|ticket   # WebSocket と比べる（mem は回ごとに api・web を起動し直す）
 node day056/lab/step2.mjs reconnect|gap web|gap edge|ping|expire [primed]|likes   # 張り直し（Chromium の EventSource）。条件の環境変数はスクリプトの頭
 ```
 
@@ -62,3 +63,27 @@ DB のボリュームが day55 以前なら `db/migrations/014_notifications.sql
 | いいねの PUT（Go に直、200 回の中央値） | +1ms 程度 | 表なし 1.53〜1.61ms → 表あり 1.88〜2.11ms（+0.3〜0.5ms） |
 
 外れたのは「1件も受けていない接続」で、ブラウザは `id:` を受けるまで Last-Event-ID を持たないので、開いてから最初の知らせより前に切れると、その間の分は出し直せない。接続の時に、いまの最大の番号を `id:` で送れば埋まる。もう1つは 502 で、EventSource は 200 以外の応答では張り直さない決まりなので、中継が一度でもエラーの応答を返すと、知らせはページを開き直すまで止まる。web を止めた時の edge は、ほとんどの回で 502 を返さず、つながるまで待った（`proxy_connect_timeout` の既定 60 秒）。開いた接続があると `docker compose stop web` は約 10 秒かかった（止まる合図を待ってから強制で止める）。
+
+## ステップ3: WebSocket と比べる
+
+Next.js の Route Handler は `Upgrade` を受けられないので、WebSocket は edge の `location /ws` から Go へ直に流す。Go は Cookie を見ないので、BFF の `POST /api/events/ticket` が Go の `POST /events/tickets` から 30 秒・1回きりの切符（JWT。aud `sns-ws`・jti）をもらってブラウザに渡し、ブラウザは `/ws?ticket=…` で開く（[api/ws.go](https://github.com/mtkhash/poc-sandbox/blob/day56/products/sns/api/ws.go)）。使用済みの jti はこの台のメモリにだけ覚える。Go は `github.com/coder/websocket` で、SSE と同じ Hub・出し直し（`after=N`）・ping の枠・期限で閉じる（close 4001）を共有する。
+
+```
+SSE:  ブラウザ ─Cookie─▶ edge ─▶ BFF ─JWT─▶ Go /events
+WS:   ブラウザ ─切符──▶ edge ──────────▶ Go /ws（BFF は切符を渡すだけ）
+```
+
+ステップ2の取りこぼしは、Last-Event-ID のない接続に、つないだ直後に今の最大の番号を `id: N` だけの件で送って埋めた（`ACCESS_TTL=1m` で閉じた 0.5 秒後のいいねが、張り直しで届いた）。
+
+| 試したこと | 予想 | 結果 |
+|---|---|---|
+| edge に Upgrade のヘッダーなし | 開けない | Go が 426 `Connection header "" does not contain Upgrade` |
+| いいねから届くまで（30 回の中央値・最大） | WS 2.5ms、SSE 3.5ms | WS 2.4ms・16.9ms、SSE 4.6ms・25.9ms |
+| 知らせ1件の線の上のバイト | SSE 約 100、WS 約 75 | **どちらも 97**（SSE は chunked の長さ 4＋本文 91＋2、WS は枠の頭 2＋JSON 95） |
+| 接続1本のメモリ（2000 本） | Go の SSE 20KB・WS 25KB・BFF 40KB | Go の SSE **45KB**・WS **52KB**・BFF の中継 **113KB** |
+| 7 つのタブで SSE（HTTP/1.1） | 7 つ目が開かない | 1〜6 は開く。**7 つ目は画面ごと読めない**（15 秒で時間切れ） |
+| 7 つのタブで WS | 全部開く | 7 つとも開く |
+| 切符の使い回し・31 秒後・切符なし | 401 | 401 |
+| 別のオリジン（`Origin: http://evil.example`） | — | 403。ただしその切符も使用済みになる（Origin を見る前に使用済みにしている） |
+
+バイト数が同じになったのは、WS の JSON に `"id"`・`"type"`・`"data"` の名前が入り、SSE の `id: `・`event: `・`data: ` の行の頭と、chunked の長さの行とでほぼ相殺したため。メモリは予想の2倍で、BFF の中継は Go の2.5倍になり、2000 本を閉じた後も web のメモリは下がらなかった（286 → 339MiB）。docker stats の値は閉じても下がらないので、回ごとにコンテナを起動し直して測った。6本の決まりは SSE が普通の HTTP のリクエストだから効き、7つ目のタブは知らせだけでなく画面の取得も待たされる。WS はこの決まりの外にある。

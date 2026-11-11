@@ -24,6 +24,47 @@ type Subscriber interface {
 // Backlog は、*pg.Notices が満たす。切れていた間の分を出し直す（day56 ステップ2）
 type Backlog interface {
 	Since(ctx context.Context, user uuid.UUID, after int64, limit int) ([]notice.Event, error)
+	Last(ctx context.Context, user uuid.UUID) (int64, error) // いまの最大の番号。なければ 0
+}
+
+// subscription は、受け口と、先に出す分（SSE と WebSocket で共有する。day56 ステップ3）
+type subscription struct {
+	ch      <-chan notice.Event
+	cancel  func()
+	backlog []notice.Event // 張り直しで出し直す分
+	cursor  int64          // after がない接続に、いまの最大の番号を渡す（day56 ステップ3）。0 なら渡さない
+}
+
+// subscribe は、先に受け口を作ってから、表を読む（day56 ステップ2）。逆だと、読んだ後・受け口を作る前に起きた分が、どちらにも入らない。
+// after がない（まだ1件も受けていない）接続には、いまの最大の番号を返す。番号を持たないまま切れると、張り直しで出し直す起点がないため（day56 ステップ3）
+func (h *EventsAPI) subscribe(ctx context.Context, user uuid.UUID, after *int64) (*subscription, error) {
+	ch, cancel := h.Hub.Subscribe(user)
+	sub := &subscription{ch: ch, cancel: cancel}
+	if h.Backlog == nil {
+		return sub, nil
+	}
+	var err error
+	if after != nil {
+		sub.backlog, err = h.Backlog.Since(ctx, user, *after, replayLimit)
+	} else {
+		sub.cursor, err = h.Backlog.Last(ctx, user)
+	}
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	return sub, nil
+}
+
+func parseAfter(raw *string) *int64 {
+	if raw == nil {
+		return nil
+	}
+	n, err := strconv.ParseInt(*raw, 10, 64)
+	if err != nil || n < 0 {
+		return nil
+	}
+	return &n
 }
 
 // replayLimit は、張り直しの時に出し直す最大の件数
@@ -43,23 +84,16 @@ func (h *EventsAPI) GetEvents(ctx context.Context, req oapi.GetEventsRequestObje
 	if err != nil {
 		return oapi.GetEvents401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
 	}
-	// 先に受け口を作ってから、表を読む（day56 ステップ2）。逆だと、読んだ後・受け口を作る前に起きた分が、どちらにも入らない
-	ch, cancel := h.Hub.Subscribe(me.ID)
-	s := &stream{ctx: ctx, ch: ch, cancel: cancel, ping: h.Ping}
-	if d, ok := h.Env.Deadline(ctx); ok {
-		s.deadline = d
-	}
 	if h.LabLog {
 		slog.InfoContext(ctx, "events open", "user", me.Name, "lastEventId", req.Params.LastEventID)
 	}
-	if req.Params.LastEventID != nil && h.Backlog != nil {
-		if after, err := strconv.ParseInt(*req.Params.LastEventID, 10, 64); err == nil && after >= 0 {
-			s.backlog, err = h.Backlog.Since(ctx, me.ID, after, replayLimit)
-			if err != nil {
-				cancel()
-				return nil, err
-			}
-		}
+	sub, err := h.subscribe(ctx, me.ID, parseAfter(req.Params.LastEventID))
+	if err != nil {
+		return nil, err
+	}
+	s := &stream{ctx: ctx, subscription: sub, ping: h.Ping}
+	if d, ok := h.Env.Deadline(ctx); ok {
+		s.deadline = d
 	}
 	return s, nil
 }
@@ -67,10 +101,8 @@ func (h *EventsAPI) GetEvents(ctx context.Context, req oapi.GetEventsRequestObje
 // stream は、生成した GetEvents200TexteventStreamResponse の代わり。生成した方は io.Copy で一度に書くだけで、1件ごとに押し出さない。
 // 応答の口（VisitGetEventsResponse）は interface なので、自分で書いた型で満たせる
 type stream struct {
-	ctx      context.Context // リクエストの ctx。相手が切ると取り消される
-	ch       <-chan notice.Event
-	cancel   func()
-	backlog  []notice.Event // 張り直しで出し直す分（day56 ステップ2）
+	ctx context.Context // リクエストの ctx。相手が切ると取り消される
+	*subscription
 	ping     time.Duration
 	deadline time.Time // JWT の期限。過ぎたら閉じる（張り直しで、BFF が新しいトークンで開き直す）
 }
@@ -104,6 +136,13 @@ func (s *stream) VisitGetEventsResponse(w http.ResponseWriter) error {
 			_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Type, data)
 		}
 		return err
+	}
+	// 番号だけの件（event・data なし）。EventSource は last event ID を更新するが、event は配らない（day56 ステップ3）
+	if s.cursor > 0 {
+		last = s.cursor
+		if _, err := fmt.Fprintf(w, "id: %d\n\n", s.cursor); err != nil {
+			return nil
+		}
 	}
 	for _, ev := range s.backlog {
 		if err := write(ev); err != nil {

@@ -242,6 +242,7 @@ func newHandler(s *server) (http.Handler, error) {
 		return http.StripPrefix(prefix, withSurface(prefix, identify(s.cfg, s.store, true, limiter.middleware(validator(spec, h)))))
 	}
 	root := http.NewServeMux()
+	root.Handle("GET /ws", s.wsHandler()) // WebSocket（day56 ステップ3）。切符で確かめるので、検証のミドルウェアを通さない
 	root.Handle("/", labFaults(withClientIP(os.Getenv("PROXY_SECRET"), identify(s.cfg, s.store, false, validator(spec, mux)))))
 	root.Handle("/v1/", external("/v1", v1, v1h))
 	root.Handle("/v2/", external("/v2", v2, v2h))

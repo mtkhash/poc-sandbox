@@ -43,3 +43,10 @@ func (n *Notices) Since(ctx context.Context, user uuid.UUID, after int64, limit 
 	}
 	return out, rows.Err()
 }
+
+// Last は、user 宛ての最大の番号（なければ 0。day56 ステップ3）
+func (n *Notices) Last(ctx context.Context, user uuid.UUID) (int64, error) {
+	var id int64
+	err := n.Pool.QueryRow(ctx, `SELECT COALESCE(max(id), 0) FROM notifications WHERE user_id = $1`, user).Scan(&id)
+	return id, err
+}

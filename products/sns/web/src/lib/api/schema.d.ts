@@ -752,6 +752,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/events/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** WebSocket（/ws）を開くための、30 秒・1回きりの切符 */
+        post: operations["createEventTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/moderations": {
         parameters: {
             query?: never;
@@ -1012,6 +1029,12 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             lastUsedAt: string | null;
+        };
+        EventTicket: {
+            /** @description `/ws?ticket=` に付ける。1回使うと使えなくなる */
+            ticket: string;
+            /** @description 期限までの秒数 */
+            expiresIn: number;
         };
         TokenPair: {
             /** @description JWT。`Authorization: Bearer` に付ける */
@@ -2647,6 +2670,27 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createEventTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 切符 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventTicket"];
                 };
             };
             401: components["responses"]["Unauthorized"];
