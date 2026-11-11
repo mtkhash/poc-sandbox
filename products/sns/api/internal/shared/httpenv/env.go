@@ -2,6 +2,7 @@ package httpenv
 
 import (
 	"context"
+	"time"
 
 	"sns-api/internal/shared/caller"
 
@@ -14,4 +15,6 @@ type Env struct {
 	Caller   func(context.Context) (caller.Caller, error) // ログインしている人。付いていなければエラー
 	Viewer   func(context.Context) *uuid.UUID             // 見ている人。ログインしていなければ nil
 	ClientIP func(context.Context) string
+	// Deadline は、ログインの印（JWT）の期限（day56 ステップ2）。API キー・ログインしていない時は ok が false
+	Deadline func(context.Context) (time.Time, bool)
 }

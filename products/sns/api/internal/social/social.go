@@ -48,6 +48,13 @@ type Notifier interface {
 	Invalidate(ctx context.Context, users, posts []string)
 }
 
+// EventsConfig は、知らせの流し方（day56 ステップ2）
+type EventsConfig struct {
+	Ping       time.Duration // 黙っている接続に注釈を送る間隔。0 なら送らない
+	LabNoTable bool          // 実験用（LAB_NOTICE_NOTABLE）。表に書かない
+	LabLog     bool          // 実験用（LAB_SSE_LOG）。届いた Last-Event-ID をログに出す
+}
+
 type Deps struct {
 	Pool    *pgxpool.Pool
 	Env     httpenv.Env
@@ -55,6 +62,7 @@ type Deps struct {
 	AI      AIConfig
 	Spec    *openapi3.T // AI の答えの形（JSON Schema）を仕様から作る
 	Storage StorageConfig
+	Events  EventsConfig
 }
 
 // Module は、この機能の HTTP の口。AIEnabled は AI を使うか
@@ -83,7 +91,10 @@ func New(d Deps) (*Module, error) {
 	}
 	// 知らせは、この台につながっている接続にだけ配る（day56 ステップ1）
 	hub := live.NewHub()
-	postSvc := &post.Service{Posts: &pg.Post{Pool: pool}, Moderator: aiSvc, Notify: d.Notify, Events: hub}
+	// 表に書いてから配る（day56 ステップ2）。張り直した接続には、Last-Event-ID の後の分を表から出し直す
+	notices := &pg.Notices{Pool: pool}
+	rec := &live.Recorder{Store: notices, Hub: hub, NoTable: d.Events.LabNoTable}
+	postSvc := &post.Service{Posts: &pg.Post{Pool: pool}, Moderator: aiSvc, Notify: d.Notify, Events: rec}
 	mediaAPI := &httpapi.MediaAPI{Env: d.Env}
 	if sc := d.Storage; sc.Endpoint != "" {
 		store := s3.New(sc.Config)
@@ -108,7 +119,7 @@ func New(d Deps) (*Module, error) {
 		PostAPI:   postAPI,
 		AIAPI:     &httpapi.AIAPI{Core: aiSvc, Env: d.Env},
 		MediaAPI:  mediaAPI,
-		EventsAPI: &httpapi.EventsAPI{Hub: hub, Env: d.Env},
+		EventsAPI: &httpapi.EventsAPI{Hub: hub, Backlog: notices, Env: d.Env, Ping: d.Events.Ping, LabLog: d.Events.LabLog},
 		AIEnabled: cl != nil,
 	}, nil
 }

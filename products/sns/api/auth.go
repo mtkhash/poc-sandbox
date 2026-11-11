@@ -45,6 +45,7 @@ type principal struct {
 	keyID  uuid.UUID // API キーの id（回数の制限で数える単位。ステップ3）
 	scopes []string  // API キーの範囲。JWT の時は空
 	gen    int       // JWT の世代（day32 ステップ4。DB の token_generation と比べる）
+	exp    time.Time // JWT の期限（day56 ステップ2。開いたままの接続をここで閉じる）。API キーの時は空
 }
 
 type ctxKey int
@@ -208,7 +209,7 @@ func parseAccessToken(cfg authConfig, raw string) (principal, error) {
 	if err != nil {
 		return principal{}, errTokenInvalid
 	}
-	return principal{id: id, name: c.Name, gen: c.Gen}, nil
+	return principal{id: id, name: c.Name, gen: c.Gen, exp: c.ExpiresAt.Time}, nil
 }
 
 // checkNotRevoked は、トークンの世代が DB の世代と違えば断る（day32 ステップ4）。リセットなどで世代を進めると、前のトークンは次のリクエストから断られる。

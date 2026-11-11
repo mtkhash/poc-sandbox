@@ -107,6 +107,11 @@ services:
       # 画像を読む URL の署名の時刻を丸める区切りと期限（day55 ステップ6）
       MEDIA_URL_WINDOW: ${MEDIA_URL_WINDOW:-1h}
       MEDIA_URL_TTL: ${MEDIA_URL_TTL:-2h}
+      # 知らせ（day56 ステップ2）。黙っている接続を edge・lb（proxy_read_timeout 60 秒）に切られないよう、この間隔で注釈を送る。0 で送らない
+      SSE_PING: ${SSE_PING:-25s}
+      # 実験用（day56 ステップ2）。1 = 知らせを表に書かない（いいねの時間を比べる）・届いた Last-Event-ID をログに出す
+      LAB_NOTICE_NOTABLE: ${LAB_NOTICE_NOTABLE:-}
+      LAB_SSE_LOG: ${LAB_SSE_LOG:-}
       # トレースの送り先（day26 ステップ1）。既定は空で送らない。見る時は OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 と profile trace で起動する（day27）
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: api
@@ -168,7 +173,7 @@ services:
       PROXY_SECRET: local-only-proxy-secret-sns
       # 実験用の入口（/lab/timeline。ステップ4）を開く
       LAB: ${LAB:-}
-      # 実験用（day56 ステップ1）。raw = /api/events に溜めない印（X-Accel-Buffering: no）を付けない
+      # 実験用（day56）。raw = /api/events に溜めない印（X-Accel-Buffering: no）を付けない（ステップ1）、nolastid = ブラウザの Last-Event-ID を Go に渡さない（ステップ2）
       LAB_SSE: ${LAB_SSE:-}
       # cookie の時の暗号化の鍵。手元だけの固定値
       SESSION_SECRET: local-only-session-secret-sns-0123456789

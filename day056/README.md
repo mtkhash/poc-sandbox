@@ -15,7 +15,10 @@ cd products/sns && docker compose --profile web up -d --build
 (cd day056/lab && npm install && node step1.mjs)        # いいねから届くまでを経路ごとに
 LAB_SSE=raw docker compose --profile web up -d web      # BFF が溜めない印を付けない
 node day056/lab/step1.mjs idle                          # 何も送らずに開いたまま、いつ切れるか
+node day056/lab/step2.mjs reconnect|gap web|gap edge|ping|expire [primed]|likes   # 張り直し（Chromium の EventSource）。条件の環境変数はスクリプトの頭
 ```
+
+DB のボリュームが day55 以前なら `db/migrations/014_notifications.sql` を手で流す。
 
 ## ステップ1: 1台で SSE
 
@@ -40,3 +43,22 @@ node day056/lab/step1.mjs idle                          # 何も送らずに開�
 | 同じ（Go に直） | 切れない | 150 秒まで続いた |
 
 外れたのは nginx の溜めで、proxy_buffering が on でも、上流から読めた分はすぐ相手に書いていた。Go が1件ごとに `Flush` しているので、中継が溜める物が残らない。`X-Accel-Buffering` は nginx が読んで消すので、ブラウザには届かない。応答のヘッダーまでは直で 3〜4ms、edge 経由は BFF がログインの状態を読む分で 38〜53ms。黙っている接続を 60 秒で切るのは edge の `proxy_read_timeout` の既定で、ステップ2で扱う。
+
+## ステップ2: 切れた時
+
+知らせを表 `notifications`（[014_notifications.sql](https://github.com/mtkhash/poc-sandbox/blob/day56/products/sns/db/migrations/014_notifications.sql)。id は identity）に書いてから Hub に渡し、SSE の各件に `id:` を付ける。張り直しでブラウザが送る `Last-Event-ID` を BFF が Go に渡し、Go は**先に受け口を作ってから**表のそれより後を 100 件まで出し直す。重なって受け口に来た分は、出した最大の番号以下を捨てる。ほかに、`SSE_PING`（既定 25 秒）ごとの `: ping` と、接続の時の JWT の exp で Go が閉じる仕組みを足した。
+
+| 試したこと（Chromium の EventSource） | 予想 | 結果 |
+|---|---|---|
+| ping なしで edge に切られてから張り直すまで | 約 3 秒 | 3.07・3.06 秒（切れるのは 60.0 秒ごと） |
+| web を止めた間に3回いいね（Last-Event-ID を渡す） | 3件とも届く | 3/3（id 2,3,4。届いた Last-Event-ID は `1`） |
+| edge を止めた間に3回 | 同じ | 3/3。error は 3 秒ごとに 3 回、戻って open |
+| 同じ、BFF が渡さない（`LAB_SSE=nolastid`） | 届かない | 0/3（web・edge とも） |
+| edge が 502 を返した時 | — | EventSource が CLOSED になり、二度と張り直さない |
+| ping 25 秒ごと、150 秒 | 切れない、1回 8 バイト | 切れない。25.0・50.1・75.0… 秒に 8 バイト |
+| `ACCESS_TTL=1m` で開いたまま | 流れ続ける（対策の前） | Go が 59.5〜59.9 秒で閉じ、3.07 秒で張り直す。BFF が更新したトークンで開ける |
+| 閉じた直後のいいね（先に1件受けていた） | 欠けない | 届いた（Last-Event-ID `20` → id 21） |
+| 同じ、まだ1件も受けていない | 欠けない | **届かない**（Last-Event-ID を送らない） |
+| いいねの PUT（Go に直、200 回の中央値） | +1ms 程度 | 表なし 1.53〜1.61ms → 表あり 1.88〜2.11ms（+0.3〜0.5ms） |
+
+外れたのは「1件も受けていない接続」で、ブラウザは `id:` を受けるまで Last-Event-ID を持たないので、開いてから最初の知らせより前に切れると、その間の分は出し直せない。接続の時に、いまの最大の番号を `id:` で送れば埋まる。もう1つは 502 で、EventSource は 200 以外の応答では張り直さない決まりなので、中継が一度でもエラーの応答を返すと、知らせはページを開き直すまで止まる。web を止めた時の edge は、ほとんどの回で 502 を返さず、つながるまで待った（`proxy_connect_timeout` の既定 60 秒）。開いた接続があると `docker compose stop web` は約 10 秒かかった（止まる合図を待ってから強制で止める）。

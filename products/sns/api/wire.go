@@ -50,6 +50,15 @@ func (j jwtTokens) ParseTicket(raw string) (account.User, bool) {
 func (j jwtTokens) TicketTTL() time.Duration { return ticketTTL }
 
 // callerOf は、リクエストを送った人（ログインしていなければエラー）。認証のミドルウェアが ctx に入れたもの
+// deadlineOf は、ログインの印の期限（day56 ステップ2）。JWT の時だけ ok
+func deadlineOf(ctx context.Context) (time.Time, bool) {
+	p, ok := principalFrom(ctx)
+	if !ok || p.exp.IsZero() {
+		return time.Time{}, false
+	}
+	return p.exp, true
+}
+
 func callerOf(ctx context.Context) (caller.Caller, error) {
 	p, err := mustPrincipal(ctx)
 	if err != nil {
@@ -72,6 +81,7 @@ type deps struct {
 	rs          *redisBuckets
 	fail        failMode
 	logins      *loginLimiter
+	events      social.EventsConfig
 }
 
 // features は、モジュールの組み立ての結果。server に埋め込む
@@ -81,7 +91,7 @@ type features struct {
 }
 
 func newFeatures(d deps) (*features, error) {
-	env := httpenv.Env{Caller: callerOf, Viewer: viewerID, ClientIP: clientIP}
+	env := httpenv.Env{Caller: callerOf, Viewer: viewerID, ClientIP: clientIP, Deadline: deadlineOf}
 	// メールを送る回数（day31 ステップ4・day32）。宛先ごとに続けて3回、その後は10分に1回。IP ごとに続けて10回、その後は1分に1回。リセットと確認で同じバケツ
 	mails := newLoginLimiter("mail", time.Minute, 10, 10*time.Minute, 3, d.rs, d.fail)
 	// 使わない設定の口は nil のままにする（nil の *hibp.Checker を入れると、nil でない口になる）
@@ -111,7 +121,7 @@ func newFeatures(d deps) (*features, error) {
 	if err != nil {
 		return nil, err
 	}
-	soc, err := social.New(social.Deps{Pool: d.socialPool, Env: env, Notify: d.notify, AI: d.ai, Spec: d.spec, Storage: d.storage})
+	soc, err := social.New(social.Deps{Pool: d.socialPool, Env: env, Notify: d.notify, AI: d.ai, Spec: d.spec, Storage: d.storage, Events: d.events})
 	if err != nil {
 		return nil, err
 	}

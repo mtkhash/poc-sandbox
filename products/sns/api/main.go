@@ -118,7 +118,9 @@ func main() {
 		pwned = &hibp.Checker{Base: u, Client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
 	}
 	slog.Info("pwned passwords", "enabled", pwned != nil)
-	f, err := newFeatures(deps{accountPool: accountPool, socialPool: socialPool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, storage: storage, spec: spec, rs: rs, fail: fail, logins: logins})
+	f, err := newFeatures(deps{accountPool: accountPool, socialPool: socialPool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, storage: storage, spec: spec, rs: rs, fail: fail, logins: logins,
+		// 知らせ（day56 ステップ2）。黙っている接続を中継に切られないよう、SSE_PING ごとに注釈を送る（0 で送らない）
+		events: social.EventsConfig{Ping: durationEnv("SSE_PING", 25*time.Second), LabNoTable: os.Getenv("LAB_NOTICE_NOTABLE") == "1", LabLog: os.Getenv("LAB_SSE_LOG") == "1"}})
 	if err != nil {
 		slog.Error("AI の設定に失敗しました", "err", err)
 		os.Exit(1)

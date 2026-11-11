@@ -7,8 +7,13 @@ const goUrl = process.env.GO_API_URL ?? "http://127.0.0.1:8101";
 export async function GET(req: Request) {
   const s = await readSession();
   if (!s) return new Response(null, { status: 401 });
+  const headers0: Record<string, string> = { Authorization: `Bearer ${s.accessToken}`, Accept: "text/event-stream" };
+  // 張り直しの時に EventSource が付ける「最後に受けた番号」を Go に渡す（day56 ステップ2）。渡さないと、切れていた間の分が出し直されない。
+  // 実験用に LAB_SSE=nolastid で渡さない
+  const lastId = req.headers.get("last-event-id");
+  if (lastId && process.env.LAB_SSE !== "nolastid") headers0["Last-Event-ID"] = lastId;
   const upstream = await fetch(`${goUrl}/events`, {
-    headers: { Authorization: `Bearer ${s.accessToken}`, Accept: "text/event-stream" },
+    headers: headers0,
     signal: req.signal, // ブラウザが閉じたら、Go への接続も閉じる
     cache: "no-store",
   });
