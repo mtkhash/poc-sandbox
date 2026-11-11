@@ -9,6 +9,7 @@ import (
 
 	"sns-api/internal/shared/caller"
 	"sns-api/internal/social/internal/core/ai"
+	"sns-api/internal/social/internal/core/notice"
 	"sns-api/internal/social/internal/core/post"
 
 	"github.com/google/uuid"
@@ -22,6 +23,7 @@ type fakePosts struct {
 	names     map[uuid.UUID]string
 	invisible map[uuid.UUID]bool
 	mods      map[uuid.UUID]post.Moderation
+	likes     map[[2]uuid.UUID]bool
 	users     map[string]struct {
 		id     uuid.UUID
 		canSee bool
@@ -29,7 +31,7 @@ type fakePosts struct {
 }
 
 func newFake() *fakePosts {
-	return &fakePosts{authors: map[uuid.UUID]uuid.UUID{}, names: map[uuid.UUID]string{}, invisible: map[uuid.UUID]bool{}, mods: map[uuid.UUID]post.Moderation{},
+	return &fakePosts{authors: map[uuid.UUID]uuid.UUID{}, names: map[uuid.UUID]string{}, invisible: map[uuid.UUID]bool{}, mods: map[uuid.UUID]post.Moderation{}, likes: map[[2]uuid.UUID]bool{},
 		users: map[string]struct {
 			id     uuid.UUID
 			canSee bool
@@ -74,11 +76,14 @@ func (f *fakePosts) Delete(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (f *fakePosts) Like(_ context.Context, _, id uuid.UUID, _ bool) (string, error) {
+func (f *fakePosts) Like(_ context.Context, viewer, id uuid.UUID, on bool) (post.LikeResult, error) {
 	if _, ok := f.find(id); !ok {
-		return "", post.ErrNotFound
+		return post.LikeResult{}, post.ErrNotFound
 	}
-	return f.names[f.authors[id]], nil
+	k := [2]uuid.UUID{viewer, id}
+	changed := f.likes[k] != on
+	f.likes[k] = on
+	return post.LikeResult{AuthorID: f.authors[id], Author: f.names[f.authors[id]], Changed: changed}, nil
 }
 
 func (f *fakePosts) Timeline(_ context.Context, _ uuid.UUID, limit int, _ *uuid.UUID) ([]post.Post, error) {
@@ -129,17 +134,18 @@ func (n *notes) Invalidate(_ context.Context, users, posts []string) {
 }
 
 type world struct {
-	posts *fakePosts
-	svc   *post.Service
-	notes *notes
-	alice caller.Caller
-	bob   caller.Caller
+	posts  *fakePosts
+	svc    *post.Service
+	notes  *notes
+	events published
+	alice  caller.Caller
+	bob    caller.Caller
 }
 
 func newWorld(mod ai.Moderator) *world {
 	w := &world{posts: newFake(), notes: &notes{}, alice: caller.Caller{ID: uuid.New(), Name: "alice"}, bob: caller.Caller{ID: uuid.New(), Name: "bob"}}
 	w.posts.names[w.alice.ID], w.posts.names[w.bob.ID] = "alice", "bob"
-	w.svc = &post.Service{Posts: w.posts, Moderator: mod, Notify: w.notes}
+	w.svc = &post.Service{Posts: w.posts, Moderator: mod, Notify: w.notes, Events: &w.events}
 	return w
 }
 
@@ -227,6 +233,33 @@ func TestLikeNotifiesPostsOfTheAuthor(t *testing.T) {
 	w.posts.invisible[p.ID] = true
 	if err := w.svc.Like(ctx, w.alice, p.ID, true); !errors.Is(err, post.ErrNotFound) || len(w.notes.users) != 1 {
 		t.Fatalf("見えない投稿: %v", err)
+	}
+}
+
+// published は、知らせの偽物（day56）
+type published []struct {
+	to uuid.UUID
+	ev notice.Event
+}
+
+func (p *published) Publish(_ context.Context, to uuid.UUID, ev notice.Event) {
+	*p = append(*p, struct {
+		to uuid.UUID
+		ev notice.Event
+	}{to, ev})
+}
+
+// いいねが付いた時だけ書いた人に知らせ、2回目・外した時・自分の投稿には知らせない（day56 ステップ1）
+func TestLikePublishesOnlyNewLikesOnOthersPosts(t *testing.T) {
+	w := newWorld(fakeModerator{res: ai.Moderation{Verdict: "ok"}})
+	p, _ := w.svc.Create(ctx, w.bob, "bob's")
+	mine, _ := w.svc.Create(ctx, w.alice, "alice's")
+	w.svc.Like(ctx, w.alice, p.ID, true)
+	w.svc.Like(ctx, w.alice, p.ID, true)
+	w.svc.Like(ctx, w.alice, p.ID, false)
+	w.svc.Like(ctx, w.alice, mine.ID, true)
+	if len(w.events) != 1 || w.events[0].to != w.bob.ID || w.events[0].ev.Data != (notice.Like{PostID: p.ID, By: "alice"}) {
+		t.Fatalf("知らせ: %+v", w.events)
 	}
 }
 

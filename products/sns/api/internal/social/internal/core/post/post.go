@@ -10,6 +10,7 @@ import (
 
 	"sns-api/internal/shared/caller"
 	"sns-api/internal/social/internal/core/ai"
+	"sns-api/internal/social/internal/core/notice"
 
 	"github.com/google/uuid"
 )
@@ -90,7 +91,7 @@ type Posts interface {
 	Author(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (uuid.UUID, error) // 見える投稿の書いた人。見えなければ ErrNotFound
 	Delete(ctx context.Context, id uuid.UUID) error
 	// Like は、見える投稿にだけできる。書いた人の名前を返す（作り置きを消す札に使う）。見えなければ ErrNotFound
-	Like(ctx context.Context, viewer, post uuid.UUID, on bool) (authorName string, err error)
+	Like(ctx context.Context, viewer, post uuid.UUID, on bool) (LikeResult, error)
 	Timeline(ctx context.Context, viewer uuid.UUID, limit int, before *uuid.UUID) ([]Post, error) // 自分と承認済みのフォロー先の投稿。新しい順
 	UserPosts(ctx context.Context, viewer *uuid.UUID, author uuid.UUID, limit int, before *uuid.UUID) ([]Post, error)
 	// Visibility は、name の人の id と、見ている人がその人の投稿を読めるかを返す。いなければ ErrNotFound
@@ -109,10 +110,23 @@ type Notifier interface {
 	Invalidate(ctx context.Context, users, posts []string)
 }
 
+// LikeResult は、いいねした投稿の書いた人と、いいねが今回で変わったか（同じいいねの2回目は false）
+type LikeResult struct {
+	AuthorID uuid.UUID
+	Author   string
+	Changed  bool
+}
+
+// Publisher は、利用者宛ての知らせを出す口（day56）。待たずに返る。届かなくても書き込みは成功させる
+type Publisher interface {
+	Publish(ctx context.Context, to uuid.UUID, ev notice.Event)
+}
+
 type Service struct {
 	Posts     Posts
 	Moderator Moderator
 	Notify    Notifier
+	Events    Publisher // nil なら知らせない
 }
 
 // Create は、判定してから載せる（day28 ステップ2）。AI を呼べない時は、判定せずに載せて unchecked で残す（ステップ4）。block は載せない
@@ -158,11 +172,15 @@ func (s *Service) Delete(ctx context.Context, me caller.Caller, id uuid.UUID) er
 }
 
 func (s *Service) Like(ctx context.Context, me caller.Caller, id uuid.UUID, on bool) error {
-	author, err := s.Posts.Like(ctx, me.ID, id, on)
+	r, err := s.Posts.Like(ctx, me.ID, id, on)
 	if err != nil {
 		return err
 	}
-	s.Notify.Invalidate(ctx, nil, []string{author})
+	s.Notify.Invalidate(ctx, nil, []string{r.Author})
+	// 付いた時だけ、書いた人に知らせる（day56 ステップ1）。外した時・2回目・自分の投稿には知らせない
+	if on && r.Changed && r.AuthorID != me.ID && s.Events != nil {
+		s.Events.Publish(ctx, r.AuthorID, notice.Event{Type: "like", Data: notice.Like{PostID: id, By: me.Name}})
+	}
 	return nil
 }
 

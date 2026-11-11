@@ -11,6 +11,7 @@ import (
 	"sns-api/internal/social/internal/adapter/claude"
 	"sns-api/internal/social/internal/adapter/httpapi"
 	"sns-api/internal/social/internal/adapter/imaging"
+	"sns-api/internal/social/internal/adapter/live"
 	"sns-api/internal/social/internal/adapter/pg"
 	"sns-api/internal/social/internal/adapter/s3"
 	"sns-api/internal/social/internal/core/ai"
@@ -63,6 +64,7 @@ type Module struct {
 	*httpapi.PostAPI   // 投稿・いいね・タイムライン・部品としての投稿
 	*httpapi.AIAPI     // 判定・要約
 	*httpapi.MediaAPI  // 画像を置く（day55）
+	*httpapi.EventsAPI // 自分宛ての知らせ（day56）
 	AIEnabled          bool
 }
 
@@ -79,7 +81,9 @@ func New(d Deps) (*Module, error) {
 	if cl != nil {
 		aiSvc.Moderator, aiSvc.Summarizer = cl, cl
 	}
-	postSvc := &post.Service{Posts: &pg.Post{Pool: pool}, Moderator: aiSvc, Notify: d.Notify}
+	// 知らせは、この台につながっている接続にだけ配る（day56 ステップ1）
+	hub := live.NewHub()
+	postSvc := &post.Service{Posts: &pg.Post{Pool: pool}, Moderator: aiSvc, Notify: d.Notify, Events: hub}
 	mediaAPI := &httpapi.MediaAPI{Env: d.Env}
 	if sc := d.Storage; sc.Endpoint != "" {
 		store := s3.New(sc.Config)
@@ -104,6 +108,7 @@ func New(d Deps) (*Module, error) {
 		PostAPI:   postAPI,
 		AIAPI:     &httpapi.AIAPI{Core: aiSvc, Env: d.Env},
 		MediaAPI:  mediaAPI,
+		EventsAPI: &httpapi.EventsAPI{Hub: hub, Env: d.Env},
 		AIEnabled: cl != nil,
 	}, nil
 }

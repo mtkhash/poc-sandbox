@@ -35,6 +35,8 @@ tags:
     description: Claude API を使う操作（day28）
   - name: media
     description: 投稿に添える画像（day55）。本体は Go を通さず、署名した URL でストレージへ直に置く
+  - name: events
+    description: 自分宛ての知らせを、開いたままの接続で受け取る（day56）
   - name: parts
     description: 画面の形にせず、部品ごとに返す（ステップ4で、BFF が組み立てる形と比べるため）
 
@@ -1191,6 +1193,28 @@ paths:
                 $ref: '#/components/schemas/PostPage'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # 知らせ（day56）。内部（BFF）だけ。答えを閉じずに、出来事ごとに SSE の1件を書き足す
+  /events:
+    get:
+      tags: [events]
+      operationId: getEvents
+      summary: 自分宛ての知らせ（Server-Sent Events）
+      description: |
+        `text/event-stream` で、接続を閉じずに1件ずつ送る。`event:` が種類、`data:` が JSON。
+
+        - `like`: 自分の投稿にいいねが付いた。`data` は `{"postId": "…", "by": "名前"}`
+      security:
+        - bearerJWT: []
+      responses:
+        '200':
+          description: 知らせの流れ（閉じない）
+          content:
+            text/event-stream:
+              schema:
+                type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
 
