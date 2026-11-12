@@ -1,0 +1,9 @@
+{
+  "info": { "name": "day57 timeline (Go direct)", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
+  "variable": [{ "key": "go", "value": "http://127.0.0.1:8101" }, { "key": "token", "value": "" }],
+  "item": [
+    { "name": "GET /timeline",
+      "request": { "method": "GET", "url": "{{go}}/timeline", "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }] },
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('200', () => pm.response.to.have.status(200));"] } }] }
+  ]
+}
