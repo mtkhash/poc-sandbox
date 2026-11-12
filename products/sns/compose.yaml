@@ -181,7 +181,7 @@ services:
       PROXY_SECRET: local-only-proxy-secret-sns
       # 実験用の入口（/lab/timeline。ステップ4）を開く
       LAB: ${LAB:-}
-      # 実験用（day56）。raw = /api/events に溜めない印（X-Accel-Buffering: no）を付けない（ステップ1）、nolastid = ブラウザの Last-Event-ID を Go に渡さない（ステップ2）
+      # 実験用（day56）。raw = /api/events に溜めない印（X-Accel-Buffering: no）を付けない（ステップ1）、nolastid = ブラウザの Last-Event-ID を Go に渡さない（ステップ2）、noafter = 代表のタブが替わった時の ?after= を見ない（ステップ6）
       LAB_SSE: ${LAB_SSE:-}
       # 'use cache' の作り置きと札の時刻の置き場所（day56 ステップ5。web/cache-handler.cjs）。空 = この台のメモリ（Next.js の既定）、redis://redis:6379 = 台をまたいで共有
       CACHE_REDIS_URL: ${CACHE_REDIS_URL:-}

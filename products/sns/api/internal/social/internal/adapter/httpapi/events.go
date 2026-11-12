@@ -84,14 +84,22 @@ func (h *EventsAPI) GetEvents(ctx context.Context, req oapi.GetEventsRequestObje
 	if err != nil {
 		return oapi.GetEvents401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(err.Error())}, nil
 	}
-	if h.LabLog {
-		slog.InfoContext(ctx, "events open", "user", me.Name, "lastEventId", req.Params.LastEventID)
-	}
 	sub, err := h.subscribe(ctx, me.ID, parseAfter(req.Params.LastEventID))
 	if err != nil {
 		return nil, err
 	}
 	s := &stream{ctx: ctx, subscription: sub, ping: h.Ping}
+	if h.LabLog {
+		// この台の接続の数も出す（day56 ステップ6。代表のタブだけが開いているかを数える）
+		conns := func() int {
+			if c, ok := h.Hub.(interface{ Conns() int }); ok {
+				return c.Conns()
+			}
+			return -1
+		}
+		slog.InfoContext(ctx, "events open", "user", me.Name, "lastEventId", req.Params.LastEventID, "conns", conns())
+		s.labClosed = func() { slog.Info("events close", "user", me.Name, "conns", conns()) }
+	}
 	if d, ok := h.Env.Deadline(ctx); ok {
 		s.deadline = d
 	}
@@ -103,12 +111,18 @@ func (h *EventsAPI) GetEvents(ctx context.Context, req oapi.GetEventsRequestObje
 type stream struct {
 	ctx context.Context // リクエストの ctx。相手が切ると取り消される
 	*subscription
-	ping     time.Duration
-	deadline time.Time // JWT の期限。過ぎたら閉じる（張り直しで、BFF が新しいトークンで開き直す）
+	ping      time.Duration
+	deadline  time.Time // JWT の期限。過ぎたら閉じる（張り直しで、BFF が新しいトークンで開き直す）
+	labClosed func()    // 実験用（LAB_SSE_LOG）。閉じた後の接続の数をログに出す
 }
 
 func (s *stream) VisitGetEventsResponse(w http.ResponseWriter) error {
-	defer s.cancel()
+	defer func() {
+		s.cancel()
+		if s.labClosed != nil {
+			s.labClosed()
+		}
+	}()
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")
@@ -137,10 +151,12 @@ func (s *stream) VisitGetEventsResponse(w http.ResponseWriter) error {
 		}
 		return err
 	}
-	// 番号だけの件（event・data なし）。EventSource は last event ID を更新するが、event は配らない（day56 ステップ3）
+	// いまの番号を渡す件（day56 ステップ3）。EventSource はこれで last event ID を持つ。
+	// 番号だけ（event・data なし）だと、ブラウザは件を配らないので JS から番号を読めず、代表のタブを替える時（ステップ6）に引き継げなかった。
+	// そこで event: ready と空の data を付けて配らせる（ready を聞いていない画面には何も起きない）
 	if s.cursor > 0 {
 		last = s.cursor
-		if _, err := fmt.Fprintf(w, "id: %d\n\n", s.cursor); err != nil {
+		if _, err := fmt.Fprintf(w, "id: %d\nevent: ready\ndata: {}\n\n", s.cursor); err != nil {
 			return nil
 		}
 	}

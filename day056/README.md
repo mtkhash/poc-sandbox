@@ -20,6 +20,8 @@ GO_API_URL=http://lb:8080 EDGE_WS_UPSTREAM=lb:8080 NOTICE_REDIS_URL=redis://redi
 node day056/lab/step4.mjs deliver|ticket|redis          # 届く数・切符・Redis を止める
 EDGE_WEB_UPSTREAMS="server web:3000; server web2:3000;" CACHE_REDIS_URL=redis://redis:6379 docker compose --profile web --profile web2 up -d --build   # Next.js を2台に（CACHE_REDIS_URL を外すと台ごとのメモリ）
 node day056/lab/step5.mjs stale|timing|keys|redisdown|action|sse   # 古い作り置き・読む時間・Redis を止める・Server Action・SSE の台を止める
+LOGIN_NAME_BURST=1000 LOGIN_IP_BURST=1000 docker compose --profile web up -d   # 何度もログインするので、ログインの回数の上限（day31）を緩める
+node day056/lab/step6.mjs latency|tabs|handoff|bad [ms]|logout   # 画面（Playwright、alice と bob の2つのブラウザ）
 node day056/lab/step2.mjs reconnect|gap web|gap edge|ping|expire [primed]|likes   # 張り直し（Chromium の EventSource）。条件の環境変数はスクリプトの頭
 ```
 
@@ -126,3 +128,18 @@ compose に web2（web と同じ設定）を足し、edge が `EDGE_WEB_UPSTREAM
 | SSE の台（web）を止める | 3 秒で張り直す | 止まって error が出てから 3.1 秒でもう1台に open。止めた間のいいねも届いた |
 
 Redis の作り置きは1つ 400〜540 バイト（MEMORY USAGE）で、1回の読みは本体の GET と、札（自分の札とパスから決まる札の約6つ）の HGETALL を MULTI でまとめた計2往復になり、メモリより 3〜4ms 遅い。外れたのは Redis を止めた時で、`disableOfflineQueue` で命令がすぐ失敗し、100ms の時間切れも待たずに Go を呼んで描くので、作り置きがあった時と 3〜5ms しか違わなかった。ここで描く画面は Go を1回呼ぶだけなので、作り置きで省ける分も小さい。止めた計測の途中で Mac が眠り、最大の値に約 900 秒が混じったので、中央値と失敗の数だけを使った。
+
+## ステップ6: 画面
+
+ログイン中のヘッダーに [notices.tsx](https://github.com/mtkhash/poc-sandbox/blob/day56/products/sns/web/src/components/notices.tsx) を置き、いいねを 5 秒のトーストと未読の数で出す（[notice.png](lab/notice.png)）。6本の決まり（ステップ3）を避けるため、Web Locks の鍵 `sns-events` を取れたタブ（代表）だけが EventSource を開き、BroadcastChannel でほかのタブに配る。EventSource は Last-Event-ID のヘッダーを自分で付けられないので、全タブが最後の番号を覚え、新しい代表は `/api/events?after=N` で開き、BFF が Last-Event-ID に替える。後から開いたタブは `hello` を送り、番号を知っているタブが答える。つないだ時の番号の件は、`id: N` だけだと JS に配られず番号を読めないので、`event: ready` を付けた。CLOSED になったら、`?check=1`（204 か 401）で確かめてから 3・6・12…60 秒の間をあけて開き直し、401 ならやめる。ログアウトは、ほかのタブにも閉じさせる。
+
+| 試したこと | 予想 | 結果 |
+|---|---|---|
+| bob が押してから alice の画面に出るまで（10 回） | 約 50ms | 中央値 67ms・最大 390ms（1回目） |
+| alice が 7 つのタブを開く | 7 つとも読め、Go の接続は1本 | 読み込み 49〜221ms、知らせ 7/7、Go の接続 1（2回とも） |
+| 代表のタブを閉じた直後（0・100・500ms）にいいね | after なしは欠ける | after あり 6/6。**after なしは 0ms だけ欠けた**（100・500ms は届く） |
+| 代表の交代 | 0.1 秒以内 | 閉じてから 3〜11ms で新しい代表が要求し、23〜46ms で開く |
+| edge が 502 を返す | 3 秒後に開き直し、その間の分も届く | CLOSED → 3 秒後に開き直して届いた。502 が続くと 3・6・12 秒の間で試し、戻って届いた |
+| 1つのタブでログアウト | 全部閉じ、知らせは出ない | Go の接続 1 → 0、残りのタブの知らせ 0、その後の `/api/events` は 15 秒で 0 回 |
+
+外れたのは「after なしは欠ける」で、欠けたのは閉じた直後の 0ms だけだった。新しい代表が開くまでが 23〜47ms と短く、100ms 後のいいねは新しい接続が開いた後に起きるので、出し直しがなくても届く。after が守るのは、交代の数十 ms に重なった出来事だけ。作る途中では、後から開いたタブが番号を知らずに `after=null` で開き、0ms で欠けた（`hello` を足して直した）。BroadcastChannel は、送った時に開いていたタブにしか届かない。502 の時に開いていた流れは、nginx の reload の後も古いワーカーが持ち続けて切れなかったので、api を起動し直して上流を切って作った。
