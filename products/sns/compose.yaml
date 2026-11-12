@@ -148,7 +148,8 @@ services:
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
       - "127.0.0.1:6379:6379"
-    profiles: [lb]
+    # web2（day56 ステップ5）でも、作り置きの置き場所に使う
+    profiles: [lb, web2]
 
   # Go の前の負荷分散（day34 ステップ1）。api と api2 に順に振る。設定は lb/default.conf。ホストの口は 8103
   lb:
@@ -162,7 +163,7 @@ services:
       - api2
     profiles: [lb]
 
-  web:
+  web: &web
     build:
       context: ./web
     environment:
@@ -182,6 +183,10 @@ services:
       LAB: ${LAB:-}
       # 実験用（day56）。raw = /api/events に溜めない印（X-Accel-Buffering: no）を付けない（ステップ1）、nolastid = ブラウザの Last-Event-ID を Go に渡さない（ステップ2）
       LAB_SSE: ${LAB_SSE:-}
+      # 'use cache' の作り置きと札の時刻の置き場所（day56 ステップ5。web/cache-handler.cjs）。空 = この台のメモリ（Next.js の既定）、redis://redis:6379 = 台をまたいで共有
+      CACHE_REDIS_URL: ${CACHE_REDIS_URL:-}
+      # 実験用（day56 ステップ5）。ログインしていない人の作り置き（lib/public.ts）の revalidate の秒数を縮める
+      LAB_PUBLIC_REVALIDATE: ${LAB_PUBLIC_REVALIDATE:-}
       # cookie の時の暗号化の鍵。手元だけの固定値
       SESSION_SECRET: local-only-session-secret-sns-0123456789
       # Google でのログイン（day29）。BFF は OAuth のクライアントで、秘密の値（コードの交換に使う）を持つのはここだけ。値は products/sns/.env に書く
@@ -202,6 +207,11 @@ services:
         condition: service_started
     profiles: [web]
 
+  # 2台目の Next.js（day56 ステップ5）。web と同じイメージ・同じ設定。edge が EDGE_WEB_UPSTREAMS で2台に振る
+  web2:
+    <<: *web
+    profiles: [web2]
+
   # いちばん外側の中継（day31 ステップ2）。X-Forwarded-For を接続の相手の IP で上書きしてから web に渡す。設定は edge/default.conf
   edge:
     image: nginx:1.29-alpine
@@ -211,6 +221,8 @@ services:
     environment:
       # /ws の宛先。profile lb の時は lb:8080 にして、2台に振る
       EDGE_WS_UPSTREAM: ${EDGE_WS_UPSTREAM:-api:8080}
+      # 画面の宛先（day56 ステップ5）。nginx の upstream の server の行を並べる。2台にする時は "server web:3000; server web2:3000;"
+      EDGE_WEB_UPSTREAMS: ${EDGE_WEB_UPSTREAMS:-server web:3000;}
     ports:
       # 開発中は、ホストで npm run dev（同じ 8100）を使う。こちらは本番のビルドで確かめる時
       - "127.0.0.1:8100:8100"

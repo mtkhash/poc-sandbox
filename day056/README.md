@@ -18,6 +18,8 @@ node day056/lab/step1.mjs idle                          # 何も送らずに開�
 node day056/lab/step3.mjs upgrade|latency|bytes|mem go|mem bff N|tabs|ticket   # WebSocket と比べる（mem は回ごとに api・web を起動し直す）
 GO_API_URL=http://lb:8080 EDGE_WS_UPSTREAM=lb:8080 NOTICE_REDIS_URL=redis://redis:6379 docker compose --profile web --profile lb up -d --build   # Go を2台に（NOTICE_REDIS_URL を外すと台ごと）
 node day056/lab/step4.mjs deliver|ticket|redis          # 届く数・切符・Redis を止める
+EDGE_WEB_UPSTREAMS="server web:3000; server web2:3000;" CACHE_REDIS_URL=redis://redis:6379 docker compose --profile web --profile web2 up -d --build   # Next.js を2台に（CACHE_REDIS_URL を外すと台ごとのメモリ）
+node day056/lab/step5.mjs stale|timing|keys|redisdown|action|sse   # 古い作り置き・読む時間・Redis を止める・Server Action・SSE の台を止める
 node day056/lab/step2.mjs reconnect|gap web|gap edge|ping|expire [primed]|likes   # 張り直し（Chromium の EventSource）。条件の環境変数はスクリプトの頭
 ```
 
@@ -107,3 +109,20 @@ day34 の profile `lb` で、BFF（`GO_API_URL`）と edge の `/ws`（`EDGE_WS_
 | 購読のつながり直しに気づくまで | — | Redis の起動から約 0.4 秒 |
 
 外れたのは、止まっている間に自分の台の分だけ先に渡す形で、閉じて張り直しても欠けた。Last-Event-ID は「受けた中で最大の番号」なので、自分の台の 675 を受けた接続は、ほかの台で起きた 672・674 を飛び越えて「675 より後」を頼む。番号が台をまたいで1列に並ぶ時は、受けた番号に飛びを作らない（どの接続にも同じ順で渡すか、渡さずに出し直しに任せる）。代わりに、Redis が止まっている間はどの接続にも届かない。届くまでの時間は Redis を挟んでも1台と同じだった。この回のスクリプトは各回の間に 300ms 待つので、ステップ3より値が大きいが、比べるのは同じスクリプトの1台と2台にした。Redis が止まっている間の PUT の約 470ms は、エラーが `lookup redis on 127.0.0.11:53: no such host` で、Redis への時間切れの設定では変わらなかった。
+
+## ステップ5: Next.js を2台に
+
+compose に web2（web と同じ設定）を足し、edge が `EDGE_WEB_UPSTREAMS` の台に順に振る。`'use cache'` の置き場所を [web/cache-handler.cjs](https://github.com/mtkhash/poc-sandbox/blob/day56/products/sns/web/cache-handler.cjs) にし、`CACHE_REDIS_URL` があれば作り置きの本体（`sns:cache:<key>`、期限は expire）と札の時刻（`sns:tag:<tag>` の stale・expired）を Redis に置く。なければ Next.js の既定（`createDefaultCacheHandler`、メモリ）。standalone では next.config がビルドの時に固まるので、登録は常にして、起動の時の環境変数で選ぶ。形は Next.js 16.4 の `cache-handlers/types.d.ts` と、札の判定は既定の handler（`areTagsExpired`・`areTagsStale`）に揃えた。Redis は1回 100ms で諦め、`disableOfflineQueue` でつながらない間の命令を溜めない。読めない時は、本体だけ読めても札が読めなければ出さない（消したはずの古いものを出さないため）。Go の知らせは今までどおり web の1台にだけ届く。
+
+| 試したこと（ログインなしのプロフィール、Go に直に表示名を変えた直後に 10 回） | 予想 | 結果 |
+|---|---|---|
+| 2台・メモリ | 約半分が古い | 3回とも 5/10（web2 だけが古い） |
+| 古いのが続く長さ（revalidate を `LAB_PUBLIC_REVALIDATE=20` に縮めた） | revalidate まで | 18.8〜19.0 秒 |
+| 2台・Redis | 10/10 | 3回とも 10/10 |
+| 読む時間（100 回の中央値） | +1ms | 1台・メモリ 9.7〜10.7ms、2台・メモリ 11.2〜11.4ms、2台・Redis **12.8〜14.9ms** |
+| Redis を止めて 100 回 | 5ms → 30ms、画面は出る | 中央値 17.8ms・失敗 0/100 |
+| Redis を戻した後 | — | 0.5〜0.7 秒で作り置きが入り、100 回の中央値 13.7〜17.2ms |
+| 2台に振られる画面からいいね（Server Action）10 回 | 通る | 10/10 で 200（web2・web が交互） |
+| SSE の台（web）を止める | 3 秒で張り直す | 止まって error が出てから 3.1 秒でもう1台に open。止めた間のいいねも届いた |
+
+Redis の作り置きは1つ 400〜540 バイト（MEMORY USAGE）で、1回の読みは本体の GET と、札（自分の札とパスから決まる札の約6つ）の HGETALL を MULTI でまとめた計2往復になり、メモリより 3〜4ms 遅い。外れたのは Redis を止めた時で、`disableOfflineQueue` で命令がすぐ失敗し、100ms の時間切れも待たずに Go を呼んで描くので、作り置きがあった時と 3〜5ms しか違わなかった。ここで描く画面は Go を1回呼ぶだけなので、作り置きで省ける分も小さい。止めた計測の途中で Mac が眠り、最大の値に約 900 秒が混じったので、中央値と失敗の数だけを使った。
