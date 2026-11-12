@@ -174,7 +174,10 @@ func (s *stream) VisitGetEventsResponse(w http.ResponseWriter) error {
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
 				return nil
 			}
-		case ev := <-s.ch:
+		case ev, ok := <-s.ch:
+			if !ok {
+				return nil // 台が閉じさせた（day56 ステップ4）。EventSource が張り直し、Last-Event-ID で続きを受ける
+			}
 			if err := write(ev); err != nil {
 				return nil // 相手が切った
 			}

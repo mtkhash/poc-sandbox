@@ -17,6 +17,9 @@ import (
 // CloseExpired は、ログインの印の期限で閉じる時の close コード（4000〜4999 はアプリが決めてよい範囲。day56 ステップ3）
 const CloseExpired websocket.StatusCode = 4001
 
+// CloseResync は、台をまたぐ知らせの購読が切れて戻った時に閉じる close コード（day56 ステップ4）
+const CloseResync websocket.StatusCode = 4002
+
 // wsMessage は、WebSocket で送る1件。SSE の id:・event:・data: を1つの JSON にしたもの。ready は、つないだ時のいまの番号（data なし）
 type wsMessage struct {
 	ID   int64  `json:"id,omitempty"`
@@ -104,7 +107,11 @@ func (h *EventsAPI) ServeWS(w http.ResponseWriter, r *http.Request, me caller.Ca
 				slog.InfoContext(ctx, "ws ping", "err", err)
 				return
 			}
-		case ev := <-sub.ch:
+		case ev, ok := <-sub.ch:
+			if !ok {
+				c.Close(CloseResync, "resync") // 台が閉じさせた（day56 ステップ4）。after= を付けて開き直してもらう
+				return
+			}
 			if err := write(ev); err != nil {
 				return
 			}

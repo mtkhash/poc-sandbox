@@ -16,6 +16,8 @@ cd products/sns && docker compose --profile web up -d --build
 LAB_SSE=raw docker compose --profile web up -d web      # BFF が溜めない印を付けない
 node day056/lab/step1.mjs idle                          # 何も送らずに開いたまま、いつ切れるか
 node day056/lab/step3.mjs upgrade|latency|bytes|mem go|mem bff N|tabs|ticket   # WebSocket と比べる（mem は回ごとに api・web を起動し直す）
+GO_API_URL=http://lb:8080 EDGE_WS_UPSTREAM=lb:8080 NOTICE_REDIS_URL=redis://redis:6379 docker compose --profile web --profile lb up -d --build   # Go を2台に（NOTICE_REDIS_URL を外すと台ごと）
+node day056/lab/step4.mjs deliver|ticket|redis          # 届く数・切符・Redis を止める
 node day056/lab/step2.mjs reconnect|gap web|gap edge|ping|expire [primed]|likes   # 張り直し（Chromium の EventSource）。条件の環境変数はスクリプトの頭
 ```
 
@@ -87,3 +89,21 @@ WS:   ブラウザ ─切符──▶ edge ──────────▶ Go 
 | 別のオリジン（`Origin: http://evil.example`） | — | 403。ただしその切符も使用済みになる（Origin を見る前に使用済みにしている） |
 
 バイト数が同じになったのは、WS の JSON に `"id"`・`"type"`・`"data"` の名前が入り、SSE の `id: `・`event: `・`data: ` の行の頭と、chunked の長さの行とでほぼ相殺したため。メモリは予想の2倍で、BFF の中継は Go の2.5倍になり、2000 本を閉じた後も web のメモリは下がらなかった（286 → 339MiB）。docker stats の値は閉じても下がらないので、回ごとにコンテナを起動し直して測った。6本の決まりは SSE が普通の HTTP のリクエストだから効き、7つ目のタブは知らせだけでなく画面の取得も待たされる。WS はこの決まりの外にある。
+
+## ステップ4: Go を2台に
+
+day34 の profile `lb` で、BFF（`GO_API_URL`）と edge の `/ws`（`EDGE_WS_UPSTREAM`。edge の設定をテンプレートにした）を lb に向けた。`NOTICE_REDIS_URL` があれば、表に書いた知らせを Redis の `sns:notices` に PUBLISH し、各台は1本の購読で受けて自分の Hub に渡す（[live/bus.go](https://github.com/mtkhash/poc-sandbox/blob/day56/products/sns/api/internal/social/internal/adapter/live/bus.go)）。自分の台の分も購読から受ける。購読がつながり直したら、その台の接続をすべて閉じ（WS は close 4002）、張り直しの出し直しに任せる。切符の使用済みは `SET NX EX 30` で台をまたいで覚え（Redis に聞けなければ 503）、Origin を確かめてから使用済みにするよう直した。
+
+| 試したこと | 予想 | 結果 |
+|---|---|---|
+| 2台・Redis なし、いいね 30 回 | 約半分 | SSE・WS とも **15/30**（交互に届く） |
+| 2台・Redis あり | 30/30、+0.3ms | 30/30。SSE 19.7〜20.6ms・WS 10.5〜11.2ms（同じスクリプトの1台は 22.0ms・9.2ms） |
+| 切符を api で使い、api2 でもう一度 | Redis なしは通る | Redis なし **101**、あり 401 |
+| 別のオリジンで断った切符を、正しいオリジンで | — | 403 の後に 101（直した後） |
+| Redis を止めた間のいいね（台ごとに3回） | 204 | 204。どれも約 470ms（`NOTICE_REDIS_TIMEOUT` を 50ms にしても同じ） |
+| 戻った後、接続を閉じない（`LAB_NOTICE_NORESYNC=1`） | 止まっていた間の分は届かない | 各接続は自分の台の 3/6 だけ。張り直しは起きない |
+| 戻った後に閉じる。流せない時は自分の台に先に渡す（`LAB_NOTICE_FALLBACK=1`） | 6/6 | **3/6 と 4/6**（672・674 などが欠けた） |
+| 戻った後に閉じる。流せない時は自分の台にも渡さない（既定） | — | 6/6（2回とも）。閉じてから 3 秒で張り直す |
+| 購読のつながり直しに気づくまで | — | Redis の起動から約 0.4 秒 |
+
+外れたのは、止まっている間に自分の台の分だけ先に渡す形で、閉じて張り直しても欠けた。Last-Event-ID は「受けた中で最大の番号」なので、自分の台の 675 を受けた接続は、ほかの台で起きた 672・674 を飛び越えて「675 より後」を頼む。番号が台をまたいで1列に並ぶ時は、受けた番号に飛びを作らない（どの接続にも同じ順で渡すか、渡さずに出し直しに任せる）。代わりに、Redis が止まっている間はどの接続にも届かない。届くまでの時間は Redis を挟んでも1台と同じだった。この回のスクリプトは各回の間に 300ms 待つので、ステップ3より値が大きいが、比べるのは同じスクリプトの1台と2台にした。Redis が止まっている間の PUT の約 470ms は、エラーが `lookup redis on 127.0.0.11:53: no such host` で、Redis への時間切れの設定では変わらなかった。

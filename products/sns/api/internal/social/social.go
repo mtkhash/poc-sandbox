@@ -22,6 +22,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 )
 
 // AIConfig は、Claude の設定。APIKey が空なら AI は使わない
@@ -53,6 +54,12 @@ type EventsConfig struct {
 	Ping       time.Duration // 黙っている接続に注釈を送る間隔。0 なら送らない
 	LabNoTable bool          // 実験用（LAB_NOTICE_NOTABLE）。表に書かない
 	LabLog     bool          // 実験用（LAB_SSE_LOG）。届いた Last-Event-ID をログに出す
+	// Redis は、台をまたいで知らせを配る置き場所（day56 ステップ4）。nil ならこの台の接続にだけ配る
+	Redis *redis.Client
+	// LabNoResync は実験用（LAB_NOTICE_NORESYNC）。購読がつながり直しても、接続を閉じない
+	LabNoResync bool
+	// LabFallback は実験用（LAB_NOTICE_FALLBACK）。Redis に流せない時、この台の接続にだけ先に渡す
+	LabFallback bool
 }
 
 type Deps struct {
@@ -94,6 +101,11 @@ func New(d Deps) (*Module, error) {
 	// 表に書いてから配る（day56 ステップ2）。張り直した接続には、Last-Event-ID の後の分を表から出し直す
 	notices := &pg.Notices{Pool: pool}
 	rec := &live.Recorder{Store: notices, Hub: hub, NoTable: d.Events.LabNoTable}
+	if d.Events.Redis != nil {
+		rec.Bus = &live.Bus{Redis: d.Events.Redis, Hub: hub, Resync: !d.Events.LabNoResync}
+		rec.LabFallback = d.Events.LabFallback
+		go rec.Bus.Run(context.Background())
+	}
 	postSvc := &post.Service{Posts: &pg.Post{Pool: pool}, Moderator: aiSvc, Notify: d.Notify, Events: rec}
 	mediaAPI := &httpapi.MediaAPI{Env: d.Env}
 	if sc := d.Storage; sc.Endpoint != "" {

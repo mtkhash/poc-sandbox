@@ -118,15 +118,24 @@ func main() {
 		pwned = &hibp.Checker{Base: u, Client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
 	}
 	slog.Info("pwned passwords", "enabled", pwned != nil)
+	// 知らせを台をまたいで配る Redis（day56 ステップ4）。空ならこの台の接続にだけ配り、切符の使用済みもこの台のメモリで覚える
+	noticeRedis, err := newNoticeRedis(os.Getenv("NOTICE_REDIS_URL"), durationEnv("NOTICE_REDIS_TIMEOUT", 200*time.Millisecond))
+	if err != nil {
+		slog.Error("NOTICE_REDIS_URL が読めません", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("notices", "redis", noticeRedis != nil, "resync", os.Getenv("LAB_NOTICE_NORESYNC") != "1")
 	f, err := newFeatures(deps{accountPool: accountPool, socialPool: socialPool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, storage: storage, spec: spec, rs: rs, fail: fail, logins: logins,
 		// 知らせ（day56 ステップ2）。黙っている接続を中継に切られないよう、SSE_PING ごとに注釈を送る（0 で送らない）
-		events: social.EventsConfig{Ping: durationEnv("SSE_PING", 25*time.Second), LabNoTable: os.Getenv("LAB_NOTICE_NOTABLE") == "1", LabLog: os.Getenv("LAB_SSE_LOG") == "1"}})
+		events: social.EventsConfig{Ping: durationEnv("SSE_PING", 25*time.Second), LabNoTable: os.Getenv("LAB_NOTICE_NOTABLE") == "1", LabLog: os.Getenv("LAB_SSE_LOG") == "1",
+			Redis: noticeRedis, LabNoResync: os.Getenv("LAB_NOTICE_NORESYNC") == "1",
+			LabFallback: os.Getenv("LAB_NOTICE_FALLBACK") == "1"}})
 	if err != nil {
 		slog.Error("AI の設定に失敗しました", "err", err)
 		os.Exit(1)
 	}
 	slog.Info("ai", "enabled", f.social.AIEnabled)
-	handler, err := newHandler(&server{store: &store{acc: f.account}, cfg: cfg, rs: rs, fail: fail, accountModule: f.account, socialModule: f.social})
+	handler, err := newHandler(&server{store: &store{acc: f.account}, cfg: cfg, rs: rs, fail: fail, accountModule: f.account, socialModule: f.social, tickets: newTicketStore(noticeRedis)})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)
 		os.Exit(1)

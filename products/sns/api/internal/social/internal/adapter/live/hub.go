@@ -58,6 +58,22 @@ func (h *Hub) Publish(ctx context.Context, to uuid.UUID, ev notice.Event) {
 	}
 }
 
+// CloseAll は、この台の接続をすべて閉じさせる（channel を閉じる。day56 ステップ4）。
+// 台をまたぐ知らせの購読が切れていた間の分は、どの接続にも届いていないので、閉じて張り直させ、表から出し直させる
+func (h *Hub) CloseAll() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for user, s := range h.subs {
+		for ch := range s {
+			close(ch)
+			n++
+		}
+		delete(h.subs, user)
+	}
+	return n
+}
+
 // Conns は、いまの接続の数
 func (h *Hub) Conns() int {
 	h.mu.Lock()

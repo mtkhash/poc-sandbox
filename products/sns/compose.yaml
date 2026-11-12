@@ -112,6 +112,13 @@ services:
       # 実験用（day56 ステップ2）。1 = 知らせを表に書かない（いいねの時間を比べる）・届いた Last-Event-ID をログに出す
       LAB_NOTICE_NOTABLE: ${LAB_NOTICE_NOTABLE:-}
       LAB_SSE_LOG: ${LAB_SSE_LOG:-}
+      # 知らせを台をまたいで配る Redis（day56 ステップ4）。空 = この台の接続にだけ、redis://redis:6379 = 全台（profile lb）。切符の使用済みも同じ Redis に覚える
+      NOTICE_REDIS_URL: ${NOTICE_REDIS_URL:-}
+      NOTICE_REDIS_TIMEOUT: ${NOTICE_REDIS_TIMEOUT:-200ms}
+      # 実験用（day56 ステップ4）。1 = 購読がつながり直しても、この台の接続を閉じない（止まっていた間の分が届かないままになるのを見る）
+      LAB_NOTICE_NORESYNC: ${LAB_NOTICE_NORESYNC:-}
+      # 実験用（day56 ステップ4）。1 = Redis に流せない時、表に書けていても、この台の接続にだけ先に渡す（出し直しから漏れるのを見る）
+      LAB_NOTICE_FALLBACK: ${LAB_NOTICE_FALLBACK:-}
       # トレースの送り先（day26 ステップ1）。既定は空で送らない。見る時は OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 と profile trace で起動する（day27）
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: api
@@ -199,7 +206,11 @@ services:
   edge:
     image: nginx:1.29-alpine
     volumes:
-      - ./edge/default.conf:/etc/nginx/conf.d/default.conf:ro
+      # テンプレートとして置き、起動の時に ${EDGE_WS_UPSTREAM} を埋める（nginx のイメージの envsubst。day56 ステップ4）
+      - ./edge/default.conf:/etc/nginx/templates/default.conf.template:ro
+    environment:
+      # /ws の宛先。profile lb の時は lb:8080 にして、2台に振る
+      EDGE_WS_UPSTREAM: ${EDGE_WS_UPSTREAM:-api:8080}
     ports:
       # 開発中は、ホストで npm run dev（同じ 8100）を使う。こちらは本番のビルドで確かめる時
       - "127.0.0.1:8100:8100"

@@ -8,9 +8,11 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -60,14 +63,25 @@ func parseWSTicket(cfg authConfig, raw string) (wsClaims, bool) {
 	return c, err == nil && c.ID != ""
 }
 
-// usedTickets は、使った切符の jti を期限まで覚える。この台のメモリだけなので、Go を2台にすると、別の台では同じ切符がもう一度通る（day56 ステップ4 で扱う）
+// ticketStore は、使った切符の jti を期限まで覚える。use は、初めてなら覚えて true、使用済みなら false
+type ticketStore interface {
+	use(ctx context.Context, jti string, exp time.Time) (bool, error)
+}
+
+func newTicketStore(rdb *redis.Client) ticketStore {
+	if rdb != nil {
+		return redisTickets{rdb}
+	}
+	return &usedTickets{seen: map[string]time.Time{}}
+}
+
+// usedTickets は、この台のメモリだけで覚える。Go を2台にすると、別の台では同じ切符がもう一度通る（day56 ステップ4 で確かめた）
 type usedTickets struct {
 	mu   sync.Mutex
 	seen map[string]time.Time
 }
 
-// use は、初めてなら覚えて true、使用済みなら false
-func (u *usedTickets) use(jti string, exp time.Time) bool {
+func (u *usedTickets) use(_ context.Context, jti string, exp time.Time) (bool, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	now := time.Now()
@@ -77,13 +91,60 @@ func (u *usedTickets) use(jti string, exp time.Time) bool {
 		}
 	}
 	if _, ok := u.seen[jti]; ok {
-		return false
+		return false, nil
 	}
 	u.seen[jti] = exp
-	return true
+	return true, nil
 }
 
-var wsUsed = &usedTickets{seen: map[string]time.Time{}}
+// redisTickets は、全台で同じ Redis に覚える（day56 ステップ4）。SET NX で、先に置いた1台だけが通る。
+// Redis に聞けない時は断る（閉じる側に倒す）。通すと、止まっている間は切符が何度でも使え、1回きりの約束が崩れる。
+// 断っても、ブラウザは SSE（/api/events）で知らせを受けられ、WebSocket は張り直しで戻る
+type redisTickets struct{ rdb *redis.Client }
+
+func (r redisTickets) use(ctx context.Context, jti string, exp time.Time) (bool, error) {
+	ttl := time.Until(exp)
+	if ttl <= 0 {
+		return false, nil
+	}
+	return r.rdb.SetNX(ctx, "sns:ticket:"+jti, 1, ttl+time.Second).Result()
+}
+
+// newNoticeRedis は、url が空なら nil。止まっている時に、いいねや切符の確かめを長く待たせないよう、つなぐ・読み書きを timeout で縛る（day34 の回数のバケツと同じ）
+func newNoticeRedis(url string, timeout time.Duration) (*redis.Client, error) {
+	if url == "" {
+		return nil, nil
+	}
+	opt, err := redis.ParseURL(url)
+	if err != nil {
+		return nil, err
+	}
+	opt.DialTimeout, opt.ReadTimeout, opt.WriteTimeout = timeout, timeout, timeout
+	opt.MaxRetries = -1
+	return redis.NewClient(opt), nil
+}
+
+// originAllowed は、ページのオリジンが画面のものか（coder/websocket の Accept と同じ決まり: Origin なし・Host と同じ・patterns に合う）。
+// 切符を使用済みにする前に見る。Accept に任せると、別のオリジンで断った切符まで使用済みになった（day56 ステップ3 で見つけ、ステップ4 で直した）
+func originAllowed(r *http.Request, patterns []string) bool {
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return true
+	}
+	u, err := url.Parse(o)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(u.Host, r.Host) {
+		return true
+	}
+	for _, p := range patterns {
+		if ok, _ := path.Match(strings.ToLower(p), strings.ToLower(u.Host)); ok {
+			return true
+		}
+	}
+	return false
+}
 
 func (s *server) CreateEventTicket(ctx context.Context, _ oapi.CreateEventTicketRequestObject) (oapi.CreateEventTicketResponseObject, error) {
 	p, err := mustPrincipal(ctx)
@@ -117,7 +178,17 @@ func (s *server) wsHandler() http.Handler {
 			writeProblem(w, http.StatusUnauthorized, "切符がないか、期限が過ぎています", nil)
 			return
 		}
-		if !wsUsed.use(c.ID, c.ExpiresAt.Time) {
+		if !originAllowed(r, origins) {
+			writeProblem(w, http.StatusForbidden, "このページからは開けません", nil)
+			return
+		}
+		ok, err := s.tickets.use(r.Context(), c.ID, c.ExpiresAt.Time)
+		if err != nil {
+			slog.WarnContext(r.Context(), "切符を確かめられません", "err", err)
+			writeProblem(w, http.StatusServiceUnavailable, "切符を確かめられません", nil)
+			return
+		}
+		if !ok {
 			writeProblem(w, http.StatusUnauthorized, "この切符は使用済みです", nil)
 			return
 		}
