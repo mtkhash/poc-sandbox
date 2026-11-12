@@ -1,6 +1,7 @@
 // day56 ステップ1: いいねの POST から、SSE で知らせが届くまでの時間を、経路ごとに測る。
 //   node step1.mjs          … Go に直・edge → BFF → Go（素の fetch と、ブラウザと同じ Accept-Encoding 付き）
 //   node step1.mjs idle     … 何も送らずに開いたままにして、いつ切れるか（edge 経由と直）
+// ステップ7で LAB_SSE を外した。溜めない印なし（LAB_SSE=raw）で流す時は、ステップ1のコミット（ef66027）に戻す。
 import { GO, WEB, call, cookie, login, median, open, sleep } from "./lib.mjs";
 
 const alice = await login("d56alice"); // 知らせを受ける人（投稿を書いた人）

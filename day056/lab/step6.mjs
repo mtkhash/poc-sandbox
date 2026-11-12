@@ -1,5 +1,5 @@
 // day56 ステップ6: 画面の知らせ（代表のタブ・開き直し・ログアウト）を Playwright で測る。alice が受ける人、bob がいいねする人で、別の browser context。
-// api は LAB_SSE_LOG=1 で起動しておく（Go の接続の数をログで数える）。
+// ステップ7で LAB_SSE_LOG を外したので、Go の接続は netstat で数える（goConns）。handoff の after なし（LAB_SSE=noafter）は、ステップ6のコミット（e8e7825）に戻して流す。
 //   node step6.mjs latency   … A: bob が画面でいいねを押してから alice の画面に知らせが出るまで（10 回）。F の画面の写しも撮る
 //   node step6.mjs tabs      … B: alice が 7 つのタブを開く
 //   node step6.mjs handoff   … C: 代表のタブを閉じた直後にいいね（web を LAB_SSE=noafter で起動すると after なし）
@@ -54,11 +54,15 @@ function trackEvents(ctx, t0 = Date.now()) {
   return log;
 }
 
-// goConns は、api のログの最後の events open/close の conns
+// goConns は、Go（api）が web から受けている TCP の接続のうち ESTABLISHED の数（day56 ステップ7。LAB_SSE_LOG を外したので数え方を替えた）。
+// api のイメージは scratch で netstat がないので、api と同じネットワークの名前空間で nginx のイメージ（busybox の netstat）を動かして数える。
+// BFF は普通の呼び出しでも Go への接続を使い回して持つので、知らせの接続だけを数えるには、開く前の数との差を見る
 function goConns() {
-  const lines = dc("logs api --since 10m").split("\n").filter((l) => /events (open|close)/.test(l));
-  const m = /conns[=":]+\s*(-?\d+)/.exec(lines.at(-1) ?? "");
-  return m ? Number(m[1]) : null;
+  const api = dc("ps -q api").trim();
+  const webIp = execSync(`docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(docker compose ps -q web)`, { cwd: SNS, encoding: "utf8" }).trim();
+  const out = execSync(`docker run --rm --network container:${api} nginx:1.29-alpine netstat -tn`, { encoding: "utf8" });
+  // Go は :8080 を IPv4・IPv6 の両方で待つので、IPv4 の相手は ::ffff:172.… の形で出る
+  return out.split("\n").filter((l) => l.includes("ESTABLISHED") && /:8080\s/.test(l) && new RegExp(`[\\s:]${webIp.replaceAll(".", "\\.")}:`).test(l)).length;
 }
 
 const likeViaGo = async (on = true) => call(on ? "PUT" : "DELETE", `/posts/${post.id}/like`, undefined, bobTok);
@@ -94,6 +98,7 @@ if (mode === "latency") {
 }
 
 if (mode === "tabs") {
+  const connsBase = goConns(); // 開く前（BFF が使い回す普通の接続の分）
   const alice = await signedIn("d56alice");
   const log = trackEvents(alice.ctx);
   const pages = [alice.page];
@@ -115,7 +120,7 @@ if (mode === "tabs") {
   await sleep(1500);
   const got = await Promise.all(pages.map(seen));
   const opens = log.filter((x) => x.kind === "open");
-  console.log(`B: 画面の読み込み(ms) ${loads.join(" ")}・知らせが出たタブ ${got.filter((n) => n > 0).length}/7（各 ${got.join(" ")}）・/api/events を開いた数 ${opens.length}（${opens.map((o) => `p${pages.indexOf(o.page) + 1}:${o.status}`).join(" ")}）・Go の接続 ${conns}`);
+  console.log(`B: 画面の読み込み(ms) ${loads.join(" ")}・知らせが出たタブ ${got.filter((n) => n > 0).length}/7（各 ${got.join(" ")}）・/api/events を開いた数 ${opens.length}（${opens.map((o) => `p${pages.indexOf(o.page) + 1}:${o.status}`).join(" ")}）・Go の接続 開く前 ${connsBase} → 7 タブ ${conns}`);
 }
 
 if (mode === "handoff") {

@@ -20,8 +20,6 @@ type server struct {
 	cfg   authConfig
 	rs    *redisBuckets // 回数のバケツの置き場所（day34 ステップ3）。nil ならメモリ
 	fail  failMode
-	// tickets は、WebSocket の切符の使用済み（day56 ステップ4）。Redis があれば全台で共有、なければこの台のメモリ
-	tickets ticketStore
 	// モジュール（day36）。埋め込んだ型のメソッドが、StrictServerInterface の該当の操作を満たす
 	*accountModule // 登録・ログイン・Google・API キー・リセット・メールの確認
 	*socialModule  // プロフィール・フォロー・投稿・いいね・AI

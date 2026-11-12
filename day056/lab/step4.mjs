@@ -2,6 +2,7 @@
 //   node step4.mjs deliver   … A・B: SSE（edge → BFF → GO_API_URL）と WS（edge → EDGE_WS_UPSTREAM）を開き、いいね 30 回を LIKE_BASE（既定 lb 8103）に打つ
 //   node step4.mjs ticket    … C: api（8101）で使った切符を api2（8102）で使う・別のオリジンで断った切符を正しいオリジンで使う
 //   node step4.mjs redis     … D・E: api・api2 に直に SSE を1本ずつ（自前の張り直し、Last-Event-ID 付き）。Redis を止めた間に各台へいいね3回、起こして届いた数
+// ステップ7で WebSocket・切符・LAB_NOTICE_NORESYNC・LAB_NOTICE_FALLBACK を外したので、このスクリプトは動かない。ステップ4のコミット（7ca8412）に戻して流す。
 import { execSync } from "node:child_process";
 import http from "node:http";
 import { WEB, call, cookie, login, median, open, sleep } from "./lib.mjs";

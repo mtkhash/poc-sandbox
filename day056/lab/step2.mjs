@@ -4,6 +4,7 @@
 //   node step2.mjs ping        … C: SSE_PING=25s で 150 秒開いたまま（Node の fetch で注釈も数える）
 //   node step2.mjs expire [primed] … D: ACCESS_TTL=1m の api で、Go が閉じるまで・張り直し・その間のいいね
 //   node step2.mjs likes       … E: いいねの PUT の時間（Go に直、200 回の中央値）
+// ステップ7で LAB_SSE（nolastid）・LAB_NOTICE_NOTABLE・LAB_SSE_LOG を外した。これらを使うモード（gap の比べ・likes・Last-Event-ID のログ）は、ステップ2のコミット（5f03f58）に戻して流す。
 import { execSync } from "node:child_process";
 import { chromium } from "playwright";
 import { GO, WEB, call, cookie, login, median, open, sleep } from "./lib.mjs";

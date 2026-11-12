@@ -29,8 +29,6 @@ type wire struct {
 type Bus struct {
 	Redis *redis.Client
 	Hub   *Hub
-	// Resync は、購読が切れて戻った時に、この台の接続をすべて閉じるか。false は実験用（LAB_NOTICE_NORESYNC）
-	Resync bool
 }
 
 // Publish は、チャンネルに流す。自分の Hub には渡さない（自分も購読で受けるので、渡すと二重になる）
@@ -69,11 +67,9 @@ func (b *Bus) Run(ctx context.Context) {
 				continue
 			}
 			if subscribed {
-				n := 0
-				if b.Resync {
-					n = b.Hub.CloseAll()
-				}
-				slog.Warn("知らせの購読がつながり直しました", "downFor", time.Since(down).Round(time.Millisecond).String(), "closed", n, "resync", b.Resync)
+				// 切れていた間の分はどの接続にも届いていないので、閉じて張り直させ、Last-Event-ID で表から出し直させる
+				n := b.Hub.CloseAll()
+				slog.Warn("知らせの購読がつながり直しました", "downFor", time.Since(down).Round(time.Millisecond).String(), "closed", n)
 			}
 			subscribed, down = true, time.Time{}
 		case *redis.Message:

@@ -5,6 +5,7 @@
 //   node step5.mjs redisdown      … Redis を止めて 100 回、戻して作り置きが効くまで
 //   node step5.mjs action         … ログインした画面からいいね（Server Action）を 10 回
 //   node step5.mjs sse            … EventSource を開いたまま、その接続の台を止める
+// ステップ7で LAB_PUBLIC_REVALIDATE を外した。stale の全部が新しくなるまで（revalidate を縮める）は、ステップ5のコミット（2a86620）に戻して流す。
 import { execSync } from "node:child_process";
 import { chromium } from "playwright";
 import { GO, WEB, call, login, median, sleep } from "./lib.mjs";

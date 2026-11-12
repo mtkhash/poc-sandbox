@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -27,7 +26,7 @@ type Backlog interface {
 	Last(ctx context.Context, user uuid.UUID) (int64, error) // いまの最大の番号。なければ 0
 }
 
-// subscription は、受け口と、先に出す分（SSE と WebSocket で共有する。day56 ステップ3）
+// subscription は、受け口と、先に出す分（day56 ステップ2）
 type subscription struct {
 	ch      <-chan notice.Event
 	cancel  func()
@@ -76,7 +75,6 @@ type EventsAPI struct {
 	Backlog Backlog // nil なら出し直さない
 	Env     httpenv.Env
 	Ping    time.Duration // 黙っている接続を中継に切られないよう、この間隔で注釈を送る（day56 ステップ2）。0 なら送らない
-	LabLog  bool          // 実験用（LAB_SSE_LOG）。届いた Last-Event-ID をログに出す
 }
 
 func (h *EventsAPI) GetEvents(ctx context.Context, req oapi.GetEventsRequestObject) (oapi.GetEventsResponseObject, error) {
@@ -89,17 +87,6 @@ func (h *EventsAPI) GetEvents(ctx context.Context, req oapi.GetEventsRequestObje
 		return nil, err
 	}
 	s := &stream{ctx: ctx, subscription: sub, ping: h.Ping}
-	if h.LabLog {
-		// この台の接続の数も出す（day56 ステップ6。代表のタブだけが開いているかを数える）
-		conns := func() int {
-			if c, ok := h.Hub.(interface{ Conns() int }); ok {
-				return c.Conns()
-			}
-			return -1
-		}
-		slog.InfoContext(ctx, "events open", "user", me.Name, "lastEventId", req.Params.LastEventID, "conns", conns())
-		s.labClosed = func() { slog.Info("events close", "user", me.Name, "conns", conns()) }
-	}
 	if d, ok := h.Env.Deadline(ctx); ok {
 		s.deadline = d
 	}
@@ -111,18 +98,12 @@ func (h *EventsAPI) GetEvents(ctx context.Context, req oapi.GetEventsRequestObje
 type stream struct {
 	ctx context.Context // リクエストの ctx。相手が切ると取り消される
 	*subscription
-	ping      time.Duration
-	deadline  time.Time // JWT の期限。過ぎたら閉じる（張り直しで、BFF が新しいトークンで開き直す）
-	labClosed func()    // 実験用（LAB_SSE_LOG）。閉じた後の接続の数をログに出す
+	ping     time.Duration
+	deadline time.Time // JWT の期限。過ぎたら閉じる（張り直しで、BFF が新しいトークンで開き直す）
 }
 
 func (s *stream) VisitGetEventsResponse(w http.ResponseWriter) error {
-	defer func() {
-		s.cancel()
-		if s.labClosed != nil {
-			s.labClosed()
-		}
-	}()
+	defer s.cancel()
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")

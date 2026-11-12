@@ -2,7 +2,7 @@
 
 ## ステータス
 
-進行中
+完了
 
 自分の投稿へのいいねなどを、画面を読み直さなくても届ける。SSE と WebSocket を比べ、Go・Next.js を複数台にした時の配り方（Redis の pub/sub、`cacheHandlers`）を試す。コードは [products/sns/](https://github.com/mtkhash/poc-sandbox/tree/day56/products/sns/) を直す。
 
@@ -12,18 +12,16 @@
 
 ```sh
 cd products/sns && docker compose --profile web up -d --build
-(cd day056/lab && npm install && node step1.mjs)        # いいねから届くまでを経路ごとに
-LAB_SSE=raw docker compose --profile web up -d web      # BFF が溜めない印を付けない
-node day056/lab/step1.mjs idle                          # 何も送らずに開いたまま、いつ切れるか
-node day056/lab/step3.mjs upgrade|latency|bytes|mem go|mem bff N|tabs|ticket   # WebSocket と比べる（mem は回ごとに api・web を起動し直す）
-GO_API_URL=http://lb:8080 EDGE_WS_UPSTREAM=lb:8080 NOTICE_REDIS_URL=redis://redis:6379 docker compose --profile web --profile lb up -d --build   # Go を2台に（NOTICE_REDIS_URL を外すと台ごと）
-node day056/lab/step4.mjs deliver|ticket|redis          # 届く数・切符・Redis を止める
-EDGE_WEB_UPSTREAMS="server web:3000; server web2:3000;" CACHE_REDIS_URL=redis://redis:6379 docker compose --profile web --profile web2 up -d --build   # Next.js を2台に（CACHE_REDIS_URL を外すと台ごとのメモリ）
-node day056/lab/step5.mjs stale|timing|keys|redisdown|action|sse   # 古い作り置き・読む時間・Redis を止める・Server Action・SSE の台を止める
+(cd day056/lab && npm install && node step1.mjs)        # いいねから届くまでを経路ごとに（idle で、開いたままいつ切れるか）
+node day056/lab/step2.mjs reconnect|gap web|gap edge|ping|expire [primed]|likes   # 張り直し（Chromium の EventSource）
+GO_API_URL=http://lb:8080 NOTICE_REDIS_URL=redis://redis:6379 docker compose --profile web --profile lb up -d --build   # Go を2台に
+EDGE_WEB_UPSTREAMS="server web:3000; server web2:3000;" CACHE_REDIS_URL=redis://redis:6379 docker compose --profile web --profile web2 up -d --build   # Next.js を2台に
+node day056/lab/step5.mjs stale|timing|keys|redisdown|action|sse
 LOGIN_NAME_BURST=1000 LOGIN_IP_BURST=1000 docker compose --profile web up -d   # 何度もログインするので、ログインの回数の上限（day31）を緩める
 node day056/lab/step6.mjs latency|tabs|handoff|bad [ms]|logout   # 画面（Playwright、alice と bob の2つのブラウザ）
-node day056/lab/step2.mjs reconnect|gap web|gap edge|ping|expire [primed]|likes   # 張り直し（Chromium の EventSource）。条件の環境変数はスクリプトの頭
 ```
+
+実験の口（`LAB_*`）と WebSocket はステップ7で外した。それを使う回（step1 の raw、step3、step4、step5 の revalidate を縮めた回、step6 の noafter）は、各スクリプトの頭に書いたステップのコミットに戻して流す。
 
 DB のボリュームが day55 以前なら `db/migrations/014_notifications.sql` を手で流す。
 
@@ -143,3 +141,32 @@ Redis の作り置きは1つ 400〜540 バイト（MEMORY USAGE）で、1回の�
 | 1つのタブでログアウト | 全部閉じ、知らせは出ない | Go の接続 1 → 0、残りのタブの知らせ 0、その後の `/api/events` は 15 秒で 0 回 |
 
 外れたのは「after なしは欠ける」で、欠けたのは閉じた直後の 0ms だけだった。新しい代表が開くまでが 23〜47ms と短く、100ms 後のいいねは新しい接続が開いた後に起きるので、出し直しがなくても届く。after が守るのは、交代の数十 ms に重なった出来事だけ。作る途中では、後から開いたタブが番号を知らずに `after=null` で開き、0ms で欠けた（`hello` を足して直した）。BroadcastChannel は、送った時に開いていたタブにしか届かない。502 の時に開いていた流れは、nginx の reload の後も古いワーカーが持ち続けて切れなかったので、api を起動し直して上流を切って作った。
+
+## ステップ7: まとめ
+
+実験の口（`LAB_SSE`・`LAB_NOTICE_NOTABLE`・`LAB_SSE_LOG`・`LAB_NOTICE_NORESYNC`・`LAB_NOTICE_FALLBACK`・`LAB_PUBLIC_REVALIDATE`）と、画面が使わない WebSocket 一式（`/ws`・`POST /events/tickets`・BFF の切符の口・edge と lb の `location /ws`・`EDGE_WS_UPSTREAM`・coder/websocket）を外した。products/sns は 17 ファイルで +241・−492（ほかに `api/notice.go` 22 行）。残した設定は `SSE_PING`（25s）・`NOTICE_REDIS_URL`・`NOTICE_REDIS_TIMEOUT`（200ms）・`CACHE_REDIS_URL`・`CACHE_REDIS_TIMEOUT_MS`（100）・`EDGE_WEB_UPSTREAMS`。
+
+| 外した後に試したこと | 予想 | 結果 |
+|---|---|---|
+| Go・web のテスト、生成物、build | 通る | 通った。v2.yaml は変わらない。go.mod から coder/websocket が消えた |
+| 届くまで（Go に直・edge 経由） | 変わらない | 2.0ms・4.8ms（ステップ1は 2.0ms・3.5ms） |
+| 7 つのタブ | 7/7、Go の接続1本 | 7/7。`/api/events` を開いたのは 1 タブ。Go が web から受けている TCP の接続は 2（もう1本は画面の読み込みで BFF が使い回す接続） |
+| 押してから出るまで | 変わらない | 中央値 66ms（ステップ6は 67ms） |
+| edge 経由で `/ws` | 404 | Next.js の 404 |
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 着手前の予想 | 結果 |
+|---|---|---|
+| 中継（nginx）は SSE を溜めるか | 溜めて届かない | 溜めない（edge 経由 3.8ms） |
+| 黙っている接続はどうなるか | edge が 60 秒で切る | 60.1 秒で切れた。ping 25 秒で切れない |
+| 切れた間の出来事 | 取りこぼす | 表と Last-Event-ID で出し直せる。ただし1件も受けていない接続（番号なし）と 502 の後（CLOSED）は、手当てするまで欠けた |
+| SSE と WebSocket の差 | WS が速く軽い | 速さは約 2ms 差、1件のバイトは同じ 97。差が出たのは、BFF を通せない・切符の認証が要る（WS）と、HTTP/1.1 の6本の決まり（SSE） |
+| 接続1本のメモリ | Go 10〜25KB | Go の SSE 45KB・WS 52KB・BFF の中継 113KB |
+| Go を2台にすると | 半分しか届かない | 15/30。Redis の pub/sub で 30/30。止まった間の分は、閉じて出し直させても、自分の台に先に渡すと飛び越えて欠けた |
+| Next.js を2台にすると | 半分が古い | 5/10。cacheHandlers で Redis に置くと 10/10、読む時間 +3〜4ms |
+| 画面のタブを増やすと | 7 つ目が固まる | 代表のタブだけが接続を持つと 7/7、交代は 23〜46ms |
+
+## 後片付け
+
+profile `lb`・`web2` のコンテナ（api2・lb・redis・web2）は止めて消した。実験で作った利用者（`d56*`）と、その知らせ・いいねの行は手元の DB に残っている（`down -v` で消える）。

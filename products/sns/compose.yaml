@@ -109,16 +109,9 @@ services:
       MEDIA_URL_TTL: ${MEDIA_URL_TTL:-2h}
       # 知らせ（day56 ステップ2）。黙っている接続を edge・lb（proxy_read_timeout 60 秒）に切られないよう、この間隔で注釈を送る。0 で送らない
       SSE_PING: ${SSE_PING:-25s}
-      # 実験用（day56 ステップ2）。1 = 知らせを表に書かない（いいねの時間を比べる）・届いた Last-Event-ID をログに出す
-      LAB_NOTICE_NOTABLE: ${LAB_NOTICE_NOTABLE:-}
-      LAB_SSE_LOG: ${LAB_SSE_LOG:-}
-      # 知らせを台をまたいで配る Redis（day56 ステップ4）。空 = この台の接続にだけ、redis://redis:6379 = 全台（profile lb）。切符の使用済みも同じ Redis に覚える
+      # 知らせを台をまたいで配る Redis（day56 ステップ4）。空 = この台の接続にだけ、redis://redis:6379 = 全台（profile lb）
       NOTICE_REDIS_URL: ${NOTICE_REDIS_URL:-}
       NOTICE_REDIS_TIMEOUT: ${NOTICE_REDIS_TIMEOUT:-200ms}
-      # 実験用（day56 ステップ4）。1 = 購読がつながり直しても、この台の接続を閉じない（止まっていた間の分が届かないままになるのを見る）
-      LAB_NOTICE_NORESYNC: ${LAB_NOTICE_NORESYNC:-}
-      # 実験用（day56 ステップ4）。1 = Redis に流せない時、表に書けていても、この台の接続にだけ先に渡す（出し直しから漏れるのを見る）
-      LAB_NOTICE_FALLBACK: ${LAB_NOTICE_FALLBACK:-}
       # トレースの送り先（day26 ステップ1）。既定は空で送らない。見る時は OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 と profile trace で起動する（day27）
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: api
@@ -181,12 +174,8 @@ services:
       PROXY_SECRET: local-only-proxy-secret-sns
       # 実験用の入口（/lab/timeline。ステップ4）を開く
       LAB: ${LAB:-}
-      # 実験用（day56）。raw = /api/events に溜めない印（X-Accel-Buffering: no）を付けない（ステップ1）、nolastid = ブラウザの Last-Event-ID を Go に渡さない（ステップ2）、noafter = 代表のタブが替わった時の ?after= を見ない（ステップ6）
-      LAB_SSE: ${LAB_SSE:-}
       # 'use cache' の作り置きと札の時刻の置き場所（day56 ステップ5。web/cache-handler.cjs）。空 = この台のメモリ（Next.js の既定）、redis://redis:6379 = 台をまたいで共有
       CACHE_REDIS_URL: ${CACHE_REDIS_URL:-}
-      # 実験用（day56 ステップ5）。ログインしていない人の作り置き（lib/public.ts）の revalidate の秒数を縮める
-      LAB_PUBLIC_REVALIDATE: ${LAB_PUBLIC_REVALIDATE:-}
       # cookie の時の暗号化の鍵。手元だけの固定値
       SESSION_SECRET: local-only-session-secret-sns-0123456789
       # Google でのログイン（day29）。BFF は OAuth のクライアントで、秘密の値（コードの交換に使う）を持つのはここだけ。値は products/sns/.env に書く
@@ -216,11 +205,9 @@ services:
   edge:
     image: nginx:1.29-alpine
     volumes:
-      # テンプレートとして置き、起動の時に ${EDGE_WS_UPSTREAM} を埋める（nginx のイメージの envsubst。day56 ステップ4）
+      # テンプレートとして置き、起動の時に ${EDGE_WEB_UPSTREAMS} を埋める（nginx のイメージの envsubst。day56 ステップ5）
       - ./edge/default.conf:/etc/nginx/templates/default.conf.template:ro
     environment:
-      # /ws の宛先。profile lb の時は lb:8080 にして、2台に振る
-      EDGE_WS_UPSTREAM: ${EDGE_WS_UPSTREAM:-api:8080}
       # 画面の宛先（day56 ステップ5）。nginx の upstream の server の行を並べる。2台にする時は "server web:3000; server web2:3000;"
       EDGE_WEB_UPSTREAMS: ${EDGE_WEB_UPSTREAMS:-server web:3000;}
     ports:

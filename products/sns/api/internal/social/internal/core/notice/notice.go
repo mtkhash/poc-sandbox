@@ -1,4 +1,4 @@
-// Package notice は、利用者宛ての知らせ（day56）。誰宛てかと何が起きたかだけを持ち、どう届けるか（SSE・WebSocket・Redis）は adapter が決める
+// Package notice は、利用者宛ての知らせ（day56）。誰宛てかと何が起きたかだけを持ち、どう届けるか（SSE・Redis）は adapter が決める
 package notice
 
 import "github.com/google/uuid"

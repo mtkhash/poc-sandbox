@@ -1230,25 +1230,6 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
-  # WebSocket の切符（day56 ステップ3）。Next.js の Route Handler は Upgrade を受けられないので、ブラウザは edge から Go の /ws へ直につなぐ。
-  # Go は Cookie を見ないので、BFF がこの操作で切符をもらってブラウザに渡し、ブラウザは /ws?ticket=… で開く。/ws 自体は HTTP の操作ではないので仕様に書かない
-  /events/tickets:
-    post:
-      tags: [events]
-      operationId: createEventTicket
-      summary: WebSocket（/ws）を開くための、30 秒・1回きりの切符
-      security:
-        - bearerJWT: []
-      responses:
-        '201':
-          description: 切符
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/EventTicket'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-
   # AI（day28）。内部（BFF）だけ。外（/v2）には出さない（料金が呼ぶ回数に比例するので、出すなら回数の制限を別に考える）
   /moderations:
     post:
@@ -1832,16 +1813,6 @@ components:
         lastUsedAt:
           type: [string, 'null']
           format: date-time
-    EventTicket:
-      type: object
-      required: [ticket, expiresIn]
-      properties:
-        ticket:
-          type: string
-          description: '`/ws?ticket=` に付ける。1回使うと使えなくなる'
-        expiresIn:
-          type: integer
-          description: 期限までの秒数
     TokenPair:
       type: object
       required: [accessToken, refreshToken, tokenType, expiresIn]

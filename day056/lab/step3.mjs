@@ -5,6 +5,7 @@
 //   node step3.mjs mem go|bff N … D: 接続 N 本を開く前後のコンテナのメモリ（go = Go に直の SSE と WS、bff = edge → BFF の SSE）
 //   node step3.mjs tabs         … E: 同じブラウザの 7 つのタブで SSE・WS
 //   node step3.mjs ticket       … F: 切符の使い回し・31 秒後・別のオリジン
+// ステップ7で WebSocket（/ws・切符・edge の /ws）を外したので、このスクリプトは動かない。ステップ3のコミット（61df948）に戻して流す。
 import { execSync } from "node:child_process";
 import http from "node:http";
 import net from "node:net";
