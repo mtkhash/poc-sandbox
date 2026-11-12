@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { logout } from "./actions";
+import { Notices } from "~/components/notices";
 import { readSession } from "~/lib/session";
 import "./globals.css";
 
@@ -24,7 +25,9 @@ async function Nav() {
           <Link href={`/u/${s.userName}`}>@{s.userName}</Link>
           <Link href="/requests">承認待ち</Link>
           <Link href="/settings">設定</Link>
-          <form action={logout}><button className="link">ログアウト</button></form>
+          {/* 知らせ（day56 ステップ6）。data-logout は、ログアウトしたらほかのタブの接続も閉じる目印 */}
+          <Notices me={s.userName} />
+          <form action={logout} data-logout><button className="link">ログアウト</button></form>
         </>
       ) : (
         <>

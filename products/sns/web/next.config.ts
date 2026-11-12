@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
@@ -8,6 +9,8 @@ const config: NextConfig = {
   // 'use cache' で作り置きする（ステップ5）。Cookie などを読む部分は <Suspense> の中に置く決まりになる
   cacheComponents: true,
   partialPrefetching: true,
+  // 'use cache' の置き場所（day56 ステップ5）。CACHE_REDIS_URL があれば Redis、なければ既定のメモリ（cache-handler.cjs が起動の時に選ぶ）
+  cacheHandlers: { default: path.join(process.cwd(), "cache-handler.cjs") },
 };
 
 export default config;

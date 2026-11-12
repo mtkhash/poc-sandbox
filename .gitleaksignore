@@ -5,3 +5,7 @@
 bc28adecfbc2ebffc1dc94f96b64756be44184d7:day021/compose.yaml:generic-api-key:19
 f6dd76b59c3517190e5628e18bd1f4f381858d4b:day024/app/.env.development:generic-api-key:4
 f6dd76b59c3517190e5628e18bd1f4f381858d4b:day024/scripts/seed-local.sh:generic-api-key:6
+# WebSocket の開き方の計測（day56 ステップ3・4）。Sec-WebSocket-Key は RFC 6455 の例の値（base64 で "the sample nonce"）で、秘密ではない
+7ca8412c988a4f0bf863fad974a1fca425f4c697:day056/lab/step4.mjs:generic-api-key:36
+61df9481334b8b4d56a9266917d3221361732dbb:day056/lab/step3.mjs:generic-api-key:34
+61df9481334b8b4d56a9266917d3221361732dbb:day056/lab/step3.mjs:generic-api-key:128

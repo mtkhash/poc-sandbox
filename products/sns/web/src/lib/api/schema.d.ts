@@ -727,6 +727,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 自分宛ての知らせ（Server-Sent Events）
+         * @description `text/event-stream` で、接続を閉じずに1件ずつ送る。`event:` が種類、`data:` が JSON。
+         *
+         *     - `like`: 自分の投稿にいいねが付いた。`data` は `{"postId": "…", "by": "名前"}`
+         *     - `ready`: `Last-Event-ID` なしでつないだ時の、いまの番号（`data` は `{}`。day56 ステップ6）
+         *
+         *     各件の `id:` は知らせの番号（増えていく）。張り直す時に `Last-Event-ID` で最後に受けた番号を渡すと、その後の分を最大 100 件、先に出し直す（day56 ステップ2）。
+         *     25 秒ごとに `: ping` を送る。アクセストークンの期限で、サーバーが接続を閉じる
+         */
+        get: operations["getEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/moderations": {
         parameters: {
             query?: never;
@@ -2600,6 +2626,30 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getEvents: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 最後に受け取った知らせの `id`。EventSource が張り直す時に付ける */
+                "Last-Event-ID"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 知らせの流れ（閉じない） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
             401: components["responses"]["Unauthorized"];
         };
     };

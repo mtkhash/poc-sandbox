@@ -7,6 +7,7 @@
 外のスクリプト ─────────────── Bearer sns_…（API キー）─────────────────────▶ Go の API（api）/v2・/v1
                                                                             Go ──SMTP──▶ Mailpit（mailpit）
 ブラウザ ──署名した URL で PUT・GET（画像の本体）──▶ RustFS（storage、S3 互換）◀── Go（確かめて書き直す・署名する）
+ブラウザ（代表のタブ）──EventSource──▶ edge ──▶ BFF /api/events ──JWT──▶ Go GET /events（SSE。開いたまま知らせを書き足す）
 ```
 
 ## 動かす
@@ -17,6 +18,10 @@ docker compose --profile web up -d --build   # db・api・web
 OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 docker compose --profile web --profile trace up -d --build
 # api を2台にして Redis と lb（nginx、8103）を挟む時（day34）。RATE_REDIS_URL=redis://redis:6379 で回数のバケツを Redis に
 docker compose --profile lb up -d --build
+# 知らせを2台に配る時（day56）。NOTICE_REDIS_URL で Redis の pub/sub を挟み、BFF を lb に向ける
+GO_API_URL=http://lb:8080 NOTICE_REDIS_URL=redis://redis:6379 docker compose --profile web --profile lb up -d --build
+# Next.js を2台にする時（day56）。edge が順に振り、CACHE_REDIS_URL で 'use cache' の作り置きを Redis に置く
+EDGE_WEB_UPSTREAMS="server web:3000; server web2:3000;" CACHE_REDIS_URL=redis://redis:6379 docker compose --profile web --profile web2 up -d --build
 products/sns/check-generated.sh              # 仕様から Go・TS・v2.yaml を生成し直し、差がないか
 products/sns/check-compat.sh                 # 外向けの v1・v2 が、main から互換を壊していないか（oasdiff）
 (cd products/sns/api && go test ./...)       # core のテスト（偽物の表）・依存の向きの検査。TEST_DATABASE_URL=postgres://app:app@127.0.0.1:5436/sns を付けると adapter/pg の本物の DB のテストも流れる（day35）
@@ -30,6 +35,8 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 - Next.js を開発サーバーで動かす時は `cd web && npm run dev`（同じ 8100）
 - 2 段階認証・パスキー（day38）: `TOTP_KEY`（16 進 64 文字。TOTP の秘密を暗号化する鍵）と `WEBAUTHN_RP_ID`・`WEBAUTHN_ORIGINS`（画面のオリジン）を Compose が既定の手元の値で渡す。空にすると、その機能の API は 404 で、ほかは今までどおり。DB のボリュームが day37 以前のものなら、`db/migrations/010_mfa.sql`・`011_passkeys.sql` を手で流すか `down -v` で作り直す
 - 画像（day55）: RustFS の2つのバケツ（`sns-incoming` は隔離・1日で消える、`sns-media` は書き直した物）を、api が起動の時に作る（`STORAGE_SETUP=1`。CORS で画面のオリジンから PUT を許す）。大きさ・画素の上限・使われていない画像を消す間隔・読む URL の期限は Compose の `UPLOAD_*`・`MEDIA_URL_*`。`STORAGE_ENDPOINT` を空にすると画像の API は 500 で、投稿は画像なしで動く。DB のボリュームが day54 以前のものなら、`db/migrations/012_uploads.sql`・`013_post_media.sql` を手で流すか `down -v` で作り直す
+- 知らせ（day56）: いいねが付くと、表 `notifications` に書いてから、開いている SSE（`GET /events`）に配る。切れて張り直すと `Last-Event-ID`（画面の代表のタブが交代した時は `?after=N` を BFF が替える）より後を表から出し直す。`SSE_PING`（既定 25s）ごとに ping、JWT の期限で Go が閉じる。台をまたぐのは `NOTICE_REDIS_URL`（空なら台ごと）。DB のボリュームが day55 以前のものなら、`db/migrations/014_notifications.sql` を手で流すか `down -v` で作り直す
+- Next.js の作り置きの置き場所（day56）: `CACHE_REDIS_URL`（空なら各台のメモリ）。[web/cache-handler.cjs](web/cache-handler.cjs) が起動の時に選ぶ。Redis が止まっている時は作り置きなしで描く
 - 実験用の口（`LAB_*`・`/lab/timeline`）は環境変数を付けた時だけ開く。値は [compose.yaml](compose.yaml) のコメント
 - 外向けのドキュメント: http://localhost:8101/docs/v2（v1・移行の案内 `/docs/v1-to-v2`、仕様は `/v2/openapi.yaml`）。API キーは画面の設定で発行する
 - 外向けの回数の制限・応答の確かめ・v1 の終わりの日は、Compose の `V1_*`・`CHECK_RESPONSES`
@@ -78,9 +85,15 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 
 ### 複数台・データベース
 
-- **Next.js を複数台にする**: `'use cache'` の作り置きは各 Next.js のメモリに入るので、台ごとに分かれ、Go からの知らせは1台にしか届かない。共有の置き場所（`cacheHandlers` で Redis など）と、全台への知らせが要る（day17 ステップ8、day25 ステップ5）
 - **Go を複数台にする の残り**（day34）: day32 のトークンの世代を数秒メモリに覚えて DB を引く回数を減らす（止めてから効くまでが台ごとにずれる）、固まった台を外すアクティブなヘルスチェック（無料の nginx にはない。HAProxy・Envoy など）、API キー・BFF 経由を Redis に通した形の測定
 - **PostgreSQL のレプリカ**: Compose にストリーミングレプリケーションのレプリカを足し、読み取りだけを向ける。投稿の直後に自分の投稿が見えない場面を再現して遅れを測り、対策（書いた人の読み取りは書いた側へ・LSN を待つ・Laravel の `sticky` や Pgpool-II のように書いた後は primary で読む）を比べる。day43 では、同じマシンの中でも書いた直後は 93〜98% が古かった
+
+### 知らせ（day56 の続き）
+
+- **表が増え続ける**: `notifications` の行を消していない。出し直すのは張り直しの間の分だけなので、数日より古い行を消して回る。未読の数・既読も、今は画面のメモリだけ（読み直すと 0）で、表に持っていない
+- **edge を HTTP/2 にする**: HTTP/1.1 では1つのホストへの接続が6本までで、SSE がそれを占めると画面の取得まで止まる（day56 ステップ3）。今は代表のタブ1つだけが接続を持つ形で避けている。TLS を付けて h2 にすると1本に多重化される
+- **BFF の中継の重さ**: SSE の接続1本で BFF（Node）が約 113KB、Go は約 45KB。2000 本を閉じた後も BFF のメモリは下がらなかった（day56 ステップ3）。接続が多い時は、知らせだけ BFF を通さない道（Go の前に認証を置く）も考える
+- **Redis が止まった時のいいねの遅さ**: 知らせを Redis に流せない間、いいねの PUT が約 470ms かかった（`no such host`。時間切れの設定では変わらない。day56 ステップ4）
 
 ### Go の API の構造（day35・day36 の続き）
 
@@ -122,6 +135,7 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day36](../../day036/README.md) | モジュラーモノリス: api を `internal/account` と `internal/social` に分け、中身は各モジュールの `internal` に置いて口だけ出す。境界はコンパイラと archtest、`users` の列の持ち主は列ごとの GRANT と2つのロール（`009_module_roles.sql`）で守る。`users` は分けない | `day36` |
 | [day37](../../day037/README.md) | MCP サーバー（`mcp/`、別の Go モジュール）: `/v2` を API キーで呼ぶ読み取りの道具6つ。stdio と Streamable HTTP（キーは Bearer を素通し、セッションなしが既定）。`-write` で書く道具（実験用） | `day37` |
 | [day38](../../day038/README.md) | 2 段階認証: TOTP（秘密を AES-GCM で持つ・回復コード・パスワード後の切符・Google で入る人にも2段目）とパスキー（WebAuthn、ユーザー名なしのログイン）。`core/mfa`・`core/passkey`・`010_mfa.sql`・`011_passkeys.sql` | `day38` |
+| [day56](../../day056/README.md) | リアルタイムの知らせ: `GET /events`（SSE。Hub が利用者ごとに接続を持ち、1件ごとに Flush）、表 `notifications` と Last-Event-ID・`?after=N` の出し直し、ping・JWT の期限で閉じる、Redis の pub/sub で Go の台をまたぐ（購読が戻ったら接続を閉じて出し直させる）、web2 と `cacheHandlers`（作り置きと札を Redis に）、画面の知らせ（Web Locks の代表のタブ・BroadcastChannel・CLOSED からの開き直し）。`core/notice`・`adapter/live`・`014_notifications.sql`・`web/cache-handler.cjs`・`components/notices.tsx` | `day56` |
 | [day55](../../day055/README.md) | 画像の添付: RustFS（S3 互換）と presigned PUT、隔離と公開の2つのバケツ、マジックバイトで種類を確かめる、書き直し（表示用 2048・サムネイル 400）・画素の上限・EXIF を落として向きを焼き込む、`post_media`・使われていない画像を消す処理、署名した GET の URL（1時間の区切り）、画面からの添付。`core/media`・`adapter/s3`・`adapter/imaging`・`012_uploads.sql`・`013_post_media.sql` | `day55` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。

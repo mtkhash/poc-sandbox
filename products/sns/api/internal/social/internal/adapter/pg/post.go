@@ -133,22 +133,23 @@ func (p *Post) Delete(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-// Like は、見える投稿にだけできる（見えない投稿の id を知っていても ErrNotFound）。書いた人の名前を返す
-func (p *Post) Like(ctx context.Context, viewer, id uuid.UUID, on bool) (string, error) {
-	var author string
-	err := p.Pool.QueryRow(ctx, `SELECT u.name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $2 AND `+canSeeSQL, viewer, id).Scan(&author)
+// Like は、見える投稿にだけできる（見えない投稿の id を知っていても ErrNotFound）。書いた人と、いいねが変わったかを返す
+func (p *Post) Like(ctx context.Context, viewer, id uuid.UUID, on bool) (post.LikeResult, error) {
+	var r post.LikeResult
+	err := p.Pool.QueryRow(ctx, `SELECT u.id, u.name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $2 AND `+canSeeSQL, viewer, id).Scan(&r.AuthorID, &r.Author)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", post.ErrNotFound
+		return r, post.ErrNotFound
 	}
 	if err != nil {
-		return "", err
+		return r, err
 	}
 	q := `INSERT INTO likes (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`
 	if !on {
 		q = `DELETE FROM likes WHERE user_id = $1 AND post_id = $2`
 	}
-	_, err = p.Pool.Exec(ctx, q, viewer, id)
-	return author, err
+	tag, err := p.Pool.Exec(ctx, q, viewer, id)
+	r.Changed = tag.RowsAffected() == 1
+	return r, err
 }
 
 // Timeline は、自分とフォロー（承認済み）している人の投稿を新しい順に。before（前のページの最後の id）より古いものだけ。

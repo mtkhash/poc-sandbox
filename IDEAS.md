@@ -10,7 +10,6 @@
 
 | day | 題材 | 中身 |
 |---|---|---|
-| 56 | SNS: リアルタイムの知らせ | SSE と WebSocket、複数台では Redis の pub/sub（day34）。Next.js を複数台にする（`cacheHandlers` で作り置きを共有・全台への知らせ。SNS の改善案） |
 | 57 | SNS: 負荷をかけて遅い所を探す | k6 と Postman の performance、pprof、p95・p99。bcrypt から argon2id への移行と同時のハッシュの絞り（SNS の改善案「2段階の認証の残り」） |
 | 58 | SNS: PostgreSQL のレプリカ | 自分の投稿が見えない場面の再現と対策の比較（SNS の改善案） |
 | 59 | SNS: 止めずに出す | graceful shutdown、expand/contract のマイグレーション、CSP（SNS の改善案）。アプリのロジックの外側（同じ上限を層ごとに・Cookie の属性・気にしなくてよかった部分。下の「アプリのロジックの外側」） |

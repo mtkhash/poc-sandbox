@@ -11,6 +11,7 @@ import (
 	"sns-api/internal/social/internal/adapter/claude"
 	"sns-api/internal/social/internal/adapter/httpapi"
 	"sns-api/internal/social/internal/adapter/imaging"
+	"sns-api/internal/social/internal/adapter/live"
 	"sns-api/internal/social/internal/adapter/pg"
 	"sns-api/internal/social/internal/adapter/s3"
 	"sns-api/internal/social/internal/core/ai"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 )
 
 // AIConfig は、Claude の設定。APIKey が空なら AI は使わない
@@ -47,6 +49,13 @@ type Notifier interface {
 	Invalidate(ctx context.Context, users, posts []string)
 }
 
+// EventsConfig は、知らせの流し方（day56 ステップ2）
+type EventsConfig struct {
+	Ping time.Duration // 黙っている接続に注釈を送る間隔。0 なら送らない
+	// Redis は、台をまたいで知らせを配る置き場所（day56 ステップ4）。nil ならこの台の接続にだけ配る
+	Redis *redis.Client
+}
+
 type Deps struct {
 	Pool    *pgxpool.Pool
 	Env     httpenv.Env
@@ -54,6 +63,7 @@ type Deps struct {
 	AI      AIConfig
 	Spec    *openapi3.T // AI の答えの形（JSON Schema）を仕様から作る
 	Storage StorageConfig
+	Events  EventsConfig
 }
 
 // Module は、この機能の HTTP の口。AIEnabled は AI を使うか
@@ -63,6 +73,7 @@ type Module struct {
 	*httpapi.PostAPI   // 投稿・いいね・タイムライン・部品としての投稿
 	*httpapi.AIAPI     // 判定・要約
 	*httpapi.MediaAPI  // 画像を置く（day55）
+	*httpapi.EventsAPI // 自分宛ての知らせ（day56）
 	AIEnabled          bool
 }
 
@@ -79,7 +90,16 @@ func New(d Deps) (*Module, error) {
 	if cl != nil {
 		aiSvc.Moderator, aiSvc.Summarizer = cl, cl
 	}
-	postSvc := &post.Service{Posts: &pg.Post{Pool: pool}, Moderator: aiSvc, Notify: d.Notify}
+	// 知らせは、この台につながっている接続にだけ配る（day56 ステップ1）
+	hub := live.NewHub()
+	// 表に書いてから配る（day56 ステップ2）。張り直した接続には、Last-Event-ID の後の分を表から出し直す
+	notices := &pg.Notices{Pool: pool}
+	rec := &live.Recorder{Store: notices, Hub: hub}
+	if d.Events.Redis != nil {
+		rec.Bus = &live.Bus{Redis: d.Events.Redis, Hub: hub}
+		go rec.Bus.Run(context.Background())
+	}
+	postSvc := &post.Service{Posts: &pg.Post{Pool: pool}, Moderator: aiSvc, Notify: d.Notify, Events: rec}
 	mediaAPI := &httpapi.MediaAPI{Env: d.Env}
 	if sc := d.Storage; sc.Endpoint != "" {
 		store := s3.New(sc.Config)
@@ -104,6 +124,7 @@ func New(d Deps) (*Module, error) {
 		PostAPI:   postAPI,
 		AIAPI:     &httpapi.AIAPI{Core: aiSvc, Env: d.Env},
 		MediaAPI:  mediaAPI,
+		EventsAPI: &httpapi.EventsAPI{Hub: hub, Backlog: notices, Env: d.Env, Ping: d.Events.Ping},
 		AIEnabled: cl != nil,
 	}, nil
 }

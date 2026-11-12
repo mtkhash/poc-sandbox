@@ -107,6 +107,11 @@ services:
       # 画像を読む URL の署名の時刻を丸める区切りと期限（day55 ステップ6）
       MEDIA_URL_WINDOW: ${MEDIA_URL_WINDOW:-1h}
       MEDIA_URL_TTL: ${MEDIA_URL_TTL:-2h}
+      # 知らせ（day56 ステップ2）。黙っている接続を edge・lb（proxy_read_timeout 60 秒）に切られないよう、この間隔で注釈を送る。0 で送らない
+      SSE_PING: ${SSE_PING:-25s}
+      # 知らせを台をまたいで配る Redis（day56 ステップ4）。空 = この台の接続にだけ、redis://redis:6379 = 全台（profile lb）
+      NOTICE_REDIS_URL: ${NOTICE_REDIS_URL:-}
+      NOTICE_REDIS_TIMEOUT: ${NOTICE_REDIS_TIMEOUT:-200ms}
       # トレースの送り先（day26 ステップ1）。既定は空で送らない。見る時は OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 と profile trace で起動する（day27）
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: api
@@ -136,7 +141,8 @@ services:
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
       - "127.0.0.1:6379:6379"
-    profiles: [lb]
+    # web2（day56 ステップ5）でも、作り置きの置き場所に使う
+    profiles: [lb, web2]
 
   # Go の前の負荷分散（day34 ステップ1）。api と api2 に順に振る。設定は lb/default.conf。ホストの口は 8103
   lb:
@@ -150,7 +156,7 @@ services:
       - api2
     profiles: [lb]
 
-  web:
+  web: &web
     build:
       context: ./web
     environment:
@@ -168,6 +174,8 @@ services:
       PROXY_SECRET: local-only-proxy-secret-sns
       # 実験用の入口（/lab/timeline。ステップ4）を開く
       LAB: ${LAB:-}
+      # 'use cache' の作り置きと札の時刻の置き場所（day56 ステップ5。web/cache-handler.cjs）。空 = この台のメモリ（Next.js の既定）、redis://redis:6379 = 台をまたいで共有
+      CACHE_REDIS_URL: ${CACHE_REDIS_URL:-}
       # cookie の時の暗号化の鍵。手元だけの固定値
       SESSION_SECRET: local-only-session-secret-sns-0123456789
       # Google でのログイン（day29）。BFF は OAuth のクライアントで、秘密の値（コードの交換に使う）を持つのはここだけ。値は products/sns/.env に書く
@@ -188,11 +196,20 @@ services:
         condition: service_started
     profiles: [web]
 
+  # 2台目の Next.js（day56 ステップ5）。web と同じイメージ・同じ設定。edge が EDGE_WEB_UPSTREAMS で2台に振る
+  web2:
+    <<: *web
+    profiles: [web2]
+
   # いちばん外側の中継（day31 ステップ2）。X-Forwarded-For を接続の相手の IP で上書きしてから web に渡す。設定は edge/default.conf
   edge:
     image: nginx:1.29-alpine
     volumes:
-      - ./edge/default.conf:/etc/nginx/conf.d/default.conf:ro
+      # テンプレートとして置き、起動の時に ${EDGE_WEB_UPSTREAMS} を埋める（nginx のイメージの envsubst。day56 ステップ5）
+      - ./edge/default.conf:/etc/nginx/templates/default.conf.template:ro
+    environment:
+      # 画面の宛先（day56 ステップ5）。nginx の upstream の server の行を並べる。2台にする時は "server web:3000; server web2:3000;"
+      EDGE_WEB_UPSTREAMS: ${EDGE_WEB_UPSTREAMS:-server web:3000;}
     ports:
       # 開発中は、ホストで npm run dev（同じ 8100）を使う。こちらは本番のビルドで確かめる時
       - "127.0.0.1:8100:8100"

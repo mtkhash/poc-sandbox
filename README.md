@@ -80,3 +80,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day53](day053/README.md) | ログの集約（Elasticsearch + Kibana と Loki・索引とラベル・欠け方・画面・保持） |
 | [day54](day054/README.md) | コーポレートサイト（WordPress・Astro + Strapi・Next.js の ISR・ヘッドレス WordPress。公開・予約・IR・集中・問い合わせ） |
 | [day55](day055/README.md) | SNS: 画像の添付（presigned PUT・隔離と書き直し・デコード爆弾・EXIF と向き・使われていない画像を消す・鍵アカウントと署名した GET） |
+| [day56](day056/README.md) | SNS: リアルタイムの知らせ（SSE と WebSocket・切れた時の出し直し・Redis の pub/sub で Go を2台に・cacheHandlers で Next.js を2台に・画面の代表のタブ） |

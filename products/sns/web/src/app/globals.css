@@ -34,3 +34,7 @@ button.link { background: none; border: none; color: var(--muted); padding: 0; }
 h1 { font-size: 1.3rem; margin: 0 0 6px; }
 h2 { font-size: 1.1rem; margin: 20px 0 6px; }
 .secret { display: block; padding: 8px; border: 1px dashed var(--accent); border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
+/* 知らせ（day56 ステップ6） */
+.badge { display: inline-block; min-width: 1.4em; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--like); color: #fff; font-size: .8em; text-align: center; }
+.notice-toasts { position: fixed; right: 16px; bottom: 16px; list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; z-index: 10; }
+.notice-toast { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--like); border-radius: 8px; padding: 8px 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); }

@@ -118,7 +118,16 @@ func main() {
 		pwned = &hibp.Checker{Base: u, Client: &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}}
 	}
 	slog.Info("pwned passwords", "enabled", pwned != nil)
-	f, err := newFeatures(deps{accountPool: accountPool, socialPool: socialPool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, storage: storage, spec: spec, rs: rs, fail: fail, logins: logins})
+	// 知らせを台をまたいで配る Redis（day56 ステップ4）。空ならこの台の接続にだけ配る
+	noticeRedis, err := newNoticeRedis(os.Getenv("NOTICE_REDIS_URL"), durationEnv("NOTICE_REDIS_TIMEOUT", 200*time.Millisecond))
+	if err != nil {
+		slog.Error("NOTICE_REDIS_URL が読めません", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("notices", "redis", noticeRedis != nil)
+	f, err := newFeatures(deps{accountPool: accountPool, socialPool: socialPool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, storage: storage, spec: spec, rs: rs, fail: fail, logins: logins,
+		// 知らせ（day56 ステップ2）。黙っている接続を中継に切られないよう、SSE_PING ごとに注釈を送る（0 で送らない）
+		events: social.EventsConfig{Ping: durationEnv("SSE_PING", 25*time.Second), Redis: noticeRedis}})
 	if err != nil {
 		slog.Error("AI の設定に失敗しました", "err", err)
 		os.Exit(1)
