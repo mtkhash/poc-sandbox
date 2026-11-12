@@ -53,6 +53,19 @@ DB のボリュームが day55 以前なら `db/migrations/014_notifications.sql
 
 知らせを表 `notifications`（[014_notifications.sql](https://github.com/mtkhash/poc-sandbox/blob/day56/products/sns/db/migrations/014_notifications.sql)。id は identity）に書いてから Hub に渡し、SSE の各件に `id:` を付ける。張り直しでブラウザが送る `Last-Event-ID` を BFF が Go に渡し、Go は**先に受け口を作ってから**表のそれより後を 100 件まで出し直す。重なって受け口に来た分は、出した最大の番号以下を捨てる。ほかに、`SSE_PING`（既定 25 秒）ごとの `: ping` と、接続の時の JWT の exp で Go が閉じる仕組みを足した。
 
+Hub は Go のプロセスのヒープに1つある値で、「利用者 id → 開いている接続ごとの channel（16 件まで入る待ち行列）」の一覧だけを持ち、出来事は溜めない。alice が1つ開いて、bob が2回いいねする間の変わり方（1台・Redis なし。最初の alice 宛ての最大の番号は 20）:
+
+| 時点 | `Hub.subs` | channel | 表 `notifications` | ブラウザの `lastEventId` |
+|---|---|---|---|---|
+| alice が開く（受け口を作ってから表を読み、`id: 20` の ready を送る） | `{A: {ch#1}}` | ch#1 = [] | 〜20 | "20" |
+| bob がいいね（表に書いて 21、Hub で ch#1 に入れる） | `{A: {ch#1}}` | ch#1 = [21] | 〜21 | "20" |
+| alice の処理が 21 を取り出して書き、Flush | `{A: {ch#1}}` | ch#1 = [] | 〜21 | "21" |
+| 接続が切れる（ch#1 を一覧から外す） | `{}` | — | 〜21 | "21" |
+| 切れている間のいいね（表に 22。Hub には渡す先がない） | `{}` | — | 〜22 | "21" |
+| 張り直す（`Last-Event-ID: 21`。ch#2 を作り、表の 22 を出し直す） | `{A: {ch#2}}` | ch#2 = [] | 〜22 | "22" |
+
+表がない時は、5行目の 22 がどこにも残らなかった。受け口を表より先に作るのは、表を読んだ後・受け口を作る前に起きた分を落とさないため（重なった分は、出した最大の番号以下を捨てる）。
+
 | 試したこと（Chromium の EventSource） | 予想 | 結果 |
 |---|---|---|
 | ping なしで edge に切られてから張り直すまで | 約 3 秒 | 3.07・3.06 秒（切れるのは 60.0 秒ごと） |
