@@ -72,7 +72,7 @@ func callerOf(ctx context.Context) (caller.Caller, error) {
 type deps struct {
 	accountPool *pgxpool.Pool // account のロールの接続
 	socialPool  *pgxpool.Pool // social のロールの接続
-	socialRead  *pgxpool.Pool // social の読み取りの接続（day58。replica か、socialPool と同じ）
+	socialRead  *pgxpool.Pool // social の読み取りの接続（day58。replica。なければ nil）
 	cfg         authConfig
 	notify      *nextjs.Notifier
 	pwned       *hibp.Checker   // 照らさない設定なら nil
@@ -125,7 +125,7 @@ func newFeatures(d deps) (*features, error) {
 	if err != nil {
 		return nil, err
 	}
-	soc, err := social.New(social.Deps{Pool: d.socialPool, ReadPool: d.socialRead, Env: env, Notify: d.notify, AI: d.ai, Spec: d.spec, Storage: d.storage, Events: d.events})
+	soc, err := social.New(social.Deps{Pool: d.socialPool, ReadPool: d.socialRead, ReadAfterWrite: os.Getenv("READ_AFTER_WRITE"), StickyFor: durationEnv("READ_STICKY_FOR", 5*time.Second), Env: env, Notify: d.notify, AI: d.ai, Spec: d.spec, Storage: d.storage, Events: d.events})
 	if err != nil {
 		return nil, err
 	}

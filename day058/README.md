@@ -53,6 +53,26 @@ p50 は予想より低いが、2.3ms は day57 の索引（`likes_user`）の前
 
 (a) が 0% なのは、確定から次の GET の SELECT までの間を 1ms と少なく見たため。間には、POST の残り（primary での読み直し・応答を仕様で確かめる `CHECK_RESPONSES`・書き出し）、ホストとの HTTP の往復、GET の JWT の確かめが入り、合わせて 1ms を超える。一方、replica で見えるまでは day43 の 0.3ms 前後で、ステップ1の `replay_lag`（0.45〜1.4ms）は replica からの返事の往復を含む値だった。同じマシンでは、HTTP を 1 回挟むだけで追いつき、挟まない Go の中ではほぼ毎回負ける。100ms 遅らせると、どの経路も毎回負けた。
 
+## ステップ3: 対策を比べる
+
+Go に [pg/reads.go](https://github.com/mtkhash/poc-sandbox/blob/day58/products/sns/api/internal/social/internal/adapter/pg/reads.go) を足し、`READ_AFTER_WRITE` で切り替える。`sticky` は書いた時刻を、`lsn` は確定の後の `pg_current_wal_lsn()` を、利用者ごとに Go のメモリに覚える（書き込み = 投稿・いいね）。`lsn` は読む時に replica に `pg_last_wal_replay_lsn() >= 覚えた LSN` を聞き、まだなら primary、越えたら覚えを消す。`remote_apply` は primary に `synchronous_standby_names = 'replica1'`、`ALTER ROLE sns_social SET synchronous_commit = remote_apply`。
+
+[step3.sh](lab/step3.sh): replica を 100ms 遅らせ、ほかの 50 人のタイムライン（[step3-readers.js](lab/step3-readers.js)、毎秒 200 回）を流しながら、書く人が 20ms ごとに「投稿 → タイムライン」を 500 回（`remote_apply` は 120ms ごとに 100 回）。primary・replica の割合は posts の表を読んだ回数（`seq_scan + idx_scan` の差）。
+
+| 対策 | 見えない（予想） | POST p50（予想） | 書いた人の GET p50（予想） | primary で読んだ割合（予想） |
+|---|---|---|---|---|
+| ① 全部 primary | 0%（0%） | 2.08ms（1.7） | 1.74ms（1.7） | 100%（100%） |
+| 何もしない | 100% | 2.20ms | 1.73ms | — |
+| ② sticky 5 秒 | 0%（0%） | 2.14ms（1.7） | 1.94ms（1.7） | 26%（約 3 割） |
+| ③ LSN | 0%（0%） | 2.24ms（1.8） | 1.99ms（1.9） | 26%（②くらい） |
+| ④ `remote_apply` | 0%（0%） | **103ms**（100 超え） | 1.90ms（1.7） | 2.4%（0%） |
+
+ほかの人の読み取りは、どれも p50 1.7〜2.0ms・失敗 0。何もしない時の primary の割合は、見えるまで読み直す回が replica を 12.8 万回読んだので比べない。
+
+- ③が②と同じ 26% なのは、書く人が 20ms ごとに書き、replica は 100ms 遅れるので、覚えた LSN に一度も追いつかなかったため。③が②より良くなるのは、書いた後に replica の遅れより長く間が空く人だけ。代わりに、書くたびに primary へ 1 回（POST +0.1ms）、読むたびに replica へ 1 回（GET +0.05ms）聞く
+- ④の 2.4% は、Create の応答のための読み直し（ステップ2で primary にした）。④はアプリが何も覚えずに済むが、書き込みのたびに replica が当てるまで待つ。replica が遠ければその分、止まれば書き込みが止まる
+- 初めは xact_commit（取引の数）で割合を数えたが、何もしない時にも primary の取引が replica と同じくらいあった（53 秒で 45,547・44,277。[out3/result-xact.txt](lab/out3/result-xact.txt)）。ログインの確かめ（day32 のトークンの世代）が、リクエストごとに account のロールで primary を読むため。social の読み取りを全部逃がしても、primary の問い合わせは半分にしかならない
+
 ## 後片付け
 
 （まとめで書く）

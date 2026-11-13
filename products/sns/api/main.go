@@ -52,8 +52,8 @@ func main() {
 		os.Exit(1)
 	}
 	defer socialPool.Close()
-	// social の読み取りだけを向ける先（day58 ステップ1）。DATABASE_URL_SOCIAL_READ がなければ socialPool で読む
-	socialRead := socialPool
+	// social の読み取りだけを向ける先（day58 ステップ1）。DATABASE_URL_SOCIAL_READ がなければ nil（socialPool で読む）
+	var socialRead *pgxpool.Pool
 	if os.Getenv("DATABASE_URL_SOCIAL_READ") != "" {
 		if socialRead, err = openPool(ctx, "DATABASE_URL_SOCIAL_READ"); err != nil {
 			slog.Error("DBの設定が読めません", "err", err)

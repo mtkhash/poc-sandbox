@@ -71,6 +71,9 @@ services:
       # social の読み取り（タイムライン・投稿・プロフィールの投稿の列）の接続先（day58）。空なら DATABASE_URL_SOCIAL（primary）で読む。
       # replica に向けるなら postgres://sns_social:sns_social@db-replica:5432/sns（--profile replica）
       DATABASE_URL_SOCIAL_READ: ${DATABASE_URL_SOCIAL_READ:-}
+      # 書いた人の読み取りを primary に戻すしかた（day58 ステップ3）。空 = 戻さない、sticky = 書いた後 READ_STICKY_FOR の間、lsn = replica が書いた位置まで当てるまで
+      READ_AFTER_WRITE: ${READ_AFTER_WRITE:-}
+      READ_STICKY_FOR: ${READ_STICKY_FOR:-5s}
       # JWT の署名の鍵。手元だけの固定値
       JWT_SECRET: ${JWT_SECRET:-local-only-jwt-secret-sns-0123456789}
       # TOTP の秘密を暗号化する鍵（16進で64文字。day38）。手元だけの値。空にすると 2 段階認証は使えない（設定の操作は 404）

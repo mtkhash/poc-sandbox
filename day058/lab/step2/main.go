@@ -18,6 +18,7 @@ var (
 	name  = flag.String("name", "load0001", "ログインする人")
 	n     = flag.Int("n", 500, "回数")
 	label = flag.String("label", "", "出力の頭に付ける名前")
+	every = flag.Duration("every", 0, "1回ごとの間隔（0 なら続けて。day58 ステップ3）")
 )
 
 func do(method, path, token string, body any, out any) (int, error) {
@@ -61,7 +62,11 @@ func main() {
 	}
 	var stale, failed int
 	var post, gap, visible []float64 // POST の時間、POST の応答から最初の GET の応答まで、見えなかった回の見えるまで
+	start := time.Now()
 	for i := range *n {
+		if *every > 0 {
+			time.Sleep(time.Until(start.Add(time.Duration(i) * *every)))
+		}
 		var p struct{ ID string }
 		t0 := time.Now()
 		c, err := do("POST", "/posts", tok.AccessToken, map[string]string{"body": fmt.Sprintf("day58 step2 %d", i)}, &p)

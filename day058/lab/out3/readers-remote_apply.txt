@@ -1,0 +1,23 @@
+
+
+  █ TOTAL RESULTS 
+
+    HTTP
+    http_req_duration..............: avg=2.42ms min=1.32ms med=1.91ms max=82.87ms p(90)=2.74ms p(95)=3.31ms
+      { expected_response:true }...: avg=2.42ms min=1.32ms med=1.91ms max=82.87ms p(90)=2.74ms p(95)=3.31ms
+    http_req_failed................: 0.00%  0 out of 5341
+    http_reqs......................: 5341   190.578275/s
+
+    EXECUTION
+    iteration_duration.............: avg=2.27ms min=1.36ms med=2.04ms max=38.23ms p(90)=2.83ms p(95)=3.3ms 
+    iterations.....................: 5291   188.794169/s
+    vus............................: 1      min=0         max=1 
+    vus_max........................: 20     min=20        max=20
+
+    NETWORK
+    data_received..................: 24 MB  856 kB/s
+    data_sent......................: 1.9 MB 68 kB/s
+
+
+
+time="2026-11-13T16:13:02+09:00" level=error msg="test run was aborted because k6 received a 'interrupt' signal"

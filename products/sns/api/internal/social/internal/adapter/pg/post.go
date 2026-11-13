@@ -13,18 +13,18 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Post は、post.Posts を満たす。Read は、古くてもよい読み取りの接続（day58 ステップ1。replica）。nil なら Pool で読む。
+// Post は、post.Posts を満たす。Reads は、読み取りを replica と primary のどちらで読むかを決める（day58。reads.go）。nil なら Pool で読む。
 // 書く前の確かめ（Author・Like の中の SELECT）は Pool のまま（replica の古い行で、消えた投稿にいいねできてしまうので）
 type Post struct {
-	Pool *pgxpool.Pool
-	Read *pgxpool.Pool
+	Pool  *pgxpool.Pool
+	Reads *Reads
 }
 
-func (p *Post) read() *pgxpool.Pool {
-	if p.Read != nil {
-		return p.Read
+func (p *Post) read(ctx context.Context, viewer *uuid.UUID) *pgxpool.Pool {
+	if p.Reads == nil {
+		return p.Pool
 	}
-	return p.Pool
+	return p.Reads.For(ctx, viewer)
 }
 
 // postSelect は、投稿に書いた人・いいねの数・自分がいいねしたか・添えた画像（day55）を添える（$1 は見ている人）
@@ -91,6 +91,7 @@ func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, media 
 	if err != nil {
 		return post.Post{}, err
 	}
+	p.Reads.Wrote(ctx, author)
 	// 応答のための読み直しは、書いた primary で読む。replica で読むと、確定の直後なのでほぼ毎回まだなく、
 	// 書けているのに 500 を返していた（day58 ステップ2。200 回中 199 回）
 	return getPost(ctx, p.Pool, &author, id)
@@ -125,7 +126,7 @@ func attach(ctx context.Context, tx pgx.Tx, postID, author uuid.UUID, media []uu
 
 // Get は、見ている人に見える投稿だけを返す。見えなければ、ない時と同じ ErrNotFound
 func (p *Post) Get(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (post.Post, error) {
-	return getPost(ctx, p.read(), viewer, id)
+	return getPost(ctx, p.read(ctx, viewer), viewer, id)
 }
 
 func getPost(ctx context.Context, db *pgxpool.Pool, viewer *uuid.UUID, id uuid.UUID) (post.Post, error) {
@@ -166,13 +167,16 @@ func (p *Post) Like(ctx context.Context, viewer, id uuid.UUID, on bool) (post.Li
 	}
 	tag, err := p.Pool.Exec(ctx, q, viewer, id)
 	r.Changed = tag.RowsAffected() == 1
+	if r.Changed {
+		p.Reads.Wrote(ctx, viewer)
+	}
 	return r, err
 }
 
 // Timeline は、自分とフォロー（承認済み）している人の投稿を新しい順に。before（前のページの最後の id）より古いものだけ。
 // フォローしている = 承認済みなので、鍵アカウントでも見える（canSeeSQL を重ねなくても同じ結果になる）
 func (p *Post) Timeline(ctx context.Context, viewer uuid.UUID, limit int, before *uuid.UUID) ([]post.Post, error) {
-	return collectPosts(p.read().Query(ctx, postSelect+`
+	return collectPosts(p.read(ctx, &viewer).Query(ctx, postSelect+`
 		WHERE (p.author_id = $1 OR p.author_id IN (
 		  SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'))
 		  AND ($2::uuid IS NULL OR p.id < $2)
@@ -180,7 +184,7 @@ func (p *Post) Timeline(ctx context.Context, viewer uuid.UUID, limit int, before
 }
 
 func (p *Post) UserPosts(ctx context.Context, viewer *uuid.UUID, author uuid.UUID, limit int, before *uuid.UUID) ([]post.Post, error) {
-	return collectPosts(p.read().Query(ctx, postSelect+`
+	return collectPosts(p.read(ctx, viewer).Query(ctx, postSelect+`
 		WHERE p.author_id = $2 AND ($3::uuid IS NULL OR p.id < $3)
 		ORDER BY p.id DESC LIMIT $4`, viewer, author, before, limit+1))
 }
@@ -188,7 +192,7 @@ func (p *Post) UserPosts(ctx context.Context, viewer *uuid.UUID, author uuid.UUI
 func (p *Post) Visibility(ctx context.Context, viewer *uuid.UUID, name string) (uuid.UUID, bool, error) {
 	var id uuid.UUID
 	var canSee bool
-	err := p.read().QueryRow(ctx, `SELECT u.id, COALESCE(`+canSeeSQL+`, false) FROM users u WHERE u.name = $2`, viewer, name).Scan(&id, &canSee)
+	err := p.read(ctx, viewer).QueryRow(ctx, `SELECT u.id, COALESCE(`+canSeeSQL+`, false) FROM users u WHERE u.name = $2`, viewer, name).Scan(&id, &canSee)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, false, post.ErrNotFound
 	}
@@ -197,7 +201,7 @@ func (p *Post) Visibility(ctx context.Context, viewer *uuid.UUID, name string) (
 
 // Entries は、タイムラインと同じ絞り込みで、投稿の列だけを返す
 func (p *Post) Entries(ctx context.Context, viewer uuid.UUID, limit int, before *uuid.UUID) ([]post.Entry, error) {
-	rows, err := p.read().Query(ctx, `
+	rows, err := p.read(ctx, &viewer).Query(ctx, `
 		SELECT p.id, p.author_id, p.body, p.created_at FROM posts p
 		WHERE (p.author_id = $1 OR p.author_id IN (
 		  SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'))
@@ -216,7 +220,7 @@ func (p *Post) Entries(ctx context.Context, viewer uuid.UUID, limit int, before 
 
 // LikeParts は、見ている人に見える投稿だけ、いいねの数と自分がいいねしたかを返す
 func (p *Post) LikeParts(ctx context.Context, viewer *uuid.UUID, ids []uuid.UUID) ([]post.LikePart, error) {
-	rows, err := p.read().Query(ctx, `
+	rows, err := p.read(ctx, viewer).Query(ctx, `
 		SELECT p.id,
 		  (SELECT count(*) FROM likes l WHERE l.post_id = p.id),
 		  COALESCE(EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $1), false)
