@@ -36,6 +36,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 - 2 段階認証・パスキー（day38）: `TOTP_KEY`（16 進 64 文字。TOTP の秘密を暗号化する鍵）と `WEBAUTHN_RP_ID`・`WEBAUTHN_ORIGINS`（画面のオリジン）を Compose が既定の手元の値で渡す。空にすると、その機能の API は 404 で、ほかは今までどおり。DB のボリュームが day37 以前のものなら、`db/migrations/010_mfa.sql`・`011_passkeys.sql` を手で流すか `down -v` で作り直す
 - 画像（day55）: RustFS の2つのバケツ（`sns-incoming` は隔離・1日で消える、`sns-media` は書き直した物）を、api が起動の時に作る（`STORAGE_SETUP=1`。CORS で画面のオリジンから PUT を許す）。大きさ・画素の上限・使われていない画像を消す間隔・読む URL の期限は Compose の `UPLOAD_*`・`MEDIA_URL_*`。`STORAGE_ENDPOINT` を空にすると画像の API は 500 で、投稿は画像なしで動く。DB のボリュームが day54 以前のものなら、`db/migrations/012_uploads.sql`・`013_post_media.sql` を手で流すか `down -v` で作り直す
 - 知らせ（day56）: いいねが付くと、表 `notifications` に書いてから、開いている SSE（`GET /events`）に配る。切れて張り直すと `Last-Event-ID`（画面の代表のタブが交代した時は `?after=N` を BFF が替える）より後を表から出し直す。`SSE_PING`（既定 25s）ごとに ping、JWT の期限で Go が閉じる。台をまたぐのは `NOTICE_REDIS_URL`（空なら台ごと）。DB のボリュームが day55 以前のものなら、`db/migrations/014_notifications.sql` を手で流すか `down -v` で作り直す
+- パスワードのハッシュ（day57）: 新しく作るのは argon2id（m=19 MiB, t=2, p=1。PHC の文字列）。bcrypt（`$2a$`）の人は、ログインなどで照合が通った時に argon2id で作り直す（今の値が照合に使ったものの時だけ UPDATE）。設定を変えた時も、古い設定の人は同じように作り直す
 - いいねを引く向きの索引（day57）: タイムラインの「自分がいいねしたか」のため。DB のボリュームが day56 以前のものなら、`db/migrations/015_likes_user.sql` を手で流すか `down -v` で作り直す
 - Next.js の作り置きの置き場所（day56）: `CACHE_REDIS_URL`（空なら各台のメモリ）。[web/cache-handler.cjs](web/cache-handler.cjs) が起動の時に選ぶ。Redis が止まっている時は作り置きなしで描く
 - 実験用の口（`LAB_*`・`/lab/timeline`。`LAB_PPROF=1` で Go の pprof を 127.0.0.1:6060 に。day57）は環境変数を付けた時だけ開く。値は [compose.yaml](compose.yaml) のコメント

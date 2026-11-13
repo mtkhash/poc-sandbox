@@ -172,7 +172,7 @@ func New(d Deps) (*Module, error) {
 		pwned = d.Pwned
 	}
 	acct := &pg.Account{Pool: pool}
-	passwords := password.Bcrypt{ByName: acct.ByName}
+	passwords := password.Hasher{ByName: acct.ByName, Rehash: acct.Rehash} // day57 ステップ5: argon2id。bcrypt の人はログインの時に作り直す
 	mails := nameLimiter{d.Mails}
 
 	resetSvc := &reset.Service{Users: &pg.Reset{Pool: pool}, Mail: d.Mail, Pwned: pwned, Passwords: passwords, Limiter: mails, Clock: systemClock{}, AppURL: d.AppURL}

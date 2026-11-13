@@ -243,3 +243,24 @@ func TestTheSameRefreshTokenCanBeReplacedOnlyOnce(t *testing.T) {
 		}
 	}
 }
+
+// 作り直し（day57 ステップ5）は、今の値が照合に使ったものの時だけ替える。間にパスワードが変わっていれば何もしない
+func TestRehashOnlyReplacesTheHashItChecked(t *testing.T) {
+	p := pool(t)
+	mp := rolePool(t, p)
+	id, _ := mkUser(t, p, "rh", false) // password_hash は 'x'
+	a := &pg.Account{Pool: mp}
+	if err := a.Rehash(ctx, id, "stale", "new"); err != nil {
+		t.Fatal(err)
+	}
+	var hash string
+	if err := p.QueryRow(ctx, `SELECT password_hash FROM users WHERE id = $1`, id).Scan(&hash); err != nil || hash != "x" {
+		t.Fatalf("違う old で替わった: %q %v", hash, err)
+	}
+	if err := a.Rehash(ctx, id, "x", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.QueryRow(ctx, `SELECT password_hash FROM users WHERE id = $1`, id).Scan(&hash); err != nil || hash != "new" {
+		t.Fatalf("替わっていない: %q %v", hash, err)
+	}
+}
