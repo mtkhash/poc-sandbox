@@ -11,7 +11,7 @@ const WEB = __ENV.WEB || "http://localhost:8100";
 export const options = {
   scenarios: {
     warmup: { executor: "constant-vus", vus: 1, duration: "2s", tags: { phase: "warmup" } },
-    measure: { executor: "constant-vus", vus: 1, duration: "10s", startTime: "2s", tags: { phase: "measure" } },
+    measure: { executor: "constant-vus", vus: 1, duration: __ENV.DURATION || "10s", startTime: "2s", tags: { phase: "measure" } },
   },
   summaryTrendStats: ["count", "min", "med", "p(90)", "p(95)", "p(99)", "max"],
   // 段ごとの集計を出すため、しきい値を空で置く（合否には使わない）
