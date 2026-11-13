@@ -66,7 +66,7 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 ### 認証・認可
 
 - **外部の IdP の残り**（day29）: nonce を使用済みにする（今は同じ ID トークン＋nonce の組が2回通る）、Google のログアウトや口座の削除を知る（ID トークンは1回確かめるだけで、その後に Google で止められても SNS のセッションは7日続く。OpenID の Back-Channel Logout・RISC）、ほかの IdP（Apple・Microsoft。Apple はメールを隠す中継のアドレスを出す）
-- **2段階の認証の残り**（day38）: 有効にした時にほかのセッション（リフレッシュトークンの鎖）を止める（今は、有効にする前に取ったリフレッシュトークンが残る）、パスワードのない人の再確認（Google をもう一度通す）、パスキーを2段目としても使う、認証アプリもメールも失った人の取り戻し、bcrypt から argon2id への移行（ログインのたびに作り直す。同時のハッシュを絞る。測定は day38 ステップ7）。パスワードのリセットの後に、登録済みのパスキーを一覧で見せて確かめさせる。NIST SP 800-63B-4 の「MFA の一部なら8文字」は、登録の時点では MFA を持たないので、そのまま使えない
+- **2段階の認証の残り**（day38）: 有効にした時にほかのセッション（リフレッシュトークンの鎖）を止める（今は、有効にする前に取ったリフレッシュトークンが残る）、パスワードのない人の再確認（Google をもう一度通す）、パスキーを2段目としても使う、認証アプリもメールも失った人の取り戻し。パスワードのリセットの後に、登録済みのパスキーを一覧で見せて確かめさせる。NIST SP 800-63B-4 の「MFA の一部なら8文字」は、登録の時点では MFA を持たないので、そのまま使えない
 - **BFF からの呼び出しだと証明する**: Go は、利用者のトークンさえあれば誰が呼んでも答える。ネットワークの中だからと信じず、サービス用のトークンや mTLS で BFF からだと証明させる。day31 で `X-Client-IP` だけは合言葉（`PROXY_SECRET`）付きの時に信じるようにした（Docker のネットワークの範囲で信じると、ホストからの直の接続も同じ範囲に見えた）。全部の呼び出しへの証明は残り
 
 ### 退会とデータの削除
@@ -97,6 +97,13 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 - **edge を HTTP/2 にする**: HTTP/1.1 では1つのホストへの接続が6本までで、SSE がそれを占めると画面の取得まで止まる（day56 ステップ3）。今は代表のタブ1つだけが接続を持つ形で避けている。TLS を付けて h2 にすると1本に多重化される
 - **BFF の中継の重さ**: SSE の接続1本で BFF（Node）が約 113KB、Go は約 45KB。2000 本を閉じた後も BFF のメモリは下がらなかった（day56 ステップ3）。接続が多い時は、知らせだけ BFF を通さない道（Go の前に認証を置く）も考える
 - **Redis が止まった時のいいねの遅さ**: 知らせを Redis に流せない間、いいねの PUT が約 470ms かかった（`no such host`。時間切れの設定では変わらない。day56 ステップ4）
+
+### 負荷と速さ（day57 の続き）
+
+- **仕様の検査器を使い回す**: 届いたリクエストを仕様で確かめる所（kin-openapi の ValidateRequest）が、JSON Schema の検査器をリクエストごとに作り、Go の CPU の 13.7% を使っていた（day57 ステップ3）
+- **何も頭打ちでないのに 3,200 回/秒で止まる**: 索引の後、db 355%・api 160%・k6 約 100% で、どれも使い切らずに止まった（day57 ステップ3）。ホストから Docker のポートの中継を通る分を、VM の中から k6 を流して比べる
+- **すぐ断る**: 札の待ちの上限（1 秒）を待ち切ってから 503 を返すので、断るのも 1 秒かかる（day57 ステップ6）。待っている数が多い時は、待たずに断る
+- **ログインの SQL の回数**: 1 回のログインで account の DB を 4 回以上引き、混んだ時は接続 8 本の待ちが、ハッシュの待ちより多かった（day57 ステップ6）
 
 ### Go の API の構造（day35・day36 の続き）
 
@@ -138,6 +145,7 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day36](../../day036/README.md) | モジュラーモノリス: api を `internal/account` と `internal/social` に分け、中身は各モジュールの `internal` に置いて口だけ出す。境界はコンパイラと archtest、`users` の列の持ち主は列ごとの GRANT と2つのロール（`009_module_roles.sql`）で守る。`users` は分けない | `day36` |
 | [day37](../../day037/README.md) | MCP サーバー（`mcp/`、別の Go モジュール）: `/v2` を API キーで呼ぶ読み取りの道具6つ。stdio と Streamable HTTP（キーは Bearer を素通し、セッションなしが既定）。`-write` で書く道具（実験用） | `day37` |
 | [day38](../../day038/README.md) | 2 段階認証: TOTP（秘密を AES-GCM で持つ・回復コード・パスワード後の切符・Google で入る人にも2段目）とパスキー（WebAuthn、ユーザー名なしのログイン）。`core/mfa`・`core/passkey`・`010_mfa.sql`・`011_passkeys.sql` | `day38` |
+| [day57](../../day057/README.md) | 負荷と速さ: pprof の口（`LAB_PPROF`）、索引 `likes (user_id, post_id)`、パスワードのハッシュを argon2id にしてログインの時に作り直す、同時のハッシュを札で絞り 503 と Retry-After、実験用のメモリの上限（`API_MEM_LIMIT`・`API_GOMEMLIMIT`）。`api/pprof.go`・`adapter/password`・`015_likes_user.sql` | `day57` |
 | [day56](../../day056/README.md) | リアルタイムの知らせ: `GET /events`（SSE。Hub が利用者ごとに接続を持ち、1件ごとに Flush）、表 `notifications` と Last-Event-ID・`?after=N` の出し直し、ping・JWT の期限で閉じる、Redis の pub/sub で Go の台をまたぐ（購読が戻ったら接続を閉じて出し直させる）、web2 と `cacheHandlers`（作り置きと札を Redis に）、画面の知らせ（Web Locks の代表のタブ・BroadcastChannel・CLOSED からの開き直し）。`core/notice`・`adapter/live`・`014_notifications.sql`・`web/cache-handler.cjs`・`components/notices.tsx` | `day56` |
 | [day55](../../day055/README.md) | 画像の添付: RustFS（S3 互換）と presigned PUT、隔離と公開の2つのバケツ、マジックバイトで種類を確かめる、書き直し（表示用 2048・サムネイル 400）・画素の上限・EXIF を落として向きを焼き込む、`post_media`・使われていない画像を消す処理、署名した GET の URL（1時間の区切り）、画面からの添付。`core/media`・`adapter/s3`・`adapter/imaging`・`012_uploads.sql`・`013_post_media.sql` | `day55` |
 
