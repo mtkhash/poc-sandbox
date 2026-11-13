@@ -91,7 +91,9 @@ func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, media 
 	if err != nil {
 		return post.Post{}, err
 	}
-	return p.Get(ctx, &author, id)
+	// 応答のための読み直しは、書いた primary で読む。replica で読むと、確定の直後なのでほぼ毎回まだなく、
+	// 書けているのに 500 を返していた（day58 ステップ2。200 回中 199 回）
+	return getPost(ctx, p.Pool, &author, id)
 }
 
 // attach は、画像を投稿に結ぶ（day55 ステップ5）。uploads の行を ready → attached にしてから post_media に入れる。
@@ -123,7 +125,11 @@ func attach(ctx context.Context, tx pgx.Tx, postID, author uuid.UUID, media []uu
 
 // Get は、見ている人に見える投稿だけを返す。見えなければ、ない時と同じ ErrNotFound
 func (p *Post) Get(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (post.Post, error) {
-	return scanPost(p.read().QueryRow(ctx, postSelect+` WHERE p.id = $2 AND `+canSeeSQL, viewer, id))
+	return getPost(ctx, p.read(), viewer, id)
+}
+
+func getPost(ctx context.Context, db *pgxpool.Pool, viewer *uuid.UUID, id uuid.UUID) (post.Post, error) {
+	return scanPost(db.QueryRow(ctx, postSelect+` WHERE p.id = $2 AND `+canSeeSQL, viewer, id))
 }
 
 func (p *Post) Author(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (uuid.UUID, error) {
