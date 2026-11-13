@@ -24,6 +24,8 @@ var (
 	ErrRefreshInvalid  = errors.New("refresh token invalid")
 	ErrBadCode         = errors.New("bad code")       // 2 段目のコードが違う（day38）
 	ErrTicketInvalid   = errors.New("ticket invalid") // 2 段目の切符が使えない（期限切れ・改ざん）
+	// ErrBusy は、パスワードのハッシュを回す席が埋まっていて、待ちの上限を超えたこと（day57 ステップ6）。HTTP では 503 と Retry-After
+	ErrBusy = errors.New("password hashing busy")
 )
 
 // MFARequiredError は、パスワードは通ったが 2 段目が要ること（day38）。Ticket は、パスワードが通ったことだけを言う短命の印で、

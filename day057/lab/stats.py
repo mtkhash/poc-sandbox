@@ -10,6 +10,8 @@ for line in sys.stdin:
         continue
     name, cpu, mem = line.split("\t")
     v = mem.split(" / ")[0]
+    if "--" in v or "--" in cpu:  # コンテナが止まった時（day57 ステップ6 の OOM）
+        continue
     m = float(re.sub(r"[A-Za-z]", "", v))
     m = m * 1024 if "GiB" in v else m / 1024 if "KiB" in v else m
     print(f"{time.time():.1f}\t{name}\t{cpu.rstrip('%')}\t{m:.1f}", flush=True)

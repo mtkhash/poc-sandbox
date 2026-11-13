@@ -3,9 +3,11 @@ package password
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"sns-api/internal/account/internal/core/account"
 
@@ -127,5 +129,75 @@ func TestNormalizedRehash(t *testing.T) {
 	}
 	if _, ok, _ := s.hasher().Check(context.Background(), "alice", nfc); !ok {
 		t.Fatal("NFC で通らない")
+	}
+}
+
+// day57 ステップ6: 同時のハッシュの札。N=1 で1本が札を持っている間に、もう1本は待ちの上限で ErrBusy になる
+func TestLimitBusyThenFree(t *testing.T) {
+	h, _ := Hasher{}.Hash(pw)
+	s := &store{id: uuid.New(), hash: h}
+	b := s.hasher()
+	b.Limit = NewLimit(1, 50*time.Millisecond)
+
+	done, err := b.Limit.acquire(context.Background()) // 1本目が札を持っている
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if _, _, err := b.Check(context.Background(), "alice", pw); !errors.Is(err, account.ErrBusy) {
+		t.Fatalf("err = %v, want ErrBusy", err)
+	}
+	if d := time.Since(start); d < 50*time.Millisecond || d > time.Second {
+		t.Fatalf("待った時間 = %v（上限 50ms の分だけ待つはず）", d)
+	}
+	if _, err := b.Hash(pw); !errors.Is(err, account.ErrBusy) { // 登録・リセットのハッシュも同じ札
+		t.Fatalf("Hash err = %v, want ErrBusy", err)
+	}
+	// いない名前も、同じに 503（札の待ちで登録の有無が分からないように）
+	if _, _, err := b.Check(context.Background(), "nobody", pw); !errors.Is(err, account.ErrBusy) {
+		t.Fatalf("いない名前 err = %v, want ErrBusy", err)
+	}
+
+	done() // 札が返れば通る
+	if _, ok, err := b.Check(context.Background(), "alice", pw); err != nil || !ok {
+		t.Fatalf("ok = %v, err = %v", ok, err)
+	}
+	if len(b.Limit.slots) != 0 {
+		t.Fatalf("札が返っていない: %d", len(b.Limit.slots))
+	}
+}
+
+// ctx が先に切れたら、待ちの上限より前に ErrBusy
+func TestLimitHonorsContext(t *testing.T) {
+	l := NewLimit(1, time.Hour)
+	done, _ := l.acquire(context.Background())
+	defer done()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := l.acquire(ctx); !errors.Is(err, account.ErrBusy) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// 作り直しは、札が空いていなければ飛ばす（ログインは通す）。照合の札は返した後なので、照合の分は通る
+func TestRehashSkippedWhenBusy(t *testing.T) {
+	old, _ := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.MinCost)
+	s := &store{id: uuid.New(), hash: string(old)}
+	b := s.hasher()
+	b.Limit = NewLimit(1, time.Second)
+	hold, _ := b.Limit.acquire(context.Background()) // ほかのログインが札を持っている
+	if _, ok := b.Limit.tryAcquire(); ok {
+		t.Fatal("埋まっているのに取れた")
+	}
+	b.rehash(context.Background(), s.id, s.hash, pw)
+	if s.rehashN != 0 {
+		t.Fatalf("埋まっているのに作り直した: %d", s.rehashN)
+	}
+	hold()
+	if _, ok, err := b.Check(context.Background(), "alice", pw); err != nil || !ok {
+		t.Fatalf("ok = %v, err = %v", ok, err)
+	}
+	if s.rehashN != 1 {
+		t.Fatalf("空いている時は作り直す: %d", s.rehashN)
 	}
 }

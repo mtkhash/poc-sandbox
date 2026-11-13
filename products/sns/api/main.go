@@ -175,6 +175,13 @@ func floatEnv(key string, def float64) float64 {
 	return def
 }
 
+func intEnv(key string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(key)); err == nil && n > 0 {
+		return n
+	}
+	return def
+}
+
 func durationEnv(key string, def time.Duration) time.Duration {
 	if d, err := time.ParseDuration(os.Getenv(key)); err == nil {
 		return d
@@ -209,6 +216,12 @@ func newHandler(s *server) (http.Handler, error) {
 		},
 		// ハンドラーがエラーを返した時。中身は外に出さず、ログにだけ残す
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			if errors.Is(err, account.ErrHashBusy) { // パスワードのハッシュの席が埋まっている（day57 ステップ6）。早めに断り、1 秒後にやり直してもらう
+				slog.WarnContext(r.Context(), "password hashing busy", "method", r.Method, "path", r.URL.Path)
+				w.Header().Set("Retry-After", "1")
+				writeProblem(w, http.StatusServiceUnavailable, "混み合っています。少し待ってからやり直してください", nil)
+				return
+			}
 			if errors.Is(err, errRateStore) {
 				slog.WarnContext(r.Context(), "rate store unavailable", "method", r.Method, "path", r.URL.Path)
 				writeRateStoreDown(w)

@@ -28,6 +28,8 @@ bash step4.sh                                                 # ログインだ�
 k6 run -q -e LOGIN_RATE=50 -e TL_RATE=1000 step4.js           # 1 段だけ
 k6 run -q -e MODE=one -e KIND=first -e FROM=1001 -e N=100 step5.js   # 1 VU（KIND=first|second|missing|wrong）
 bash step5.sh migrate; bash step5.sh open "50 100 125 150 175"; bash step5.sh flood 200   # 全員を作り直す・上限・200 回/秒（2,560 MiB で止める）
+PROBE="5 10" bash step6.sh login A2-nosem 200; python3 gclass.py out6/g5-A2-nosem.txt   # 負荷中の goroutine を止まっている所ごとに
+bash step6-all.sh                                             # 絞らない・N=4・N=8、mem_limit 512m、タイムラインと混ぜる、GOMEMLIMIT（約 10 分）
 ```
 
 ## ステップ1: 準備
@@ -191,3 +193,45 @@ pprof は、db を待つ時間を数えないので、詰まりの db は写ら�
 | 200 回/秒で GiB の単位、OOM するかも | 最大 1.4 GiB、OOM はしない |
 
 上限の外れは、day38 の 168 回/秒がハッシュだけを 8 本で回した値で、ログインの SQL・refresh_tokens の INSERT・JWT の署名の分と、db（17%）と k6 が同じ 8 コアを使う分を入れていなかった所。200 回/秒で溜まっていたログインは、k6 の上限の 400 本近く（p50 3 秒 × 125 回/秒 ≈ 390）で、全部が argon2id を同時に計算していれば 19 MiB × 390 ≈ 7.4 GiB になる。実際は最大 1.4 GiB（約 70 本分）で、残りがどこで待っていたかはステップ6で goroutine のプロファイルを見て確かめる。
+
+## ステップ6: 同時のハッシュを絞る
+
+まず絞らないまま毎秒 200 回のログインを流し、`/debug/pprof/goroutine` を止まっている所ごとに数えた（[gclass.py](lab/gclass.py)。argon2 は 1 回で goroutine を 2 つ使うので、本数は半分）:
+
+| 止まっている所 | 5 秒 | 10 秒 |
+|---|---|---|
+| account の DB の接続待ち（ハッシュの後: 2段目の有無・セッションの INSERT・世代） | 332 | 297 |
+| 同（ハッシュの前: 名前で引く） | 99 | 86 |
+| argon2 の計算中 | 24 | 19 |
+| 処理中の接続の裏の読み込み・次のリクエストを待つ | 589 | 747 |
+
+計算中のハッシュは 10〜12 本だけで、ログインの大半は account の接続 8 本を待っていた（1 回のログインで SQL を 4 回以上引く）。ステップ5 のメモリ（最大 1.4 GiB）は計算中の分（約 230 MiB）より大きく、残りは計算を終えたハッシュの、まだ回収されていない分になる。
+
+足したもの: [password.go](https://github.com/mtkhash/poc-sandbox/blob/day57/products/sns/api/internal/account/internal/adapter/password/password.go) の札（容量 N の channel）。照合・dummyHash・Hash は札を取ってから回し、`PASSWORD_HASH_WAIT`（既定 1s）と ctx の短い方より待つと `ErrBusy` → **503・`Retry-After: 1`**（problem+json）。いない名前も同じ札を通す（503 で登録の有無が分からないように）。作り直しは札が空いている時だけ。N は `PASSWORD_HASH_CONCURRENCY`、既定は `max(1, GOMAXPROCS/2)`（8 コアで 4。半分をほかの API に残す）。Hash の口には ctx がないので、待ちの上限だけで待つ。openapi.yaml の、ハッシュを回す 8 つの操作（createUser・createToken など）に 503 を足した（外向けの v1・v2 は変わらない）。実験用に compose の `API_MEM_LIMIT`（`mem_limit`、既定 0 = 上限なし）と `API_GOMEMLIMIT`。
+
+ログインだけ毎秒 200 回（各 17 秒）:
+
+| | 成功/秒 | 503 | 成功の p99 | 503 の p50 | api のメモリ 最大 | api の CPU |
+|---|---|---|---|---|---|---|
+| 絞らない | 131.7 | 0 | 3,549ms | — | 1,221 MiB | 764% |
+| N=4・1s | 126.7 | 1,137（35%） | **1,054** | 1,003 | **228** | 449% |
+| N=8・1s | 131.1 | 1,046 | 1,173 | 1,022 | 454 | 724% |
+
+`API_MEM_LIMIT=512m` では、絞らない方は負荷を始めて約 2 秒で **OOMKilled**（ExitCode 137、以後の 3,400 本は全部接続できない）、N=4 は落ちずに最大 229 MiB。タイムライン毎秒 1,000 回に混ぜると:
+
+| | TL の実際 | TL p50 | TL p99 | ログインの成功/秒 |
+|---|---|---|---|---|
+| 絞らない | 344 | 1,257ms | 2,163 | 94 |
+| N=4 | **1,000** | **7.7** | **56.5** | 87 |
+
+`GOMEMLIMIT=256MiB` は、N=4 では付けなくても約 210 MiB なので、差が出なかった。
+
+| 予想 | 結果 |
+|---|---|
+| 待っていたのは account の DB の接続待ちが大半 | 当たり。ただし 3/4 はハッシュの後の SQL |
+| N=4 で成功 約 130 回/秒・超えた分は 503・成功の p99 1 秒強 | 126.7 回/秒・35% が 503・1,054ms |
+| メモリ 200 MiB 以下 | 最大 228 MiB |
+| 512m で絞らないと OOM、絞れば落ちない | 当たり |
+| 混ぜた時の TL の p99 50ms 以下 | 56.5ms（絞らないと 2,163ms） |
+
+503 は待ちの上限の 1 秒を待ち切ってから返すので、断るのも 1 秒かかる。

@@ -73,6 +73,9 @@ type Deps struct {
 	RefreshTTL time.Duration
 	WebAuthn   *WebAuthn // nil ならパスキーは使わない（day38）
 	TOTPKey    []byte    // 32 バイト。TOTP の秘密を暗号化する鍵（day38）。nil なら 2 段階認証は使わない
+	// HashConcurrency は、同時にパスワードのハッシュを回す本数、HashWait は札を待つ上限（day57 ステップ6）。超えたら ErrHashBusy（503）
+	HashConcurrency int
+	HashWait        time.Duration
 }
 
 // Module は、この機能の HTTP の口。server が埋め込んで、StrictServerInterface の該当の操作を満たす
@@ -172,7 +175,8 @@ func New(d Deps) (*Module, error) {
 		pwned = d.Pwned
 	}
 	acct := &pg.Account{Pool: pool}
-	passwords := password.Hasher{ByName: acct.ByName, Rehash: acct.Rehash} // day57 ステップ5: argon2id。bcrypt の人はログインの時に作り直す
+	// day57 ステップ5: argon2id。bcrypt の人はログインの時に作り直す。ステップ6: 同時に回す本数を絞る
+	passwords := password.Hasher{ByName: acct.ByName, Rehash: acct.Rehash, Limit: password.NewLimit(d.HashConcurrency, d.HashWait)}
 	mails := nameLimiter{d.Mails}
 
 	resetSvc := &reset.Service{Users: &pg.Reset{Pool: pool}, Mail: d.Mail, Pwned: pwned, Passwords: passwords, Limiter: mails, Clock: systemClock{}, AppURL: d.AppURL}
@@ -239,6 +243,7 @@ type KeyOwner = apikey.Owner
 var (
 	ErrKeyInvalid = apikey.ErrInvalid       // 取り消された・知らないキー
 	ErrUserGone   = coreaccount.ErrNotFound // 利用者がいない（消された）
+	ErrHashBusy   = coreaccount.ErrBusy     // パスワードのハッシュの席が埋まっている（day57 ステップ6）。503 と Retry-After
 )
 
 // AuthenticateKey は、API キー（sns_…）の持ち主を返す

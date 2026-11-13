@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"sns-api/internal/account/internal/core/account"
 
@@ -54,10 +55,69 @@ type Hasher struct {
 	// ByName は、いなければ account.ErrNotFound。パスワードのない人（Google だけで登録）は hash が ""
 	ByName func(ctx context.Context, name string) (u account.User, hash string, err error)
 	Rehash func(ctx context.Context, id uuid.UUID, old, new string) error
+	// Limit は、同時にハッシュを回す本数の上限（day57 ステップ6）。nil なら絞らない
+	Limit *Limit
 }
 
-// Hash は argon2id で作る。bcrypt と違い 72 バイトの上限はない（day31 の 64 文字の上限は API の検査に残す）
-func (Hasher) Hash(pw string) (string, error) { return hashArgon2id(normalize(pw)) }
+// Limit は、ハッシュ（argon2id 1 回で 19 MiB・bcrypt）を同時に回す本数を N 本に絞る札（day57 ステップ6）。
+// 絞らないと、ログインが上限を超えて溜まった時に、ハッシュの途中の goroutine の数だけメモリを持つ（ステップ5 の 200 回/秒で 1.4〜3 GiB）。
+// 札を Wait より長く待つ時は account.ErrBusy にして、早めに 503 で断る（待ちを伸ばし続けない）
+type Limit struct {
+	slots chan struct{}
+	wait  time.Duration
+}
+
+func NewLimit(n int, wait time.Duration) *Limit {
+	return &Limit{slots: make(chan struct{}, max(1, n)), wait: wait}
+}
+
+// acquire は、札を取るまで、ctx と Wait の短い方だけ待つ。返す関数で札を返す
+func (l *Limit) acquire(ctx context.Context) (func(), error) {
+	if l == nil {
+		return func() {}, nil
+	}
+	select { // 空いていれば、時計を作らずにすぐ取る
+	case l.slots <- struct{}{}:
+		return l.release, nil
+	default:
+	}
+	t := time.NewTimer(l.wait)
+	defer t.Stop()
+	select {
+	case l.slots <- struct{}{}:
+		return l.release, nil
+	case <-t.C:
+		return nil, account.ErrBusy
+	case <-ctx.Done():
+		return nil, account.ErrBusy
+	}
+}
+
+// tryAcquire は、空いている時だけ札を取る（作り直しは急がないので、待たない）
+func (l *Limit) tryAcquire() (func(), bool) {
+	if l == nil {
+		return func() {}, true
+	}
+	select {
+	case l.slots <- struct{}{}:
+		return l.release, true
+	default:
+		return nil, false
+	}
+}
+
+func (l *Limit) release() { <-l.slots }
+
+// Hash は argon2id で作る。bcrypt と違い 72 バイトの上限はない（day31 の 64 文字の上限は API の検査に残す）。
+// 口（account.Passwords・reset.Passwords）に ctx がないので、札は Wait の上限だけで待つ（day57 ステップ6。登録・リセットは数が少なく、口を変える広さに見合わない）
+func (b Hasher) Hash(pw string) (string, error) {
+	done, err := b.Limit.acquire(context.Background())
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	return hashArgon2id(normalize(pw))
+}
 
 func hashArgon2id(pw string) (string, error) {
 	salt := make([]byte, argonSaltLen)
@@ -131,19 +191,22 @@ func verify(h, pw string) (ok, stale bool, err error) {
 
 func (b Hasher) Check(ctx context.Context, name, pw string) (account.User, bool, error) {
 	u, hash, err := b.ByName(ctx, name)
-	if errors.Is(err, account.ErrNotFound) {
-		_, _, _ = verify(dummyHash, pw)
-		return account.User{}, false, nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, account.ErrNotFound) {
 		return account.User{}, false, err
 	}
-	if hash == "" { // Google だけで登録した人（day29）。パスワードがないので、いない名前と同じに扱う
+	// いない名前・パスワードのない人も、同じ札を取ってから dummyHash を回す（札の待ち・503 でも、登録の有無が分からないように）
+	done, berr := b.Limit.acquire(ctx)
+	if berr != nil {
+		return account.User{}, false, berr
+	}
+	if errors.Is(err, account.ErrNotFound) || hash == "" { // hash == "" は Google だけで登録した人（day29）。いない名前と同じに扱う
 		_, _, _ = verify(dummyHash, pw)
+		done()
 		return account.User{}, false, nil
 	}
 	pw = normalize(pw)
 	ok, stale, err := verify(hash, pw)
+	done()
 	if err != nil { // 読めない形のハッシュ。合わないとして扱い、記録だけ残す
 		slog.ErrorContext(ctx, "password hash unreadable", "user", u.ID, "err", err)
 		return account.User{}, false, nil
@@ -154,9 +217,16 @@ func (b Hasher) Check(ctx context.Context, name, pw string) (account.User, bool,
 	return u, ok, nil
 }
 
-// rehash は、照合が通った平文で今の設定のハッシュを作り直す。失敗してもログインは通す（次のログインでまた試す）
+// rehash は、照合が通った平文で今の設定のハッシュを作り直す。失敗してもログインは通す（次のログインでまた試す）。
+// 札が空いていなければ飛ばす（day57 ステップ6。混んでいる時に、照合の後にもう 1 回待たせない）
 func (b Hasher) rehash(ctx context.Context, id uuid.UUID, old, pw string) {
+	done, ok := b.Limit.tryAcquire()
+	if !ok {
+		slog.InfoContext(ctx, "password rehash skipped (busy)", "user", id)
+		return
+	}
 	h, err := hashArgon2id(pw)
+	done()
 	if err == nil {
 		err = b.Rehash(ctx, id, old, h)
 	}

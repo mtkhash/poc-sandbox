@@ -69,6 +69,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/PasswordBreached'
+        '503':
+          $ref: '#/components/responses/HashBusy'
 
   /tokens:
     post:
@@ -102,6 +104,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/LoginTooManyRequests'
+        '503':
+          $ref: '#/components/responses/HashBusy'
 
   /tokens/mfa:
     post:
@@ -184,6 +188,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/LoginTooManyRequests'
+        '503':
+          $ref: '#/components/responses/HashBusy'
 
   /me/totp/confirm:
     post:
@@ -243,6 +249,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/LoginTooManyRequests'
+        '503':
+          $ref: '#/components/responses/HashBusy'
 
   /passkeys/login/begin:
     post:
@@ -350,6 +358,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/LoginTooManyRequests'
+        '503':
+          $ref: '#/components/responses/HashBusy'
 
   /me/passkeys/finish:
     post:
@@ -414,6 +424,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/LoginTooManyRequests'
+        '503':
+          $ref: '#/components/responses/HashBusy'
 
   /me/email:
     get:
@@ -460,6 +472,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/LoginTooManyRequests'
+        '503':
+          $ref: '#/components/responses/HashBusy'
 
   /email-verifications/confirm:
     post:
@@ -531,6 +545,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '422':
           $ref: '#/components/responses/PasswordBreached'
+        '503':
+          $ref: '#/components/responses/HashBusy'
 
   /tokens/google:
     post:
@@ -1530,6 +1546,17 @@ components:
     # ログインの試行の上限（day31 ステップ2）。IP ごと・名前ごとのどちらで止めたかは言わない（いない名前でも同じに数える）
     LoginTooManyRequests:
       description: ログインの試行が多すぎる。`Retry-After` の秒数だけ待つ
+      headers:
+        Retry-After:
+          description: 次に試せるまでの秒数
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    HashBusy:
+      description: パスワードのハッシュを回す席が埋まっていて、待ちの上限（既定 1 秒）を超えた（day57 ステップ6）。`Retry-After` の秒数の後にやり直す
       headers:
         Retry-After:
           description: 次に試せるまでの秒数
