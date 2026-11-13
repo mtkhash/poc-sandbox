@@ -13,6 +13,9 @@ services:
     volumes:
       - db-data:/var/lib/postgresql
       - ./db/migrations:/docker-entrypoint-initdb.d:ro
+      # replica からのレプリケーションを許す（day58 ステップ1）
+      - ./db/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    command: ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
     ports:
       # day23（5435）とぶつからないように 5436
       - "127.0.0.1:5436:5432"
@@ -21,6 +24,39 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+
+  # 読むだけのコピー（day58。profile replica）。初回だけ db を pg_basebackup で丸写しし、その後は WAL を受け取り続ける（非同期）。
+  # -R: primary_conninfo と standby.signal を書く、-C -S: db にレプリケーションスロットを作る（受け取るまで WAL を消さない）。
+  # ロール・GRANT・データの中の pg_hba.conf も写るので、sns_social のまま繋げる。REPLICA_ARGS で設定を足す（遅らせるなど）
+  db-replica:
+    image: postgres:18-alpine
+    user: postgres
+    environment:
+      PGDATA: /var/lib/postgresql/18/docker
+      REPLICA_ARGS: ${REPLICA_ARGS:-}
+    volumes:
+      - db-replica-data:/var/lib/postgresql
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          PGPASSWORD=sns_repl pg_basebackup -h db -U sns_repl -D "$$PGDATA" -R -X stream -C -S replica1
+          echo "primary_conninfo = 'host=db user=sns_repl password=sns_repl application_name=replica1'" >> "$$PGDATA/postgresql.auto.conf"
+          chmod 700 "$$PGDATA"
+        fi
+        exec postgres $$REPLICA_ARGS
+    ports:
+      - "127.0.0.1:5437:5432"
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "sns"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    profiles: [replica]
 
   api: &api
     build:
@@ -32,6 +68,9 @@ services:
       # モジュールごとのロール（day36 ステップ3。db/migrations/009）。account は誰かの表、social は何を見せるかの表だけに権限がある。外すと DATABASE_URL（superuser）になる
       DATABASE_URL_ACCOUNT: ${DATABASE_URL_ACCOUNT-postgres://sns_account:sns_account@db:5432/sns}
       DATABASE_URL_SOCIAL: ${DATABASE_URL_SOCIAL-postgres://sns_social:sns_social@db:5432/sns}
+      # social の読み取り（タイムライン・投稿・プロフィールの投稿の列）の接続先（day58）。空なら DATABASE_URL_SOCIAL（primary）で読む。
+      # replica に向けるなら postgres://sns_social:sns_social@db-replica:5432/sns（--profile replica）
+      DATABASE_URL_SOCIAL_READ: ${DATABASE_URL_SOCIAL_READ:-}
       # JWT の署名の鍵。手元だけの固定値
       JWT_SECRET: ${JWT_SECRET:-local-only-jwt-secret-sns-0123456789}
       # TOTP の秘密を暗号化する鍵（16進で64文字。day38）。手元だけの値。空にすると 2 段階認証は使えない（設定の操作は 404）
@@ -270,4 +309,5 @@ services:
 
 volumes:
   db-data:
+  db-replica-data:
   storage-data:

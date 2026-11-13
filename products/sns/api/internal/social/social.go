@@ -57,13 +57,15 @@ type EventsConfig struct {
 }
 
 type Deps struct {
-	Pool    *pgxpool.Pool
-	Env     httpenv.Env
-	Notify  Notifier
-	AI      AIConfig
-	Spec    *openapi3.T // AI の答えの形（JSON Schema）を仕様から作る
-	Storage StorageConfig
-	Events  EventsConfig
+	Pool *pgxpool.Pool
+	// ReadPool は、古くてもよい読み取りの接続（day58。replica）。nil なら Pool で読む
+	ReadPool *pgxpool.Pool
+	Env      httpenv.Env
+	Notify   Notifier
+	AI       AIConfig
+	Spec     *openapi3.T // AI の答えの形（JSON Schema）を仕様から作る
+	Storage  StorageConfig
+	Events   EventsConfig
 }
 
 // Module は、この機能の HTTP の口。AIEnabled は AI を使うか
@@ -99,7 +101,7 @@ func New(d Deps) (*Module, error) {
 		rec.Bus = &live.Bus{Redis: d.Events.Redis, Hub: hub}
 		go rec.Bus.Run(context.Background())
 	}
-	postSvc := &post.Service{Posts: &pg.Post{Pool: pool}, Moderator: aiSvc, Notify: d.Notify, Events: rec}
+	postSvc := &post.Service{Posts: &pg.Post{Pool: pool, Read: d.ReadPool}, Moderator: aiSvc, Notify: d.Notify, Events: rec}
 	mediaAPI := &httpapi.MediaAPI{Env: d.Env}
 	if sc := d.Storage; sc.Endpoint != "" {
 		store := s3.New(sc.Config)
