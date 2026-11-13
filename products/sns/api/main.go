@@ -138,6 +138,7 @@ func main() {
 		slog.Error("起動に失敗しました", "err", err)
 		os.Exit(1)
 	}
+	startPprof() // 実験用（day57 ステップ3）。LAB_PPROF=1 の時だけ :6060
 	addr := ":" + cmp.Or(os.Getenv("PORT"), "8080")
 	slog.Info("listening", "addr", addr)
 	if err := http.ListenAndServe(addr, handler); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -170,6 +171,13 @@ func dateEnv(key, def string) time.Time {
 func floatEnv(key string, def float64) float64 {
 	if f, err := strconv.ParseFloat(os.Getenv(key), 64); err == nil && f > 0 {
 		return f
+	}
+	return def
+}
+
+func intEnv(key string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(key)); err == nil && n > 0 {
+		return n
 	}
 	return def
 }
@@ -208,6 +216,12 @@ func newHandler(s *server) (http.Handler, error) {
 		},
 		// ハンドラーがエラーを返した時。中身は外に出さず、ログにだけ残す
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			if errors.Is(err, account.ErrHashBusy) { // パスワードのハッシュの席が埋まっている（day57 ステップ6）。早めに断り、1 秒後にやり直してもらう
+				slog.WarnContext(r.Context(), "password hashing busy", "method", r.Method, "path", r.URL.Path)
+				w.Header().Set("Retry-After", "1")
+				writeProblem(w, http.StatusServiceUnavailable, "混み合っています。少し待ってからやり直してください", nil)
+				return
+			}
 			if errors.Is(err, errRateStore) {
 				slog.WarnContext(r.Context(), "rate store unavailable", "method", r.Method, "path", r.URL.Path)
 				writeRateStoreDown(w)

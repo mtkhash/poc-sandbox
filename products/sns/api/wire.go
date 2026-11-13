@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -117,6 +118,8 @@ func newFeatures(d deps) (*features, error) {
 		Pool: d.accountPool, Env: env, Tokens: jwtTokens{d.cfg}, Logins: loginRate{d.logins}, Mails: loginRate{mails},
 		Mail:  &smtp.Mailer{Addr: cmp.Or(os.Getenv("SMTP_ADDR"), "mailpit:1025"), From: cmp.Or(os.Getenv("MAIL_FROM"), "no-reply@sns.localhost")},
 		Pwned: pwned, Google: d.google, AppURL: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"), RefreshTTL: d.cfg.refreshTTL, TOTPKey: totpKey, WebAuthn: webauthn,
+		// 同時のハッシュ（day57 ステップ6）。既定は CPU の半分（8 コアなら 4）。残りの半分を、ほかの API（タイムラインなど）に残す
+		HashConcurrency: intEnv("PASSWORD_HASH_CONCURRENCY", max(1, runtime.GOMAXPROCS(0)/2)), HashWait: durationEnv("PASSWORD_HASH_WAIT", time.Second),
 	})
 	if err != nil {
 		return nil, err

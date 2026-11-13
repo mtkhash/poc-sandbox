@@ -1361,6 +1361,17 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description パスワードのハッシュを回す席が埋まっていて、待ちの上限（既定 1 秒）を超えた（day57 ステップ6）。`Retry-After` の秒数の後にやり直す */
+        HashBusy: {
+            headers: {
+                /** @description 次に試せるまでの秒数 */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description 本文が大きすぎる（16 KiB まで） */
         PayloadTooLarge: {
             headers: {
@@ -1441,6 +1452,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["PasswordBreached"];
+            503: components["responses"]["HashBusy"];
         };
     };
     createToken: {
@@ -1477,6 +1489,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["LoginTooManyRequests"];
+            503: components["responses"]["HashBusy"];
         };
     };
     createTokenMfa: {
@@ -1556,6 +1569,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["LoginTooManyRequests"];
+            503: components["responses"]["HashBusy"];
         };
     };
     confirmMyTotp: {
@@ -1612,6 +1626,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["LoginTooManyRequests"];
+            503: components["responses"]["HashBusy"];
         };
     };
     beginPasskeyLogin: {
@@ -1715,6 +1730,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["LoginTooManyRequests"];
+            503: components["responses"]["HashBusy"];
         };
     };
     finishMyPasskey: {
@@ -1772,6 +1788,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["LoginTooManyRequests"];
+            503: components["responses"]["HashBusy"];
         };
     };
     getMyEmail: {
@@ -1819,6 +1836,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["LoginTooManyRequests"];
+            503: components["responses"]["HashBusy"];
         };
     };
     confirmEmailVerification: {
@@ -1891,6 +1909,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             422: components["responses"]["PasswordBreached"];
+            503: components["responses"]["HashBusy"];
         };
     };
     createTokenWithGoogle: {

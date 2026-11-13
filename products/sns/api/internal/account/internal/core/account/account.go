@@ -1,6 +1,6 @@
 // Package account は、登録・ログイン・リフレッシュトークン（day23・day31・day32）。day35 で core に移した。
 // パスワードの検証と、トークンの署名（JWT）は adapter。ここに置くのは「どの順で何をするか」の決まり:
-// 漏えい済みを断る → ハッシュ → 作る、回数を数えてから（bcrypt の前に）パスワードを確かめる、リフレッシュトークンは鎖で持つ、など
+// 漏えい済みを断る → ハッシュ → 作る、回数を数えてから（ハッシュの前に）パスワードを確かめる、リフレッシュトークンは鎖で持つ、など
 package account
 
 import (
@@ -19,11 +19,13 @@ import (
 var (
 	ErrNameTaken       = errors.New("name taken")
 	ErrNotFound        = errors.New("not found")
-	ErrPasswordTooLong = errors.New("password too long") // bcrypt の上限（72バイト）を超える
+	ErrPasswordTooLong = errors.New("password too long") // bcrypt の上限（72バイト）を超える。day57 ステップ5 で argon2id にしてからは、今の adapter は返さない
 	ErrBadCredentials  = errors.New("bad credentials")   // 名前かパスワードが違う（どちらかは言わない）
 	ErrRefreshInvalid  = errors.New("refresh token invalid")
 	ErrBadCode         = errors.New("bad code")       // 2 段目のコードが違う（day38）
 	ErrTicketInvalid   = errors.New("ticket invalid") // 2 段目の切符が使えない（期限切れ・改ざん）
+	// ErrBusy は、パスワードのハッシュを回す席が埋まっていて、待ちの上限を超えたこと（day57 ステップ6）。HTTP では 503 と Retry-After
+	ErrBusy = errors.New("password hashing busy")
 )
 
 // MFARequiredError は、パスワードは通ったが 2 段目が要ること（day38）。Ticket は、パスワードが通ったことだけを言う短命の印で、

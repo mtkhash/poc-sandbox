@@ -82,7 +82,9 @@ func (s *Service) Confirm(ctx context.Context, tok, password string) (Result, er
 	}
 	hash, err := s.Passwords.Hash(password)
 	if err != nil {
-		return Result{Outcome: Invalid}, nil // 72バイトを超える（NewPassword の64文字でも、絵文字などで超えうる）
+		// day57 ステップ6: argon2id（ステップ5）には 72 バイトの上限がないので、ここに来るのはハッシュの席が埋まっていた時（503）か乱数の失敗。
+		// 切符を使う前なので、同じ切符でやり直せる
+		return Result{}, err
 	}
 	now := s.Clock.Now()
 	var u User

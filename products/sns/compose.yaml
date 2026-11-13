@@ -25,6 +25,8 @@ services:
   api: &api
     build:
       context: ./api
+    # 実験用（day57 ステップ6）。メモリの上限。既定の 0 は上限なし（512m などで、超えると OOM で落ちるかを見る）
+    mem_limit: ${API_MEM_LIMIT:-0}
     environment:
       DATABASE_URL: postgres://app:app@db:5432/sns
       # モジュールごとのロール（day36 ステップ3。db/migrations/009）。account は誰かの表、social は何を見せるかの表だけに権限がある。外すと DATABASE_URL（superuser）になる
@@ -118,8 +120,16 @@ services:
       # 記録するかどうかは web（入口）が決め、Go は親が「記録する」と言った時だけ記録する（ステップ5）。
       # 既定の parentbased_always_on だと、web が記録しないと決めたリクエストは traceparent が付かずに届き、Go が自分で記録を始めた
       OTEL_TRACES_SAMPLER: ${API_TRACES_SAMPLER:-parentbased_always_off}
+      # 実験用（day57 ステップ3）。1 で :6060 に pprof を開く。空なら開かない（ホストの 6060 に繋いでも答えない）
+      LAB_PPROF: ${LAB_PPROF:-}
+      # 同時にパスワードのハッシュを回す本数と、札を待つ上限（day57 ステップ6）。空なら CPU の半分（8 コアで 4）と 1s。超えたら 503 と Retry-After: 1
+      PASSWORD_HASH_CONCURRENCY: ${PASSWORD_HASH_CONCURRENCY:-}
+      PASSWORD_HASH_WAIT: ${PASSWORD_HASH_WAIT:-1s}
+      # 実験用（day57 ステップ6）。Go の GC の目安。空なら付けない
+      GOMEMLIMIT: ${API_GOMEMLIMIT:-}
     ports:
       - "127.0.0.1:8101:8080"
+      - "127.0.0.1:6060:6060"
     depends_on:
       db:
         condition: service_healthy
@@ -131,6 +141,7 @@ services:
   # 2台目の Go（day34 ステップ1）。1台目と同じ設定で、ホストの口だけ 8102。profile lb の時だけ起動する
   api2:
     <<: *api
+    # ports は1台目の一覧を丸ごと置き換える（pprof の 6060 は1台目だけ。day57 ステップ3）
     ports:
       - "127.0.0.1:8102:8080"
     profiles: [lb]

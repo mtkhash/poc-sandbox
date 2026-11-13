@@ -55,6 +55,13 @@ func (a *Account) ByName(ctx context.Context, name string) (account.User, string
 	return u, hash, err
 }
 
+// Rehash は、パスワードのハッシュを作り直す（day57 ステップ5。bcrypt → argon2id）。今の値が照合に使った old の時だけ替える。
+// 間にパスワードの変更（リセット）が入っていれば、0 行で何もしない（古い平文から作ったハッシュで、新しいパスワードを上書きしない）
+func (a *Account) Rehash(ctx context.Context, id uuid.UUID, old, new string) error {
+	_, err := a.Pool.Exec(ctx, `UPDATE users SET password_hash = $3 WHERE id = $1 AND password_hash = $2`, id, old, new)
+	return err
+}
+
 // Sessions は、account.Sessions を満たす
 type Sessions struct{ Pool *pgxpool.Pool }
 
