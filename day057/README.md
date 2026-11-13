@@ -20,6 +20,10 @@ k6 run -e TARGET=edge -e COOKIE="$(node cookie.mjs)" step1.js # edge 経由 GET 
 (cd ../../products/sns && LOGIN_NAME_BURST=100000 LOGIN_IP_BURST=100000 docker compose --profile web up -d)   # 200 人分ログインするので緩める
 bash step2.sh                                                 # 段ごとに k6・docker stats・pg_stat_activity（記録は out2/）
 k6 run -q -e MODE=closed -e VUS=50 step2.js                   # 1 段だけ（MODE=open -e RATE=2000 も）
+(cd ../../products/sns && LAB_PPROF=1 docker compose --profile web up -d)   # Go の pprof を 127.0.0.1:6060 に
+(sleep 4; curl -so out3/cpu.pb.gz 'http://127.0.0.1:6060/debug/pprof/profile?seconds=15') & k6 run -q -e MODE=closed -e VUS=20 step2.js; wait
+bash pprof-cats.sh out3/cpu.pb.gz                             # 関数ごとの cum
+k6 run -q step3-like.js                                       # いいねの PUT・DELETE（索引の前後）
 ```
 
 ## ステップ1: 準備
@@ -77,3 +81,41 @@ Postman は `postman login` の後も、`performance run` に手元の JSON を�
 | 開いた 4,000 回/秒で p99 が秒の単位 | 0.3 秒で止まった。上限を超えた段は、どれも p50 230〜240ms |
 
 上限を外したのは、1 回の db の CPU を「SQL の実行 2.1ms」で見積もった所。実際は 4.65 コア ÷ 1,800 回/秒 ≈ 2.6ms で、SQL を受け取る・計画する・返す分が乗る。接続は pgxpool の既定の最大 8 本まで開き、同時に active なのは 4〜7 本で、db の CPU は 8 コアを使い切っていない。開いたモデルで上限を超えた段の p50 が 235ms でそろったのは、k6 の maxVUs（400）が溜まる数の上限になり、400 ÷ 約 1,700 回/秒 ≈ 235ms で止まったため。dropped（送れなかった分）が、本当なら溜まって遅れる分で、本物の利用者に上限はないので、遅れは時間とともに伸び続ける。
+
+## ステップ3: pprof で探して直す
+
+足したもの: Go の pprof の口（[pprof.go](https://github.com/mtkhash/poc-sandbox/blob/day57/products/sns/api/pprof.go)。`LAB_PPROF=1` の時だけ、別のリスナー :6060 に自前の mux で開く）と、索引 `likes (user_id, post_id)`（[015_likes_user.sql](https://github.com/mtkhash/poc-sandbox/blob/day57/products/sns/db/migrations/015_likes_user.sql)）。pg_stat_statements は `shared_preload_libraries` に入っていないので使っていない。
+
+タイムラインの SQL（[explain.sql](lab/explain.sql)）: 実行 2.1ms → **0.43〜0.46ms**。「自分がいいねしたか」が Seq Scan（40,323 行を読んで 13 行、1.30ms）から `likes_user` の Index Only Scan（13 行、0.008ms）になった。posts の読み方は同じ。
+
+Go の CPU（20 VU の間に 15 秒、cum%。前後でほぼ同じ形）:
+
+| 所 | cum% |
+|---|---|
+| syscall.Write（応答を書く） | 16% |
+| 仕様での検査（kin-openapi の ValidateRequest） | 15〜17%。うち検査器を作る（`newJSONSchemaValidator`）が 13.7% |
+| タイムラインの SQL（pgx） | 19〜20% |
+| 応答の JSON | 14% |
+| トークンの世代の確認（checkNotRevoked、account の DB） | 11% |
+| GC・mallocgc | 8〜10%・9% |
+
+閉じたモデル（索引の前 → 後）:
+
+| VU | RPS | p50 | p95 | p99 |
+|---|---|---|---|---|
+| 1 | 404 → 670 | 2.26 → 1.33ms | 3.04 → 1.88 | 3.92 → 2.78 |
+| 10 | 1,762 → 2,752 | 5.19 → 3.29 | 8.59 → 5.71 | 11.5 → 7.7 |
+| 20 | 1,867 → 3,167 | 10.1 → 5.8 | 15.7 → 10.0 | 20.3 → 13.7 |
+| 50 | 1,814 → **3,193** | 26.4 → **14.9** | 35.9 → 21.3 | 47.4 → 30.3 |
+| 200 | 1,744 → 3,038 | 111 → 62.5 | 138 → 87.7 | 165 → 112 |
+
+上限での CPU は db 約 465% → 約 355%（頭打ちでなくなった）、api 約 120% → 約 160%、k6 約 65% → 90〜99%。開いたモデル（後）は 2,000 回/秒まで dropped 0（p99 43〜55ms、1回目だけ 380ms）、3,000 回/秒以上は実際 2,620〜2,800 で頭打ち。いいねの書き込み（[step3-like.js](lab/step3-like.js)、1 VU）は PUT の p50 1.22〜1.28ms・DELETE 0.92〜0.96ms で、索引の前後で差が出なかった。
+
+| 予想 | 結果 |
+|---|---|
+| Go の上位は pgx・JSON・net/http で、1つが半分を超えない | 半分を超えるものはない。予想になかった仕様での検査（リクエストごとに検査器を作る 13.7%）とトークンの世代の確認 11% が入った |
+| SQL の実行 2.1ms → 0.7ms 前後 | 0.43〜0.46ms |
+| 上限 1,867 → 約 3,500 回/秒、4,000 に届かない | 3,193 回/秒（閉じた）、2,800 前後（開いた） |
+| 50 VU の p50 26ms → 14ms 前後 | 14.9ms |
+
+pprof は、db を待つ時間を数えないので、詰まりの db は写らなかった。直す所は EXPLAIN で見つけ、pprof では Go の中の無駄（リクエストのたびに作る仕様の検査器）が見つかった。索引の後は、db・api・k6 のどれも頭打ちでないまま 3,200 回/秒で止まった。

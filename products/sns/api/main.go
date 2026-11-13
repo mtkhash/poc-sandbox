@@ -138,6 +138,7 @@ func main() {
 		slog.Error("起動に失敗しました", "err", err)
 		os.Exit(1)
 	}
+	startPprof() // 実験用（day57 ステップ3）。LAB_PPROF=1 の時だけ :6060
 	addr := ":" + cmp.Or(os.Getenv("PORT"), "8080")
 	slog.Info("listening", "addr", addr)
 	if err := http.ListenAndServe(addr, handler); err != nil && !errors.Is(err, http.ErrServerClosed) {
