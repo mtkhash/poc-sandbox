@@ -2,9 +2,24 @@
 
 ## ステータス
 
-進行中
+完了
 
 SNS（[products/sns/](https://github.com/mtkhash/poc-sandbox/tree/day58/products/sns/)）の Compose にストリーミングレプリケーションの replica を足し、social の読み取りだけを向ける。投稿の直後に自分の投稿が見えない場面を再現し、対策を比べる（SNS の改善案「PostgreSQL のレプリカ」）。day43 の続き。
+
+## まとめ
+
+```
+api（Go）──書く・書いた人の読み取り・ログインの確かめ──▶ db（primary）
+   └──ほかの読み取り（落ちた・遅れた時は primary）────▶ db-replica（非同期）
+```
+
+| 分かったこと | 数字 |
+|---|---|
+| 書いた直後に Go の中で replica を読むと、ほぼ毎回ない | 投稿の応答のための読み直しで 200 回中 199 回が 500（行は書けている） |
+| 同じマシンでは、HTTP を 1 回挟めば追いつく。遠い replica では毎回負ける | 遅らせないと 0%、100ms 遅らせると Go に直・画面とも 100% |
+| 書いた人だけ primary に戻せば見える。LSN が sticky より得なのは、書いた後に間が空く人だけ | sticky・LSN とも 0%・primary で読んだ 26%。`remote_apply` は 0% だが POST 103ms |
+| 同じマシンでは速くならない。primary の CPU は空く | RPS 2,343〜2,697 で同じ、db の CPU 233〜246% → 27〜30% |
+| replica は落ちうる部品が増えるだけ。時間切れ・読み直し・遅れの見張りが要る | 直す前は 500 が 1,772・時間切れ 1,028、直した後はどれも 0 |
 
 ## 進め方
 
@@ -17,6 +32,11 @@ docker compose up -d db --wait                                  # hba_file を d
 docker compose --profile replica up -d db-replica --wait        # 初回に pg_basebackup（スロット replica1）
 DATABASE_URL_SOCIAL_READ=postgres://sns_social:sns_social@db-replica:5432/sns docker compose up -d --wait api
 bash ../../day058/lab/step1.sh                                  # 種（day57）を入れ、タイムラインを primary・replica で2回ずつ
+cd ../../day058/lab && ln -sfn ../../day056/lab/node_modules node_modules   # Playwright は day56 のを使う
+bash step2.sh                    # replica の遅らせ方 0・100ms で、Go に直 500 回・画面 50 回 ×2（記録は out2/）
+bash step3.sh                    # 100ms 遅らせ、primary・none・sticky・lsn・remote_apply（READ_AFTER_WRITE）
+bash step4.sh                    # タイムラインの負荷 VU 50・100 を全部 primary・replica で
+bash step5.sh after stop pause lag   # 10 秒目に壊して 15 秒後に戻す（READ_REPLICA_TIMEOUT・READ_REPLICA_BREAK・READ_MAX_LAG を 0 にすると直す前）
 ```
 
 ## ステップ1: 準備
@@ -112,6 +132,16 @@ RPS は 2 回の幅の中で重なり、同じマシンでは伸びなかった�
 - pause は返事が来ないので、直す前は 10 秒の上限まで待った。直した後は、最初の 1 回が 200ms 待って replica を外し、5 秒後に 1 回試してまた外し、その後は裏の遅れの見張り（replica に聞けない = 使わない）が外したままにした
 - lag は失敗が出ないので、遅れを見張らないと気づけない。直した後は、見張りが 1 秒の遅れを見つけた時に外し（api のログ `lag=1s use_replica=false`）、戻した後の見張りで戻した（14 秒後）
 
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| 投稿の直後に自分の投稿が見えない場面の再現 | 同じマシンでは 0%。replica を 100ms 遅らせると 100%、見えるまで p50 101ms。Go の中の読み直しは 99.5% |
+| 書いてから replica で見えるまでの遅れ | 0.3ms 前後（day43）。`replay_lag` は返事の往復を含み 0.45〜1.4ms |
+| 対策の比較（書いた側へ・LSN・sticky） | どれも 0%。sticky・LSN は primary で読んだ割合 26%、LSN は POST +0.1ms・GET +0.05ms。`remote_apply` は POST に遅れの分（103ms）が乗る |
+| 読み取りを逃がすと何が変わるか | 同じマシンでは RPS は同じ。primary の CPU は約 1/8 に |
+| replica が落ちた・大きく遅れた時 | 直す前は全員のタイムラインが止まり、投稿が 14.6 秒届かなかった。直した後は失敗 0 |
+
 ## 後片付け
 
-（まとめで書く）
+種の load0001〜load2000 を `DELETE FROM users WHERE name ~ '^load[0-9]{4}$'` で消した（users 493・posts 254 に戻った）。replica は止めたままだと primary のスロット `replica1` が WAL を消させないので、コンテナ・ボリューム `sns_db-replica-data`・スロット（`pg_drop_replication_slot('replica1')`）を消した。次に `--profile replica` で起こすと、初回の `pg_basebackup -C` で作り直す。`remote_apply` の設定（`synchronous_standby_names`、`sns_social` の `synchronous_commit`）は戻した。api は replica を読まない既定で起こし直した。ロール `sns_repl`・`db/pg_hba.conf`・Go の `READ_*` は残る（`DATABASE_URL_SOCIAL_READ` が空なら今までどおり）。
