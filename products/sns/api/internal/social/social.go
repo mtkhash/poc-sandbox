@@ -82,6 +82,8 @@ type Module struct {
 	*httpapi.MediaAPI  // 画像を置く（day55）
 	*httpapi.EventsAPI // 自分宛ての知らせ（day56）
 	AIEnabled          bool
+	// CloseStreams は、止める時に長い接続（SSE）を閉じさせ、閉じた本数を返す（day59 ステップ2）
+	CloseStreams func() int
 }
 
 func New(d Deps) (*Module, error) {
@@ -129,13 +131,14 @@ func New(d Deps) (*Module, error) {
 		postAPI.Media = mediaAPI.Core
 	}
 	return &Module{
-		FollowAPI: &httpapi.FollowAPI{Core: followSvc, Env: d.Env},
-		UserAPI:   &httpapi.UserAPI{Core: userSvc, Env: d.Env},
-		PostAPI:   postAPI,
-		AIAPI:     &httpapi.AIAPI{Core: aiSvc, Env: d.Env},
-		MediaAPI:  mediaAPI,
-		EventsAPI: &httpapi.EventsAPI{Hub: hub, Backlog: notices, Env: d.Env, Ping: d.Events.Ping},
-		AIEnabled: cl != nil,
+		FollowAPI:    &httpapi.FollowAPI{Core: followSvc, Env: d.Env},
+		UserAPI:      &httpapi.UserAPI{Core: userSvc, Env: d.Env},
+		PostAPI:      postAPI,
+		AIAPI:        &httpapi.AIAPI{Core: aiSvc, Env: d.Env},
+		MediaAPI:     mediaAPI,
+		EventsAPI:    &httpapi.EventsAPI{Hub: hub, Backlog: notices, Env: d.Env, Ping: d.Events.Ping},
+		AIEnabled:    cl != nil,
+		CloseStreams: hub.Close,
 	}, nil
 }
 

@@ -63,6 +63,9 @@ services:
       context: ./api
     # 実験用（day57 ステップ6）。メモリの上限。既定の 0 は上限なし（512m などで、超えると OOM で落ちるかを見る）
     mem_limit: ${API_MEM_LIMIT:-0}
+    # 止める時に SIGTERM の後で待つ長さ（day59 ステップ2）。既定の 10 秒より、Go の SHUTDOWN_TIMEOUT（25 秒）を長くとる。
+    # 待ちきれない時に Docker の SIGKILL で切られる形を見るには、API_STOP_GRACE=10s にする
+    stop_grace_period: ${API_STOP_GRACE:-30s}
     environment:
       DATABASE_URL: postgres://app:app@db:5432/sns
       # モジュールごとのロール（day36 ステップ3。db/migrations/009）。account は誰かの表、social は何を見せるかの表だけに権限がある。外すと DATABASE_URL（superuser）になる
@@ -93,6 +96,11 @@ services:
       LAB_SLOW: ${LAB_SLOW:-}
       LAB_FAIL_PATH: ${LAB_FAIL_PATH:-}
       LAB_LOG: ${LAB_LOG:-}
+      # 止め方（day59 ステップ2）。SIGTERM の後、SHUTDOWN_DRAIN の間は readiness を 503 にして受け続け、SHUTDOWN_TIMEOUT まで処理中を待つ。
+      # LAB_SHUTDOWN は実験用: kill = すぐ終わる（day58 まで）、plain = 待つが SSE を閉じない
+      SHUTDOWN_DRAIN: ${SHUTDOWN_DRAIN:-0s}
+      SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-25s}
+      LAB_SHUTDOWN: ${LAB_SHUTDOWN:-}
       # /v1 の API キーごとの回数の制限（day27 ステップ3）。続けて V1_BURST 回まで、その後は1秒に V1_RATE_PER_SEC 回ずつ戻る
       V1_RATE_PER_SEC: ${V1_RATE_PER_SEC:-5}
       V1_BURST: ${V1_BURST:-20}

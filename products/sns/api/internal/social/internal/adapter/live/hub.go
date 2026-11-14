@@ -19,6 +19,8 @@ const buffer = 16
 type Hub struct {
 	mu   sync.Mutex
 	subs map[uuid.UUID]map[chan notice.Event]struct{}
+	// closed は、止める途中（day59 ステップ2）。CloseAll の後に来た Subscribe には、閉じた channel を返す
+	closed bool
 	// Dropped は、溜めきれずに捨てた件数
 	Dropped atomic.Int64
 }
@@ -29,6 +31,11 @@ func NewHub() *Hub { return &Hub{subs: map[uuid.UUID]map[chan notice.Event]struc
 func (h *Hub) Subscribe(user uuid.UUID) (<-chan notice.Event, func()) {
 	ch := make(chan notice.Event, buffer)
 	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		close(ch)
+		return ch, func() {}
+	}
 	if h.subs[user] == nil {
 		h.subs[user] = map[chan notice.Event]struct{}{}
 	}
@@ -72,6 +79,15 @@ func (h *Hub) CloseAll() int {
 		delete(h.subs, user)
 	}
 	return n
+}
+
+// Close は、接続をすべて閉じさせ、この後の Subscribe も閉じた channel にする（day59 ステップ2。台を止める時）。
+// 閉じた SSE は、相手が Last-Event-ID 付きで張り直し、ほかの台で表から出し直す
+func (h *Hub) Close() int {
+	h.mu.Lock()
+	h.closed = true
+	h.mu.Unlock()
+	return h.CloseAll()
 }
 
 // Conns は、いまの接続の数

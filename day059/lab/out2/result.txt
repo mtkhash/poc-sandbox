@@ -1,0 +1,285 @@
+== out2/A-1 total={'get': 5400, 'post': 601, 'web': 601} dropped=0 fail=7
+   restart_begin api 10.046
+   restart_end api 10.783
+   restart_begin api2 25.844
+   restart_end api2 26.456
+   ev kill sns-api-1 exit= sig=15 10.333
+   ev stop sns-api-1 exit= sig= 10.493
+   ev die sns-api-1 exit=143 sig= 10.496
+   ev start sns-api-1 exit= sig= 10.751
+   ev kill sns-api2-1 exit= sig=15 26.082
+   ev stop sns-api2-1 exit= sig= 26.238
+   ev die sns-api2-1 exit=143 sig= 26.242
+   ev start sns-api2-1 exit= sig= 26.415
+   restart real 0.70
+   restart real 0.58
+   7 ('post', 502, 1502, '')
+   post: 10.047〜26.093s
+   env LAB_SHUTDOWN=kill SHUTDOWN_DRAIN=0s API_STOP_GRACE=30s cond=lb
+   api.log {'time': '2026-11-14T07:02:19.094893216Z', 'msg': '実験用: SIGTERM ですぐ終わります（LAB_SHUTDOWN=kill）'}
+   api2.log {'time': '2026-11-14T07:02:34.777858293Z', 'msg': '実験用: SIGTERM ですぐ終わります（LAB_SHUTDOWN=kill）'}
+   lb status {'200': 6248, '204': 540, '201': 594, '502': 7} retried 8 Counter({'DELETE': 4, 'GET': 3, 'PUT': 1})
+   lb 14 upstream prematurely closed connection while reading response header from upstream
+   lb 15 upstream server temporarily disabled while reading response header from upstream
+   lb 1 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   lb 75 upstream prematurely closed connection while reading upstream
+   SUMMARY users=50 likes_ok=245 like_fail=0 notices_got=245 missing=0 extra=0 cuts=75 gap_avg=121ms gap_max=145ms reasons=map[read: unexpected EOF:75]
+   sse cuts at [(11, 25), (26, 50)]
+
+== out2/A-2 total={'get': 5401, 'post': 601, 'web': 601} dropped=0 fail=8
+   restart_begin api 10.071
+   restart_end api 10.606
+   restart_begin api2 25.678
+   restart_end api2 26.236
+   ev kill sns-api-1 exit= sig=15 10.299
+   ev stop sns-api-1 exit= sig= 10.433
+   ev die sns-api-1 exit=143 sig= 10.436
+   ev start sns-api-1 exit= sig= 10.578
+   ev kill sns-api2-1 exit= sig=15 25.908
+   ev stop sns-api2-1 exit= sig= 26.05
+   ev die sns-api2-1 exit=143 sig= 26.058
+   ev start sns-api2-1 exit= sig= 26.2
+   restart real 0.50
+   restart real 0.53
+   8 ('post', 502, 1502, '')
+   post: 10.051〜25.918s
+   env LAB_SHUTDOWN=kill SHUTDOWN_DRAIN=0s API_STOP_GRACE=30s cond=lb
+   api.log {'time': '2026-11-14T07:07:04.794990751Z', 'msg': '実験用: SIGTERM ですぐ終わります（LAB_SHUTDOWN=kill）'}
+   api2.log {'time': '2026-11-14T07:07:20.420148758Z', 'msg': '実験用: SIGTERM ですぐ終わります（LAB_SHUTDOWN=kill）'}
+   lb status {'200': 6249, '204': 546, '201': 593, '502': 8} retried 8 Counter({'PUT': 4, 'GET': 2, 'DELETE': 2})
+   lb 15 upstream prematurely closed connection while reading response header from upstream
+   lb 16 upstream server temporarily disabled while reading response header from upstream
+   lb 75 upstream prematurely closed connection while reading upstream
+   lb 1 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   SUMMARY users=50 likes_ok=248 like_fail=0 notices_got=248 missing=0 extra=0 cuts=75 gap_avg=118ms gap_max=140ms reasons=map[read: unexpected EOF:75]
+   sse cuts at [(11, 25), (26, 50)]
+
+== out2/B-1 total={'get': 5401, 'post': 601, 'web': 601} dropped=0 fail=1106
+   restart_begin api 10.052
+   restart_end api 20.646
+   restart_begin api2 25.7
+   restart_end api2 33.543
+   ev kill sns-api-1 exit= sig=15 10.324
+   ev kill sns-api-1 exit= sig=9 20.333
+   ev stop sns-api-1 exit= sig= 20.43
+   ev die sns-api-1 exit=137 sig= 20.432
+   ev start sns-api-1 exit= sig= 20.589
+   ev kill sns-api2-1 exit= sig=15 25.832
+   ev stop sns-api2-1 exit= sig= 33.324
+   ev die sns-api2-1 exit=0 sig= 33.326
+   ev start sns-api2-1 exit= sig= 33.485
+   restart real 10.55
+   restart real 7.80
+   904 ('get', 502, 1502, '')
+   101 ('post', 502, 1502, '')
+   101 ('web', 1200, 0, 'no posts (digest)')
+   get: 25.831〜30.848s
+   post: 25.846〜30.848s
+   web: 25.847〜30.859s
+   env LAB_SHUTDOWN=plain SHUTDOWN_DRAIN=0s API_STOP_GRACE=10s cond=lb
+   api.log {'time': '2026-11-14T07:03:13.693596714Z', 'msg': '止め始めました', 'drain': 0}
+   api2.log {'time': '2026-11-14T07:03:29.204510179Z', 'msg': '止め始めました', 'drain': 0}
+   api2.log {'time': '2026-11-14T07:03:36.538465169Z', 'msg': '処理中を待ち終えました', 'took': 7335000000, 'err': None}
+   lb status {'200': 5193, '204': 480, '201': 500, '502': 25728} retried 3 Counter({'GET': 3})
+   lb 3 connect() failed (111: Connection refused) while connecting to upstream
+   lb 3 upstream server temporarily disabled while connecting to upstream
+   lb 25 upstream prematurely closed connection while reading upstream
+   lb 25728 no live upstreams while connecting to upstream
+   SUMMARY users=50 likes_ok=215 like_fail=24622 notices_got=215 missing=0 extra=0 cuts=25 gap_avg=110ms gap_max=114ms reasons=map[read: unexpected EOF:25]
+   likefail {('PUT', '502'): 12311, ('DELETE', '502'): 12311} 26.114〜30.006s
+   sse cuts at [(20, 25)]
+
+== out2/B-2 total={'get': 5400, 'post': 601, 'web': 601} dropped=0 fail=0
+   restart_begin api 10.042
+   restart_end api 20.654
+   restart_begin api2 25.699
+   restart_end api2 33.571
+   ev kill sns-api-1 exit= sig=15 10.315
+   ev kill sns-api-1 exit= sig=9 20.334
+   ev stop sns-api-1 exit= sig= 20.441
+   ev die sns-api-1 exit=137 sig= 20.443
+   ev start sns-api-1 exit= sig= 20.603
+   ev kill sns-api2-1 exit= sig=15 25.846
+   ev stop sns-api2-1 exit= sig= 33.403
+   ev die sns-api2-1 exit=0 sig= 33.406
+   ev start sns-api2-1 exit= sig= 33.54
+   restart real 10.57
+   restart real 7.84
+   env LAB_SHUTDOWN=plain SHUTDOWN_DRAIN=0s API_STOP_GRACE=10s cond=lb
+   api.log {'time': '2026-11-14T07:07:59.525595263Z', 'msg': '止め始めました', 'drain': 0}
+   api2.log {'time': '2026-11-14T07:08:15.055407089Z', 'msg': '止め始めました', 'drain': 0}
+   api2.log {'time': '2026-11-14T07:08:22.460094759Z', 'msg': '処理中を待ち終えました', 'took': 7405000000, 'err': None}
+   lb status {'200': 6197, '204': 550, '201': 601} retried 2 Counter({'GET': 2})
+   lb 1 connect() failed (111: Connection refused) while connecting to upstream
+   lb 1 upstream server temporarily disabled while connecting to upstream
+   lb 25 upstream prematurely closed connection while reading upstream
+   lb 1 upstream prematurely closed connection while reading response header from upstream
+   lb 1 upstream server temporarily disabled while reading response header from upstream
+   SUMMARY users=50 likes_ok=250 like_fail=0 notices_got=250 missing=0 extra=0 cuts=25 gap_avg=109ms gap_max=112ms reasons=map[read: unexpected EOF:25]
+   sse cuts at [(21, 25)]
+
+== out2/C-1 total={'get': 5400, 'post': 601, 'web': 601} dropped=0 fail=0
+   restart_begin api 10.039
+   restart_end api 11.296
+   restart_begin api2 25.368
+   restart_end api2 26.253
+   ev kill sns-api-1 exit= sig=15 10.322
+   ev stop sns-api-1 exit= sig= 10.993
+   ev die sns-api-1 exit=0 sig= 10.995
+   ev start sns-api-1 exit= sig= 11.267
+   ev kill sns-api2-1 exit= sig=15 25.651
+   ev stop sns-api2-1 exit= sig= 26.056
+   ev die sns-api2-1 exit=0 sig= 26.06
+   ev start sns-api2-1 exit= sig= 26.226
+   restart real 1.23
+   restart real 0.85
+   env LAB_SHUTDOWN= SHUTDOWN_DRAIN=0s API_STOP_GRACE=30s cond=lb
+   api.log {'time': '2026-11-14T07:04:08.900142211Z', 'msg': '止め始めました', 'drain': 0}
+   api.log {'time': '2026-11-14T07:04:08.902399711Z', 'msg': '長い接続を閉じました', 'streams': 25}
+   api.log {'time': '2026-11-14T07:04:09.440788128Z', 'msg': '処理中を待ち終えました', 'took': 541000000, 'err': None}
+   api2.log {'time': '2026-11-14T07:04:24.232983844Z', 'msg': '止め始めました', 'drain': 0}
+   api2.log {'time': '2026-11-14T07:04:24.233470385Z', 'msg': '長い接続を閉じました', 'streams': 50}
+   api2.log {'time': '2026-11-14T07:04:24.530322135Z', 'msg': '処理中を待ち終えました', 'took': 297000000, 'err': None}
+   lb status {'200': 6247, '204': 550, '201': 601} retried 2 Counter({'GET': 2})
+   lb 2 upstream prematurely closed connection while reading response header from upstream
+   lb 2 upstream server temporarily disabled while reading response header from upstream
+   SUMMARY users=50 likes_ok=250 like_fail=0 notices_got=250 missing=0 extra=0 cuts=75 gap_avg=123ms gap_max=145ms reasons=map[eof:75]
+   sse cuts at [(10, 25), (26, 50)]
+
+== out2/C-2 total={'get': 5400, 'post': 600, 'web': 601} dropped=0 fail=0
+   restart_begin api 10.04
+   restart_end api 10.847
+   restart_begin api2 25.906
+   restart_end api2 26.696
+   ev kill sns-api-1 exit= sig=15 10.283
+   ev stop sns-api-1 exit= sig= 10.658
+   ev die sns-api-1 exit=0 sig= 10.66
+   ev start sns-api-1 exit= sig= 10.816
+   ev kill sns-api2-1 exit= sig=15 26.141
+   ev stop sns-api2-1 exit= sig= 26.523
+   ev die sns-api2-1 exit=0 sig= 26.526
+   ev start sns-api2-1 exit= sig= 26.666
+   restart real 0.78
+   restart real 0.76
+   env LAB_SHUTDOWN= SHUTDOWN_DRAIN=0s API_STOP_GRACE=30s cond=lb
+   api.log {'time': '2026-11-14T07:08:54.687386802Z', 'msg': '止め始めました', 'drain': 0}
+   api.log {'time': '2026-11-14T07:08:54.687716844Z', 'msg': '長い接続を閉じました', 'streams': 25}
+   api.log {'time': '2026-11-14T07:08:54.963791594Z', 'msg': '処理中を待ち終えました', 'took': 276000000, 'err': None}
+   api2.log {'time': '2026-11-14T07:09:10.546235254Z', 'msg': '止め始めました', 'drain': 0}
+   api2.log {'time': '2026-11-14T07:09:10.546661587Z', 'msg': '長い接続を閉じました', 'streams': 50}
+   api2.log {'time': '2026-11-14T07:09:10.820224462Z', 'msg': '処理中を待ち終えました', 'took': 274000000, 'err': None}
+   lb status {'200': 6247, '204': 550, '201': 600} retried 2 Counter({'GET': 1, 'POST': 1})
+   lb 2 connect() failed (111: Connection refused) while connecting to upstream
+   lb 2 upstream server temporarily disabled while connecting to upstream
+   SUMMARY users=50 likes_ok=250 like_fail=0 notices_got=250 missing=0 extra=0 cuts=75 gap_avg=144ms gap_max=203ms reasons=map[eof:75]
+   sse cuts at [(11, 25), (26, 50)]
+
+== out2/D-1 total={'get': 5401, 'post': 601, 'web': 600} dropped=0 fail=0
+   restart_begin api 10.05
+   restart_end api 15.782
+   restart_begin api2 25.851
+   restart_end api2 31.434
+   ev kill sns-api-1 exit= sig=15 10.302
+   ev stop sns-api-1 exit= sig= 15.563
+   ev die sns-api-1 exit=0 sig= 15.566
+   ev start sns-api-1 exit= sig= 15.739
+   ev kill sns-api2-1 exit= sig=15 26.092
+   ev stop sns-api2-1 exit= sig= 31.222
+   ev die sns-api2-1 exit=0 sig= 31.234
+   ev start sns-api2-1 exit= sig= 31.397
+   restart real 5.69
+   restart real 5.55
+   env LAB_SHUTDOWN= SHUTDOWN_DRAIN=5s API_STOP_GRACE=30s cond=lb
+   api.log {'time': '2026-11-14T07:05:04.405645459Z', 'msg': '止め始めました', 'drain': 5000000000}
+   api.log {'time': '2026-11-14T07:05:09.406393295Z', 'msg': '長い接続を閉じました', 'streams': 25}
+   api.log {'time': '2026-11-14T07:05:09.546709378Z', 'msg': '処理中を待ち終えました', 'took': 5141000000, 'err': None}
+   api2.log {'time': '2026-11-14T07:05:20.195883467Z', 'msg': '止め始めました', 'drain': 5000000000}
+   api2.log {'time': '2026-11-14T07:05:25.198149052Z', 'msg': '長い接続を閉じました', 'streams': 50}
+   api2.log {'time': '2026-11-14T07:05:25.207065511Z', 'msg': '処理中を待ち終えました', 'took': 5011000000, 'err': None}
+   lb status {'200': 6247, '204': 550, '201': 601} retried 26 Counter({'GET': 26})
+   lb 1 connect() failed (111: Connection refused) while connecting to upstream
+   lb 26 upstream server temporarily disabled while connecting to upstream
+   lb 25 upstream timed out (110: Operation timed out) while connecting to upstream
+   SUMMARY users=50 likes_ok=250 like_fail=0 notices_got=250 missing=0 extra=0 cuts=75 gap_avg=456ms gap_max=1131ms reasons=map[eof:75]
+   sse cuts at [(16, 25), (31, 50)]
+
+== out2/D-2 total={'get': 5401, 'post': 601, 'web': 601} dropped=0 fail=0
+   restart_begin api 10.043
+   restart_end api 15.979
+   restart_begin api2 25.038
+   restart_end api2 31.003
+   ev kill sns-api-1 exit= sig=15 10.354
+   ev stop sns-api-1 exit= sig= 15.742
+   ev die sns-api-1 exit=0 sig= 15.747
+   ev start sns-api-1 exit= sig= 15.937
+   ev kill sns-api2-1 exit= sig=15 25.171
+   ev stop sns-api2-1 exit= sig= 30.819
+   ev die sns-api2-1 exit=0 sig= 30.822
+   ev start sns-api2-1 exit= sig= 30.969
+   restart real 5.90
+   restart real 5.94
+   env LAB_SHUTDOWN= SHUTDOWN_DRAIN=5s API_STOP_GRACE=30s cond=lb
+   api.log {'time': '2026-11-14T07:09:49.809355383Z', 'msg': '止め始めました', 'drain': 5000000000}
+   api.log {'time': '2026-11-14T07:09:54.810034302Z', 'msg': '長い接続を閉じました', 'streams': 25}
+   api.log {'time': '2026-11-14T07:09:55.085267427Z', 'msg': '処理中を待ち終えました', 'took': 5276000000, 'err': None}
+   api2.log {'time': '2026-11-14T07:10:04.627265209Z', 'msg': '止め始めました', 'drain': 5000000000}
+   api2.log {'time': '2026-11-14T07:10:09.628041712Z', 'msg': '長い接続を閉じました', 'streams': 50}
+   api2.log {'time': '2026-11-14T07:10:10.181029712Z', 'msg': '処理中を待ち終えました', 'took': 5554000000, 'err': None}
+   lb status {'200': 6248, '204': 550, '201': 601} retried 2 Counter({'GET': 2})
+   lb 2 connect() failed (111: Connection refused) while connecting to upstream
+   lb 2 upstream server temporarily disabled while connecting to upstream
+   SUMMARY users=50 likes_ok=250 like_fail=0 notices_got=250 missing=0 extra=0 cuts=75 gap_avg=121ms gap_max=138ms reasons=map[eof:75]
+   sse cuts at [(16, 25), (30, 50)]
+
+== out2/S-1 total={'get': 5401, 'post': 601, 'web': 601} dropped=0 fail=255
+   restart_begin api 10.026
+   restart_end api 11.162
+   ev kill sns-api-1 exit= sig=15 10.257
+   ev stop sns-api-1 exit= sig= 10.71
+   ev die sns-api-1 exit=0 sig= 10.715
+   ev start sns-api-1 exit= sig= 11.101
+   restart real 1.09
+   144 ('get', 0, 1000, 'EOF')
+   72 ('get', 0, 1212, 'dial: connection refused')
+   16 ('post', 0, 1000, 'EOF')
+   8 ('post', 0, 1212, 'dial: connection refused')
+   15 ('web', 1200, 0, 'no posts (digest)')
+   get: 10.261〜11.450s
+   post: 10.256〜11.406s
+   web: 10.255〜11.590s
+   env LAB_SHUTDOWN= SHUTDOWN_DRAIN=0s API_STOP_GRACE=30s cond=single
+   api.log {'time': '2026-11-14T07:06:09.137039045Z', 'msg': '止め始めました', 'drain': 0}
+   api.log {'time': '2026-11-14T07:06:09.13747392Z', 'msg': '長い接続を閉じました', 'streams': 50}
+   api.log {'time': '2026-11-14T07:06:09.41788592Z', 'msg': '処理中を待ち終えました', 'took': 281000000, 'err': None}
+   SUMMARY users=50 likes_ok=239 like_fail=16965 notices_got=239 missing=0 extra=0 cuts=50 gap_avg=1315ms gap_max=1347ms reasons=map[eof:50]
+   likefail {('PUT', '0'): 8483, ('DELETE', '0'): 8482} 10.379〜11.512s
+   sse cuts at [(10, 50)]
+
+== out2/S-2 total={'get': 5401, 'post': 601, 'web': 601} dropped=0 fail=183
+   restart_begin api 10.05
+   restart_end api 11.036
+   ev kill sns-api-1 exit= sig=15 10.303
+   ev stop sns-api-1 exit= sig= 10.715
+   ev die sns-api-1 exit=0 sig= 10.721
+   ev start sns-api-1 exit= sig= 11.003
+   restart real 0.96
+   101 ('get', 0, 1000, 'EOF')
+   52 ('get', 0, 1212, 'dial: connection refused')
+   11 ('post', 0, 1000, 'EOF')
+   6 ('post', 0, 1212, 'dial: connection refused')
+   13 ('web', 1200, 0, 'no posts (digest)')
+   get: 10.307〜11.146s
+   post: 10.323〜11.126s
+   web: 10.323〜11.150s
+   env LAB_SHUTDOWN= SHUTDOWN_DRAIN=0s API_STOP_GRACE=30s cond=single
+   api.log {'time': '2026-11-14T07:10:54.679106302Z', 'msg': '止め始めました', 'drain': 0}
+   api.log {'time': '2026-11-14T07:10:54.679570719Z', 'msg': '長い接続を閉じました', 'streams': 50}
+   api.log {'time': '2026-11-14T07:10:54.969495136Z', 'msg': '処理中を待ち終えました', 'took': 290000000, 'err': None}
+   miss load0056 expected=5 got=4 uncertain=287
+   miss load0057 expected=5 got=4 uncertain=285
+   miss load0058 expected=5 got=4 uncertain=289
+   miss load0059 expected=5 got=4 uncertain=293
+   SUMMARY users=50 likes_ok=245 like_fail=14381 notices_got=241 missing=4 extra=0 cuts=50 gap_avg=941ms gap_max=960ms reasons=map[eof:50]
+   likefail {('DELETE', '0'): 7191, ('PUT', '0'): 7190} 10.651〜11.375s
+   sse cuts at [(11, 50)]
+

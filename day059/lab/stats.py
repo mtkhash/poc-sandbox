@@ -1,8 +1,8 @@
 # day59 ステップ1: out1/<cond>-<n>/ の fail.log・times.txt・events.txt・k6.txt をまとめる
 import json, collections, re, sys, glob, os
 for d in sorted(sys.argv[1:]):
-    t0 = int(open(f"{d}/times.txt").read().split()[1])
-    times = [l.split() for l in open(f"{d}/times.txt")][1:]
+    tl = [l.split() for l in open(f"{d}/times.txt") if l.startswith("k6_start")]; t0 = int(tl[0][1])
+    times = [l.split() for l in open(f"{d}/times.txt") if l.startswith("restart_")]
     rs = []
     for l in open(f"{d}/fail.log"):
         m = re.search(r'msg="(.*)"', l)
