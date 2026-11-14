@@ -13,8 +13,20 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Post は、post.Posts を満たす
-type Post struct{ Pool *pgxpool.Pool }
+// Post は、post.Posts を満たす。Reads は、読み取りを replica と primary のどちらで読むかを決める（day58。reads.go）。nil なら Pool で読む。
+// 書く前の確かめ（Author・Like の中の SELECT）は Pool のまま（replica の古い行で、消えた投稿にいいねできてしまうので）
+type Post struct {
+	Pool  *pgxpool.Pool
+	Reads *Reads
+}
+
+// read は、viewer の読み取り f を、Reads が選んだ接続で行う。replica で失敗したら primary で読み直す（day58 ステップ5）
+func (p *Post) read(ctx context.Context, viewer *uuid.UUID, f func(ctx context.Context, db *pgxpool.Pool) error) error {
+	if p.Reads == nil {
+		return f(ctx, p.Pool)
+	}
+	return p.Reads.Do(ctx, viewer, f)
+}
 
 // postSelect は、投稿に書いた人・いいねの数・自分がいいねしたか・添えた画像（day55）を添える（$1 は見ている人）
 const postSelect = `
@@ -80,7 +92,10 @@ func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, media 
 	if err != nil {
 		return post.Post{}, err
 	}
-	return p.Get(ctx, &author, id)
+	p.Reads.Wrote(ctx, author)
+	// 応答のための読み直しは、書いた primary で読む。replica で読むと、確定の直後なのでほぼ毎回まだなく、
+	// 書けているのに 500 を返していた（day58 ステップ2。200 回中 199 回）
+	return getPost(ctx, p.Pool, &author, id)
 }
 
 // attach は、画像を投稿に結ぶ（day55 ステップ5）。uploads の行を ready → attached にしてから post_media に入れる。
@@ -112,7 +127,16 @@ func attach(ctx context.Context, tx pgx.Tx, postID, author uuid.UUID, media []uu
 
 // Get は、見ている人に見える投稿だけを返す。見えなければ、ない時と同じ ErrNotFound
 func (p *Post) Get(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (post.Post, error) {
-	return scanPost(p.Pool.QueryRow(ctx, postSelect+` WHERE p.id = $2 AND `+canSeeSQL, viewer, id))
+	var out post.Post
+	err := p.read(ctx, viewer, func(ctx context.Context, db *pgxpool.Pool) (err error) {
+		out, err = getPost(ctx, db, viewer, id)
+		return err
+	})
+	return out, err
+}
+
+func getPost(ctx context.Context, db *pgxpool.Pool, viewer *uuid.UUID, id uuid.UUID) (post.Post, error) {
+	return scanPost(db.QueryRow(ctx, postSelect+` WHERE p.id = $2 AND `+canSeeSQL, viewer, id))
 }
 
 func (p *Post) Author(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (uuid.UUID, error) {
@@ -149,30 +173,49 @@ func (p *Post) Like(ctx context.Context, viewer, id uuid.UUID, on bool) (post.Li
 	}
 	tag, err := p.Pool.Exec(ctx, q, viewer, id)
 	r.Changed = tag.RowsAffected() == 1
+	if r.Changed {
+		p.Reads.Wrote(ctx, viewer)
+	}
 	return r, err
 }
 
 // Timeline は、自分とフォロー（承認済み）している人の投稿を新しい順に。before（前のページの最後の id）より古いものだけ。
 // フォローしている = 承認済みなので、鍵アカウントでも見える（canSeeSQL を重ねなくても同じ結果になる）
 func (p *Post) Timeline(ctx context.Context, viewer uuid.UUID, limit int, before *uuid.UUID) ([]post.Post, error) {
-	return collectPosts(p.Pool.Query(ctx, postSelect+`
+	var out []post.Post
+	err := p.read(ctx, &viewer, func(ctx context.Context, db *pgxpool.Pool) (err error) {
+		out, err = collectPosts(db.Query(ctx, postSelect+`
 		WHERE (p.author_id = $1 OR p.author_id IN (
 		  SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'))
 		  AND ($2::uuid IS NULL OR p.id < $2)
 		ORDER BY p.id DESC LIMIT $3`, viewer, before, limit+1))
+		return err
+	})
+	return out, err
 }
 
 func (p *Post) UserPosts(ctx context.Context, viewer *uuid.UUID, author uuid.UUID, limit int, before *uuid.UUID) ([]post.Post, error) {
-	return collectPosts(p.Pool.Query(ctx, postSelect+`
+	var out []post.Post
+	err := p.read(ctx, viewer, func(ctx context.Context, db *pgxpool.Pool) (err error) {
+		out, err = collectPosts(db.Query(ctx, postSelect+`
 		WHERE p.author_id = $2 AND ($3::uuid IS NULL OR p.id < $3)
 		ORDER BY p.id DESC LIMIT $4`, viewer, author, before, limit+1))
+		return err
+	})
+	return out, err
 }
 
 func (p *Post) Visibility(ctx context.Context, viewer *uuid.UUID, name string) (uuid.UUID, bool, error) {
 	var id uuid.UUID
 	var canSee bool
-	err := p.Pool.QueryRow(ctx, `SELECT u.id, COALESCE(`+canSeeSQL+`, false) FROM users u WHERE u.name = $2`, viewer, name).Scan(&id, &canSee)
-	if errors.Is(err, pgx.ErrNoRows) {
+	err := p.read(ctx, viewer, func(ctx context.Context, db *pgxpool.Pool) error {
+		err := db.QueryRow(ctx, `SELECT u.id, COALESCE(`+canSeeSQL+`, false) FROM users u WHERE u.name = $2`, viewer, name).Scan(&id, &canSee)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return post.ErrNotFound
+		}
+		return err
+	})
+	if errors.Is(err, post.ErrNotFound) {
 		return uuid.Nil, false, post.ErrNotFound
 	}
 	return id, canSee, err
@@ -180,36 +223,46 @@ func (p *Post) Visibility(ctx context.Context, viewer *uuid.UUID, name string) (
 
 // Entries は、タイムラインと同じ絞り込みで、投稿の列だけを返す
 func (p *Post) Entries(ctx context.Context, viewer uuid.UUID, limit int, before *uuid.UUID) ([]post.Entry, error) {
-	rows, err := p.Pool.Query(ctx, `
+	var out []post.Entry
+	err := p.read(ctx, &viewer, func(ctx context.Context, db *pgxpool.Pool) error {
+		rows, err := db.Query(ctx, `
 		SELECT p.id, p.author_id, p.body, p.created_at FROM posts p
 		WHERE (p.author_id = $1 OR p.author_id IN (
 		  SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'))
 		  AND ($2::uuid IS NULL OR p.id < $2)
 		ORDER BY p.id DESC LIMIT $3`, viewer, before, limit+1)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (post.Entry, error) {
-		var e post.Entry
-		err := r.Scan(&e.ID, &e.AuthorID, &e.Body, &e.CreatedAt)
-		e.CreatedAt = e.CreatedAt.UTC()
-		return e, err
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (post.Entry, error) {
+			var e post.Entry
+			err := r.Scan(&e.ID, &e.AuthorID, &e.Body, &e.CreatedAt)
+			e.CreatedAt = e.CreatedAt.UTC()
+			return e, err
+		})
+		return err
 	})
+	return out, err
 }
 
 // LikeParts は、見ている人に見える投稿だけ、いいねの数と自分がいいねしたかを返す
 func (p *Post) LikeParts(ctx context.Context, viewer *uuid.UUID, ids []uuid.UUID) ([]post.LikePart, error) {
-	rows, err := p.Pool.Query(ctx, `
+	var out []post.LikePart
+	err := p.read(ctx, viewer, func(ctx context.Context, db *pgxpool.Pool) error {
+		rows, err := db.Query(ctx, `
 		SELECT p.id,
 		  (SELECT count(*) FROM likes l WHERE l.post_id = p.id),
 		  COALESCE(EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $1), false)
 		FROM posts p JOIN users u ON u.id = p.author_id
 		WHERE p.id = ANY($2) AND `+canSeeSQL, viewer, ids)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (post.LikePart, error) {
-		var l post.LikePart
-		return l, r.Scan(&l.PostID, &l.Count, &l.ByMe)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (post.LikePart, error) {
+			var l post.LikePart
+			return l, r.Scan(&l.PostID, &l.Count, &l.ByMe)
+		})
+		return err
 	})
+	return out, err
 }

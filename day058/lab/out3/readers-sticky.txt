@@ -1,0 +1,25 @@
+time="2026-11-13T16:11:46+09:00" level=warning msg="Insufficient VUs, reached 20 active VUs and cannot initialize more" executor=constant-arrival-rate scenario=read
+
+
+  █ TOTAL RESULTS 
+
+    HTTP
+    http_req_duration..............: avg=4.83ms min=1.36ms med=2.04ms max=429.91ms p(90)=4.95ms p(95)=10.07ms
+      { expected_response:true }...: avg=4.83ms min=1.36ms med=2.04ms max=429.91ms p(90)=4.95ms p(95)=10.07ms
+    http_req_failed................: 0.00%  0 out of 4955
+    http_reqs......................: 4955   188.957016/s
+
+    EXECUTION
+    dropped_iterations.............: 31     1.182173/s
+    iteration_duration.............: avg=4.73ms min=1.41ms med=2.18ms max=430.03ms p(90)=4.79ms p(95)=8.77ms 
+    iterations.....................: 4905   187.050286/s
+    vus............................: 0      min=0         max=2 
+    vus_max........................: 20     min=20        max=20
+
+    NETWORK
+    data_received..................: 22 MB  848 kB/s
+    data_sent......................: 1.8 MB 68 kB/s
+
+
+
+time="2026-11-13T16:12:03+09:00" level=error msg="test run was aborted because k6 received a 'interrupt' signal"

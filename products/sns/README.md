@@ -40,6 +40,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 - 同時のハッシュ（day57）: 照合・作り直し・登録・リセットのハッシュは、同時に `PASSWORD_HASH_CONCURRENCY` 本（空なら CPU の半分）まで。札を `PASSWORD_HASH_WAIT`（既定 1s）待っても取れなければ 503 と `Retry-After: 1`。作り直しは札が空いている時だけ。実験用に `API_MEM_LIMIT`（api のメモリの上限）・`API_GOMEMLIMIT`
 - いいねを引く向きの索引（day57）: タイムラインの「自分がいいねしたか」のため。DB のボリュームが day56 以前のものなら、`db/migrations/015_likes_user.sql` を手で流すか `down -v` で作り直す
 - Next.js の作り置きの置き場所（day56）: `CACHE_REDIS_URL`（空なら各台のメモリ）。[web/cache-handler.cjs](web/cache-handler.cjs) が起動の時に選ぶ。Redis が止まっている時は作り置きなしで描く
+- 読み取りの replica（day58）: `docker compose --profile replica up -d db-replica` で、初回に primary を `pg_basebackup` で写す（非同期、スロット `replica1`、:5437）。`DATABASE_URL_SOCIAL_READ` を replica にすると、social の読み取りだけをそこで読む（空なら今までどおり primary）。書いた人の読み取りを primary に戻すのは `READ_AFTER_WRITE`（`sticky`・`lsn`）。replica の 1 回の上限・失敗の後に使わない間・許す遅れは `READ_REPLICA_TIMEOUT`・`READ_REPLICA_BREAK`・`READ_MAX_LAG`。止めたままにする時は、primary のスロットを `pg_drop_replication_slot('replica1')` で消す（WAL が溜まる）。DB のボリュームが day57 以前のものなら、`db/migrations/016_replication.sql` を手で流し、`docker compose up -d db` で `db/pg_hba.conf` を読ませる
 - 実験用の口（`LAB_*`・`/lab/timeline`。`LAB_PPROF=1` で Go の pprof を 127.0.0.1:6060 に。day57）は環境変数を付けた時だけ開く。値は [compose.yaml](compose.yaml) のコメント
 - 外向けのドキュメント: http://localhost:8101/docs/v2（v1・移行の案内 `/docs/v1-to-v2`、仕様は `/v2/openapi.yaml`）。API キーは画面の設定で発行する
 - 外向けの回数の制限・応答の確かめ・v1 の終わりの日は、Compose の `V1_*`・`CHECK_RESPONSES`
@@ -89,7 +90,9 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 ### 複数台・データベース
 
 - **Go を複数台にする の残り**（day34）: day32 のトークンの世代を数秒メモリに覚えて DB を引く回数を減らす（止めてから効くまでが台ごとにずれる）、固まった台を外すアクティブなヘルスチェック（無料の nginx にはない。HAProxy・Envoy など）、API キー・BFF 経由を Redis に通した形の測定
-- **PostgreSQL のレプリカ**: Compose にストリーミングレプリケーションのレプリカを足し、読み取りだけを向ける。投稿の直後に自分の投稿が見えない場面を再現して遅れを測り、対策（書いた人の読み取りは書いた側へ・LSN を待つ・Laravel の `sticky` や Pgpool-II のように書いた後は primary で読む）を比べる。day43 では、同じマシンの中でも書いた直後は 93〜98% が古かった
+- **ログインの確かめが毎回 primary を読む**: トークンの世代（day32）を、リクエストごとに account のロールで primary から引く。social の読み取りを replica へ逃がしても、primary への問い合わせの数は半分にしかならない（day58 ステップ3。CPU では軽い）。上の「数秒メモリに覚える」か、replica で読む
+- **書いた人の覚えを台の間で持つ**: sticky・LSN の覚えは Go のメモリだけにあり、Go が複数台だと、書いた台と読む台が違えば効かない（day58 ステップ3）。BFF のセッションか Cookie に LSN を持たせる、Redis に置く
+- **時間切れがない**: api の HTTP サーバーにも DB の問い合わせにも時間切れがない。replica を固めると、直す前は返事が来ないまま 10 秒（道具の上限）待った（day58 ステップ5）。replica の読み取りにだけ 200ms を付けた
 
 ### 知らせ（day56 の続き）
 
@@ -146,6 +149,7 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day37](../../day037/README.md) | MCP サーバー（`mcp/`、別の Go モジュール）: `/v2` を API キーで呼ぶ読み取りの道具6つ。stdio と Streamable HTTP（キーは Bearer を素通し、セッションなしが既定）。`-write` で書く道具（実験用） | `day37` |
 | [day38](../../day038/README.md) | 2 段階認証: TOTP（秘密を AES-GCM で持つ・回復コード・パスワード後の切符・Google で入る人にも2段目）とパスキー（WebAuthn、ユーザー名なしのログイン）。`core/mfa`・`core/passkey`・`010_mfa.sql`・`011_passkeys.sql` | `day38` |
 | [day57](../../day057/README.md) | 負荷と速さ: pprof の口（`LAB_PPROF`）、索引 `likes (user_id, post_id)`、パスワードのハッシュを argon2id にしてログインの時に作り直す、同時のハッシュを札で絞り 503 と Retry-After、実験用のメモリの上限（`API_MEM_LIMIT`・`API_GOMEMLIMIT`）。`api/pprof.go`・`adapter/password`・`015_likes_user.sql` | `day57` |
+| [day58](../../day058/README.md) | 読み取りの replica: profile `replica` の `db-replica`（`pg_basebackup`・非同期）、social の読み取りだけを `DATABASE_URL_SOCIAL_READ` へ、書いた人を primary に戻す `READ_AFTER_WRITE`（sticky・lsn）、replica の時間切れ・ブレーカー・遅れの見張り（`READ_REPLICA_*`・`READ_MAX_LAG`）。`adapter/pg/reads.go`・`reads_health.go`・`016_replication.sql`・`db/pg_hba.conf` | `day58` |
 | [day56](../../day056/README.md) | リアルタイムの知らせ: `GET /events`（SSE。Hub が利用者ごとに接続を持ち、1件ごとに Flush）、表 `notifications` と Last-Event-ID・`?after=N` の出し直し、ping・JWT の期限で閉じる、Redis の pub/sub で Go の台をまたぐ（購読が戻ったら接続を閉じて出し直させる）、web2 と `cacheHandlers`（作り置きと札を Redis に）、画面の知らせ（Web Locks の代表のタブ・BroadcastChannel・CLOSED からの開き直し）。`core/notice`・`adapter/live`・`014_notifications.sql`・`web/cache-handler.cjs`・`components/notices.tsx` | `day56` |
 | [day55](../../day055/README.md) | 画像の添付: RustFS（S3 互換）と presigned PUT、隔離と公開の2つのバケツ、マジックバイトで種類を確かめる、書き直し（表示用 2048・サムネイル 400）・画素の上限・EXIF を落として向きを焼き込む、`post_media`・使われていない画像を消す処理、署名した GET の URL（1時間の区切り）、画面からの添付。`core/media`・`adapter/s3`・`adapter/imaging`・`012_uploads.sql`・`013_post_media.sql` | `day55` |
 

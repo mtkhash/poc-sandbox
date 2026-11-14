@@ -27,7 +27,7 @@ func toAI(posts []post.Post, err error) ([]ai.Post, error) {
 
 // Timeline は、その人のタイムラインの新しい方から n 件
 func (a *AIPosts) Timeline(ctx context.Context, viewer uuid.UUID, n int) ([]ai.Post, error) {
-	return toAI((&Post{a.Pool}).Timeline(ctx, viewer, n-1, nil))
+	return toAI((&Post{Pool: a.Pool}).Timeline(ctx, viewer, n-1, nil))
 }
 
 // Search は、見ている人に見える投稿を、本文に含まれる語で探す（要約の道具）

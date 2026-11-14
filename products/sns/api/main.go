@@ -52,6 +52,15 @@ func main() {
 		os.Exit(1)
 	}
 	defer socialPool.Close()
+	// social の読み取りだけを向ける先（day58 ステップ1）。DATABASE_URL_SOCIAL_READ がなければ nil（socialPool で読む）
+	var socialRead *pgxpool.Pool
+	if os.Getenv("DATABASE_URL_SOCIAL_READ") != "" {
+		if socialRead, err = openPool(ctx, "DATABASE_URL_SOCIAL_READ"); err != nil {
+			slog.Error("DBの設定が読めません", "err", err)
+			os.Exit(1)
+		}
+		defer socialRead.Close()
+	}
 
 	secret := os.Getenv("JWT_SECRET")
 	if len(secret) < 32 {
@@ -125,7 +134,7 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("notices", "redis", noticeRedis != nil)
-	f, err := newFeatures(deps{accountPool: accountPool, socialPool: socialPool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, storage: storage, spec: spec, rs: rs, fail: fail, logins: logins,
+	f, err := newFeatures(deps{accountPool: accountPool, socialPool: socialPool, socialRead: socialRead, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, storage: storage, spec: spec, rs: rs, fail: fail, logins: logins,
 		// 知らせ（day56 ステップ2）。黙っている接続を中継に切られないよう、SSE_PING ごとに注釈を送る（0 で送らない）
 		events: social.EventsConfig{Ping: durationEnv("SSE_PING", 25*time.Second), Redis: noticeRedis}})
 	if err != nil {

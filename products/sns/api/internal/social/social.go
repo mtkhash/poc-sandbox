@@ -57,13 +57,20 @@ type EventsConfig struct {
 }
 
 type Deps struct {
-	Pool    *pgxpool.Pool
-	Env     httpenv.Env
-	Notify  Notifier
-	AI      AIConfig
-	Spec    *openapi3.T // AI の答えの形（JSON Schema）を仕様から作る
-	Storage StorageConfig
-	Events  EventsConfig
+	Pool *pgxpool.Pool
+	// ReadPool は、古くてもよい読み取りの接続（day58。replica）。nil なら Pool で読む
+	ReadPool *pgxpool.Pool
+	// ReadAfterWrite は、書いた人の読み取りを primary に戻すしかた（day58 ステップ3。"" | "sticky" | "lsn"）。StickyFor は sticky の長さ
+	ReadAfterWrite string
+	StickyFor      time.Duration
+	// replica が落ちた・固まった・遅れた時に primary で読む（day58 ステップ5）。replica の1回の上限・失敗の後に使わない間・許す遅れ。0 で働かない
+	ReadTimeout, ReadBreak, ReadMaxLag time.Duration
+	Env                                httpenv.Env
+	Notify                             Notifier
+	AI                                 AIConfig
+	Spec                               *openapi3.T // AI の答えの形（JSON Schema）を仕様から作る
+	Storage                            StorageConfig
+	Events                             EventsConfig
 }
 
 // Module は、この機能の HTTP の口。AIEnabled は AI を使うか
@@ -99,7 +106,10 @@ func New(d Deps) (*Module, error) {
 		rec.Bus = &live.Bus{Redis: d.Events.Redis, Hub: hub}
 		go rec.Bus.Run(context.Background())
 	}
-	postSvc := &post.Service{Posts: &pg.Post{Pool: pool}, Moderator: aiSvc, Notify: d.Notify, Events: rec}
+	reads := &pg.Reads{Primary: pool, Replica: d.ReadPool, Mode: d.ReadAfterWrite, StickyFor: d.StickyFor,
+		Timeout: d.ReadTimeout, Break: d.ReadBreak, MaxLag: d.ReadMaxLag}
+	go reads.Watch(context.Background())
+	postSvc := &post.Service{Posts: &pg.Post{Pool: pool, Reads: reads}, Moderator: aiSvc, Notify: d.Notify, Events: rec}
 	mediaAPI := &httpapi.MediaAPI{Env: d.Env}
 	if sc := d.Storage; sc.Endpoint != "" {
 		store := s3.New(sc.Config)

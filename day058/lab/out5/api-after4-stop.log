@@ -1,0 +1,3 @@
+api-1  | {"time":"2026-11-14T00:46:11.949526084Z","level":"WARN","msg":"replica で読めません。しばらく primary で読みます","for":5000000000,"err":"FATAL: terminating connection due to administrator command (SQLSTATE 57P01)"}
+api-1  | {"time":"2026-11-14T00:46:12.411320417Z","level":"WARN","msg":"replica の遅れ","lag":2000000000,"use_replica":false,"err":"failed to connect to `user=sns_social database=sns`:\n\thostname resolving error: lookup db-replica on 127.0.0.11:53: no such host\n\tlookup db-replica on 127.0.0.11:53: no such host"}
+api-1  | {"time":"2026-11-14T00:46:27.410711175Z","level":"WARN","msg":"replica の遅れ","lag":0,"use_replica":true,"err":null}

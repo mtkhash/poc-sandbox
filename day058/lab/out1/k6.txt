@@ -1,0 +1,8 @@
+primary 1       { phase:measure }............: count=5835 min=1.21ms med=1.45ms p(90)=1.92ms p(95)=2.26ms p(99)=3.66ms max=27.92ms
+primary 1       { phase:measure }............: 5835   483.013168/s
+primary 2       { phase:measure }............: count=6058 min=1.24ms med=1.42ms p(90)=1.84ms p(95)=2.12ms p(99)=3.32ms max=15.95ms
+primary 2       { phase:measure }............: 6058   501.465533/s
+replica 1       { phase:measure }............: count=5942 min=1.2ms  med=1.43ms p(90)=1.89ms p(95)=2.27ms p(99)=3.79ms max=28.52ms
+replica 1       { phase:measure }............: 5942   492.077405/s
+replica 2       { phase:measure }............: count=6243 min=1.23ms med=1.4ms  p(90)=1.69ms p(95)=2.04ms p(99)=3.32ms max=11.7ms  
+replica 2       { phase:measure }............: 6243   513.931343/s

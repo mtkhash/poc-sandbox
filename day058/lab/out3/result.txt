@@ -1,0 +1,10 @@
+primary n=500 POST の 500=0 見えない=0/500 (0.0%) POST p50=2.08ms 次のGETまで p50=1.74ms 見えるまで p50=0.00ms max=0.00ms
+primary 秒=12 primary で posts を読んだ=9299 replica で=0
+none n=500 POST の 500=0 見えない=500/500 (100.0%) POST p50=2.20ms 次のGETまで p50=1.73ms 見えるまで p50=101.11ms max=193.68ms
+none 秒=53 primary で posts を読んだ=1011 replica で=127739
+sticky n=500 POST の 500=0 見えない=0/500 (0.0%) POST p50=2.14ms 次のGETまで p50=1.94ms 見えるまで p50=0.00ms max=0.00ms
+sticky 秒=11 primary で posts を読んだ=2284 replica で=6616
+lsn n=500 POST の 500=0 見えない=0/500 (0.0%) POST p50=2.24ms 次のGETまで p50=1.99ms 見えるまで p50=0.00ms max=0.00ms
+lsn 秒=10 primary で posts を読んだ=2274 replica で=6421
+remote_apply n=100 POST の 500=0 見えない=0/100 (0.0%) POST p50=103.18ms 次のGETまで p50=1.90ms 見えるまで p50=0.00ms max=0.00ms
+remote_apply 秒=13 primary で posts を読んだ=210 replica で=8379
