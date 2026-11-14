@@ -1,0 +1,62 @@
+== out1/lb-1 total={'get': 5401, 'post': 601, 'web': 601} dropped=0 fail=0
+   restart_begin api 10.056
+   restart_end api 10.951
+   restart_begin api2 26.013
+   restart_end api2 26.747
+   ev kill sns-api-1 exit= sig=15 10.41
+   ev stop sns-api-1 exit= sig= 10.638
+   ev die sns-api-1 exit=143 sig= 10.641
+   ev start sns-api-1 exit= sig= 10.902
+   ev kill sns-api2-1 exit= sig=15 26.282
+   ev stop sns-api2-1 exit= sig= 26.505
+   ev die sns-api2-1 exit=143 sig= 26.508
+   ev start sns-api2-1 exit= sig= 26.714
+   restart real 0.86
+   restart real 0.70
+== out1/lb-2 total={'get': 5401, 'post': 601, 'web': 601} dropped=0 fail=0
+   restart_begin api 10.043
+   restart_end api 10.847
+   restart_begin api2 25.91
+   restart_end api2 26.671
+   ev kill sns-api-1 exit= sig=15 10.324
+   ev stop sns-api-1 exit= sig= 10.597
+   ev die sns-api-1 exit=143 sig= 10.604
+   ev start sns-api-1 exit= sig= 10.807
+   ev kill sns-api2-1 exit= sig=15 26.22
+   ev stop sns-api2-1 exit= sig= 26.425
+   ev die sns-api2-1 exit=143 sig= 26.429
+   ev start sns-api2-1 exit= sig= 26.63
+   restart real 0.77
+   restart real 0.73
+== out1/single-1 total={'get': 5400, 'post': 601, 'web': 600} dropped=0 fail=244
+   restart_begin api 10.051
+   restart_end api 11.121
+   ev kill sns-api-1 exit= sig=15 10.256
+   ev stop sns-api-1 exit= sig= 10.428
+   ev die sns-api-1 exit=143 sig= 10.432
+   ev start sns-api-1 exit= sig= 11.005
+   restart real 1.01
+   95 ('get', 0, 1000, 'EOF')
+   111 ('get', 0, 1212, 'dial: connection refused')
+   11 ('post', 0, 1000, 'EOF')
+   12 ('post', 0, 1212, 'dial: connection refused')
+   15 ('web', 1200, 0, 'no posts (digest)')
+   get: 10.266〜11.395s
+   post: 10.265〜11.377s
+   web: 10.264〜13.242s
+== out1/single-2 total={'get': 5400, 'post': 601, 'web': 601} dropped=0 fail=104
+   restart_begin api 10.054
+   restart_end api 10.788
+   ev kill sns-api-1 exit= sig=15 10.396
+   ev stop sns-api-1 exit= sig= 10.563
+   ev die sns-api-1 exit=143 sig= 10.568
+   ev start sns-api-1 exit= sig= 10.751
+   restart real 0.70
+   56 ('get', 0, 1000, 'EOF')
+   33 ('get', 0, 1212, 'dial: connection refused')
+   7 ('post', 0, 1000, 'EOF')
+   3 ('post', 0, 1212, 'dial: connection refused')
+   5 ('web', 1200, 0, 'no posts (digest)')
+   get: 10.413〜10.885s
+   post: 10.406〜10.859s
+   web: 10.406〜10.822s
