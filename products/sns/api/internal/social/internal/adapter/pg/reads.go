@@ -23,10 +23,14 @@ type Reads struct {
 	Replica   *pgxpool.Pool
 	Mode      string
 	StickyFor time.Duration
+	// replica が落ちた・固まった・遅れた時（day58 ステップ5。reads_health.go）
+	Timeout, Break, MaxLag time.Duration
 
-	mu    sync.Mutex
-	wrote map[uuid.UUID]time.Time // sticky: 書いた時刻
-	lsn   map[uuid.UUID]string    // lsn: 書いた後の pg_current_wal_lsn()
+	mu         sync.Mutex
+	wrote      map[uuid.UUID]time.Time // sticky: 書いた時刻
+	lsn        map[uuid.UUID]string    // lsn: 書いた後の pg_current_wal_lsn()
+	breakUntil time.Time               // この時刻まで replica を使わない
+	lagging    bool                    // 遅れが MaxLag を超えている
 }
 
 // Wrote は、user が書いた（確定した）後に呼ぶ。lsn では、primary の今の WAL の位置を1回取る
@@ -60,7 +64,7 @@ func (r *Reads) Wrote(ctx context.Context, user uuid.UUID) {
 
 // For は、viewer の読み取りに使う接続を返す。ログインしていない人（nil）は書いていないので replica
 func (r *Reads) For(ctx context.Context, viewer *uuid.UUID) *pgxpool.Pool {
-	if r.Replica == nil {
+	if r.Replica == nil || !r.usable() {
 		return r.Primary
 	}
 	if viewer == nil {
@@ -86,7 +90,16 @@ func (r *Reads) For(ctx context.Context, viewer *uuid.UUID) *pgxpool.Pool {
 			return r.Replica
 		}
 		var caught bool
-		if err := r.Replica.QueryRow(ctx, `SELECT COALESCE(pg_last_wal_replay_lsn() >= $1::pg_lsn, false)`, lsn).Scan(&caught); err != nil || !caught {
+		qctx, cancel := ctx, context.CancelFunc(func() {})
+		if r.Timeout > 0 {
+			qctx, cancel = context.WithTimeout(ctx, r.Timeout)
+		}
+		err := r.Replica.QueryRow(qctx, `SELECT COALESCE(pg_last_wal_replay_lsn() >= $1::pg_lsn, false)`, lsn).Scan(&caught)
+		cancel()
+		if err != nil {
+			r.trip(ctx, err)
+		}
+		if err != nil || !caught {
 			return r.Primary
 		}
 		r.mu.Lock()

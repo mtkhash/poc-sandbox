@@ -91,6 +91,27 @@ RPS は 2 回の幅の中で重なり、同じマシンでは伸びなかった�
 
 外れたのは primary の残り。ログインの確かめは問い合わせの数ではタイムラインと同じだけあるが、主キーで users を1行引くだけなので、CPU では 1/3 ではなく約 1/8 だった。合計（約 255%）は primary だけの時より 4〜10% 多い。p99 は replica の方が 2 回とも低かった。
 
+## ステップ5: replica が落ちた・固まった・大きく遅れた時
+
+[step5/main.go](lab/step5/main.go) はほかの 50 人のタイムラインを毎秒 200 回（返事を待たずに出す。1回の待ちは 10 秒まで）流し、2 秒ごとに load0001 が投稿して、フォローしている load0004 のタイムラインに出るまでを測る。[step5.sh](lab/step5.sh) で 10 秒目ごろに壊し、15 秒後に戻す: stop = `docker stop`、pause = `docker pause`、lag = replica で `ALTER SYSTEM SET recovery_min_apply_delay = '30s'` と `pg_reload_conf()`。
+
+直した所（[pg/reads_health.go](https://github.com/mtkhash/poc-sandbox/blob/day58/products/sns/api/internal/social/internal/adapter/pg/reads_health.go)）: replica での読み取りに上限（`READ_REPLICA_TIMEOUT` 200ms）を付け、超えた・つながらない時は primary で読み直し、5 秒は replica を使わない（`READ_REPLICA_BREAK`）。裏で 1 秒ごとに primary の LSN を記録し、replica がまだ当てていない一番古い記録からの時間が 1 秒（`READ_MAX_LAG`）を超えたら使わない。Postgres のエラーのうち SQL の誤りは読み直さないが、最初の版はこれで、止める最中の `57P01`（管理者の操作で接続を切った）・`57P03`（止まる途中）の 4 件を 500 にしたので、SQLSTATE が 08・53・57 と 40001 は読み直すようにした。
+
+壊していた間（10〜25 秒）の、ほかの人の読み取り（3,000 回）:
+
+| 壊し方 | 予想（直す前） | 直す前 | 予想（直した後） | 直した後 |
+|---|---|---|---|---|
+| stop | 全部 500、1回 数百 ms | 500 が 1,772・時間切れ 5、p50 1.7〜5.3 秒 | 失敗 0 | 失敗 0（2 回。最初の版は 500 が 4）、p99 4.7〜50.6ms |
+| pause | 60 秒待って時間切れ 100% | 時間切れ 1,028、p50 4.2〜10 秒 | 失敗 0、p99 200ms 台 | 失敗 0、p99 228ms（10〜15 秒）・50ms（15〜20 秒） |
+| lag 30 秒 | 失敗 0 | 失敗 0、p50 1.8〜1.9ms | 失敗 0 | 失敗 0、p50 1.9〜2.2ms |
+
+ほかの人の投稿が届くまで（load0001 → load0004）: 直す前は stop・pause・lag のどれも 14.6〜14.7 秒（戻すまで出ない。stop・pause の間は読み取りが失敗し、測る回が止まった）、直した後は stop・pause 2〜4ms、lag は壊した直後の 1 回だけ 1,283ms で、その後は 2〜16ms。
+
+- pause・lag の「直した後」は最初の版で測った（SQLSTATE の直しは、Postgres が返すエラーだけに効き、時間切れ・遅れには関わらない）
+- stop の直す前は、20〜25 秒（replica を戻す前）に失敗が 0 になったが p50 4.6 秒で、戻した後に返った
+- pause は返事が来ないので、直す前は 10 秒の上限まで待った。直した後は、最初の 1 回が 200ms 待って replica を外し、5 秒後に 1 回試してまた外し、その後は裏の遅れの見張り（replica に聞けない = 使わない）が外したままにした
+- lag は失敗が出ないので、遅れを見張らないと気づけない。直した後は、見張りが 1 秒の遅れを見つけた時に外し（api のログ `lag=1s use_replica=false`）、戻した後の見張りで戻した（14 秒後）
+
 ## 後片付け
 
 （まとめで書く）

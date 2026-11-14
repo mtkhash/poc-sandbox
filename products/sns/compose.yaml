@@ -74,6 +74,11 @@ services:
       # 書いた人の読み取りを primary に戻すしかた（day58 ステップ3）。空 = 戻さない、sticky = 書いた後 READ_STICKY_FOR の間、lsn = replica が書いた位置まで当てるまで
       READ_AFTER_WRITE: ${READ_AFTER_WRITE:-}
       READ_STICKY_FOR: ${READ_STICKY_FOR:-5s}
+      # replica が落ちた・固まった・遅れた時（day58 ステップ5）。1回の上限を超えたら primary で読み直し、BREAK の間は replica を使わない。
+      # 裏で1秒ごとに遅れを見て、MAX_LAG を超えていたら使わない。0 で働かない
+      READ_REPLICA_TIMEOUT: ${READ_REPLICA_TIMEOUT:-200ms}
+      READ_REPLICA_BREAK: ${READ_REPLICA_BREAK:-5s}
+      READ_MAX_LAG: ${READ_MAX_LAG:-1s}
       # JWT の署名の鍵。手元だけの固定値
       JWT_SECRET: ${JWT_SECRET:-local-only-jwt-secret-sns-0123456789}
       # TOTP の秘密を暗号化する鍵（16進で64文字。day38）。手元だけの値。空にすると 2 段階認証は使えない（設定の操作は 404）
