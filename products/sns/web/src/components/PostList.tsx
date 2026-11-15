@@ -20,7 +20,12 @@ export function PostList({ page, me, moreHref }: {
               <Link href={`/u/${p.author.name}`}><b>{p.author.displayName}</b> <span className="muted">@{p.author.name}</span></Link>
               <time className="muted" dateTime={p.createdAt}>{fmt.format(new Date(p.createdAt))}</time>
             </div>
-            <p className="post-body">{p.body}</p>
+            {process.env.LAB_XSS === "1" ? (
+              // 実験用（day59 ステップ5）。本文を HTML として描く＝わざと XSS を作る。CSP で止まるかを見る
+              <p className="post-body" dangerouslySetInnerHTML={{ __html: p.body }} />
+            ) : (
+              <p className="post-body">{p.body}</p>
+            )}
             {p.media.length > 0 && (
               // 画像の URL は Go が署名した物（day55 ステップ6）。見てよい投稿にだけ付き、2時間で切れる。サムネイルを出し、押すと表示用
               <div className="post-media">

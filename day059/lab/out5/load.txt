@@ -1,0 +1,12 @@
+mode=off csp=fixed run=1 path=/ cookie=y  http_req_duration..............: med=38.94ms p(99)=1.15s max=1.33s  http_reqs......................: 1436 95.243319/s 
+mode=off csp=fixed run=1 path=/login cookie=n  http_req_duration..............: med=151.82ms p(99)=236.77ms max=261.8ms   http_reqs......................: 2117 140.56824/s 
+mode=off csp=fixed run=2 path=/ cookie=y  http_req_duration..............: med=36.64ms p(99)=1.57s max=1.71s  http_reqs......................: 1599 106.074612/s 
+mode=off csp=fixed run=2 path=/login cookie=n  http_req_duration..............: med=138.36ms p(99)=201.87ms max=272.99ms  http_reqs......................: 2267 150.392759/s 
+mode=enforce csp=strict-dynamic run=1 path=/ cookie=y  http_req_duration..............: med=40.25ms p(99)=1.04s max=1.36s  http_reqs......................: 1382 91.525537/s 
+mode=enforce csp=strict-dynamic run=1 path=/login cookie=n  http_req_duration..............: med=146.95ms p(99)=227.39ms max=347.18ms  http_reqs......................: 2193 145.51845/s 
+mode=enforce csp=strict-dynamic run=2 path=/ cookie=y  http_req_duration..............: med=35.69ms p(99)=1.19s max=1.27s  http_reqs......................: 1517 100.556388/s 
+mode=enforce csp=strict-dynamic run=2 path=/login cookie=n  http_req_duration..............: med=144.57ms p(99)=657.26ms max=5m48s   http_reqs......................: 2129 5.865233/s 
+mode=enforce csp=fixed run=1 path=/ cookie=y  http_req_duration..............: med=36.87ms p(99)=1.47s max=1.63s  http_reqs......................: 1316 87.244792/s 
+mode=enforce csp=fixed run=1 path=/login cookie=n  http_req_duration..............: med=150.44ms p(99)=248.76ms max=276.82ms  http_reqs......................: 2152 142.69325/s 
+mode=enforce csp=fixed run=2 path=/ cookie=y  http_req_duration..............: med=36.47ms p(99)=903.45ms max=957.62ms  http_reqs......................: 1507 100.013671/s 
+mode=enforce csp=fixed run=2 path=/login cookie=n  http_req_duration..............: med=162.16ms p(99)=231.21ms max=274.83ms  http_reqs......................: 1986 131.785572/s 

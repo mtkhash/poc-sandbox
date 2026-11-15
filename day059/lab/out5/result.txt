@@ -1,0 +1,98 @@
+== out5/off-1 reports=0 {} xss-ran(edge)=3
+  login js=False ok=True
+  login js=True ok=True
+  /            posts=20 hydrated=True xss=True sse=True violations=0 inline={} softNav=True like={'before': '♥ 1', 'after': '♥ 0', 'reloaded': False}
+  /login       posts=0 hydrated=True xss=False sse=False violations=0 inline={} softNav=None like=None
+  /register    posts=0 hydrated=True xss=False sse=False violations=0 inline={} softNav=None like=None
+  /settings    posts=0 hydrated=True xss=False sse=True violations=0 inline={} softNav=None like=None
+  /requests    posts=0 hydrated=True xss=False sse=True violations=0 inline={} softNav=None like=None
+  /reset       posts=0 hydrated=True xss=False sse=False violations=0 inline={} softNav=None like=None
+  /u/load0001  posts=20 hydrated=True xss=True sse=True violations=0 inline={} softNav=None like=None
+== out5/off-2 reports=0 {} xss-ran(edge)=3
+  login js=False ok=True
+  login js=True ok=True
+  /            posts=20 hydrated=True xss=True sse=True violations=0 inline={} softNav=True like={'before': '♥ 1', 'after': '♥ 0', 'reloaded': False}
+  /login       posts=0 hydrated=True xss=False sse=False violations=0 inline={} softNav=None like=None
+  /register    posts=0 hydrated=True xss=False sse=False violations=0 inline={} softNav=None like=None
+  /settings    posts=0 hydrated=True xss=False sse=True violations=0 inline={} softNav=None like=None
+  /requests    posts=0 hydrated=True xss=False sse=True violations=0 inline={} softNav=None like=None
+  /reset       posts=0 hydrated=True xss=False sse=False violations=0 inline={} softNav=None like=None
+  /u/load0001  posts=20 hydrated=True xss=True sse=True violations=0 inline={} softNav=None like=None
+== out5/report-1 reports=114 {'report:script-src-elem': 108, 'report:script-src-attr': 6} xss-ran(edge)=3
+  login js=False ok=True
+  login js=True ok=True
+  /            posts=20 hydrated=True xss=True sse=True violations=14 inline={'report:script-src-elem:inline': 2, 'report:script-src-attr:inline': 2} softNav=True like={'before': '♥ 0', 'after': '♥ 1', 'reloaded': False}
+  /login       posts=0 hydrated=True xss=False sse=False violations=12 inline={'report:script-src-elem:inline': 2} softNav=None like=None
+  /register    posts=0 hydrated=True xss=False sse=False violations=12 inline={'report:script-src-elem:inline': 2} softNav=None like=None
+  /settings    posts=0 hydrated=True xss=False sse=True violations=12 inline={'report:script-src-elem:inline': 2} softNav=None like=None
+  /requests    posts=0 hydrated=True xss=False sse=True violations=11 inline={'report:script-src-elem:inline': 2} softNav=None like=None
+  /reset       posts=0 hydrated=True xss=False sse=False violations=12 inline={'report:script-src-elem:inline': 2} softNav=None like=None
+  /u/load0001  posts=20 hydrated=True xss=True sse=True violations=13 inline={'report:script-src-elem:inline': 2, 'report:script-src-attr:inline': 2} softNav=None like=None
+== out5/report-2 reports=114 {'report:script-src-elem': 108, 'report:script-src-attr': 6} xss-ran(edge)=3
+  login js=False ok=True
+  login js=True ok=True
+  /            posts=20 hydrated=True xss=True sse=True violations=14 inline={'report:script-src-elem:inline': 2, 'report:script-src-attr:inline': 2} softNav=True like={'before': '♥ 0', 'after': '♥ 1', 'reloaded': False}
+  /login       posts=0 hydrated=True xss=False sse=False violations=12 inline={'report:script-src-elem:inline': 2} softNav=None like=None
+  /register    posts=0 hydrated=True xss=False sse=False violations=12 inline={'report:script-src-elem:inline': 2} softNav=None like=None
+  /settings    posts=0 hydrated=True xss=False sse=True violations=12 inline={'report:script-src-elem:inline': 2} softNav=None like=None
+  /requests    posts=0 hydrated=True xss=False sse=True violations=11 inline={'report:script-src-elem:inline': 2} softNav=None like=None
+  /reset       posts=0 hydrated=True xss=False sse=False violations=12 inline={'report:script-src-elem:inline': 2} softNav=None like=None
+  /u/load0001  posts=20 hydrated=True xss=True sse=True violations=13 inline={'report:script-src-elem:inline': 2, 'report:script-src-attr:inline': 2} softNav=None like=None
+== out5/enforce-1 reports=111 {'enforce:script-src-elem': 108, 'enforce:script-src-attr': 3} xss-ran(edge)=0
+  login js=False ok=True
+  login js=True ok=True
+  /            posts=20 hydrated=False xss=False sse=False violations=13 inline={'enforce:script-src-elem:inline': 2, 'enforce:script-src-attr:inline': 1} softNav=None like=None
+  /login       posts=0 hydrated=False xss=False sse=False violations=12 inline={'enforce:script-src-elem:inline': 2} softNav=None like=None
+  /register    posts=0 hydrated=False xss=False sse=False violations=12 inline={'enforce:script-src-elem:inline': 2} softNav=None like=None
+  /settings    posts=0 hydrated=False xss=False sse=False violations=12 inline={'enforce:script-src-elem:inline': 2} softNav=None like=None
+  /requests    posts=0 hydrated=False xss=False sse=False violations=11 inline={'enforce:script-src-elem:inline': 2} softNav=None like=None
+  /reset       posts=0 hydrated=False xss=False sse=False violations=12 inline={'enforce:script-src-elem:inline': 2} softNav=None like=None
+  /u/load0001  posts=20 hydrated=False xss=False sse=False violations=12 inline={'enforce:script-src-elem:inline': 2, 'enforce:script-src-attr:inline': 1} softNav=None like=None
+== out5/enforce-2 reports=111 {'enforce:script-src-elem': 108, 'enforce:script-src-attr': 3} xss-ran(edge)=0
+  login js=False ok=True
+  login js=True ok=True
+  /            posts=20 hydrated=False xss=False sse=False violations=13 inline={'enforce:script-src-elem:inline': 2, 'enforce:script-src-attr:inline': 1} softNav=None like=None
+  /login       posts=0 hydrated=False xss=False sse=False violations=12 inline={'enforce:script-src-elem:inline': 2} softNav=None like=None
+  /register    posts=0 hydrated=False xss=False sse=False violations=12 inline={'enforce:script-src-elem:inline': 2} softNav=None like=None
+  /settings    posts=0 hydrated=False xss=False sse=False violations=12 inline={'enforce:script-src-elem:inline': 2} softNav=None like=None
+  /requests    posts=0 hydrated=False xss=False sse=False violations=11 inline={'enforce:script-src-elem:inline': 2} softNav=None like=None
+  /reset       posts=0 hydrated=False xss=False sse=False violations=12 inline={'enforce:script-src-elem:inline': 2} softNav=None like=None
+  /u/load0001  posts=20 hydrated=False xss=False sse=False violations=12 inline={'enforce:script-src-elem:inline': 2, 'enforce:script-src-attr:inline': 1} softNav=None like=None
+== out5/fixed-1 reports=3 {'enforce:script-src-attr': 3} xss-ran(edge)=0
+  login js=False ok=True
+  login js=True ok=True
+  /            posts=20 hydrated=True xss=False sse=True violations=1 inline={'enforce:script-src-attr:inline': 1} softNav=True like={'before': '♥ 1', 'after': '♥ 0', 'reloaded': False}
+  /login       posts=0 hydrated=True xss=False sse=False violations=0 inline={} softNav=None like=None
+  /register    posts=0 hydrated=True xss=False sse=False violations=0 inline={} softNav=None like=None
+  /settings    posts=0 hydrated=True xss=False sse=True violations=0 inline={} softNav=None like=None
+  /requests    posts=0 hydrated=True xss=False sse=True violations=0 inline={} softNav=None like=None
+  /reset       posts=0 hydrated=True xss=False sse=False violations=0 inline={} softNav=None like=None
+  /u/load0001  posts=20 hydrated=True xss=False sse=True violations=1 inline={'enforce:script-src-attr:inline': 1} softNav=None like=None
+== out5/fixed-2 reports=2 {'enforce:script-src-attr': 2} xss-ran(edge)=0
+  login js=False ok=True
+  login js=True ok=True
+  /            posts=20 hydrated=True xss=False sse=True violations=1 inline={'enforce:script-src-attr:inline': 1} softNav=True like={'before': '♥ 0', 'after': '♥ 1', 'reloaded': False}
+  /login       posts=0 hydrated=True xss=False sse=False violations=0 inline={} softNav=None like=None
+  /register    posts=0 hydrated=True xss=False sse=False violations=0 inline={} softNav=None like=None
+  /settings    posts=0 hydrated=True xss=False sse=True violations=0 inline={} softNav=None like=None
+  /requests    posts=0 hydrated=True xss=False sse=True violations=0 inline={} softNav=None like=None
+  /reset       posts=0 hydrated=True xss=False sse=False violations=0 inline={} softNav=None like=None
+  /u/load0001  posts=20 hydrated=True xss=False sse=True violations=1 inline={'enforce:script-src-attr:inline': 1} softNav=None like=None
+
+== 速さ（20 VU・15 秒、閉じたモデル）
+mode=off csp=fixed run=1 path=/ cookie=y  med=38.94ms p(99)=1.15s max=1.33s  95.243319/s 
+mode=off csp=fixed run=1 path=/login cookie=n  med=151.82ms p(99)=236.77ms max=261.8ms   140.56824/s 
+mode=off csp=fixed run=2 path=/ cookie=y  med=36.64ms p(99)=1.57s max=1.71s  106.074612/s 
+mode=off csp=fixed run=2 path=/login cookie=n  med=138.36ms p(99)=201.87ms max=272.99ms  150.392759/s 
+mode=enforce csp=strict-dynamic run=1 path=/ cookie=y  med=40.25ms p(99)=1.04s max=1.36s  91.525537/s 
+mode=enforce csp=strict-dynamic run=1 path=/login cookie=n  med=146.95ms p(99)=227.39ms max=347.18ms  145.51845/s 
+mode=enforce csp=strict-dynamic run=2 path=/ cookie=y  med=35.69ms p(99)=1.19s max=1.27s  100.556388/s 
+mode=enforce csp=strict-dynamic run=2 path=/login cookie=n  med=144.57ms p(99)=657.26ms max=5m48s   5.865233/s 
+mode=enforce csp=fixed run=1 path=/ cookie=y  med=36.87ms p(99)=1.47s max=1.63s  87.244792/s 
+mode=enforce csp=fixed run=1 path=/login cookie=n  med=150.44ms p(99)=248.76ms max=276.82ms  142.69325/s 
+mode=enforce csp=fixed run=2 path=/ cookie=y  med=36.47ms p(99)=903.45ms max=957.62ms  100.013671/s 
+mode=enforce csp=fixed run=2 path=/login cookie=n  med=162.16ms p(99)=231.21ms max=274.83ms  131.785572/s 
+
+== ビルドの印: 全ページ ◐（Partial Prerender）、ƒ は route handler だけ
+== report-to 付き: headless Chromium は 70 秒待っても送らず。report-uri だけ（CSP_REPORT_TO=0）で 5 秒に 12 件
+== 殻の nonce なし: /login 外 10・インライン 2（$RT・TURBOPACK）。直した後の殻のハッシュ 10 件

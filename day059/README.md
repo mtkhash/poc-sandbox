@@ -173,3 +173,37 @@ expand/contract の SQL は3つ。
 - **(c) では、`ADD COLUMN` が一瞬で終わる操作でも、待つ間に後ろを全部止めた**: ALTER は ACCESS EXCLUSIVE のロックを取るために、長いトランザクションの終わりを待つ。その ALTER の後ろに、全部の SELECT が並んだ。ロックを待つ接続は 17 で頭打ちになった。17 は、2台 × pgx の pool の上限 8 ＋ ALTER の 1。それより後の要求は Go の pool の空きを待ったので、500 にはならず遅れだけになった
 - **(d) では、`lock_timeout` で詰まりが「最大 1 秒」に縮んだ**: やり直しは約 2.2 秒おき（1 秒待って諦める ＋ 1 秒の間 ＋ psql の起動）。詰まるのは、ALTER がロックを待っている間だけになった
 - **往復で列の並びが変わった**: body を足し直すと、body が列の最後に回った（id・author_id・created_at・body）。[step4-restore.sql](lab/step4-restore.sql) で表を作り直し、`pg_dump -s -t posts` を作業の前と同じにした。PostgreSQL 18 では NOT NULL にも名前が付くので（`posts_id_not_null`）、名前も戻した。元の 29,731 行は本文の md5 まで同じ。測った時の投稿 5,149 行が増えた
+
+## ステップ5: CSP
+
+[proxy.ts](https://github.com/mtkhash/poc-sandbox/blob/day59/products/sns/web/src/proxy.ts) で、要求ごとに nonce を作って CSP を付ける。Next.js は、要求の `Content-Security-Policy` の見出しから nonce を読み、自分の `<script>` に付ける。そのため、要求の見出しにも同じ値を入れた。切り替えは次の3つ。
+
+| 口 | 値と中身 |
+|---|---|
+| `CSP_MODE` | `off`・`report`（Report-Only）・`enforce`（既定） |
+| `LAB_XSS=1`（実験用） | 投稿の本文を `dangerouslySetInnerHTML` で描く（[PostList.tsx](https://github.com/mtkhash/poc-sandbox/blob/day59/products/sns/web/src/components/PostList.tsx)） |
+| `LAB_CSP=strict-dynamic`（実験用） | 直す前の方針（`'nonce' 'strict-dynamic'`）に戻す |
+
+報告は [/api/csp-report](https://github.com/mtkhash/poc-sandbox/blob/day59/products/sns/web/src/app/api/csp-report/route.ts) が受け、1行の JSON のログに出す（8KB を超えたら 413）。
+
+[step5.mjs](lab/step5.mjs)（Playwright）で、`<img src=x onerror="window.__xss=1;fetch('/xss-ran')">` の投稿を入れ、主なページを開いた。各2回測り、2回とも同じ値だった（[out5/result.txt](lab/out5/result.txt)）。
+
+| 条件 | XSS | ハイドレーション | 違反（1ページ） | ログイン（JS なし / あり） | SSE・クライアントでの移動 |
+|---|---|---|---|---|---|
+| off | **実行** | される | 0 | 通る / 通る | 通る |
+| report（strict-dynamic） | **実行** | される | 11〜14（報告 114 件） | 通る / 通る | 通る |
+| enforce・直す前（strict-dynamic） | 止まる | **全ページでされない** | 11〜13 | 通る / 通る（どちらもフォームの送信） | **動かない** |
+| enforce・直した後（`'self'` ＋ 殻のハッシュ） | **止まる** | される | 0〜1（onerror だけ） | 通る / 通る | 通る |
+
+| 確かめたこと | 予想 | 結果 |
+|---|---|---|
+| off の XSS | 実行される | 実行された |
+| enforce の `/` | 止まり、報告 1 件、ほかは動く | XSS は止まった。ただし `/` もハイドレーションされなかった |
+| enforce の `/login` | 殻に nonce がなく壊れる。JS なしならログインできる | 予想どおり。ただし全ページが同じだった |
+| Report-Only | 何も壊れない、報告は届く、XSS は実行 | 予想どおり |
+| 動的にした時の速さ | `/login` の p50 が数 ms → 20〜40ms | 動的にせずに直したので、差なし |
+
+- **Cache Components では、全部のページが殻を持つ**: ビルドの印は、ページがどれも ◐（Partial Prerender）だった。殻の HTML はビルドの時に書かれるので、殻の `<script>` には nonce がない。`/login` では、外のチャンク 11 件のうち nonce 付きは 1 件だった。流した中身（Suspense の中）にだけ nonce が付く。`'strict-dynamic'` では `'self'` が無視されるので、殻のチャンクが全部止まった。動的な `/` を含め、どのページもハイドレーションされず、SSE も開かなかった。投稿は殻の外で流れてくるので、画面には出た
+- **直し方は、殻は `'self'` とハッシュ、流した中身は nonce**: 殻の中で nonce のないインラインのスクリプトは、どのページも同じ2件（`$RT` の時刻と TURBOPACK のチャンクの登録）。web が起動の時に `.next/server/app/**/*.html` を読み、そのハッシュを許す（ビルド全体で 10 件）。作り置きは減らず、速さも off と同じだった（`/` の p50 は 36〜40ms、`/login` は 138〜162ms。[out5/load.txt](lab/out5/load.txt)）。代わりに、同じオリジンの `<script src>` は通る。`'strict-dynamic'` より弱いのは、その分だけ
+- **Report-Only から入れる理由**: 強制する前に、Report-Only で、何も壊さずに違反を数えられた（114 件）。直す前の方針を強制していたら、全部のページの JS が止まっていた。ステップ4の expand/contract と同じく、方針の変更も段階を踏んで出す
+- **`report-to` では報告が届かなかった**: headless の Chromium は、`report-to` と `Reporting-Endpoints` を付けると、70 秒待っても報告を1件も送らなかった。両方あると、Chromium は `report-uri` を使わない。既定は `report-uri` だけにし、`CSP_REPORT_TO=1` で足すようにした
