@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 
 	"sns-api/internal/social/internal/core/post"
 
@@ -28,9 +29,22 @@ func (p *Post) read(ctx context.Context, viewer *uuid.UUID, f func(ctx context.C
 	return p.Reads.Do(ctx, viewer, f)
 }
 
+// postCol は、posts の本文の列の名前（day59 ステップ4）。実験の口 LAB_POST_COLUMN（body か text。既定 body）。
+// 旧版（body）と新版（text）を同時に動かし、列の名前を変えるマイグレーションの間に何が失敗するかを見る。ほかの値なら起動を止める
+var postCol = func() string {
+	switch c := os.Getenv("LAB_POST_COLUMN"); c {
+	case "", "body":
+		return "body"
+	case "text":
+		return "text"
+	default:
+		panic("LAB_POST_COLUMN は body か text: " + c)
+	}
+}()
+
 // postSelect は、投稿に書いた人・いいねの数・自分がいいねしたか・添えた画像（day55）を添える（$1 は見ている人）
-const postSelect = `
-	SELECT p.id, p.body, p.created_at, u.name, u.display_name,
+var postSelect = `
+	SELECT p.id, p.` + postCol + `, p.created_at, u.name, u.display_name,
 	  (SELECT count(*) FROM likes l WHERE l.post_id = p.id),
 	  COALESCE(EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $1), false),
 	  (SELECT COALESCE(json_agg(json_build_object('id', up.id, 'owner', up.owner_id, 'ct', up.content_type, 'w', up.width, 'h', up.height) ORDER BY pm.position), '[]')
@@ -79,7 +93,7 @@ func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, media 
 	}
 	err := pgx.BeginFunc(ctx, p.Pool, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `
-			WITH p AS (INSERT INTO posts (author_id, body) VALUES ($1, $2) RETURNING id),
+			WITH p AS (INSERT INTO posts (author_id, `+postCol+`) VALUES ($1, $2) RETURNING id),
 			  m AS (INSERT INTO moderations (post_id, verdict, categories, reason, model) SELECT id, $3, $4, $5, $6 FROM p)
 			SELECT id FROM p`, author, body, mod.Verdict, categories, mod.Reason, mod.Model).Scan(&id); err != nil {
 			return err
@@ -226,7 +240,7 @@ func (p *Post) Entries(ctx context.Context, viewer uuid.UUID, limit int, before 
 	var out []post.Entry
 	err := p.read(ctx, &viewer, func(ctx context.Context, db *pgxpool.Pool) error {
 		rows, err := db.Query(ctx, `
-		SELECT p.id, p.author_id, p.body, p.created_at FROM posts p
+		SELECT p.id, p.author_id, p.`+postCol+`, p.created_at FROM posts p
 		WHERE (p.author_id = $1 OR p.author_id IN (
 		  SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'))
 		  AND ($2::uuid IS NULL OR p.id < $2)

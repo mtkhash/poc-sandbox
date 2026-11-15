@@ -1,0 +1,349 @@
+== out4/a-1 mode=a label=a-1 old=body new=text ROLL_WAIT=11
+   rename_begin 10.04
+   rename_end 10.34
+   recreate_begin api 10.36
+   recreate_end api 11.31
+   recreate_begin api2 22.35
+   recreate_end api2 23.39
+   http_reqs 8022
+   fail 2276
+   2059 ('get', 500, '{"status":500,"title":"Internal Server Error","type":"about:blank"}\n')
+   217 ('post', 500, '{"status":500,"title":"Internal Server Error","type":"about:blank"}\n')
+   fail_span 10.31..22.60
+== out4/a-2 mode=a label=a-2 old=body new=text ROLL_WAIT=11
+   rename_begin 10.06
+   rename_end 10.38
+   recreate_begin api 10.39
+   recreate_end api 11.39
+   recreate_begin api2 22.44
+   recreate_end api2 23.57
+   http_reqs 8022
+   fail 2329
+   2088 ('get', 500, '{"status":500,"title":"Internal Server Error","type":"about:blank"}\n')
+   241 ('post', 500, '{"status":500,"title":"Internal Server Error","type":"about:blank"}\n')
+   fail_span 10.34..22.75
+   db.log 2088 ERROR: column p.body does not exist at character 16
+   db.log 241 ERROR: column "body" of relation "posts" does not exist at character 46
+== out4/b-1 mode=b label=b-1 old=body new=text ROLL_WAIT=11
+   expand_begin 10.04
+   expand_end 10.23
+   backfill_begin 10.24
+   backfill_end 10.83
+   recreate_begin api 10.85
+   recreate_end api 11.80
+   recreate_begin api2 22.85
+   recreate_end api2 23.92
+   contract_begin 25.94
+   contract_end 26.12
+   http_reqs 8021
+   fail 0
+   backfill batches 32 total_ms 434.3
+   batch_ms min 9.5 med 10.9 max 31.7
+== out4/bb-1 mode=b-back label=bb-1 old=text new=body ROLL_WAIT=11
+   expand_begin 10.05
+   expand_end 10.37
+   backfill_begin 10.39
+   backfill_end 10.91
+   recreate_begin api 10.93
+   recreate_end api 11.88
+   recreate_begin api2 22.92
+   recreate_end api2 24.35
+   contract_begin 26.38
+   contract_end 26.83
+   http_reqs 8021
+   fail 0
+   backfill batches 33 total_ms 366.7
+   batch_ms min 7.0 med 9.8 max 19.4
+== out4/b-2 mode=b label=b-2 old=body new=text ROLL_WAIT=11
+   expand_begin 10.04
+   expand_end 10.35
+   backfill_begin 10.37
+   backfill_end 11.00
+   recreate_begin api 11.02
+   recreate_end api 12.05
+   recreate_begin api2 23.15
+   recreate_end api2 24.23
+   contract_begin 26.25
+   contract_end 26.45
+   http_reqs 8021
+   fail 0
+   backfill batches 34 total_ms 468.3
+   batch_ms min 4.8 med 10.5 max 58.6
+== out4/bb-2 mode=b-back label=bb-2 old=text new=body ROLL_WAIT=11
+   expand_begin 10.05
+   expand_end 10.37
+   backfill_begin 10.38
+   backfill_end 11.03
+   recreate_begin api 11.05
+   recreate_end api 12.01
+   recreate_begin api2 23.05
+   recreate_end api2 24.14
+   contract_begin 26.17
+   contract_end 26.41
+   http_reqs 8021
+   fail 0
+   backfill batches 35 total_ms 473.0
+   batch_ms min 4.2 med 11.8 max 22.0
+== out4/c-1 mode=c label=c-1
+   long_begin 10.04
+   alter_begin 11.08
+   alter_end 20.76
+   long_end 20.79
+   http_reqs 7221
+   fail 0
+   sec n p50 p99 max
+   1 172 3 99 105
+   2 180 3 10 13
+   3 180 2 10 10
+   4 180 3 24 24
+   5 180 2 20 23
+   6 180 2 4 4
+   7 180 2 5 6
+   8 180 2 3 3
+   9 180 2 6 10
+   10 180 6 213 216
+   11 180 9043 9447 9454
+   12 180 8406 8841 8847
+   13 180 7544 7953 7960
+   14 179 6595 7060 7068
+   15 181 5675 6144 6145
+   16 180 4766 5213 5223
+   17 180 3851 4310 4332
+   18 180 2940 3402 3414
+   19 180 2024 2487 2489
+   20 180 1109 1578 1589
+   21 180 162 643 655
+   22 180 2 28 33
+   23 180 2 70 70
+   24 180 2 156 177
+   25 180 2 164 175
+   26 180 2 9 11
+   27 180 2 14 14
+   28 180 2 8 10
+   29 180 2 4 5
+   30 180 2 4 4
+   31 180 2 6 6
+   32 180 2 461 482
+   33 178 149 1544 1580
+   34 182 953 1541 1578
+   35 180 125 537 606
+   36 180 2 12 15
+   37 180 2 48 48
+   38 180 2 5 6
+   39 180 2 5 5
+   40 180 2 8 9
+   41 9 2 4 4
+   locks.txt: 12s|17|17|
+   locks.txt: 	SELECT p.id, p.body, p.created_at, u.n | ALTER TABLE posts ADD COLUMN lab_x int
+   locks.txt: 15s|17|17|
+   locks.txt: 	SELECT p.id, p.body, p.created_at, u.n | ALTER TABLE posts ADD COLUMN lab_x int
+   locks.txt: 19s|17|17|
+   locks.txt: 	SELECT p.id, p.body, p.created_at, u.n | ALTER TABLE posts ADD COLUMN lab_x int
+   locks.txt: 22s|0|0|
+   alter.log: ALTER TABLE
+   alter.log: attempt 1 ok 1794703396244
+   alter.log: SET
+   alter.log: ALTER TABLE
+== out4/c-2 mode=c label=c-2
+   long_begin 10.06
+   alter_begin 11.09
+   alter_end 20.52
+   long_end 20.54
+   http_reqs 7221
+   fail 0
+   sec n p50 p99 max
+   1 173 3 169 194
+   2 180 2 12 13
+   3 180 2 57 66
+   4 180 2 7 7
+   5 180 2 15 16
+   6 180 2 10 10
+   7 180 2 9 9
+   8 180 2 12 13
+   9 180 2 10 13
+   10 180 2 10 15
+   11 180 8778 9212 9236
+   12 180 8089 8545 8570
+   13 180 7230 7652 7664
+   14 180 6414 6925 6956
+   15 180 5515 5973 5984
+   16 180 4604 5039 5088
+   17 180 3713 4174 4184
+   18 180 2793 3240 3245
+   19 180 1865 2331 2349
+   20 180 943 1403 1410
+   21 180 17 486 497
+   22 180 2 51 60
+   23 180 2 11 16
+   24 180 2 7 8
+   25 180 2 9 9
+   26 180 2 13 17
+   27 180 2 13 15
+   28 180 2 12 13
+   29 180 2 5 8
+   30 180 2 10 12
+   31 180 2 10 11
+   32 180 2 6 11
+   33 180 2 6 7
+   34 180 2 6 9
+   35 180 2 5 7
+   36 180 2 4 6
+   37 180 32 299 367
+   38 180 2 29 34
+   39 180 2 11 11
+   40 180 2 4 6
+   41 8 2 8 8
+   locks.txt: 12s|17|17|
+   locks.txt: 	SELECT p.id, p.body, p.created_at, u.n | ALTER TABLE posts ADD COLUMN lab_x int
+   locks.txt: 15s|17|17|
+   locks.txt: 	SELECT p.id, p.body, p.created_at, u.n | ALTER TABLE posts ADD COLUMN lab_x int
+   locks.txt: 19s|17|17|
+   locks.txt: 	SELECT p.id, p.body, p.created_at, u.n | ALTER TABLE posts ADD COLUMN lab_x int
+   locks.txt: 22s|0|0|
+   alter.log: ALTER TABLE
+   alter.log: attempt 1 ok 1794703502848
+   alter.log: SET
+   alter.log: ALTER TABLE
+== out4/d-1 mode=d label=d-1
+   long_begin 10.05
+   alter_begin 11.10
+   alter_end 21.69
+   long_end 21.71
+   http_reqs 7220
+   fail 0
+   db.log 4 ERROR: canceling statement due to lock timeout
+   sec n p50 p99 max
+   0 25 43 71 71
+   1 180 2 15 18
+   2 180 2 6 7
+   3 180 2 5 5
+   4 180 2 18 21
+   5 180 2 8 9
+   6 180 2 9 10
+   7 180 2 12 12
+   8 180 3 71 76
+   9 180 2 10 10
+   10 180 2 9 10
+   11 180 563 1020 1062
+   12 180 5 402 405
+   13 180 3 1008 1022
+   14 180 133 604 612
+   15 180 2 1020 1046
+   16 180 551 980 998
+   17 180 2 79 86
+   18 180 732 1112 1165
+   19 180 270 638 649
+   20 180 46 417 438
+   21 180 56 369 401
+   22 180 4 318 320
+   23 180 7 233 234
+   24 180 3 11 11
+   25 180 2 13 13
+   26 180 2 27 27
+   27 180 4 65 74
+   28 180 2 19 21
+   29 180 3 11 12
+   30 180 2 9 11
+   31 180 2 6 9
+   32 180 2 7 8
+   33 180 2 5 8
+   34 180 2 21 24
+   35 180 2 250 274
+   36 180 2 38 39
+   37 180 2 32 35
+   38 180 2 5 6
+   39 180 2 6 12
+   40 155 2 47 47
+   locks.txt: 12s|17|17|
+   locks.txt: 	SELECT p.id, p.body, p.created_at, u.n | ALTER TABLE posts ADD COLUMN lab_x int
+   locks.txt: 15s|0|0|
+   locks.txt: 19s|0|0|
+   locks.txt: 22s|0|0|
+   alter.log: SET
+   alter.log: ERROR:  canceling statement due to lock timeout
+   alter.log: attempt 1 failed 1794703538652
+   alter.log: SET
+   alter.log: ERROR:  canceling statement due to lock timeout
+   alter.log: attempt 2 failed 1794703540859
+   alter.log: SET
+   alter.log: ERROR:  canceling statement due to lock timeout
+   alter.log: attempt 3 failed 1794703543335
+   alter.log: SET
+   alter.log: ERROR:  canceling statement due to lock timeout
+   alter.log: attempt 4 failed 1794703545649
+   alter.log: SET
+   alter.log: ALTER TABLE
+   alter.log: attempt 5 ok 1794703547916
+   alter.log: SET
+   alter.log: ALTER TABLE
+== out4/d-2 mode=d label=d-2
+   long_begin 10.04
+   alter_begin 11.09
+   alter_end 20.40
+   long_end 20.41
+   http_reqs 7220
+   fail 0
+   db.log 4 ERROR: canceling statement due to lock timeout
+   sec n p50 p99 max
+   1 185 3 81 104
+   2 181 3 124 156
+   3 180 3 52 56
+   4 180 2 20 20
+   5 179 2 20 21
+   6 181 2 19 29
+   7 180 2 7 15
+   8 180 2 8 9
+   9 180 2 3 4
+   10 180 2 50 51
+   11 179 608 1076 1097
+   12 181 3 429 435
+   13 180 578 1028 1037
+   14 180 66 548 552
+   15 180 3 1042 1071
+   16 180 292 744 757
+   17 180 2 1036 1036
+   18 180 470 928 930
+   19 180 2 9 14
+   20 180 3 86 93
+   21 180 2 6 7
+   22 178 2 13 16
+   23 182 2 74 75
+   24 180 2 10 11
+   25 180 2 5 8
+   26 180 2 8 9
+   27 180 2 79 82
+   28 180 2 6 7
+   29 180 2 6 9
+   30 180 2 7 9
+   31 180 3 39 40
+   32 180 2 5 6
+   33 180 2 8 9
+   34 180 2 8 10
+   35 180 2 48 49
+   36 180 2 27 34
+   37 180 3 10 13
+   38 180 2 7 8
+   39 180 2 5 9
+   40 174 2 30 34
+   locks.txt: 12s|17|17|
+   locks.txt: 	SELECT p.id, p.body, p.created_at, u.n | ALTER TABLE posts ADD COLUMN lab_x int
+   locks.txt: 15s|0|0|
+   locks.txt: 19s|0|0|
+   locks.txt: 22s|0|0|
+   alter.log: SET
+   alter.log: ERROR:  canceling statement due to lock timeout
+   alter.log: attempt 1 failed 1794703582290
+   alter.log: SET
+   alter.log: ERROR:  canceling statement due to lock timeout
+   alter.log: attempt 2 failed 1794703584514
+   alter.log: SET
+   alter.log: ERROR:  canceling statement due to lock timeout
+   alter.log: attempt 3 failed 1794703586714
+   alter.log: SET
+   alter.log: ERROR:  canceling statement due to lock timeout
+   alter.log: attempt 4 failed 1794703588951
+   alter.log: SET
+   alter.log: ALTER TABLE
+   alter.log: attempt 5 ok 1794703590328
+   alter.log: SET
+   alter.log: ALTER TABLE

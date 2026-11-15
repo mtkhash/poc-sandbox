@@ -127,3 +127,49 @@ Next.js 16.4.3 の `server.js` は、自分で SIGTERM を受ける。受ける�
 - **ローリング更新では、LB が戻すまで待つ**: 1台目が直に答えた時点で2台目を止めると、edge はまだ 1台目を外したままで（`fail_timeout=10s`）、両台が外れた（`no live upstreams`）。ROLL_WAIT 11 秒で 0 件になった。ステップ2の B-1 と同じ形
 - **SSE ありの2台は、直した後も失敗が残った**: 失敗は、web2 を止めた 34〜50 秒目の `no live upstreams` に集中した。原因は確かめていない。web2 の SSE 50 本は、閉じた後に 503 が 45〜58 件返り、張り直しは最大 17〜20 秒かかった
   - 取りこぼし（3,000〜4,000 件）は、Go の出し直しの上限 `replayLimit = 100` を超えた分。張り直しが 10 秒を超えると欠ける
+
+## ステップ4: expand/contract
+
+`posts.body` を `text` に名前を変える例で測った。新版は、実験の口 `LAB_POST_COLUMN=text`（[pg/post.go](https://github.com/mtkhash/poc-sandbox/blob/day59/products/sns/api/internal/social/internal/adapter/pg/post.go)）で、読み書きする列を替えたもの。
+
+構成は lb の後ろの2台。lb（:8103）に `GET /timeline` 180 RPS と `POST /posts` 20 RPS を 40 秒かけた（[step4.js](lab/step4.js)）。手順は次のとおり（[step4.sh](lab/step4.sh)）。
+
+1. 10 秒目にマイグレーションを流す
+2. api を新版で作り直す
+3. 11 秒待つ
+4. api2 も新版にする
+
+expand/contract の SQL は3つ。
+
+| 段 | SQL | 中身 |
+|---|---|---|
+| expand | [step4-expand.sql](lab/step4-expand.sql) | NULL を許す列 `text` を足し、BEFORE トリガーで body と text を同期する |
+| 古い行の写し | [step4-backfill.sql](lab/step4-backfill.sql) | 1,000 行ずつ写す |
+| contract | [step4-contract.sql](lab/step4-contract.sql) | NOT NULL と CHECK を付け、トリガーと body を消す |
+
+各回の後に、逆向きの同じ手順で body に戻した。
+
+| 条件 | 失敗（約 8,000 要求、2回） | 中身 |
+|---|---|---|
+| (a) 一度に `RENAME` | **2,276・2,329**（GET 500 が 2,059・2,088、POST 500 が 217・241） | 10.3〜22.7 秒。11〜20 秒は毎秒 200 件、つまり全部が失敗 |
+| (b) expand → ローリング → contract | 0・0（戻す向きも 0・0） | 写しは 32〜35 回、DB の中で 367〜473ms（1回 4〜59ms）。expand 0.2〜0.3s、contract 0.2〜0.5s |
+
+[step4lock.sh](lab/step4lock.sh) では、GET の負荷の 10 秒目に `BEGIN; SELECT count(*) FROM posts;` を 10 秒開いたままにした。その 1 秒後に `ALTER TABLE posts ADD COLUMN lab_x int` を流した。
+
+| 条件 | タイムラインの p99（1秒ごとの最大） | 詰まった区間 | ロックを待つ接続 | ALTER |
+|---|---|---|---|---|
+| (c) lock_timeout なし | 9,447・9,212ms（ふだんの p50 は 2〜3ms） | 11〜21 秒 | 17 | 長いトランザクションの終わりに1回で通る |
+| (d) `lock_timeout = '1s'` ＋ 1 秒おいてやり直す | 約 1,000〜1,112ms | 11〜18（23）秒、遅い秒と速い秒が交互 | 17 → 0 | 4 回 `lock timeout`、5 回目で通る |
+
+| 確かめたこと | 予想 | 結果 |
+|---|---|---|
+| (a) の失敗 | 1,000〜1,500 件（旧版の台の分の半分） | 2,276・2,329 件。10 秒間は全部が失敗 |
+| (b) | 失敗 0、写しは 1 秒未満 | 失敗 0、写しは約 0.4 秒 |
+| (c) | p99 約 10 秒 | 9.2〜9.4 秒 |
+| (d) | p99 約 1 秒 | 1.0〜1.1 秒 |
+
+- **(a) が半分でなく全部になったのは、lb が新版の台を外したから**: 新版にした api は、作り直しの間に refused を1回受けた。lb はそれで、その台を `fail_timeout=10s` の間外した。その 10 秒、全部の要求が旧版の api2 に行き、`column p.body does not exist` で 500 になった。nginx は 500 を振り直さない。ステップ2・3と同じ「受け身のヘルスチェックで台が外れる」が、ここでは被害を大きくした
+- **(b) は、どの時点でも両方の版が読み書きできた**: BEFORE トリガーは NOT NULL の確かめより前に動く。そのため、新版が text だけで INSERT しても body が埋まる。写しの1回は数 ms なので、行のロックも短い
+- **(c) では、`ADD COLUMN` が一瞬で終わる操作でも、待つ間に後ろを全部止めた**: ALTER は ACCESS EXCLUSIVE のロックを取るために、長いトランザクションの終わりを待つ。その ALTER の後ろに、全部の SELECT が並んだ。ロックを待つ接続は 17 で頭打ちになった。17 は、2台 × pgx の pool の上限 8 ＋ ALTER の 1。それより後の要求は Go の pool の空きを待ったので、500 にはならず遅れだけになった
+- **(d) では、`lock_timeout` で詰まりが「最大 1 秒」に縮んだ**: やり直しは約 2.2 秒おき（1 秒待って諦める ＋ 1 秒の間 ＋ psql の起動）。詰まるのは、ALTER がロックを待っている間だけになった
+- **往復で列の並びが変わった**: body を足し直すと、body が列の最後に回った（id・author_id・created_at・body）。[step4-restore.sql](lab/step4-restore.sql) で表を作り直し、`pg_dump -s -t posts` を作業の前と同じにした。PostgreSQL 18 では NOT NULL にも名前が付くので（`posts_id_not_null`）、名前も戻した。元の 29,731 行は本文の md5 まで同じ。測った時の投稿 5,149 行が増えた
