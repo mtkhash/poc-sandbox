@@ -84,3 +84,46 @@ Compose の `stop_grace_period` は 30s にした（`API_STOP_GRACE`）。比べ
 - **C は、長い接続に終わりを伝えれば速く止まる**: SSE は閉じられてから約 120〜200ms で隣の台に張り直した。day56 の `Last-Event-ID` の出し直しで、取りこぼしは 0 だった。終了コードも 0 になり、「止め始めました」「処理中を待ち終えました（took）」がログに残る
 - **drain は、この構成では要らなかった**: lb（nginx OSS）は `/readyz` を見ていない。接続も毎回新しく張るので、待ち受けを閉じた後に来た要求は refused になる。まだ何も送っていないので、POST も隣へ振り直される。drain が意味を持つのは、LB が readiness を見て外すまでに時差がある構成（Kubernetes の Endpoints など）
 - **1台では救えない**: graceful shutdown が救うのは処理中の要求だけ。止まってから次の Go が待ち受けるまでの空白（約 1 秒）の失敗は、ステップ1と同じく残った
+
+## ステップ3: web（Node）の止め方
+
+Next.js 16.4.3 の `server.js` は、自分で SIGTERM を受ける。受けると次の順に動く。
+
+1. `server.close()`: 待ち受けを閉じ、処理中が終わるのを待つ
+2. `nextServer.close()`
+3. `process.exit(143)`
+
+つまり、ステップ2の B（Shutdown だけ）と同じ形。
+
+[step3.sh](lab/step3.sh) で、edge の後ろに web と web2 を置いた。Go の `/timeline` を 300ms 遅らせ、画面に 20 RPS をかけながら、web → web2 の順に restart した。`ROLL_WAIT` は、1台目が直に答えるようになってから2台目を止めるまでに待つ秒数。SSE は BFF 経由で 50 本張り（[step3/main.go](lab/step3/main.go)）、`LAB_WEB_SHUTDOWN=plain` で直す前の動きに戻せる。記録の要点は [out3/result.txt](lab/out3/result.txt)。
+
+直したのは2か所。
+
+- [instrumentation.ts](https://github.com/mtkhash/poc-sandbox/blob/day59/products/sns/web/src/instrumentation.ts): SIGTERM の後の応答に `Connection: close` を付ける。Next.js は `http.Server` を外に出さないので、`http.Server.prototype.emit` を包んだ
+- [api/events/route.ts](https://github.com/mtkhash/poc-sandbox/blob/day59/products/sns/web/src/app/api/events/route.ts): SIGTERM で、中継している SSE の本文を終わらせ、Go への fetch を取り消す。止める途中に来た `/api/events` には 503 を返す。張り直しの `Last-Event-ID` は Go まで届く
+
+| 条件 | 失敗（画面、2回） | restart（web / web2） | ExitCode |
+|---|---|---|---|
+| 1台・直す前 | 170・46（502 と EOF） | 10.6〜10.9s | 137 |
+| 1台・直した後 | 61・60（502 だけ） | 3.6s | 143 |
+| 2台・直す前・ROLL_WAIT 0 | 87・91（`no live upstreams` が大半） | 10.5〜10.6s | 137 |
+| 2台・直した後・ROLL_WAIT 0 | 112・117（`no live upstreams`） | 5.8 / 6.6s | 143 |
+| 2台・直した後・ROLL_WAIT 11 | **0・0** | 5.9 / 6.9s | 143 |
+| 2台・SSE 50 本・直す前 | 145・257 | 10.9〜12.1s | 137 |
+| 2台・SSE 50 本・直した後・ROLL_WAIT 11 | 213・209 | 7.4〜10.6s | 143 |
+
+| 確かめたこと | 予想 | 結果 |
+|---|---|---|
+| 1台・SSE なし | edge の 502 が 20〜30 件 | 直す前 46・170 件、直した後 60・61 件 |
+| 2台・SSE なし | 失敗 0、stop 1 秒未満、143 | 直す前は**毎回 10 秒で SIGKILL（137）** |
+| 2台・SSE あり | stop 10 秒、137 | 10.9〜12.1 秒、137 |
+| SSE を閉じた後 | 1 秒未満、143、取りこぼし 0 | 143。ただし 7.4〜10.6 秒かかり、失敗も 209・213 件 |
+
+- **SSE がなくても止まらなかった原因は、edge の接続の使い回し**: nginx は 1.29.7 から、upstream への keep-alive と HTTP/1.1 が既定になった。edge（1.29.8）は `keepalive` を書いていなくても、web への接続を使い回す。別々の curl でも、web から見た相手のポートが同じだった
+  - Node の `server.close()` は、待ち受けと、その時に空いている接続だけを閉じる
+  - 負荷の間は接続が空かないので、SIGTERM の後も、使い回しの接続で新しい要求を受け続けた。止まったのは、負荷が終わって接続が空いた時（`docker kill -s TERM` から 16 秒、143）か、SIGKILL の時だった
+  - SIGTERM の後に `Connection: close` を付けると、137 は出なくなった。ただ、restart は 3.6〜6.9 秒かかった
+- **Go（ステップ2）で起きなかった理由**: lb（Go の前）も同じ nginx 1.29.8。ただし、Go の `Shutdown` は、要求を返し終えた接続をその都度閉じる。そのため、使い回しが待ちを長くしなかった
+- **ローリング更新では、LB が戻すまで待つ**: 1台目が直に答えた時点で2台目を止めると、edge はまだ 1台目を外したままで（`fail_timeout=10s`）、両台が外れた（`no live upstreams`）。ROLL_WAIT 11 秒で 0 件になった。ステップ2の B-1 と同じ形
+- **SSE ありの2台は、直した後も失敗が残った**: 失敗は、web2 を止めた 34〜50 秒目の `no live upstreams` に集中した。原因は確かめていない。web2 の SSE 50 本は、閉じた後に 503 が 45〜58 件返り、張り直しは最大 17〜20 秒かかった
+  - 取りこぼし（3,000〜4,000 件）は、Go の出し直しの上限 `replayLimit = 100` を超えた分。張り直しが 10 秒を超えると欠ける

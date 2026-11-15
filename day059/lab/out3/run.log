@@ -1,0 +1,18 @@
+     170
+      61
+      87
+     112
+SUMMARY users=50 likes_ok=22297 like_fail=0 notices_got=22237 missing=60 extra=0 cuts=74 gap_avg=3426ms gap_max=5556ms reasons=map[read: unexpected EOF:74]
+     160
+SUMMARY users=50 likes_ok=12594 like_fail=0 notices_got=10839 missing=1755 extra=0 cuts=55 gap_avg=7353ms gap_max=20641ms reasons=map[eof:55]
+     221
+      46
+      60
+      91
+     117
+SUMMARY users=50 likes_ok=22719 like_fail=0 notices_got=22045 missing=674 extra=0 cuts=47 gap_avg=2599ms gap_max=6229ms reasons=map[read: unexpected EOF:47]
+     242
+SUMMARY users=50 likes_ok=20321 like_fail=0 notices_got=13635 missing=6686 extra=0 cuts=44 gap_avg=6371ms gap_max=20078ms reasons=map[eof:44]
+     220
+SUMMARY users=50 likes_ok=20403 like_fail=0 notices_got=17762 missing=2641 extra=0 cuts=72 gap_avg=9714ms gap_max=21001ms reasons=map[eof:72]
+     303

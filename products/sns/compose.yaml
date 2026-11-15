@@ -256,6 +256,10 @@ services:
       # 記録する割合を入口で決める（ステップ5）。Go はこの判断に従う
       OTEL_TRACES_SAMPLER: ${WEB_TRACES_SAMPLER:-always_on}
       OTEL_TRACES_SAMPLER_ARG: ${WEB_TRACES_SAMPLER_ARG:-}
+      # 実験用（day59 ステップ3）。plain = 止める時に中継中の SSE を閉じない（直す前の動き）
+      LAB_WEB_SHUTDOWN: ${LAB_WEB_SHUTDOWN:-}
+    # SIGTERM の後、処理中を待つ上限（day59 ステップ3）。過ぎると Docker が SIGKILL する
+    stop_grace_period: ${WEB_STOP_GRACE:-10s}
     # ホストには出さず、前の edge（nginx）からだけ受ける（day31 ステップ2）。直に見せると、利用者が名乗った X-Forwarded-For がそのまま残る
     depends_on:
       api:

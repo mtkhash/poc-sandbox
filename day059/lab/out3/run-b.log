@@ -1,0 +1,17 @@
+       0
+SUMMARY users=50 likes_ok=20602 like_fail=0 notices_got=20354 missing=248 extra=0 cuts=47 gap_avg=2562ms gap_max=5489ms reasons=map[read: unexpected EOF:47]
+     145
+SUMMARY users=50 likes_ok=18909 like_fail=0 notices_got=14908 missing=4001 extra=0 cuts=41 gap_avg=4892ms gap_max=18720ms reasons=map[eof:41]
+     213
+       0
+SUMMARY users=50 likes_ok=18723 like_fail=0 notices_got=18222 missing=501 extra=0 cuts=30 gap_avg=1062ms gap_max=6966ms reasons=map[read: unexpected EOF:30]
+     257
+SUMMARY users=50 likes_ok=22714 like_fail=0 notices_got=19457 missing=3257 extra=0 cuts=38 gap_avg=4166ms gap_max=17275ms reasons=map[eof:38]
+     209
+SUMMARY users=50 likes_ok=24957 like_fail=0 notices_got=20998 missing=3959 extra=0 cuts=47 gap_avg=6283ms gap_max=20064ms reasons=map[eof:47]
+     267
+Traceback (most recent call last):
+  File "~/Projects/101projects/day059/lab/stats3.py", line 5, in <module>
+    times = open(f"{d}/times.txt").read().splitlines()
+            ~~~~^^^^^^^^^^^^^^^^^^
+NotADirectoryError: [Errno 20] Not a directory: 'out3/run-b.log/times.txt'
