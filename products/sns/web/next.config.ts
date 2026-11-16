@@ -13,10 +13,6 @@ const config: NextConfig = {
   partialPrefetching: true,
   // 'use cache' の置き場所（day56 ステップ5）。CACHE_REDIS_URL があれば Redis、なければ既定のメモリ（cache-handler.cjs が起動の時に選ぶ）
   cacheHandlers: { default: path.join(process.cwd(), "cache-handler.cjs") },
-  // 実験用（day59 ステップ6）。Server Action の本文の上限（既定 1mb）。standalone はビルドの時の設定を焼き込むので、ビルドの引数で渡す
-  ...(process.env.LAB_ACTION_BODY_LIMIT
-    ? { experimental: { serverActions: { bodySizeLimit: process.env.LAB_ACTION_BODY_LIMIT as `${number}kb` } } }
-    : {}),
 };
 
 export default config;

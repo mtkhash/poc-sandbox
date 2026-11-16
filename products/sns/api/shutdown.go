@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"os/signal"
 	"sync/atomic"
 	"syscall"
@@ -18,10 +17,9 @@ import (
 )
 
 // serve は addr で待ち受け、SIGTERM・SIGINT で止める。
-// LAB_SHUTDOWN（実験用）: kill = 今までどおりすぐ終わる、plain = Shutdown だけ（長い接続は閉じない）、空 = 長い接続も閉じる。
+// Shutdown だけでは、返さない要求（SSE）を期限まで待ち、Docker に SIGKILL された（day59 ステップ2）ので、長い接続も閉じる。
 // SHUTDOWN_DRAIN の間は readiness（GET /readyz）を 503 にしたまま受け続け、LB が外すのを待つ。SHUTDOWN_TIMEOUT を過ぎたら諦めて閉じる
 func serve(addr string, handler http.Handler, closeStreams func() int) error {
-	mode := os.Getenv("LAB_SHUTDOWN")
 	drain := durationEnv("SHUTDOWN_DRAIN", 0)
 	timeout := durationEnv("SHUTDOWN_TIMEOUT", 25*time.Second)
 	var stopping atomic.Bool
@@ -36,13 +34,9 @@ func serve(addr string, handler http.Handler, closeStreams func() int) error {
 	})
 	mux.Handle("/", handler)
 	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	if mode == "" && closeStreams != nil {
+	if closeStreams != nil {
 		// Shutdown は待ち受けを閉じた後に、これを別の goroutine で呼ぶ。SSE は返さない要求なので、閉じさせないと Shutdown が期限まで待つ
 		srv.RegisterOnShutdown(func() { slog.Info("長い接続を閉じました", "streams", closeStreams()) })
-	}
-	if mode == "kill" {
-		slog.Warn("実験用: SIGTERM ですぐ終わります（LAB_SHUTDOWN=kill）")
-		return srv.ListenAndServe()
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -52,7 +46,7 @@ func serve(addr string, handler http.Handler, closeStreams func() int) error {
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
-	slog.Info("listening", "addr", addr, "shutdown", mode, "drain", drain, "timeout", timeout)
+	slog.Info("listening", "addr", addr, "drain", drain, "timeout", timeout)
 	select {
 	case err := <-errc:
 		return err

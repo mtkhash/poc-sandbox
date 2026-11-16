@@ -34,6 +34,6 @@ func (a *AIPosts) Timeline(ctx context.Context, viewer uuid.UUID, n int) ([]ai.P
 func (a *AIPosts) Search(ctx context.Context, viewer uuid.UUID, query, author string, n int) ([]ai.Post, error) {
 	like := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query)
 	return toAI(collectPosts(a.Pool.Query(ctx, postSelect+`
-		WHERE `+canSeeSQL+` AND p.`+postCol+` ILIKE '%' || $2 || '%' AND ($3 = '' OR u.name = $3)
+		WHERE `+canSeeSQL+` AND p.body ILIKE '%' || $2 || '%' AND ($3 = '' OR u.name = $3)
 		ORDER BY p.id DESC LIMIT $4`, viewer, like, author, n)))
 }

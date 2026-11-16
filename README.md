@@ -83,3 +83,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day56](day056/README.md) | SNS: リアルタイムの知らせ（SSE と WebSocket・切れた時の出し直し・Redis の pub/sub で Go を2台に・cacheHandlers で Next.js を2台に・画面の代表のタブ） |
 | [day57](day057/README.md) | SNS: 負荷をかけて遅い所を探す（k6・p95/p99・開いたモデル・pprof・索引・argon2id への移行・同時のハッシュの絞り） |
 | [day58](day058/README.md) | SNS: PostgreSQL のレプリカ（書いた直後に見えない・sticky と LSN と remote_apply・読み取りを逃がす・replica が落ちた時） |
+| [day59](day059/README.md) | SNS: 止めずに出す（graceful shutdown・Node と keep-alive・expand/contract と lock_timeout・CSP の nonce と殻・層ごとの上限と Cookie） |

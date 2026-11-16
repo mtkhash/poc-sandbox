@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextResponse, type NextRequest } from "next/server";
 import { seal, unseal } from "~/lib/seal";
-import { BFF_COOKIE, COOKIE_OPTIONS, REFRESH_MARGIN_MS, SID_COOKIE } from "~/lib/session-shared";
+import { COOKIE_OPTIONS, REFRESH_MARGIN_MS } from "~/lib/session-shared";
 
 // 描画の前に動く。2つの仕事をする
 // 1. ログインが要るページで、ログインの Cookie がなければ、描き始める前に /login へ 307 で送る。
@@ -12,7 +12,7 @@ import { BFF_COOKIE, COOKIE_OPTIONS, REFRESH_MARGIN_MS, SID_COOKIE } from "~/lib
 //    ここで見るのは Cookie があるかだけ（DB は引かない）。古い Cookie は、これまでどおり中身の redirect で送る
 // 2. Cookie に入れる方式（BFF_SESSION_STORE=cookie）の時、期限の近いトークンを描画の前に更新し、
 //    新しい Cookie を、応答（ブラウザへ）とリクエスト（この後の Server Component へ）の両方に書く
-const COOKIE = BFF_COOKIE;
+const COOKIE = "bff";
 const GO = process.env.GO_API_URL ?? "http://127.0.0.1:8101";
 const NEEDS_LOGIN = ["/", "/requests", "/settings"];
 
@@ -26,12 +26,11 @@ const NEEDS_LOGIN = ["/", "/requests", "/settings"];
 //   - 流した中身（Suspense の中・RSC の payload）: 要求ごとの nonce
 // 本文に紛れ込んだ <img onerror> や <script>…</script> は、どれにも当たらないので止まる。同じオリジンの <script src> は通る（'self' の分だけ弱い）。
 // CSP_MODE: off = 付けない、report = Report-Only（止めずに報告だけ）、enforce = 止める（既定）。
-// LAB_CSP=strict-dynamic（実験用）で、直す前の 'nonce' + 'strict-dynamic' に戻す
+// 方針を変える時は、先に report で出して違反を数える（strict-dynamic のまま強制していたら、全部のページの JS が止まっていた）
 const CSP_MODE = process.env.CSP_MODE ?? "enforce";
-const STRICT_DYNAMIC = process.env.LAB_CSP === "strict-dynamic";
 // 画像の署名付き URL・画像の PUT の宛先（day55）。ブラウザから見える置き場所のオリジン
 const STORAGE = process.env.STORAGE_PUBLIC_ENDPOINT ? new URL(process.env.STORAGE_PUBLIC_ENDPOINT).origin : "";
-const SHELL_HASHES = STRICT_DYNAMIC ? [] : shellHashes();
+const SHELL_HASHES = shellHashes();
 
 // 殻の HTML（.next/server/app の *.html）の、nonce も src もない <script> の中身の sha256。next dev では殻がないので空
 function shellHashes(): string[] {
@@ -61,7 +60,7 @@ function csp(nonce: string) {
   return [
     "default-src 'self'",
     // 開発の時だけ、React がエラーのスタックを作り直すのに eval を使う（Next.js のドキュメント）
-    `script-src 'self' 'nonce-${nonce}' ${STRICT_DYNAMIC ? "'strict-dynamic'" : SHELL_HASHES.join(" ")}${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'nonce-${nonce}' ${SHELL_HASHES.join(" ")}${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
     // React・Next.js が style 属性を書くので、style は inline を許す（スクリプトは実行されない）
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' blob: data: ${STORAGE}`,
@@ -112,7 +111,7 @@ type Inner = { kind: "redirect"; res: NextResponse } | { kind: "next"; apply: (r
 // ログインの Cookie と、Cookie に入れる方式のトークンの更新（もとの proxy の中身）
 async function session(req: NextRequest): Promise<Inner> {
   const none: Inner = { kind: "next", apply: () => {} };
-  const cookieName = process.env.BFF_SESSION_STORE === "cookie" ? COOKIE : SID_COOKIE;
+  const cookieName = process.env.BFF_SESSION_STORE === "cookie" ? COOKIE : "sid";
   if (req.method === "GET" && NEEDS_LOGIN.includes(req.nextUrl.pathname) && !req.cookies.has(cookieName)) {
     return { kind: "redirect", res: NextResponse.redirect(new URL("/login", req.url), 307) };
   }

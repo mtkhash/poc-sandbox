@@ -97,14 +97,8 @@ services:
       LAB_FAIL_PATH: ${LAB_FAIL_PATH:-}
       LAB_LOG: ${LAB_LOG:-}
       # 止め方（day59 ステップ2）。SIGTERM の後、SHUTDOWN_DRAIN の間は readiness を 503 にして受け続け、SHUTDOWN_TIMEOUT まで処理中を待つ。
-      # LAB_SHUTDOWN は実験用: kill = すぐ終わる（day58 まで）、plain = 待つが SSE を閉じない
       SHUTDOWN_DRAIN: ${SHUTDOWN_DRAIN:-0s}
       SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-25s}
-      LAB_SHUTDOWN: ${LAB_SHUTDOWN:-}
-      # 実験用（day59 ステップ6）。本文の上限（バイト）。既定 16384
-      LAB_MAX_BODY: ${LAB_MAX_BODY:-16384}
-      # 実験用（day59 ステップ4）。posts の本文の列の名前（body・text）。台ごとに作り直す時に替え、旧版と新版を同時に動かす
-      LAB_POST_COLUMN: ${LAB_POST_COLUMN:-body}
       # /v1 の API キーごとの回数の制限（day27 ステップ3）。続けて V1_BURST 回まで、その後は1秒に V1_RATE_PER_SEC 回ずつ戻る
       V1_RATE_PER_SEC: ${V1_RATE_PER_SEC:-5}
       V1_BURST: ${V1_BURST:-20}
@@ -229,9 +223,6 @@ services:
   web: &web
     build:
       context: ./web
-      # 実験用（day59 ステップ6）。Server Action の本文の上限（例 10kb）。空なら Next.js の既定（1mb）
-      args:
-        LAB_ACTION_BODY_LIMIT: ${LAB_ACTION_BODY_LIMIT:-}
     environment:
       # Go の API はコンテナの間の名前で呼ぶ。ブラウザには出さない
       # day34: 2台にする時は http://lb:8080（profile lb）にする。既定は1台に直に
@@ -263,19 +254,11 @@ services:
       # 記録する割合を入口で決める（ステップ5）。Go はこの判断に従う
       OTEL_TRACES_SAMPLER: ${WEB_TRACES_SAMPLER:-always_on}
       OTEL_TRACES_SAMPLER_ARG: ${WEB_TRACES_SAMPLER_ARG:-}
-      # 実験用（day59 ステップ3）。plain = 止める時に中継中の SSE を閉じない（直す前の動き）
-      LAB_WEB_SHUTDOWN: ${LAB_WEB_SHUTDOWN:-}
       # CSP（day59 ステップ5）。off = 付けない、report = Report-Only で報告だけ、enforce = 止める。画像の置き場所は img-src・connect-src に入れる
       CSP_MODE: ${CSP_MODE:-enforce}
       # 1 で report-to（Reporting API）も付ける。既定は report-uri だけ
       CSP_REPORT_TO: ${CSP_REPORT_TO:-}
-      # 実験用（day59 ステップ5）。strict-dynamic = 直す前の 'nonce' + 'strict-dynamic'（殻のスクリプトが止まる）
-      LAB_CSP: ${LAB_CSP:-}
       STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9100}
-      # 実験用（day59 ステップ5）。1 = 投稿の本文を HTML として描く（わざと XSS を作る）
-      LAB_XSS: ${LAB_XSS:-}
-      # 実験用（day59 ステップ6）。ログインの Cookie の名前の前に付ける（__Host- など）
-      LAB_COOKIE_PREFIX: ${LAB_COOKIE_PREFIX:-}
     # SIGTERM の後、処理中を待つ上限（day59 ステップ3）。過ぎると Docker が SIGKILL する
     stop_grace_period: ${WEB_STOP_GRACE:-10s}
     # ホストには出さず、前の edge（nginx）からだけ受ける（day31 ステップ2）。直に見せると、利用者が名乗った X-Forwarded-For がそのまま残る
@@ -300,8 +283,6 @@ services:
       EDGE_WEB_UPSTREAMS: ${EDGE_WEB_UPSTREAMS:-server web:3000;}
       # 本文の上限（day59 ステップ6）。nginx の既定と同じ 1m
       EDGE_MAX_BODY: ${EDGE_MAX_BODY:-1m}
-      # 実験用（day59 ステップ6）。location に足す1行（例 "proxy_cookie_flags sid samesite=strict;"）。既定は空
-      LAB_EDGE_EXTRA: ${LAB_EDGE_EXTRA:-}
     ports:
       # 開発中は、ホストで npm run dev（同じ 8100）を使う。こちらは本番のビルドで確かめる時
       - "127.0.0.1:8100:8100"

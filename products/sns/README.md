@@ -41,6 +41,9 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 - いいねを引く向きの索引（day57）: タイムラインの「自分がいいねしたか」のため。DB のボリュームが day56 以前のものなら、`db/migrations/015_likes_user.sql` を手で流すか `down -v` で作り直す
 - Next.js の作り置きの置き場所（day56）: `CACHE_REDIS_URL`（空なら各台のメモリ）。[web/cache-handler.cjs](web/cache-handler.cjs) が起動の時に選ぶ。Redis が止まっている時は作り置きなしで描く
 - 読み取りの replica（day58）: `docker compose --profile replica up -d db-replica` で、初回に primary を `pg_basebackup` で写す（非同期、スロット `replica1`、:5437）。`DATABASE_URL_SOCIAL_READ` を replica にすると、social の読み取りだけをそこで読む（空なら今までどおり primary）。書いた人の読み取りを primary に戻すのは `READ_AFTER_WRITE`（`sticky`・`lsn`）。replica の 1 回の上限・失敗の後に使わない間・許す遅れは `READ_REPLICA_TIMEOUT`・`READ_REPLICA_BREAK`・`READ_MAX_LAG`。止めたままにする時は、primary のスロットを `pg_drop_replication_slot('replica1')` で消す（WAL が溜まる）。DB のボリュームが day57 以前のものなら、`db/migrations/016_replication.sql` を手で流し、`docker compose up -d db` で `db/pg_hba.conf` を読ませる
+- 止め方（day59）: api は SIGTERM で `/readyz` を 503 にし、`SHUTDOWN_DRAIN`（既定 0）だけ待ってから、処理中を `SHUTDOWN_TIMEOUT`（既定 25s）まで待ち、SSE を閉じさせて終わる（終了コード 0）。Docker の待ちは `API_STOP_GRACE`（既定 30s）。web は Next.js の `server.close()` に加え、SIGTERM の後の応答に `Connection: close` を付け、中継中の SSE を閉じる（`WEB_STOP_GRACE`、既定 10s）。2台を順に入れ替える時は、1台目が戻ってから lb・edge が戻すまで（`fail_timeout` の 10 秒）待ってから2台目を止める
+- CSP（day59）: `CSP_MODE`（`enforce` 既定・`report`・`off`）。殻の `<script>` は `'self'` と起動の時に数えたハッシュ、流した中身は要求ごとの nonce で許す。方針を変える時は `report`（Report-Only）で違反の報告（`/api/csp-report` のログ）が 0 になってから強制する。`CSP_REPORT_TO=1` で report-to も付ける。本文の上限は edge が `EDGE_MAX_BODY`（既定 1m）、Go が 16KB
+- Safari（WebKit）は、http の localhost で `Secure` の Cookie を受け取らないので、手元ではログインできない（day59）。Chromium・Firefox を使う
 - 実験用の口（`LAB_*`・`/lab/timeline`。`LAB_PPROF=1` で Go の pprof を 127.0.0.1:6060 に。day57）は環境変数を付けた時だけ開く。値は [compose.yaml](compose.yaml) のコメント
 - 外向けのドキュメント: http://localhost:8101/docs/v2（v1・移行の案内 `/docs/v1-to-v2`、仕様は `/v2/openapi.yaml`）。API キーは画面の設定で発行する
 - 外向けの回数の制限・応答の確かめ・v1 の終わりの日は、Compose の `V1_*`・`CHECK_RESPONSES`
@@ -126,7 +129,9 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 
 ### 前処理・後処理とイメージ
 
-- **CSP と graceful shutdown**（day31 の案出しで、単独の day には軽いと判断した）: Next.js の nonce 付きの CSP（わざと XSS を仕込んで止まるか）、Go の graceful shutdown（再起動の間に負荷をかけ、失敗するリクエストの数を比べる）
+- **止めずに出す の残り**（day59）: BFF 経由の SSE がある時に web を2台で順に入れ替えると、直した後も 209・213 件が `no live upstreams` で失敗した（原因は未確認）。lb・edge は受け身のヘルスチェックなので、入れ替えの時に1回 refused を受けた台を 10 秒外し、その間に別の台を止めると両方が外れた（ステップ2〜4 で3回）。LB に台を戻したかを聞くか、能動的なヘルスチェック（上の「Go を複数台にする の残り」）。マイグレーションの道具（今は `initdb.d` と手で流す `psql`）と、`lock_timeout` を付けて流す決まり
+- **BFF が Go のエラーの説明を捨てる**: Go の 413 の `本文は 16384 バイトまでです` を、`toFormState` が「いま処理できません」にする（day59 ステップ6）。web の `bodySizeLimit` を超えると 500 のエラー画面になる
+- **残りのセキュリティヘッダー**（day59）: HSTS・`X-Content-Type-Options`・`Referrer-Policy`・`Permissions-Policy` を付けていない。https に出す時に
 - **イメージの残り**（day30）: BuildKit の provenance に署名を付ける（cosign で手元の鍵、または公開の Sigstore）、web のイメージの下の層に残る npm CLI（約 24 MB。npm のないベース〔distroless など〕に変える）
 
 ## day ごとの変更
@@ -150,6 +155,7 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day38](../../day038/README.md) | 2 段階認証: TOTP（秘密を AES-GCM で持つ・回復コード・パスワード後の切符・Google で入る人にも2段目）とパスキー（WebAuthn、ユーザー名なしのログイン）。`core/mfa`・`core/passkey`・`010_mfa.sql`・`011_passkeys.sql` | `day38` |
 | [day57](../../day057/README.md) | 負荷と速さ: pprof の口（`LAB_PPROF`）、索引 `likes (user_id, post_id)`、パスワードのハッシュを argon2id にしてログインの時に作り直す、同時のハッシュを札で絞り 503 と Retry-After、実験用のメモリの上限（`API_MEM_LIMIT`・`API_GOMEMLIMIT`）。`api/pprof.go`・`adapter/password`・`015_likes_user.sql` | `day57` |
 | [day58](../../day058/README.md) | 読み取りの replica: profile `replica` の `db-replica`（`pg_basebackup`・非同期）、social の読み取りだけを `DATABASE_URL_SOCIAL_READ` へ、書いた人を primary に戻す `READ_AFTER_WRITE`（sticky・lsn）、replica の時間切れ・ブレーカー・遅れの見張り（`READ_REPLICA_*`・`READ_MAX_LAG`）。`adapter/pg/reads.go`・`reads_health.go`・`016_replication.sql`・`db/pg_hba.conf` | `day58` |
+| [day59](../../day059/README.md) | 止めずに出す: Go の graceful shutdown（`shutdown.go`・`/readyz`・SSE を閉じる `Hub.Close`・`SHUTDOWN_*`・`stop_grace_period`）、web の止め方（SIGTERM の後の `Connection: close`・`/api/events` の中継を閉じる）、CSP（`proxy.ts` の nonce と殻のハッシュ・`CSP_MODE`・`/api/csp-report`）、edge の `EDGE_MAX_BODY`、`server_tokens off`・`poweredByHeader: false` | `day59` |
 | [day56](../../day056/README.md) | リアルタイムの知らせ: `GET /events`（SSE。Hub が利用者ごとに接続を持ち、1件ごとに Flush）、表 `notifications` と Last-Event-ID・`?after=N` の出し直し、ping・JWT の期限で閉じる、Redis の pub/sub で Go の台をまたぐ（購読が戻ったら接続を閉じて出し直させる）、web2 と `cacheHandlers`（作り置きと札を Redis に）、画面の知らせ（Web Locks の代表のタブ・BroadcastChannel・CLOSED からの開き直し）。`core/notice`・`adapter/live`・`014_notifications.sql`・`web/cache-handler.cjs`・`components/notices.tsx` | `day56` |
 | [day55](../../day055/README.md) | 画像の添付: RustFS（S3 互換）と presigned PUT、隔離と公開の2つのバケツ、マジックバイトで種類を確かめる、書き直し（表示用 2048・サムネイル 400）・画素の上限・EXIF を落として向きを焼き込む、`post_media`・使われていない画像を消す処理、署名した GET の URL（1時間の区切り）、画面からの添付。`core/media`・`adapter/s3`・`adapter/imaging`・`012_uploads.sql`・`013_post_media.sql` | `day55` |
 

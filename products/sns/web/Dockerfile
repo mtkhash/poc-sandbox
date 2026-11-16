@@ -5,9 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
-# 実験用（day59 ステップ6）。Server Action の本文の上限（next.config.ts）
-ARG LAB_ACTION_BODY_LIMIT=
-RUN LAB_ACTION_BODY_LIMIT=$LAB_ACTION_BODY_LIMIT npm run build
+RUN npm run build
 
 FROM node:24-alpine
 WORKDIR /app

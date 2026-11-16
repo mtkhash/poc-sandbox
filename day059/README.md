@@ -2,9 +2,32 @@
 
 ## ステータス
 
-進行中
+完了
 
 SNS（[products/sns/](https://github.com/mtkhash/poc-sandbox/tree/day59/products/sns/)）を、利用者に失敗を見せずに出し直す。graceful shutdown、expand/contract のマイグレーション、CSP（SNS の改善案）と、アプリのロジックの外側（同じ上限を層ごとに・Cookie の属性・気にしなくてよかった部分。IDEAS.md）。
+
+## まとめ
+
+```
+ブラウザ ─▶ edge(nginx) ─▶ web(Next.js) ─▶ lb(nginx) ─▶ api / api2(Go) ─▶ db
+            受け身のチェック   SIGTERM: close        受け身のチェック   SIGTERM: readyz 503
+            ・keep-alive 既定  ＋Connection: close   ・500 は振り直さない → Shutdown → SSE を閉じる
+                              ＋SSE の中継を閉じる                     列の変更は expand → 入れ替え → contract
+```
+
+| 分かったこと | 数字 |
+|---|---|
+| Go は SIGTERM で何もせずに終わる。1台では、止まってから次が受けるまでの空白が残る | 0.2 秒で終了（143）。1台の restart で 104〜255 件 |
+| 2台なら、nginx が冪等な要求（GET・PUT・DELETE）を振り直す。POST は振り直さない | 即死で POST 502 が 7・8 件 |
+| Shutdown は、返さない要求（SSE）を閉じさせないと待ち続け、待つ間の台が LB から外れ続ける | 10 秒で SIGKILL（137）、1回は両台が外れて 1,106 件。閉じさせると 0 件・0.3〜0.5 秒 |
+| Node の `server.close()` は使用中の接続を閉じない。nginx 1.29.7 から upstream の keep-alive が既定 | SSE なしでも毎回 10 秒で SIGKILL。`Connection: close` で 143 |
+| 受け身のヘルスチェックは、入れ替えの時に1回 refused を受けた台を 10 秒外す。直に答えても戻らない | 待たずに2台目を止めると 112・117 件、11 秒待つと 0 件 |
+| 列の名前を一度に変えると旧版が全部失敗する。expand/contract なら 0 | 2,276・2,329 件 → 0 件、写しは約 0.4 秒 |
+| 一瞬の ALTER でも、長いトランザクションを待つ間に後ろの読み取りを全部止める | p99 9.2〜9.4 秒、`lock_timeout 1s` ＋ やり直しで 1.0〜1.1 秒 |
+| Cache Components の殻には nonce が入らない。`strict-dynamic` では全ページの JS が止まる | 違反 11〜13。`'self'` ＋ 殻のハッシュ 10 件で 0、速さは同じ |
+| 方針の変更は Report-Only で先に数える | 何も壊さずに違反 114 件 |
+| 外の層ほど安く断れるが、理由を伝えられない。間の層が説明を落とす | edge は読む前に 413、web は 500、Go の 413 は BFF が決まり文句に |
+| http の localhost の `Secure` の Cookie は、WebKit だけ受け取らない | Chromium・Firefox は受け取る（`__Host-` も同じ） |
 
 ## 進め方
 
@@ -19,7 +42,14 @@ ANTHROPIC_API_KEY= LOGIN_IP_BURST=100000 LOGIN_NAME_BURST=100000 GO_API_URL=http
   docker compose --profile lb --profile web up -d --build --wait api api2 lb web
 bash step1.sh lb 1         # 10 秒目に api、25 秒目に api2 を restart
 python3 stats.py out1/*    # 集計（out1/result.txt）
+bash run2.sh               # ステップ2: A〜D と1台の C を2回ずつ（step2.sh）
+bash run3.sh; bash run3b.sh   # ステップ3（cookies3.mjs で 50 人の Cookie を先に作る）
+bash step4.sh a-1 a; bash step4.sh b-1 b; bash step4lock.sh c-1 c   # ステップ4
+bash step5.sh enforce-1 enforce; bash step5-load.sh                 # ステップ5
+bash step6.sh default; node step6.mjs cookie cookie-default         # ステップ6
 ```
+
+比べるために足した口（`LAB_SHUTDOWN`・`LAB_WEB_SHUTDOWN`・`LAB_POST_COLUMN`・`LAB_XSS`・`LAB_CSP`・`LAB_MAX_BODY`・`LAB_ACTION_BODY_LIMIT`・`LAB_COOKIE_PREFIX`・`LAB_EDGE_EXTRA`）は、ステップ7で外した。スクリプトをそのまま流すには、ステップ6のコミットに戻す。
 
 ## ステップ1: 今の止め方を測る
 
@@ -270,4 +300,38 @@ Set-Cookie を付けるのは web だけだった（`cookies().set` と `COOKIE_
 | 本番のエラー画面 | 中を隠す | Go を止めた `/` は digest だけ（ENOTFOUND・api:8080 は 0 件）。DB を止めた Go の 500 は detail なし |
 | 文字コード・時刻 | ― | HTML は `charset=utf-8`。コンテナと DB は UTC で、画面は `Asia/Tokyo` で表示する |
 
-HSTS・`X-Content-Type-Options`・`Referrer-Policy` は付けていない。HSTS は https の手前でしか意味がなく、ほかは CSP（`frame-ancestors`）と React のエスケープで、今の SNS には効く場面がない。https に出す時に足す。
+HSTS・`X-Content-Type-Options`・`Referrer-Policy`・`Permissions-Policy` は付けていない（SNS の改善案に置いた）。
+
+## ステップ7: まとめ
+
+比べるための口（`LAB_*` の9つ）を外し、既定の動きはそのまま残した。`go test`・`tsc`・Docker のビルドが通った。2台の順の再起動（ステップ2 の C）をもう1回測った（[out2/C-final.run.log](lab/out2/C-final.run.log)）。
+
+| 値 | 結果 |
+|---|---|
+| 失敗 | 0（約 6,600 要求） |
+| restart | 0.76 / 0.84s |
+| ExitCode | 0 |
+| Go の待ち | 0.28s |
+| SSE | 75 本が張り直した（平均 142ms）、取りこぼし 0 |
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| 再起動の間に、失敗するリクエストの数（graceful shutdown の前と後） | 2台で、即死は POST 502 が 7・8 件、直した後は 0 件。1台では空白の 104〜255 件が残る |
+| 長い接続（SSE）をどう止めるか | Shutdown だけだと 10 秒で SIGKILL。こちらから閉じれば 0.3 秒で止まり、`Last-Event-ID` で取りこぼし 0 |
+| readiness を先に落とす（drain）の要否 | この構成（nginx の受け身のチェック）では差なし |
+| web（Node）の止め方 | Next.js は自分で SIGTERM を受けるが、nginx の keep-alive の接続を閉じず、毎回 10 秒で SIGKILL。`Connection: close` で直した |
+| expand/contract | 一度に RENAME すると 2,276・2,329 件、3段に分けると 0 件 |
+| マイグレーションのロック | 長いトランザクションの後ろの ALTER で p99 9.2〜9.4 秒、`lock_timeout` ＋ やり直しで 1.0〜1.1 秒 |
+| nonce の CSP で XSS が止まるか | 止まる。ただし `strict-dynamic` では全部のページの JS も止まり、殻はハッシュで許した |
+| 同じ上限を、どの層で書くか | edge は読む前に断るが理由を伝えない、web は 500、Go は説明を返すが BFF が捨てる |
+| Cookie の属性がどこで決まるか | web だけが付け、nginx の `proxy_cookie_flags` で上書きできる。http の localhost の Secure は WebKit だけ受け取らない |
+| 気にしなくてよかった部分 | Host を替えても Location は相対・メールは APP_URL、エラー画面は中を隠す。版の見出し（`X-Powered-By`・nginx の版）だけ消した |
+
+## 後片付け
+
+- profile lb（api2・lb・redis）と web2 は止めて消した。api・web・edge は既定の設定で起こし直した
+- `posts` は作業の前と同じ形（`pg_dump -s` で差なし）。ステップ4の負荷で投稿が 5,149 行増え、XSS の投稿は消した
+- ステップ6のパスワードのリセットで、Mailpit にメールが1通残っている
+- Firefox・WebKit の Playwright のブラウザは、day057/lab の node_modules に入れた

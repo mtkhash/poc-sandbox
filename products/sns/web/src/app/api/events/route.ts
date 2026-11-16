@@ -7,21 +7,19 @@ const goUrl = process.env.GO_API_URL ?? "http://127.0.0.1:8101";
 // 止める時に、中継している SSE を閉じる（day59 ステップ3）。
 // Next.js の server.js は SIGTERM で server.close()（受付をやめ、処理中を待つ）してから終わる。SSE は返さない要求なので、
 // 閉じないと待ち続け、Docker の stop_grace_period（既定 10 秒）で SIGKILL される。Next.js の SIGTERM の処理は残し、横に足すだけ。
-// 閉じられた EventSource は、隣の台へ Last-Event-ID 付きで張り直す。LAB_WEB_SHUTDOWN=plain（実験用）で、直す前の動きに戻す
+// 閉じられた EventSource は、隣の台へ Last-Event-ID 付きで張り直す
 type Shutdown = { closing: boolean; open: Set<() => void> };
 const KEY = Symbol.for("sns.events.shutdown");
 const g = globalThis as typeof globalThis & { [KEY]?: Shutdown };
 // ルートのモジュールが2回読まれても、登録は1回だけにする
 const sd: Shutdown = (g[KEY] ??= (() => {
   const s: Shutdown = { closing: false, open: new Set() };
-  if (process.env.LAB_WEB_SHUTDOWN !== "plain") {
-    process.on("SIGTERM", () => {
-      s.closing = true;
-      const n = s.open.size;
-      for (const close of s.open) close();
-      console.log(JSON.stringify({ msg: "長い接続を閉じました", streams: n }));
-    });
-  }
+  process.on("SIGTERM", () => {
+    s.closing = true;
+    const n = s.open.size;
+    for (const close of s.open) close();
+    console.log(JSON.stringify({ msg: "長い接続を閉じました", streams: n }));
+  });
   return s;
 })());
 
