@@ -207,3 +207,67 @@ expand/contract の SQL は3つ。
 - **直し方は、殻は `'self'` とハッシュ、流した中身は nonce**: 殻の中で nonce のないインラインのスクリプトは、どのページも同じ2件（`$RT` の時刻と TURBOPACK のチャンクの登録）。web が起動の時に `.next/server/app/**/*.html` を読み、そのハッシュを許す（ビルド全体で 10 件）。作り置きは減らず、速さも off と同じだった（`/` の p50 は 36〜40ms、`/login` は 138〜162ms。[out5/load.txt](lab/out5/load.txt)）。代わりに、同じオリジンの `<script src>` は通る。`'strict-dynamic'` より弱いのは、その分だけ
 - **Report-Only から入れる理由**: 強制する前に、Report-Only で、何も壊さずに違反を数えられた（114 件）。直す前の方針を強制していたら、全部のページの JS が止まっていた。ステップ4の expand/contract と同じく、方針の変更も段階を踏んで出す
 - **`report-to` では報告が届かなかった**: headless の Chromium は、`report-to` と `Reporting-Endpoints` を付けると、70 秒待っても報告を1件も送らなかった。両方あると、Chromium は `report-uri` を使わない。既定は `report-uri` だけにし、`CSP_REPORT_TO=1` で足すようにした
+
+## ステップ6: ロジックの外側
+
+[step6.sh](lab/step6.sh)・[step6.mjs](lab/step6.mjs)（Playwright）で測った。記録の要点は [out6/result.txt](lab/out6/result.txt)。上限を替える口は次の3つで、既定は今までと同じ。
+
+| 口 | 替えるもの |
+|---|---|
+| `EDGE_MAX_BODY` | edge の `client_max_body_size` |
+| `LAB_ACTION_BODY_LIMIT` | web の `serverActions.bodySizeLimit`。standalone はビルドの時に設定を焼き込むので、ビルドの引数で渡す |
+| `LAB_MAX_BODY` | Go の上限 |
+
+Cookie の名前の前に付ける語は、`LAB_COOKIE_PREFIX`（空・`__Host-`・`__Secure-`）で替える。
+
+### 本文の上限を、どの層で断るか
+
+投稿のフォームから、20KB を Server Action で送った。
+
+| 10KB で断る層 | 応答 | 画面 | ログ |
+|---|---|---|---|
+| edge | nginx の HTML の **413**。本文を読む前（`len=1099`） | エラー画面（問い合わせ番号なし） | edge の `client intended to send too large body` だけ |
+| web | **500**（Next.js の中では 413） | エラー画面＋問い合わせ番号 | web の `Body exceeded 10kb limit` と digest。Go には届かない |
+| Go | Go は 413 の problem、Server Action は 200 | フォームの下に「いま処理できません…」 | Go は行なし（Content-Length を見て、読む前に断る） |
+
+| 確かめたこと | 予想 | 結果 |
+|---|---|---|
+| edge で断る | 読む前に HTML の 413、奥にログなし、エラー画面 | 予想どおり |
+| web で断る | Next.js が断り、エラー画面、Go に届かない | 状態は 413 でなく 500 |
+| Go で断る | フォームの下に「本文は … バイトまで」 | 決まり文句の「いま処理できません」 |
+
+- **外の層ほど安く断れるが、何が起きたかを利用者に伝えられない**: edge は本文を受け取らずに断る。curl の 2MB は `Expect: 100-continue` で、送る前に断られた。ただ、画面には理由のないエラー画面しか出ない
+- **Go の説明つきの 413 も、BFF が決まり文句に替えていた**: Go は `本文は 16384 バイトまでです` を返すが、BFF の `toFormState`（lib/errors.ts）が 413 を「いま処理できません」にする。12KB の本文は、Go の 280 文字の確かめ（400）に当たり、「本文は280文字以内にしてください」が出た。正しく使う人が当たるのは、この 400 の方
+- 上限は2段がよい: edge は攻撃よけの大きな上限（1m）で、Go は正しい上限と説明を返す。web の bodySizeLimit を締めると、中身が見えない 500 になるだけだった
+
+### Cookie
+
+Set-Cookie を付けるのは web だけだった（`cookies().set` と `COOKIE_OPTIONS`）。属性は `Secure; HttpOnly; SameSite=lax; Path=/; Max-Age=604800`。
+
+| 条件 | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| 既定の `sid`（http://localhost） | 受け取り、ログインできる | 同じ | **受け取らず、ログインできない** |
+| `__Host-sid` | 受け取る | 受け取る | 受け取らない |
+| edge に `proxy_cookie_flags sid samesite=strict` | Strict に置き換わる（重ならない） | 同じ | ― |
+| `BFF_SESSION_STORE=cookie` の `bff` | `sid` と同じ属性 | 同じ | ― |
+
+| 確かめたこと | 予想 | 結果 |
+|---|---|---|
+| Set-Cookie を付ける層 | web だけ | web だけ |
+| nginx で上書き | できる | できる |
+| Secure の Cookie を http の localhost で | Chromium・Firefox は受け取り、WebKit は受け取らない | 予想どおり（`__Host-` も同じ） |
+
+- Chromium と Firefox は、localhost を安全な文脈として扱う。WebKit は扱わない。Safari で手元を試すには、https にするか、Secure を外すしかない
+- Cookie の属性は、web のコードと、nginx の両方で決められる。2か所に書くと、どちらが効いているかが見えなくなる。今は web の1か所だけにしている
+
+### 気にしなくてよかった部分
+
+| 確かめたこと | 予想 | 結果 |
+|---|---|---|
+| `Host: evil.example`（と `X-Forwarded-Host`）で `/settings` | Location は相対か、受けた Host のまま | `location: /login`（相対）。edge が `X-Forwarded-Host` を自分で付け直す |
+| 同じ Host でパスワードのリセット | メールは APP_URL | `http://localhost:8100/reset/confirm#token=…`。HTML の中にも evil.example は 0 件 |
+| 見出し | `X-Powered-By: Next.js` と `Server: nginx/1.29.8` が出て、HSTS などはない | 予想どおり。`poweredByHeader: false` と `server_tokens off`（edge と lb）で版を隠した |
+| 本番のエラー画面 | 中を隠す | Go を止めた `/` は digest だけ（ENOTFOUND・api:8080 は 0 件）。DB を止めた Go の 500 は detail なし |
+| 文字コード・時刻 | ― | HTML は `charset=utf-8`。コンテナと DB は UTC で、画面は `Asia/Tokyo` で表示する |
+
+HSTS・`X-Content-Type-Options`・`Referrer-Policy` は付けていない。HSTS は https の手前でしか意味がなく、ほかは CSP（`frame-ancestors`）と React のエスケープで、今の SNS には効く場面がない。https に出す時に足す。

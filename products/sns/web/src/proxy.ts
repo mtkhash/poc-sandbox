@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextResponse, type NextRequest } from "next/server";
 import { seal, unseal } from "~/lib/seal";
-import { COOKIE_OPTIONS, REFRESH_MARGIN_MS } from "~/lib/session-shared";
+import { BFF_COOKIE, COOKIE_OPTIONS, REFRESH_MARGIN_MS, SID_COOKIE } from "~/lib/session-shared";
 
 // 描画の前に動く。2つの仕事をする
 // 1. ログインが要るページで、ログインの Cookie がなければ、描き始める前に /login へ 307 で送る。
@@ -12,7 +12,7 @@ import { COOKIE_OPTIONS, REFRESH_MARGIN_MS } from "~/lib/session-shared";
 //    ここで見るのは Cookie があるかだけ（DB は引かない）。古い Cookie は、これまでどおり中身の redirect で送る
 // 2. Cookie に入れる方式（BFF_SESSION_STORE=cookie）の時、期限の近いトークンを描画の前に更新し、
 //    新しい Cookie を、応答（ブラウザへ）とリクエスト（この後の Server Component へ）の両方に書く
-const COOKIE = "bff";
+const COOKIE = BFF_COOKIE;
 const GO = process.env.GO_API_URL ?? "http://127.0.0.1:8101";
 const NEEDS_LOGIN = ["/", "/requests", "/settings"];
 
@@ -112,7 +112,7 @@ type Inner = { kind: "redirect"; res: NextResponse } | { kind: "next"; apply: (r
 // ログインの Cookie と、Cookie に入れる方式のトークンの更新（もとの proxy の中身）
 async function session(req: NextRequest): Promise<Inner> {
   const none: Inner = { kind: "next", apply: () => {} };
-  const cookieName = process.env.BFF_SESSION_STORE === "cookie" ? COOKIE : "sid";
+  const cookieName = process.env.BFF_SESSION_STORE === "cookie" ? COOKIE : SID_COOKIE;
   if (req.method === "GET" && NEEDS_LOGIN.includes(req.nextUrl.pathname) && !req.cookies.has(cookieName)) {
     return { kind: "redirect", res: NextResponse.redirect(new URL("/login", req.url), 307) };
   }

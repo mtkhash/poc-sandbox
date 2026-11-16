@@ -19,7 +19,8 @@ import (
 
 // maxBody は、本文の上限。いちばん大きい正しい本文（投稿の280文字は UTF-8 で最大 1120バイト）の10倍ほど。
 // 上限がないと、検証は本文を最後まで読んでから「280文字を超えています」と断るので、100MB で Go のメモリが 595MiB になった
-const maxBody = 16 << 10
+// 実験用（day59 ステップ6）。LAB_MAX_BODY（バイト）で替える。同じ上限を edge・web・Go のどこで断るかを比べる
+var maxBody = int64(floatEnv("LAB_MAX_BODY", 16<<10))
 
 // limitBody は、Content-Length が上限を超えていれば読まずに 413。分からない時（chunked）は、読みながら上限で止める。
 // 読みながら止めた時は、検証（kin-openapi）が「読めなかった」として返すので、validationErrorHandler で 413 にする

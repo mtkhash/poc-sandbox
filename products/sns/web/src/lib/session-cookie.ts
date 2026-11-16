@@ -2,11 +2,11 @@ import "server-only";
 import { cookies } from "next/headers";
 import { goClient, type Schemas } from "./api/client";
 import { seal, unseal } from "./seal";
-import { COOKIE_OPTIONS, expiresAt, type Session } from "./session-shared";
+import { BFF_COOKIE, COOKIE_OPTIONS, expiresAt, type Session } from "./session-shared";
 
 // Cookie に入れる方式（BFF_SESSION_STORE=cookie）。トークンの組を暗号化して Cookie に入れ、BFF は何も保存しない。
 // Server Component からは Cookie を書けないので、期限が近い時の更新は proxy.ts が描画の前に行う
-export const COOKIE = "bff";
+export const COOKIE = BFF_COOKIE;
 
 export async function startSession(userName: string, pair: Schemas["TokenPair"]) {
   const s = { userName, accessToken: pair.accessToken, accessExpiresAt: expiresAt(pair), refreshToken: pair.refreshToken };

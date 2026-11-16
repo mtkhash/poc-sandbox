@@ -4,10 +4,10 @@ import { cookies } from "next/headers";
 import { goClient, type Schemas } from "./api/client";
 import { pool } from "./db";
 import { decrypt, encrypt } from "./seal";
-import { COOKIE_OPTIONS, expiresAt, REFRESH_MARGIN_MS, SESSION_TTL_S, type Session } from "./session-shared";
+import { COOKIE_OPTIONS, expiresAt, REFRESH_MARGIN_MS, SESSION_TTL_S, SID_COOKIE, type Session } from "./session-shared";
 
 // 表に置く方式（BFF_SESSION_STORE=db、既定）。ブラウザの Cookie はランダムな値だけで、トークンの組は bff_sessions に置く
-const COOKIE = "sid";
+const COOKIE = SID_COOKIE;
 
 type DbSession = Session & { sidHash: Buffer };
 
