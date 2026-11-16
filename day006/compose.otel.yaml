@@ -63,7 +63,7 @@ services:
   # 2つ目のトレースの送り先（ステップ7-2）。Jaeger v2 はそれ自体が OTel Collector をもとに作られていて、
   # OTLP（4317・4318）をそのまま受けられる。既定の保存先はメモリなので、コンテナを消すとトレースも消える
   jaeger:
-    image: jaegertracing/jaeger:2.22.0
+    image: jaegertracing/jaeger:2.23.0
     logging:
       driver: json-file
       options:
