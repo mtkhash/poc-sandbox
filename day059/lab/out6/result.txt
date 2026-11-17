@@ -1,0 +1,35 @@
+day59 ステップ6 の要点（生のログは out6/<ラベル>/、.gitignore で外す）
+
+(1) 本文の上限（画面の投稿のフォームから 20KB = "あ"×6826 ＋ 2 バイト、Server Action）
+条件            断った層  状態（Server Action の応答）           画面                                          ログ
+default         Go 16KB   200 text/x-component（中は formState）  フォームの下「いま処理できません。…」          edge: POST / 200 len=21815。web・Go: 行なし
+edge 10k        edge      413 text/html（nginx のエラー画面）     error.tsx「いま表示できません」（番号なし）    edge: client intended to send too large body: 20716 bytes、len=1099。web・Go: 行なし
+web 10kb        web       500 text/x-component                    error.tsx「いま表示できません」＋問い合わせ番号 web: Error: Body exceeded 10kb limit.（statusCode 413）、onRequestError の digest。Go: 行なし
+Go 10KB         Go        200 text/x-component                    フォームの下「いま処理できません。…」          edge だけ。Go は 413 を返すがログなし
+12KB の本文: default は Go が 400 → フォームの下「本文は280文字以内にしてください」「入力を確かめてください」。Go 10KB は 413 → 「いま処理できません。…」
+Go の 413 の本文（直に）: {"detail":"本文は 16384 バイトまでです","status":413,...}。BFF の toFormState は 413 を UNAVAILABLE にする（detail を出さない）
+
+curl（edge に直、/api/csp-report。8KB を超えると route が 413）
+                20KB                                   2MB
+default         413（route）up=20480 edge len=20627     413 nginx（Expect: 100-continue、up=0）len=171
+edge 10k        413 nginx len=147（upstream=-）        413 nginx up=0
+Go に直 /posts  413 problem（20KB）                     413 problem up=0（Content-Length で読む前に断る）
+
+(2) Cookie（ログイン、http://localhost:8100）
+条件                       chromium        firefox         webkit
+既定 sid                   受け取る・/ 可   受け取る・/ 可   受け取らない（Cookie 0）・/ 不可
+LAB_COOKIE_PREFIX=__Host-  受け取る・/ 可   受け取る・/ 可   受け取らない・/ 不可
+proxy_cookie_flags sid samesite=strict  SameSite=Strict に置き換わる（重ならない）、webkit は同じく不可
+BFF_SESSION_STORE=cookie（bff）  同じ属性（Path=/; Max-Age=604800; Secure; HttpOnly; SameSite=lax）、webkit 不可
+Set-Cookie は web（Next.js の cookies().set、COOKIE_OPTIONS）が付け、edge は既定ではそのまま通す
+
+(3) 気にしなくてよかった部分
+Host: evil.example → /settings の 307 は location: /login（相対）。X-Forwarded-Host: evil.example も同じ（edge が $http_host で上書き）
+Host: evil.example でリセットを送る → メールのリンクは http://localhost:8100/reset/confirm#token=…（APP_URL）
+Host: evil.example で /login・/・/settings の HTML に evil.example は 0 件。/auth/google の redirect_uri は localhost:8100（環境変数）
+見出し（前）: Server: nginx/1.29.8、X-Powered-By: Next.js。HSTS・X-Content-Type-Options・Referrer-Policy・Permissions-Policy・X-Frame-Options はどれもなし（CSP の frame-ancestors 'none' はある）
+見出し（後）: poweredByHeader: false・server_tokens off（edge・lb）で Server: nginx、X-Powered-By なし、nginx の 413 画面も "nginx" だけ
+Go を止めて / → 200、HTML（13,508 バイト）に ENOTFOUND・api:8080・スタックは 0 件、digest だけ。web のログに getaddrinfo ENOTFOUND api と digest
+DB を止めて Go の /timeline → 500 {"status":500,"title":"Internal Server Error","type":"about:blank"}（detail なし）、ログに SQLSTATE 57P01
+Content-Type: HTML は text/html; charset=utf-8、Go は application/problem+json・application/json（charset なし）
+TZ: web・db・edge のコンテナは UTC（api は scratch で確かめられず）、DB の timezone は UTC。画面は Intl.DateTimeFormat の timeZone: "Asia/Tokyo" で固定（00:41:33Z → 2026/11/15 9:41）

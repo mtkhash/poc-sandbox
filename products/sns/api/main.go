@@ -149,8 +149,8 @@ func main() {
 	}
 	startPprof() // 実験用（day57 ステップ3）。LAB_PPROF=1 の時だけ :6060
 	addr := ":" + cmp.Or(os.Getenv("PORT"), "8080")
-	slog.Info("listening", "addr", addr)
-	if err := http.ListenAndServe(addr, handler); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	// SIGTERM で処理中を終えてから戻る（day59 ステップ2）。戻ると defer で pool を閉じ、OpenTelemetry の溜めた分を送り切る
+	if err := serve(addr, handler, f.social.CloseStreams); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("サーバーが止まりました", "err", err)
 		os.Exit(1)
 	}

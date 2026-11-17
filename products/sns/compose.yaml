@@ -63,6 +63,9 @@ services:
       context: ./api
     # 実験用（day57 ステップ6）。メモリの上限。既定の 0 は上限なし（512m などで、超えると OOM で落ちるかを見る）
     mem_limit: ${API_MEM_LIMIT:-0}
+    # 止める時に SIGTERM の後で待つ長さ（day59 ステップ2）。既定の 10 秒より、Go の SHUTDOWN_TIMEOUT（25 秒）を長くとる。
+    # 待ちきれない時に Docker の SIGKILL で切られる形を見るには、API_STOP_GRACE=10s にする
+    stop_grace_period: ${API_STOP_GRACE:-30s}
     environment:
       DATABASE_URL: postgres://app:app@db:5432/sns
       # モジュールごとのロール（day36 ステップ3。db/migrations/009）。account は誰かの表、social は何を見せるかの表だけに権限がある。外すと DATABASE_URL（superuser）になる
@@ -93,6 +96,9 @@ services:
       LAB_SLOW: ${LAB_SLOW:-}
       LAB_FAIL_PATH: ${LAB_FAIL_PATH:-}
       LAB_LOG: ${LAB_LOG:-}
+      # 止め方（day59 ステップ2）。SIGTERM の後、SHUTDOWN_DRAIN の間は readiness を 503 にして受け続け、SHUTDOWN_TIMEOUT まで処理中を待つ。
+      SHUTDOWN_DRAIN: ${SHUTDOWN_DRAIN:-0s}
+      SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-25s}
       # /v1 の API キーごとの回数の制限（day27 ステップ3）。続けて V1_BURST 回まで、その後は1秒に V1_RATE_PER_SEC 回ずつ戻る
       V1_RATE_PER_SEC: ${V1_RATE_PER_SEC:-5}
       V1_BURST: ${V1_BURST:-20}
@@ -248,6 +254,13 @@ services:
       # 記録する割合を入口で決める（ステップ5）。Go はこの判断に従う
       OTEL_TRACES_SAMPLER: ${WEB_TRACES_SAMPLER:-always_on}
       OTEL_TRACES_SAMPLER_ARG: ${WEB_TRACES_SAMPLER_ARG:-}
+      # CSP（day59 ステップ5）。off = 付けない、report = Report-Only で報告だけ、enforce = 止める。画像の置き場所は img-src・connect-src に入れる
+      CSP_MODE: ${CSP_MODE:-enforce}
+      # 1 で report-to（Reporting API）も付ける。既定は report-uri だけ
+      CSP_REPORT_TO: ${CSP_REPORT_TO:-}
+      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9100}
+    # SIGTERM の後、処理中を待つ上限（day59 ステップ3）。過ぎると Docker が SIGKILL する
+    stop_grace_period: ${WEB_STOP_GRACE:-10s}
     # ホストには出さず、前の edge（nginx）からだけ受ける（day31 ステップ2）。直に見せると、利用者が名乗った X-Forwarded-For がそのまま残る
     depends_on:
       api:
@@ -268,6 +281,8 @@ services:
     environment:
       # 画面の宛先（day56 ステップ5）。nginx の upstream の server の行を並べる。2台にする時は "server web:3000; server web2:3000;"
       EDGE_WEB_UPSTREAMS: ${EDGE_WEB_UPSTREAMS:-server web:3000;}
+      # 本文の上限（day59 ステップ6）。nginx の既定と同じ 1m
+      EDGE_MAX_BODY: ${EDGE_MAX_BODY:-1m}
     ports:
       # 開発中は、ホストで npm run dev（同じ 8100）を使う。こちらは本番のビルドで確かめる時
       - "127.0.0.1:8100:8100"

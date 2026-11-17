@@ -1,0 +1,20 @@
+SUMMARY users=50 likes_ok=245 like_fail=0 notices_got=245 missing=0 extra=0 cuts=75 gap_avg=121ms gap_max=145ms reasons=map[read: unexpected EOF:75]
+       7
+SUMMARY users=50 likes_ok=215 like_fail=24622 notices_got=215 missing=0 extra=0 cuts=25 gap_avg=110ms gap_max=114ms reasons=map[read: unexpected EOF:25]
+    1106
+SUMMARY users=50 likes_ok=250 like_fail=0 notices_got=250 missing=0 extra=0 cuts=75 gap_avg=123ms gap_max=145ms reasons=map[eof:75]
+       0
+SUMMARY users=50 likes_ok=250 like_fail=0 notices_got=250 missing=0 extra=0 cuts=75 gap_avg=456ms gap_max=1131ms reasons=map[eof:75]
+       0
+SUMMARY users=50 likes_ok=239 like_fail=16965 notices_got=239 missing=0 extra=0 cuts=50 gap_avg=1315ms gap_max=1347ms reasons=map[eof:50]
+     255
+SUMMARY users=50 likes_ok=248 like_fail=0 notices_got=248 missing=0 extra=0 cuts=75 gap_avg=118ms gap_max=140ms reasons=map[read: unexpected EOF:75]
+       8
+SUMMARY users=50 likes_ok=250 like_fail=0 notices_got=250 missing=0 extra=0 cuts=25 gap_avg=109ms gap_max=112ms reasons=map[read: unexpected EOF:25]
+       0
+SUMMARY users=50 likes_ok=250 like_fail=0 notices_got=250 missing=0 extra=0 cuts=75 gap_avg=144ms gap_max=203ms reasons=map[eof:75]
+       0
+SUMMARY users=50 likes_ok=250 like_fail=0 notices_got=250 missing=0 extra=0 cuts=75 gap_avg=121ms gap_max=138ms reasons=map[eof:75]
+       0
+SUMMARY users=50 likes_ok=245 like_fail=14381 notices_got=241 missing=4 extra=0 cuts=50 gap_avg=941ms gap_max=960ms reasons=map[eof:50]
+     183

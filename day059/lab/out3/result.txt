@@ -1,0 +1,926 @@
+== out3/1-1 env LAB_WEB_SHUTDOWN=plain WEB_STOP_GRACE=10s cond=single sse=
+   restart_begin web 10.063
+   restart_end web 20.681
+   ready web 21.690
+   restart real ['10.57']
+   ev kill sns-web-1 exit= sig=15 10.347
+   ev kill sns-web-1 exit= sig=9 20.362
+   ev stop sns-web-1 exit= sig= 20.473
+   ev die sns-web-1 exit=137 sig= 20.475
+   ev start sns-web-1 exit= sig= 20.620
+   total=800 dropped=0 fail=170
+     169 status=502 
+     1 status=0 unexpected EOF
+   fail span (start) 10.362〜20.962s
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 634, '502': 169} retried 1
+   edge 169 connect() failed (111: Connection refused) while connecting to upstream
+   edge 1 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   edge 1 upstream prematurely closed connection while reading upstream
+
+== out3/1-2 env LAB_WEB_SHUTDOWN=plain WEB_STOP_GRACE=10s cond=single sse=
+   restart_begin web 10.136
+   restart_end web 21.160
+   ready web 22.141
+   restart real ['10.91']
+   ev kill sns-web-1 exit= sig=15 10.664
+   ev kill sns-web-1 exit= sig=9 20.711
+   ev stop sns-web-1 exit= sig= 20.884
+   ev die sns-web-1 exit=137 sig= 20.889
+   ev start sns-web-1 exit= sig= 21.083
+   total=792 dropped=8 fail=46
+     40 status=502 
+     6 status=0 unexpected EOF
+   fail span (start) 9.293〜21.342s
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 754, '502': 40} retried 2
+   edge 25 connect() failed (111: Connection refused) while connecting to upstream
+   edge 17 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   edge 6 upstream prematurely closed connection while reading upstream
+   edge 2 upstream prematurely closed connection while reading response header from upstream
+
+== out3/1f-1 env LAB_WEB_SHUTDOWN= WEB_STOP_GRACE=10s cond=single sse=
+   restart_begin web 10.061
+   restart_end web 13.715
+   ready web 14.746
+   restart real ['3.62']
+   ev kill sns-web-1 exit= sig=15 10.359
+   ev stop sns-web-1 exit= sig= 13.507
+   ev die sns-web-1 exit=143 sig= 13.509
+   ev start sns-web-1 exit= sig= 13.671
+   total=801 dropped=0 fail=61
+     61 status=502 
+   fail span (start) 10.376〜13.925s
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 742, '502': 61} retried 0
+   edge 61 connect() failed (111: Connection refused) while connecting to upstream
+
+== out3/1f-2 env LAB_WEB_SHUTDOWN= WEB_STOP_GRACE=10s cond=single sse=
+   restart_begin web 10.051
+   restart_end web 13.679
+   ready web 14.365
+   restart real ['3.60']
+   ev kill sns-web-1 exit= sig=15 10.313
+   ev stop sns-web-1 exit= sig= 13.485
+   ev die sns-web-1 exit=143 sig= 13.487
+   ev start sns-web-1 exit= sig= 13.650
+   total=800 dropped=0 fail=60
+     60 status=502 
+   fail span (start) 10.357〜13.856s
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 741, '502': 60} retried 0
+   edge 60 connect() failed (111: Connection refused) while connecting to upstream
+
+== out3/2-1 env LAB_WEB_SHUTDOWN=plain WEB_STOP_GRACE=10s cond=two sse=
+   restart_begin web 10.049
+   restart_end web 20.725
+   ready web 21.746
+   restart_begin web2 21.765
+   restart_end web2 32.412
+   ready web2 33.401
+   restart real ['10.63', '10.56']
+   ev kill sns-web-1 exit= sig=15 10.302
+   ev kill sns-web-1 exit= sig=9 20.312
+   ev stop sns-web-1 exit= sig= 20.418
+   ev die sns-web-1 exit=137 sig= 20.423
+   ev start sns-web-1 exit= sig= 20.668
+   ev kill sns-web2-1 exit= sig=15 21.910
+   ev kill sns-web2-1 exit= sig=9 31.924
+   ev stop sns-web2-1 exit= sig= 32.095
+   ev die sns-web2-1 exit=137 sig= 32.098
+   ev start sns-web2-1 exit= sig= 32.304
+   total=801 dropped=0 fail=87
+     80 status=502 
+     7 status=0 unexpected EOF
+   fail span (start) 20.056〜32.056s
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 722, '502': 80} retried 7
+   edge 7 connect() failed (111: Connection refused) while connecting to upstream
+   edge 7 upstream server temporarily disabled while connecting to upstream
+   edge 7 upstream prematurely closed connection while reading upstream
+   edge 80 no live upstreams while connecting to upstream
+
+== out3/2-2 env LAB_WEB_SHUTDOWN=plain WEB_STOP_GRACE=10s cond=two sse=
+   restart_begin web 10.046
+   restart_end web 20.693
+   ready web 21.428
+   restart_begin web2 21.445
+   restart_end web2 31.917
+   ready web2 32.671
+   restart real ['10.58', '10.42']
+   ev kill sns-web-1 exit= sig=15 10.312
+   ev kill sns-web-1 exit= sig=9 20.324
+   ev stop sns-web-1 exit= sig= 20.441
+   ev die sns-web-1 exit=137 sig= 20.443
+   ev start sns-web-1 exit= sig= 20.614
+   ev kill sns-web2-1 exit= sig=15 21.565
+   ev kill sns-web2-1 exit= sig=9 31.580
+   ev stop sns-web2-1 exit= sig= 31.672
+   ev die sns-web2-1 exit=137 sig= 31.674
+   ev start sns-web2-1 exit= sig= 31.841
+   total=801 dropped=0 fail=91
+     84 status=502 
+     7 status=0 unexpected EOF
+   fail span (start) 20.043〜31.993s
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 718, '502': 84} retried 8
+   edge 7 connect() failed (111: Connection refused) while connecting to upstream
+   edge 7 upstream server temporarily disabled while connecting to upstream
+   edge 7 upstream prematurely closed connection while reading upstream
+   edge 84 no live upstreams while connecting to upstream
+   edge 1 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   edge 1 upstream server temporarily disabled while reading response header from upstream
+
+== out3/2f-1 env LAB_WEB_SHUTDOWN= WEB_STOP_GRACE=10s cond=two sse=
+   restart_begin web 10.053
+   restart_end web 15.887
+   ready web 16.541
+   restart_begin web2 16.558
+   restart_end web2 23.199
+   ready web2 23.864
+   restart real ['5.80', '6.61']
+   ev kill sns-web-1 exit= sig=15 10.319
+   ev stop sns-web-1 exit= sig= 15.717
+   ev die sns-web-1 exit=143 sig= 15.719
+   ev start sns-web-1 exit= sig= 15.852
+   ev kill sns-web2-1 exit= sig=15 16.662
+   ev stop sns-web2-1 exit= sig= 23.040
+   ev die sns-web2-1 exit=143 sig= 23.043
+   ev start sns-web2-1 exit= sig= 23.166
+   total=801 dropped=0 fail=112
+     112 status=502 
+   fail span (start) 16.671〜24.672s
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 690, '502': 112} retried 11
+   edge 11 connect() failed (111: Connection refused) while connecting to upstream
+   edge 11 upstream server temporarily disabled while connecting to upstream
+   edge 112 no live upstreams while connecting to upstream
+
+== out3/2f-2 env LAB_WEB_SHUTDOWN= WEB_STOP_GRACE=10s cond=two sse=
+   restart_begin web 10.049
+   restart_end web 15.859
+   ready web 16.478
+   restart_begin web2 16.496
+   restart_end web2 23.252
+   ready web2 23.919
+   restart real ['5.78', '6.71']
+   ev kill sns-web-1 exit= sig=15 10.308
+   ev stop sns-web-1 exit= sig= 15.676
+   ev die sns-web-1 exit=143 sig= 15.679
+   ev start sns-web-1 exit= sig= 15.818
+   ev kill sns-web2-1 exit= sig=15 16.600
+   ev stop sns-web2-1 exit= sig= 23.033
+   ev die sns-web2-1 exit=143 sig= 23.040
+   ev start sns-web2-1 exit= sig= 23.200
+   total=800 dropped=0 fail=117
+     117 status=502 
+   fail span (start) 16.608〜24.608s
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 686, '502': 117} retried 11
+   edge 11 connect() failed (111: Connection refused) while connecting to upstream
+   edge 11 upstream server temporarily disabled while connecting to upstream
+   edge 117 no live upstreams while connecting to upstream
+
+== out3/2fw-1 env LAB_WEB_SHUTDOWN= WEB_STOP_GRACE=10s ROLL_WAIT=11 cond=two sse=
+   restart_begin web 10.058
+   restart_end web 16.005
+   ready web 17.093
+   restart_begin web2 28.147
+   restart_end web2 35.114
+   ready web2 35.896
+   restart real ['5.90', '6.93']
+   ev kill sns-web-1 exit= sig=15 10.341
+   ev stop sns-web-1 exit= sig= 15.788
+   ev die sns-web-1 exit=143 sig= 15.790
+   ev start sns-web-1 exit= sig= 15.959
+   ev kill sns-web2-1 exit= sig=15 28.366
+   ev stop sns-web2-1 exit= sig= 34.831
+   ev die sns-web2-1 exit=143 sig= 34.840
+   ev start sns-web2-1 exit= sig= 35.064
+   total=1001 dropped=0 fail=0
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 1004} retried 12
+   edge 12 connect() failed (111: Connection refused) while connecting to upstream
+   edge 12 upstream server temporarily disabled while connecting to upstream
+
+== out3/2fw-2 env LAB_WEB_SHUTDOWN= WEB_STOP_GRACE=10s ROLL_WAIT=11 cond=two sse=
+   restart_begin web 10.112
+   restart_end web 16.083
+   ready web 16.827
+   restart_begin web2 27.909
+   restart_end web2 34.871
+   ready web2 35.738
+   restart real ['5.93', '6.91']
+   ev kill sns-web-1 exit= sig=15 10.344
+   ev stop sns-web-1 exit= sig= 15.860
+   ev die sns-web-1 exit=143 sig= 15.867
+   ev start sns-web-1 exit= sig= 16.037
+   ev kill sns-web2-1 exit= sig=15 28.162
+   ev stop sns-web2-1 exit= sig= 34.491
+   ev die sns-web2-1 exit=143 sig= 34.494
+   ev start sns-web2-1 exit= sig= 34.800
+   total=1001 dropped=0 fail=0
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 1002} retried 10
+   edge 10 connect() failed (111: Connection refused) while connecting to upstream
+   edge 10 upstream server temporarily disabled while connecting to upstream
+
+== out3/3-1 env LAB_WEB_SHUTDOWN=plain WEB_STOP_GRACE=10s cond=two sse=sse
+   restart_begin web 10.065
+   restart_end web 21.107
+   ready web 26.037
+   restart_begin web2 26.061
+   restart_end web2 37.163
+   ready web2 38.818
+   restart real ['10.96', '11.04']
+   ev kill sns-web-1 exit= sig=15 10.422
+   ev kill sns-web-1 exit= sig=9 20.431
+   ev stop sns-web-1 exit= sig= 20.648
+   ev die sns-web-1 exit=137 sig= 20.652
+   ev start sns-web-1 exit= sig= 20.916
+   ev kill sns-web2-1 exit= sig=15 26.256
+   ev kill sns-web2-1 exit= sig=9 36.279
+   ev stop sns-web2-1 exit= sig= 36.570
+   ev die sns-web2-1 exit=137 sig= 36.573
+   ev start sns-web2-1 exit= sig= 37.075
+   total=782 dropped=18 fail=160
+     160 status=502 
+   fail span (start) 26.299〜39.949s
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 749, '502': 342} retried 61
+   edge 5 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   edge 5 upstream server temporarily disabled while reading response header from upstream
+   edge 56 connect() failed (111: Connection refused) while connecting to upstream
+   edge 56 upstream server temporarily disabled while connecting to upstream
+   edge 76 upstream prematurely closed connection while reading upstream
+   edge 342 no live upstreams while connecting to upstream
+   miss load0037 expected=446 got=417 uncertain=0
+   miss load0038 expected=447 got=416 uncertain=0
+   SUMMARY users=50 likes_ok=22297 like_fail=0 notices_got=22237 missing=60 extra=0 cuts=74 gap_avg=3426ms gap_max=5556ms reasons=map[read: unexpected EOF:74]
+   sse cuts at [(21, 26), (36, 19), (37, 29)] {'read: unexpected EOF': 74}
+
+== out3/3-2 env LAB_WEB_SHUTDOWN=plain WEB_STOP_GRACE=10s cond=two sse=sse
+   restart_begin web 10.051
+   restart_end web 20.911
+   ready web 25.305
+   restart_begin web2 25.331
+   restart_end web2 37.367
+   ready web2 39.246
+   restart real ['10.81', '11.96']
+   ev kill sns-web-1 exit= sig=15 10.368
+   ev kill sns-web-1 exit= sig=9 20.387
+   ev stop sns-web-1 exit= sig= 20.652
+   ev die sns-web-1 exit=137 sig= 20.656
+   ev start sns-web-1 exit= sig= 20.848
+   ev kill sns-web2-1 exit= sig=15 25.511
+   ev kill sns-web2-1 exit= sig=9 35.642
+   ev stop sns-web2-1 exit= sig= 36.405
+   ev die sns-web2-1 exit=137 sig= 36.412
+   ev start sns-web2-1 exit= sig= 37.247
+   total=795 dropped=6 fail=242
+     242 status=502 
+   fail span (start) 25.626〜40.076s
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 651, '502': 721, '499': 25} retried 61
+   edge 10 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   edge 10 upstream server temporarily disabled while reading response header from upstream
+   edge 51 connect() failed (111: Connection refused) while connecting to upstream
+   edge 51 upstream server temporarily disabled while connecting to upstream
+   edge 76 upstream prematurely closed connection while reading upstream
+   edge 721 no live upstreams while connecting to upstream
+   miss load0021 expected=454 got=430 uncertain=0
+   miss load0023 expected=456 got=434 uncertain=0
+   miss load0024 expected=454 got=430 uncertain=0
+   miss load0026 expected=454 got=430 uncertain=0
+   miss load0028 expected=456 got=433 uncertain=0
+   miss load0029 expected=453 got=430 uncertain=0
+   miss load0034 expected=453 got=430 uncertain=0
+   miss load0035 expected=454 got=430 uncertain=0
+   miss load0038 expected=456 got=433 uncertain=0
+   miss load0039 expected=453 got=430 uncertain=0
+   miss load0041 expected=453 got=430 uncertain=0
+   miss load0042 expected=456 got=433 uncertain=0
+   miss load0043 expected=456 got=433 uncertain=0
+   miss load0044 expected=453 got=430 uncertain=0
+   miss load0045 expected=454 got=430 uncertain=0
+   miss load0047 expected=456 got=433 uncertain=0
+   miss load0048 expected=456 got=433 uncertain=0
+   miss load0049 expected=453 got=430 uncertain=0
+   miss load0050 expected=453 got=430 uncertain=0
+   miss load0051 expected=453 got=430 uncertain=0
+   miss load0054 expected=453 got=429 uncertain=0
+   miss load0055 expected=453 got=430 uncertain=0
+   miss load0056 expected=453 got=430 uncertain=0
+   miss load0058 expected=456 got=433 uncertain=0
+   miss load0059 expected=453 got=429 uncertain=0
+   miss load0062 expected=456 got=433 uncertain=0
+   miss load0064 expected=453 got=429 uncertain=0
+   miss load0068 expected=455 got=433 uncertain=0
+   miss load0069 expected=453 got=429 uncertain=0
+   SUMMARY users=50 likes_ok=22719 like_fail=0 notices_got=22045 missing=674 extra=0 cuts=47 gap_avg=2599ms gap_max=6229ms reasons=map[read: unexpected EOF:47]
+   sse cuts at [(20, 26), (36, 21)] {'read: unexpected EOF': 47}
+
+== out3/3w-1 env LAB_WEB_SHUTDOWN=plain WEB_STOP_GRACE=10s ROLL_WAIT=11 cond=two sse=sse
+   restart_begin web 10.058
+   restart_end web 21.065
+   ready web 25.335
+   restart_begin web2 36.399
+   restart_end web2 48.588
+   ready web2 50.904
+   restart real ['10.95', '12.11']
+   ev kill sns-web-1 exit= sig=15 10.420
+   ev kill sns-web-1 exit= sig=9 20.445
+   ev stop sns-web-1 exit= sig= 20.664
+   ev die sns-web-1 exit=137 sig= 20.671
+   ev start sns-web-1 exit= sig= 20.984
+   ev kill sns-web2-1 exit= sig=15 36.814
+   ev kill sns-web2-1 exit= sig=9 47.001
+   ev stop sns-web2-1 exit= sig= 47.876
+   ev die sns-web2-1 exit=137 sig= 47.891
+   ev start sns-web2-1 exit= sig= 48.481
+   total=974 dropped=26 fail=145
+     145 status=502 
+   fail span (start) 25.129〜49.979s
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 929, '502': 272, '499': 26} retried 70
+   edge 12 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   edge 12 upstream server temporarily disabled while reading response header from upstream
+   edge 58 connect() failed (111: Connection refused) while connecting to upstream
+   edge 58 upstream server temporarily disabled while connecting to upstream
+   edge 74 upstream prematurely closed connection while reading upstream
+   edge 272 no live upstreams while connecting to upstream
+   miss load0022 expected=413 got=404 uncertain=0
+   miss load0023 expected=413 got=404 uncertain=0
+   miss load0024 expected=413 got=404 uncertain=0
+   miss load0025 expected=411 got=403 uncertain=0
+   miss load0028 expected=413 got=404 uncertain=0
+   miss load0029 expected=413 got=404 uncertain=0
+   miss load0030 expected=411 got=402 uncertain=0
+   miss load0032 expected=413 got=404 uncertain=0
+   miss load0033 expected=413 got=404 uncertain=0
+   miss load0035 expected=411 got=402 uncertain=0
+   miss load0038 expected=413 got=404 uncertain=0
+   miss load0039 expected=413 got=404 uncertain=0
+   miss load0040 expected=411 got=402 uncertain=0
+   miss load0042 expected=413 got=403 uncertain=0
+   miss load0045 expected=411 got=402 uncertain=0
+   miss load0047 expected=413 got=403 uncertain=0
+   miss load0048 expected=412 got=403 uncertain=0
+   miss load0049 expected=413 got=404 uncertain=0
+   miss load0050 expected=411 got=402 uncertain=0
+   miss load0052 expected=413 got=403 uncertain=0
+   miss load0053 expected=412 got=403 uncertain=0
+   miss load0056 expected=411 got=401 uncertain=0
+   miss load0057 expected=413 got=403 uncertain=0
+   miss load0061 expected=411 got=401 uncertain=0
+   miss load0062 expected=412 got=403 uncertain=0
+   miss load0065 expected=411 got=402 uncertain=0
+   miss load0068 expected=412 got=403 uncertain=0
+   SUMMARY users=50 likes_ok=20602 like_fail=0 notices_got=20354 missing=248 extra=0 cuts=47 gap_avg=2562ms gap_max=5489ms reasons=map[read: unexpected EOF:47]
+   sse cuts at [(21, 25), (47, 22)] {'read: unexpected EOF': 47}
+
+== out3/3w-2 env LAB_WEB_SHUTDOWN=plain WEB_STOP_GRACE=10s ROLL_WAIT=11 cond=two sse=sse
+   restart_begin web 10.080
+   restart_end web 21.005
+   ready web 26.074
+   restart_begin web2 37.145
+   restart_end web2 48.939
+   ready web2 51.298
+   restart real ['10.86', '11.73']
+   ev kill sns-web-1 exit= sig=15 10.420
+   ev kill sns-web-1 exit= sig=9 20.461
+   ev stop sns-web-1 exit= sig= 20.642
+   ev die sns-web-1 exit=137 sig= 20.652
+   ev start sns-web-1 exit= sig= 20.912
+   ev kill sns-web2-1 exit= sig=15 37.530
+   ev kill sns-web2-1 exit= sig=9 47.891
+   ev stop sns-web2-1 exit= sig= 48.335
+   ev die sns-web2-1 exit=137 sig= 48.345
+   ev start sns-web2-1 exit= sig= 48.856
+   total=986 dropped=14 fail=257
+     257 status=502 
+   fail span (start) 26.486〜50.050s
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log ✓ Ready in 0ms
+   web2.log last: ✓ Running next.config took 1.2ms
+   edge status {'200': 810, '502': 399, '499': 44} retried 62
+   edge 10 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   edge 10 upstream server temporarily disabled while reading response header from upstream
+   edge 52 connect() failed (111: Connection refused) while connecting to upstream
+   edge 52 upstream server temporarily disabled while connecting to upstream
+   edge 74 upstream prematurely closed connection while reading upstream
+   edge 399 no live upstreams while connecting to upstream
+   miss load0021 expected=374 got=363 uncertain=0
+   miss load0022 expected=375 got=364 uncertain=0
+   miss load0024 expected=374 got=363 uncertain=0
+   miss load0026 expected=374 got=363 uncertain=0
+   miss load0027 expected=375 got=363 uncertain=0
+   miss load0028 expected=376 got=365 uncertain=0
+   miss load0029 expected=374 got=363 uncertain=0
+   miss load0030 expected=375 got=364 uncertain=0
+   miss load0031 expected=374 got=362 uncertain=0
+   miss load0032 expected=375 got=363 uncertain=0
+   miss load0033 expected=376 got=364 uncertain=0
+   miss load0034 expected=374 got=363 uncertain=0
+   miss load0035 expected=375 got=364 uncertain=0
+   miss load0036 expected=374 got=362 uncertain=0
+   miss load0037 expected=375 got=363 uncertain=0
+   miss load0038 expected=376 got=364 uncertain=0
+   miss load0039 expected=374 got=363 uncertain=0
+   miss load0040 expected=375 got=364 uncertain=0
+   miss load0041 expected=374 got=362 uncertain=0
+   miss load0043 expected=376 got=364 uncertain=0
+   miss load0044 expected=374 got=363 uncertain=0
+   miss load0045 expected=375 got=364 uncertain=0
+   miss load0046 expected=373 got=362 uncertain=0
+   miss load0047 expected=374 got=363 uncertain=0
+   miss load0048 expected=376 got=364 uncertain=0
+   miss load0049 expected=374 got=362 uncertain=0
+   miss load0050 expected=375 got=363 uncertain=0
+   miss load0051 expected=373 got=362 uncertain=0
+   miss load0052 expected=374 got=363 uncertain=0
+   miss load0054 expected=374 got=362 uncertain=0
+   miss load0055 expected=375 got=363 uncertain=0
+   miss load0056 expected=373 got=362 uncertain=0
+   miss load0057 expected=374 got=363 uncertain=0
+   miss load0058 expected=375 got=364 uncertain=0
+   miss load0059 expected=374 got=362 uncertain=0
+   miss load0060 expected=375 got=363 uncertain=0
+   miss load0061 expected=373 got=362 uncertain=0
+   miss load0062 expected=374 got=363 uncertain=0
+   miss load0064 expected=374 got=362 uncertain=0
+   miss load0065 expected=374 got=363 uncertain=0
+   miss load0066 expected=373 got=362 uncertain=0
+   miss load0067 expected=374 got=363 uncertain=0
+   miss load0069 expected=373 got=362 uncertain=0
+   miss load0070 expected=374 got=363 uncertain=0
+   SUMMARY users=50 likes_ok=18723 like_fail=0 notices_got=18222 missing=501 extra=0 cuts=30 gap_avg=1062ms gap_max=6966ms reasons=map[read: unexpected EOF:30]
+   sse cuts at [(21, 26), (48, 4)] {'read: unexpected EOF': 30}
+
+== out3/4-1 env LAB_WEB_SHUTDOWN= WEB_STOP_GRACE=10s cond=two sse=sse
+   restart_begin web 10.046
+   restart_end web 17.559
+   ready web 21.579
+   restart_begin web2 21.609
+   restart_end web2 29.926
+   ready web2 32.315
+   restart real ['7.45', '8.26']
+   ev kill sns-web-1 exit= sig=15 10.451
+   ev stop sns-web-1 exit= sig= 17.166
+   ev die sns-web-1 exit=143 sig= 17.175
+   ev start sns-web-1 exit= sig= 17.484
+   ev kill sns-web2-1 exit= sig=15 21.861
+   ev stop sns-web2-1 exit= sig= 29.214
+   ev die sns-web2-1 exit=143 sig= 29.228
+   ev start sns-web2-1 exit= sig= 29.842
+   total=786 dropped=15 fail=221
+     221 status=502 
+   fail span (start) 21.851〜34.399s
+   web.log {"msg":"長い接続を閉じました","streams":26}
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log {"msg":"長い接続を閉じました","streams":50}
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 671, '503': 55, '502': 1541, '499': 20} retried 66
+   edge 17 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   edge 17 upstream server temporarily disabled while reading response header from upstream
+   edge 49 connect() failed (111: Connection refused) while connecting to upstream
+   edge 49 upstream server temporarily disabled while connecting to upstream
+   edge 1541 no live upstreams while connecting to upstream
+   miss load0021 expected=252 got=168 uncertain=0
+   miss load0026 expected=252 got=168 uncertain=0
+   miss load0028 expected=251 got=168 uncertain=0
+   miss load0030 expected=253 got=169 uncertain=0
+   miss load0034 expected=252 got=170 uncertain=0
+   miss load0038 expected=250 got=168 uncertain=0
+   miss load0040 expected=253 got=168 uncertain=0
+   miss load0044 expected=252 got=170 uncertain=0
+   miss load0045 expected=253 got=168 uncertain=0
+   miss load0046 expected=251 got=168 uncertain=0
+   miss load0047 expected=253 got=170 uncertain=0
+   miss load0048 expected=250 got=167 uncertain=0
+   miss load0050 expected=253 got=168 uncertain=0
+   miss load0053 expected=250 got=167 uncertain=0
+   miss load0055 expected=253 got=168 uncertain=0
+   miss load0056 expected=251 got=167 uncertain=0
+   miss load0061 expected=251 got=167 uncertain=0
+   miss load0062 expected=252 got=169 uncertain=0
+   miss load0067 expected=252 got=169 uncertain=0
+   miss load0068 expected=250 got=167 uncertain=0
+   miss load0070 expected=253 got=168 uncertain=0
+   SUMMARY users=50 likes_ok=12594 like_fail=0 notices_got=10839 missing=1755 extra=0 cuts=55 gap_avg=7353ms gap_max=20641ms reasons=map[eof:55]
+   sse cuts at [(11, 26), (22, 29)] {'eof': 55}
+
+== out3/4-2 env LAB_WEB_SHUTDOWN= WEB_STOP_GRACE=10s cond=two sse=sse
+   restart_begin web 10.065
+   restart_end web 17.767
+   ready web 22.157
+   restart_begin web2 22.183
+   restart_end web2 29.551
+   ready web2 30.669
+   restart real ['7.64', '7.31']
+   ev kill sns-web-1 exit= sig=15 10.412
+   ev stop sns-web-1 exit= sig= 17.323
+   ev die sns-web-1 exit=143 sig= 17.329
+   ev start sns-web-1 exit= sig= 17.686
+   ev kill sns-web2-1 exit= sig=15 22.383
+   ev stop sns-web2-1 exit= sig= 29.174
+   ev die sns-web2-1 exit=143 sig= 29.179
+   ev start sns-web2-1 exit= sig= 29.475
+   total=796 dropped=5 fail=220
+     220 status=502 
+   fail span (start) 22.600〜39.249s
+   web.log {"msg":"長い接続を閉じました","streams":25}
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log {"msg":"長い接続を閉じました","streams":50}
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 672, '503': 58, '502': 1901, '499': 29} retried 61
+   edge 56 connect() failed (111: Connection refused) while connecting to upstream
+   edge 56 upstream server temporarily disabled while connecting to upstream
+   edge 5 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   edge 5 upstream server temporarily disabled while reading response header from upstream
+   edge 1901 no live upstreams while connecting to upstream
+   miss load0022 expected=407 got=221 uncertain=0
+   miss load0023 expected=408 got=221 uncertain=0
+   miss load0024 expected=406 got=386 uncertain=0
+   miss load0025 expected=407 got=221 uncertain=0
+   miss load0026 expected=407 got=220 uncertain=0
+   miss load0028 expected=408 got=321 uncertain=0
+   miss load0029 expected=406 got=387 uncertain=0
+   miss load0030 expected=407 got=221 uncertain=0
+   miss load0031 expected=407 got=320 uncertain=0
+   miss load0032 expected=407 got=221 uncertain=0
+   miss load0033 expected=407 got=221 uncertain=0
+   miss load0034 expected=406 got=221 uncertain=0
+   miss load0035 expected=407 got=321 uncertain=0
+   miss load0036 expected=407 got=320 uncertain=0
+   miss load0037 expected=407 got=221 uncertain=0
+   miss load0038 expected=407 got=221 uncertain=0
+   miss load0039 expected=406 got=387 uncertain=0
+   miss load0041 expected=406 got=220 uncertain=0
+   miss load0042 expected=406 got=221 uncertain=0
+   miss load0043 expected=407 got=221 uncertain=0
+   miss load0045 expected=407 got=221 uncertain=0
+   miss load0046 expected=406 got=220 uncertain=0
+   miss load0048 expected=407 got=221 uncertain=0
+   miss load0049 expected=406 got=320 uncertain=0
+   miss load0050 expected=406 got=221 uncertain=0
+   miss load0051 expected=406 got=220 uncertain=0
+   miss load0052 expected=406 got=221 uncertain=0
+   miss load0053 expected=407 got=320 uncertain=0
+   miss load0054 expected=405 got=320 uncertain=0
+   miss load0055 expected=406 got=221 uncertain=0
+   miss load0056 expected=406 got=320 uncertain=0
+   miss load0057 expected=406 got=220 uncertain=0
+   miss load0058 expected=407 got=220 uncertain=0
+   miss load0059 expected=405 got=220 uncertain=0
+   miss load0061 expected=406 got=219 uncertain=0
+   miss load0062 expected=406 got=220 uncertain=0
+   miss load0063 expected=407 got=220 uncertain=0
+   miss load0064 expected=405 got=320 uncertain=0
+   miss load0065 expected=406 got=220 uncertain=0
+   miss load0066 expected=406 got=319 uncertain=0
+   miss load0067 expected=406 got=220 uncertain=0
+   miss load0068 expected=407 got=220 uncertain=0
+   miss load0069 expected=405 got=220 uncertain=0
+   miss load0070 expected=406 got=220 uncertain=0
+   SUMMARY users=50 likes_ok=20321 like_fail=0 notices_got=13635 missing=6686 extra=0 cuts=44 gap_avg=6371ms gap_max=20078ms reasons=map[eof:44]
+   sse cuts at [(11, 25), (22, 19)] {'eof': 44}
+
+== out3/4g30-1 env LAB_WEB_SHUTDOWN= WEB_STOP_GRACE=30s cond=two sse=sse
+   restart_begin web 10.063
+   restart_end web 17.490
+   ready web 21.140
+   restart_begin web2 21.163
+   restart_end web2 29.279
+   ready web2 31.038
+   restart real ['7.38', '8.05']
+   ev kill sns-web-1 exit= sig=15 10.396
+   ev stop sns-web-1 exit= sig= 17.095
+   ev die sns-web-1 exit=143 sig= 17.103
+   ev start sns-web-1 exit= sig= 17.426
+   ev kill sns-web2-1 exit= sig=15 21.381
+   ev stop sns-web2-1 exit= sig= 28.774
+   ev die sns-web2-1 exit=143 sig= 28.780
+   ev start sns-web2-1 exit= sig= 29.204
+   total=775 dropped=25 fail=303
+     303 status=502 
+   fail span (start) 1.751〜40.101s
+   web.log {"msg":"長い接続を閉じました","streams":27}
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log {"msg":"長い接続を閉じました","streams":50}
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 597, '503': 50, '502': 4849, '499': 5} retried 68
+   edge 12 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   edge 12 upstream server temporarily disabled while reading response header from upstream
+   edge 56 connect() failed (111: Connection refused) while connecting to upstream
+   edge 56 upstream server temporarily disabled while connecting to upstream
+   edge 4849 no live upstreams while connecting to upstream
+   miss load0021 expected=409 got=338 uncertain=0
+   miss load0022 expected=408 got=384 uncertain=0
+   miss load0023 expected=408 got=393 uncertain=0
+   miss load0024 expected=410 got=338 uncertain=0
+   miss load0025 expected=408 got=337 uncertain=0
+   miss load0026 expected=409 got=338 uncertain=0
+   miss load0027 expected=408 got=391 uncertain=0
+   miss load0028 expected=408 got=337 uncertain=0
+   miss load0029 expected=409 got=238 uncertain=0
+   miss load0030 expected=408 got=337 uncertain=0
+   miss load0031 expected=409 got=393 uncertain=0
+   miss load0032 expected=408 got=336 uncertain=0
+   miss load0033 expected=408 got=336 uncertain=0
+   miss load0034 expected=409 got=388 uncertain=0
+   miss load0035 expected=408 got=379 uncertain=0
+   miss load0036 expected=409 got=380 uncertain=0
+   miss load0037 expected=408 got=236 uncertain=0
+   miss load0038 expected=407 got=336 uncertain=0
+   miss load0039 expected=409 got=392 uncertain=0
+   miss load0040 expected=408 got=394 uncertain=0
+   miss load0042 expected=408 got=336 uncertain=0
+   miss load0043 expected=407 got=236 uncertain=0
+   miss load0044 expected=409 got=338 uncertain=0
+   miss load0047 expected=407 got=336 uncertain=0
+   miss load0048 expected=407 got=387 uncertain=0
+   miss load0049 expected=409 got=338 uncertain=0
+   miss load0050 expected=408 got=391 uncertain=0
+   miss load0051 expected=408 got=398 uncertain=0
+   miss load0052 expected=407 got=397 uncertain=0
+   miss load0053 expected=407 got=336 uncertain=0
+   miss load0054 expected=409 got=394 uncertain=0
+   miss load0055 expected=408 got=336 uncertain=0
+   miss load0056 expected=408 got=379 uncertain=0
+   miss load0057 expected=407 got=336 uncertain=0
+   miss load0058 expected=407 got=236 uncertain=0
+   miss load0059 expected=409 got=394 uncertain=0
+   miss load0060 expected=408 got=384 uncertain=0
+   miss load0061 expected=408 got=393 uncertain=0
+   miss load0062 expected=407 got=336 uncertain=0
+   miss load0063 expected=407 got=396 uncertain=0
+   miss load0064 expected=409 got=392 uncertain=0
+   miss load0065 expected=407 got=390 uncertain=0
+   miss load0066 expected=408 got=237 uncertain=0
+   miss load0067 expected=407 got=383 uncertain=0
+   miss load0068 expected=407 got=336 uncertain=0
+   miss load0069 expected=409 got=384 uncertain=0
+   miss load0070 expected=407 got=336 uncertain=0
+   SUMMARY users=50 likes_ok=20403 like_fail=0 notices_got=17762 missing=2641 extra=0 cuts=72 gap_avg=9714ms gap_max=21001ms reasons=map[eof:72]
+   sse cuts at [(11, 27), (22, 45)] {'eof': 72}
+
+== out3/4w-1 env LAB_WEB_SHUTDOWN= WEB_STOP_GRACE=10s ROLL_WAIT=11 cond=two sse=sse
+   restart_begin web 10.059
+   restart_end web 18.120
+   ready web 22.433
+   restart_begin web2 33.502
+   restart_end web2 44.129
+   ready web2 45.759
+   restart real ['8.00', '10.57']
+   ev kill sns-web-1 exit= sig=15 10.463
+   ev stop sns-web-1 exit= sig= 17.682
+   ev die sns-web-1 exit=143 sig= 17.696
+   ev start sns-web-1 exit= sig= 18.049
+   ev kill sns-web2-1 exit= sig=15 33.997
+   ev stop sns-web2-1 exit= sig= 43.412
+   ev die sns-web2-1 exit=143 sig= 43.417
+   ev start sns-web2-1 exit= sig= 44.063
+   total=961 dropped=40 fail=213
+     213 status=502 
+   fail span (start) 34.012〜50.013s
+   web.log {"msg":"長い接続を閉じました","streams":25}
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log {"msg":"長い接続を閉じました","streams":50}
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 842, '503': 52, '502': 931, '499': 34} retried 64
+   edge 5 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   edge 5 upstream server temporarily disabled while reading response header from upstream
+   edge 59 connect() failed (111: Connection refused) while connecting to upstream
+   edge 59 upstream server temporarily disabled while connecting to upstream
+   edge 931 no live upstreams while connecting to upstream
+   miss load0022 expected=382 got=366 uncertain=0
+   miss load0023 expected=376 got=262 uncertain=0
+   miss load0024 expected=380 got=266 uncertain=0
+   miss load0025 expected=378 got=363 uncertain=0
+   miss load0026 expected=377 got=263 uncertain=0
+   miss load0027 expected=382 got=366 uncertain=0
+   miss load0028 expected=376 got=262 uncertain=0
+   miss load0029 expected=380 got=266 uncertain=0
+   miss load0031 expected=377 got=263 uncertain=0
+   miss load0032 expected=382 got=266 uncertain=0
+   miss load0034 expected=380 got=266 uncertain=0
+   miss load0035 expected=378 got=263 uncertain=0
+   miss load0036 expected=377 got=263 uncertain=0
+   miss load0037 expected=381 got=266 uncertain=0
+   miss load0039 expected=380 got=265 uncertain=0
+   miss load0040 expected=378 got=262 uncertain=0
+   miss load0041 expected=376 got=263 uncertain=0
+   miss load0042 expected=381 got=266 uncertain=0
+   miss load0043 expected=376 got=262 uncertain=0
+   miss load0044 expected=380 got=365 uncertain=0
+   miss load0045 expected=378 got=362 uncertain=0
+   miss load0046 expected=376 got=262 uncertain=0
+   miss load0047 expected=381 got=266 uncertain=0
+   miss load0048 expected=376 got=262 uncertain=0
+   miss load0049 expected=379 got=265 uncertain=0
+   miss load0050 expected=378 got=262 uncertain=0
+   miss load0051 expected=376 got=262 uncertain=0
+   miss load0052 expected=381 got=366 uncertain=0
+   miss load0054 expected=379 got=265 uncertain=0
+   miss load0055 expected=378 got=262 uncertain=0
+   miss load0056 expected=376 got=262 uncertain=0
+   miss load0057 expected=381 got=266 uncertain=0
+   miss load0058 expected=376 got=262 uncertain=0
+   miss load0060 expected=377 got=262 uncertain=0
+   miss load0062 expected=381 got=266 uncertain=0
+   miss load0063 expected=376 got=362 uncertain=0
+   miss load0064 expected=379 got=265 uncertain=0
+   miss load0065 expected=377 got=262 uncertain=0
+   miss load0067 expected=381 got=265 uncertain=0
+   miss load0068 expected=376 got=262 uncertain=0
+   miss load0069 expected=379 got=265 uncertain=0
+   SUMMARY users=50 likes_ok=18909 like_fail=0 notices_got=14908 missing=4001 extra=0 cuts=41 gap_avg=4892ms gap_max=18720ms reasons=map[eof:41]
+   sse cuts at [(11, 25), (34, 16)] {'eof': 41}
+
+== out3/4w-2 env LAB_WEB_SHUTDOWN= WEB_STOP_GRACE=10s ROLL_WAIT=11 cond=two sse=sse
+   restart_begin web 10.053
+   restart_end web 17.517
+   ready web 22.963
+   restart_begin web2 34.024
+   restart_end web2 42.691
+   ready web2 44.383
+   restart real ['7.41', '8.61']
+   ev kill sns-web-1 exit= sig=15 10.431
+   ev stop sns-web-1 exit= sig= 17.221
+   ev die sns-web-1 exit=143 sig= 17.226
+   ev start sns-web-1 exit= sig= 17.455
+   ev kill sns-web2-1 exit= sig=15 34.319
+   ev stop sns-web2-1 exit= sig= 41.626
+   ev die sns-web2-1 exit=143 sig= 41.638
+   ev start sns-web2-1 exit= sig= 42.615
+   total=992 dropped=8 fail=209
+     209 status=502 
+   fail span (start) 34.452〜50.052s
+   web.log {"msg":"長い接続を閉じました","streams":25}
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log {"msg":"長い接続を閉じました","streams":50}
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 873, '503': 45, '502': 808, '499': 37} retried 63
+   edge 17 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   edge 17 upstream server temporarily disabled while reading response header from upstream
+   edge 46 connect() failed (111: Connection refused) while connecting to upstream
+   edge 46 upstream server temporarily disabled while connecting to upstream
+   edge 808 no live upstreams while connecting to upstream
+   miss load0025 expected=456 got=368 uncertain=0
+   miss load0026 expected=454 got=366 uncertain=0
+   miss load0027 expected=454 got=366 uncertain=0
+   miss load0028 expected=456 got=366 uncertain=0
+   miss load0029 expected=453 got=366 uncertain=0
+   miss load0030 expected=456 got=368 uncertain=0
+   miss load0032 expected=454 got=366 uncertain=0
+   miss load0034 expected=453 got=366 uncertain=0
+   miss load0037 expected=454 got=366 uncertain=0
+   miss load0038 expected=456 got=366 uncertain=0
+   miss load0039 expected=453 got=366 uncertain=0
+   miss load0040 expected=456 got=368 uncertain=0
+   miss load0041 expected=453 got=366 uncertain=0
+   miss load0043 expected=455 got=366 uncertain=0
+   miss load0044 expected=453 got=366 uncertain=0
+   miss load0045 expected=455 got=368 uncertain=0
+   miss load0047 expected=454 got=366 uncertain=0
+   miss load0048 expected=455 got=366 uncertain=0
+   miss load0049 expected=453 got=365 uncertain=0
+   miss load0050 expected=455 got=368 uncertain=0
+   miss load0051 expected=453 got=365 uncertain=0
+   miss load0052 expected=454 got=366 uncertain=0
+   miss load0053 expected=455 got=366 uncertain=0
+   miss load0054 expected=453 got=365 uncertain=0
+   miss load0056 expected=453 got=365 uncertain=0
+   miss load0057 expected=454 got=366 uncertain=0
+   miss load0058 expected=455 got=366 uncertain=0
+   miss load0059 expected=453 got=365 uncertain=0
+   miss load0061 expected=453 got=365 uncertain=0
+   miss load0062 expected=454 got=366 uncertain=0
+   miss load0063 expected=455 got=366 uncertain=0
+   miss load0065 expected=455 got=368 uncertain=0
+   miss load0066 expected=453 got=365 uncertain=0
+   miss load0067 expected=454 got=366 uncertain=0
+   miss load0068 expected=455 got=366 uncertain=0
+   miss load0069 expected=453 got=365 uncertain=0
+   miss load0070 expected=455 got=368 uncertain=0
+   SUMMARY users=50 likes_ok=22714 like_fail=0 notices_got=19457 missing=3257 extra=0 cuts=38 gap_avg=4166ms gap_max=17275ms reasons=map[eof:38]
+   sse cuts at [(11, 25), (34, 13)] {'eof': 38}
+
+== out3/4wg30-1 env LAB_WEB_SHUTDOWN= WEB_STOP_GRACE=30s ROLL_WAIT=11 cond=two sse=sse
+   restart_begin web 10.066
+   restart_end web 17.250
+   ready web 21.105
+   restart_begin web2 32.178
+   restart_end web2 40.187
+   ready web2 41.859
+   restart real ['7.13', '7.95']
+   ev kill sns-web-1 exit= sig=15 10.430
+   ev stop sns-web-1 exit= sig= 16.917
+   ev die sns-web-1 exit=143 sig= 16.922
+   ev start sns-web-1 exit= sig= 17.182
+   ev kill sns-web2-1 exit= sig=15 32.552
+   ev stop sns-web2-1 exit= sig= 39.653
+   ev die sns-web2-1 exit=143 sig= 39.659
+   ev start sns-web2-1 exit= sig= 40.107
+   total=1001 dropped=0 fail=267
+     267 status=502 
+   fail span (start) 1.098〜44.647s
+   web.log {"msg":"長い接続を閉じました","streams":26}
+   web.log ✓ Ready in 0ms
+   web.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   web2.log {"msg":"長い接続を閉じました","streams":50}
+   web2.log ✓ Ready in 0ms
+   web2.log last:     at l (.next/server/chunks/ssr/src_lib_1y_34n60p11ga._.js:2:281)
+   edge status {'200': 832, '502': 700, '503': 29, '499': 29} retried 50
+   edge 43 connect() failed (111: Connection refused) while connecting to upstream
+   edge 43 upstream server temporarily disabled while connecting to upstream
+   edge 8 recv() failed (104: Connection reset by peer) while reading response header from upstream
+   edge 8 upstream server temporarily disabled while reading response header from upstream
+   edge 700 no live upstreams while connecting to upstream
+   miss load0021 expected=498 got=373 uncertain=0
+   miss load0022 expected=500 got=373 uncertain=0
+   miss load0023 expected=501 got=474 uncertain=0
+   miss load0024 expected=500 got=374 uncertain=0
+   miss load0025 expected=499 got=474 uncertain=0
+   miss load0026 expected=498 got=373 uncertain=0
+   miss load0027 expected=499 got=372 uncertain=0
+   miss load0028 expected=501 got=374 uncertain=0
+   miss load0029 expected=500 got=374 uncertain=0
+   miss load0030 expected=499 got=374 uncertain=0
+   miss load0031 expected=498 got=373 uncertain=0
+   miss load0032 expected=499 got=372 uncertain=0
+   miss load0033 expected=501 got=474 uncertain=0
+   miss load0034 expected=499 got=373 uncertain=0
+   miss load0035 expected=499 got=374 uncertain=0
+   miss load0037 expected=499 got=472 uncertain=0
+   miss load0039 expected=499 got=473 uncertain=0
+   miss load0040 expected=499 got=374 uncertain=0
+   miss load0042 expected=499 got=472 uncertain=0
+   miss load0043 expected=501 got=374 uncertain=0
+   miss load0044 expected=499 got=373 uncertain=0
+   miss load0045 expected=499 got=373 uncertain=0
+   miss load0047 expected=499 got=487 uncertain=0
+   miss load0048 expected=501 got=374 uncertain=0
+   miss load0049 expected=499 got=373 uncertain=0
+   miss load0050 expected=499 got=373 uncertain=0
+   miss load0052 expected=499 got=372 uncertain=0
+   miss load0054 expected=499 got=473 uncertain=0
+   miss load0055 expected=499 got=473 uncertain=0
+   miss load0056 expected=498 got=372 uncertain=0
+   miss load0057 expected=499 got=472 uncertain=0
+   miss load0059 expected=499 got=373 uncertain=0
+   miss load0060 expected=499 got=373 uncertain=0
+   miss load0061 expected=498 got=372 uncertain=0
+   miss load0062 expected=499 got=472 uncertain=0
+   miss load0063 expected=500 got=374 uncertain=0
+   miss load0064 expected=499 got=373 uncertain=0
+   miss load0065 expected=499 got=373 uncertain=0
+   miss load0067 expected=499 got=372 uncertain=0
+   miss load0068 expected=500 got=373 uncertain=0
+   miss load0070 expected=498 got=473 uncertain=0
+   SUMMARY users=50 likes_ok=24957 like_fail=0 notices_got=20998 missing=3959 extra=0 cuts=47 gap_avg=6283ms gap_max=20064ms reasons=map[eof:47]
+   sse cuts at [(11, 26), (33, 21)] {'eof': 47}
+
