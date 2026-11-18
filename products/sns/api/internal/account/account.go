@@ -24,6 +24,7 @@ import (
 	"sns-api/internal/account/internal/core/passkey"
 	"sns-api/internal/account/internal/core/reset"
 	"sns-api/internal/account/internal/core/verify"
+	"sns-api/internal/shared/datakey"
 	"sns-api/internal/shared/httpenv"
 
 	"github.com/google/uuid"
@@ -82,6 +83,9 @@ type Deps struct {
 	// nil なら消す係を回さない（依頼は erasures に溜まる）。EraseEvery は係を回す間隔（受け付けた時にも起こす）
 	EraseOthers func(ctx context.Context, userID uuid.UUID, name string, attempt int) error
 	EraseEvery  time.Duration
+	// Keys は、登録の時の表示名を暗号化する鍵（day60 ステップ3）。nil なら平文。Ledger は、消し終えた人の台帳の DB（nil なら使わない）
+	Keys   *datakey.Keyring
+	Ledger *pgxpool.Pool
 }
 
 // Module は、この機能の HTTP の口。server が埋め込んで、StrictServerInterface の該当の操作を満たす
@@ -180,7 +184,7 @@ func New(d Deps) (*Module, error) {
 	if d.Pwned != nil {
 		pwned = d.Pwned
 	}
-	acct := &pg.Account{Pool: pool}
+	acct := &pg.Account{Pool: pool, Keys: d.Keys}
 	// day57 ステップ5: argon2id。bcrypt の人はログインの時に作り直す。ステップ6: 同時に回す本数を絞る
 	passwords := password.Hasher{ByName: acct.ByName, Rehash: acct.Rehash, Limit: password.NewLimit(d.HashConcurrency, d.HashWait)}
 	mails := nameLimiter{d.Mails}
@@ -193,7 +197,7 @@ func New(d Deps) (*Module, error) {
 	// 退会した人を消す係（day60 ステップ2）。api を何台並べても、依頼の行を SKIP LOCKED で取り合う
 	if d.EraseOthers != nil {
 		others := d.EraseOthers
-		er := erasure.New(&pg.Erasures{Pool: pool}, func(ctx context.Context, j erasure.Job) error { return others(ctx, j.UserID, j.Name, j.Attempts) })
+		er := erasure.New(&pg.Erasures{Pool: pool, Ledger: d.Ledger}, func(ctx context.Context, j erasure.Job) error { return others(ctx, j.UserID, j.Name, j.Attempts) })
 		accountSvc.AfterWithdraw = er.Kick
 		go er.Run(context.Background(), cmp.Or(d.EraseEvery, 10*time.Second))
 	}
@@ -217,7 +221,7 @@ func New(d Deps) (*Module, error) {
 		passkeySvc = &passkey.Service{Store: &pg.Passkey{Pool: pool}, Ceremony: cer, Passwords: passkeyPasswords{passwords, acct.ByName}, Limiter: nameLimiter{d.Logins},
 			Sessions: passkeySessions{accountSvc}, Clock: systemClock{}}
 	}
-	identitySvc := &identity.Service{Users: &pg.Identity{Pool: pool}, Sessions: loginSessions{accountSvc}}
+	identitySvc := &identity.Service{Users: &pg.Identity{Pool: pool, Keys: d.Keys}, Sessions: loginSessions{accountSvc}}
 	if g := d.Google; g != nil {
 		identitySvc.IdP = google.New(g.Issuer, g.ClientID, g.HTTP)
 	}

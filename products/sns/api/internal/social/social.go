@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"sns-api/internal/shared/datakey"
 	"sns-api/internal/shared/httpenv"
 	"sns-api/internal/social/internal/adapter/claude"
 	"sns-api/internal/social/internal/adapter/httpapi"
@@ -75,6 +76,8 @@ type Deps struct {
 	Events                             EventsConfig
 	// LabEraseFail は、実験用（day60 ステップ2）。"storage" で、退会の消す処理の初回だけ、ストレージを消す所で失敗させる
 	LabEraseFail string
+	// Keys は、投稿の本文・表示名・自己紹介を、利用者ごとの鍵で暗号化する（day60 ステップ3）。nil なら平文
+	Keys *datakey.Keyring
 }
 
 // Module は、この機能の HTTP の口。AIEnabled は AI を使うか
@@ -102,10 +105,10 @@ func New(d Deps) (*Module, error) {
 	if err != nil {
 		return nil, err
 	}
-	followSvc := &follow.Service{Follows: &pg.Follow{Pool: pool}, Notify: d.Notify}
-	userSvc := &user.Service{Users: &pg.User{Pool: pool}, Notify: d.Notify}
+	followSvc := &follow.Service{Follows: &pg.Follow{Pool: pool, Keys: d.Keys}, Notify: d.Notify}
+	userSvc := &user.Service{Users: &pg.User{Pool: pool, Keys: d.Keys}, Notify: d.Notify}
 	// cl が nil の時は口を nil のままにする（nil の *Claude を入れると、nil でない口になる）
-	aiSvc := &ai.Service{Posts: &pg.AIPosts{Pool: pool}}
+	aiSvc := &ai.Service{Posts: &pg.AIPosts{Pool: pool, Keys: d.Keys}}
 	if cl != nil {
 		aiSvc.Moderator, aiSvc.Summarizer = cl, cl
 	}
@@ -121,7 +124,7 @@ func New(d Deps) (*Module, error) {
 	reads := &pg.Reads{Primary: pool, Replica: d.ReadPool, Mode: d.ReadAfterWrite, StickyFor: d.StickyFor,
 		Timeout: d.ReadTimeout, Break: d.ReadBreak, MaxLag: d.ReadMaxLag}
 	go reads.Watch(context.Background())
-	postSvc := &post.Service{Posts: &pg.Post{Pool: pool, Reads: reads}, Moderator: aiSvc, Notify: d.Notify, Events: rec}
+	postSvc := &post.Service{Posts: &pg.Post{Pool: pool, Reads: reads, Keys: d.Keys}, Moderator: aiSvc, Notify: d.Notify, Events: rec}
 	mediaAPI := &httpapi.MediaAPI{Env: d.Env}
 	if sc := d.Storage; sc.Endpoint != "" {
 		store := s3.New(sc.Config)

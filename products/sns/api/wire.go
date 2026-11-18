@@ -16,13 +16,16 @@ import (
 
 	"sns-api/internal/account"
 	"sns-api/internal/adapter/hibp"
+	"sns-api/internal/adapter/keystore"
 	"sns-api/internal/adapter/nextjs"
 	"sns-api/internal/adapter/smtp"
 	"sns-api/internal/shared/caller"
+	"sns-api/internal/shared/datakey"
 	"sns-api/internal/shared/httpenv"
 	"sns-api/internal/social"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -74,6 +77,8 @@ type deps struct {
 	accountPool *pgxpool.Pool // account のロールの接続
 	socialPool  *pgxpool.Pool // social のロールの接続
 	socialRead  *pgxpool.Pool // social の読み取りの接続（day58。replica。なければ nil）
+	ledgerPool  *pgxpool.Pool // 消し終えた人の台帳（day60 ステップ3。なければ nil）
+	keysPool    *pgxpool.Pool // 利用者ごとの鍵（day60 ステップ3。なければ nil）
 	cfg         authConfig
 	notify      *nextjs.Notifier
 	pwned       *hibp.Checker   // 照らさない設定なら nil
@@ -116,13 +121,27 @@ func newFeatures(d deps) (*features, error) {
 	if id, origins := os.Getenv("WEBAUTHN_RP_ID"), os.Getenv("WEBAUTHN_ORIGINS"); id != "" && origins != "" {
 		webauthn = &account.WebAuthn{RPID: id, Origins: strings.Split(origins, ",")}
 	}
+	// 利用者ごとの鍵（day60 ステップ3。暗号シュレッディング）。keys の DB と DATA_KEK（16進で64文字）の両方があれば、
+	// 投稿の本文・表示名・自己紹介を暗号の列に書く。DATA_KEY_CACHE は鍵をメモリに覚える長さ（0 で覚えない）。
+	// 退会で鍵を消した時、ほかの台の覚えはこの長さまで残る（その間は、まだ消えていない行を開けてしまう）
+	var keys *datakey.Keyring
+	if h := os.Getenv("DATA_KEK"); h != "" && d.keysPool != nil {
+		k, err := hex.DecodeString(h)
+		if err != nil || len(k) != 32 {
+			return nil, errors.New("DATA_KEK は16進で64文字（32バイト）にしてください")
+		}
+		if keys, err = datakey.New(&keystore.Store{Pool: d.keysPool}, k, durationEnv("DATA_KEY_CACHE", 30*time.Second)); err != nil {
+			return nil, err
+		}
+	}
+	slog.Info("data keys", "enabled", keys != nil, "ledger", d.ledgerPool != nil)
 	if v := os.Getenv("LAB_ERASE_FAIL"); v != "" {
 		slog.Warn("実験用: 退会の消す処理の初回を失敗させます", "LAB_ERASE_FAIL", v)
 	}
 	// social を先に作る。account の退会の消す係が、social の持ち物を消す口（Erase）を使う（day60 ステップ2）
 	soc, err := social.New(social.Deps{Pool: d.socialPool, ReadPool: d.socialRead, ReadAfterWrite: os.Getenv("READ_AFTER_WRITE"), StickyFor: durationEnv("READ_STICKY_FOR", 5*time.Second),
 		ReadTimeout: durationEnv("READ_REPLICA_TIMEOUT", 200*time.Millisecond), ReadBreak: durationEnv("READ_REPLICA_BREAK", 5*time.Second), ReadMaxLag: durationEnv("READ_MAX_LAG", time.Second), Env: env, Notify: d.notify, AI: d.ai, Spec: d.spec, Storage: d.storage, Events: d.events,
-		LabEraseFail: os.Getenv("LAB_ERASE_FAIL")})
+		LabEraseFail: os.Getenv("LAB_ERASE_FAIL"), Keys: keys})
 	if err != nil {
 		return nil, err
 	}
@@ -133,10 +152,25 @@ func newFeatures(d deps) (*features, error) {
 		// 同時のハッシュ（day57 ステップ6）。既定は CPU の半分（8 コアなら 4）。残りの半分を、ほかの API（タイムラインなど）に残す
 		HashConcurrency: intEnv("PASSWORD_HASH_CONCURRENCY", max(1, runtime.GOMAXPROCS(0)/2)), HashWait: durationEnv("PASSWORD_HASH_WAIT", time.Second),
 		// 退会（day60 ステップ2）。account と social は互いを import しないので、ここで social の Erase を渡す
-		EraseOthers: soc.Erase, EraseEvery: durationEnv("ERASE_EVERY", 10*time.Second),
+		EraseOthers: eraseOthers(soc, keys), EraseEvery: durationEnv("ERASE_EVERY", 10*time.Second),
+		Keys: keys, Ledger: d.ledgerPool,
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &features{account: acc, social: soc}, nil
+}
+
+// eraseOthers は、退会の消す係が account の外で消す物（day60 ステップ3）。social の持ち物を消してから、その人の鍵を消す。
+// 鍵を後にするのは、social が消し損ねて次の回にやり直す間も、残った行を開ける（消し直す時に、他人宛ての知らせの名前などを辿れる）ため
+func eraseOthers(soc *social.Module, keys *datakey.Keyring) func(context.Context, uuid.UUID, string, int) error {
+	return func(ctx context.Context, id uuid.UUID, name string, attempt int) error {
+		if err := soc.Erase(ctx, id, name, attempt); err != nil {
+			return err
+		}
+		if keys == nil {
+			return nil
+		}
+		return keys.Shred(ctx, id)
+	}
 }

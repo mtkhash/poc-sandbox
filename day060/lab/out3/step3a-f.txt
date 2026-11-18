@@ -1,0 +1,26 @@
+== 1. 戻す元の dump（quit60f がいる時）
+53354511
+== 2. DELETE /me
+DELETE /me 202
+erasures: done|1|t
+ledger:   1
+== 3. 戻すまでの書き込み（戻すと失われる）
+戻す前: users=2503 posts=35494 likes=40324 follows=100049 uploads=126 notifications=210832 refresh_tokens=2339 api_keys=94 erasures=5 
+== 4. sns を捨てて dump から作り直す
+DROP DATABASE
+CREATE DATABASE
+GRANT
+戻した（2.2 秒）
+戻した後: users=2504 posts=35493 likes=40326 follows=100051 uploads=127 notifications=210834 refresh_tokens=2340 api_keys=95 erasures=4 
+== 5. 戻した直後
+ログイン POST /tokens 200（1.42 秒後）
+users に 1
+消し直した: 戻してから 10.2 秒
+ログイン POST /tokens 401
+erasures: done|1|t
+{"time":"2026-11-18T07:17:33.876042672Z","level":"INFO","msg":"erasure done","ms":133.984}
+{"time":"2026-11-18T07:17:37.106652007Z","level":"WARN","msg":"消し直しの確かめに失敗しました","err":"ERROR: permission denied for table users (SQLSTATE 42501)"}
+{"time":"2026-11-18T07:17:47.106024137Z","level":"INFO","msg":"erasure requeued","n":1,"ms":13.129}
+{"time":"2026-11-18T07:17:48.118513471Z","level":"INFO","msg":"erasure done","ms":1012.007}
+{"time":"2026-11-18T07:17:37.103362049Z","level":"WARN","msg":"消し直しの確かめに失敗しました","err":"ERROR: permission denied for table users (SQLSTATE 42501)"}
+{"time":"2026-11-18T07:17:48.109821721Z","level":"WARN","msg":"消し直しの確かめに失敗しました","err":"ERROR: deadlock detected (SQLSTATE 40P01)"}

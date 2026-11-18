@@ -1,0 +1,8 @@
+backfill	users=0	posts=0	0.4s
+nocache 1 {"mode":"open","vus":10,"rate":1000,"count":13104,"rps":770.8235294117648,"p50":447.255,"p90":713.8823,"p95":834.6907999999999,"p99":1153.86062,"max":1192.609,"failRate":0,"failed":0,"dropped":3896} xacts_before=[keys|6099 sns|3213 ] xacts_after=[keys|21365 sns|35226 ]
+nocache 2 {"mode":"open","vus":10,"rate":1000,"count":13741,"rps":808.2941176470588,"p50":423.053,"p90":634.615,"p95":721.225,"p99":1266.3785999999998,"max":1471.667,"failRate":0,"failed":0,"dropped":3259} xacts_before=[keys|21365 sns|35226 ] xacts_after=[keys|37951 sns|68922 ]
+cache 1 {"mode":"open","vus":10,"rate":1000,"count":13265,"rps":780.2941176470588,"p50":410.771,"p90":721.0764,"p95":826.5802,"p99":911.92128,"max":964.676,"failRate":0,"failed":0,"dropped":3736} xacts_before=[keys|38614 sns|70142 ] xacts_after=[keys|38730 sns|100469 ]
+cache 2 {"mode":"open","vus":10,"rate":1000,"count":14456,"rps":850.3529411764706,"p50":339.747,"p90":654.9150000000001,"p95":727.56575,"p99":966.59605,"max":1305.101,"failRate":0,"failed":0,"dropped":2545} xacts_before=[keys|38730 sns|100469 ] xacts_after=[keys|38863 sns|136621 ]
+plain	users=2000	posts=35229	19.8s
+plain 1 {"mode":"open","vus":10,"rate":1000,"count":17000,"rps":1000,"p50":97.953,"p90":191.67820000000003,"p95":216.70394999999994,"p99":245.136,"max":279.068,"failRate":0,"failed":0,"dropped":0} xacts_before=[keys|40871 sns|139885 ] xacts_after=[keys|40871 sns|179364 ]
+plain 2 {"mode":"open","vus":10,"rate":1000,"count":15347,"rps":902.7647058823529,"p50":376.025,"p90":545.8636,"p95":589.1924,"p99":653.45394,"max":693.641,"failRate":0,"failed":0,"dropped":1654} xacts_before=[keys|40871 sns|179364 ] xacts_after=[keys|40873 sns|217155 ]

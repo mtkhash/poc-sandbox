@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 
+	"sns-api/internal/account/internal/core/account"
 	"sns-api/internal/account/internal/core/identity"
+	"sns-api/internal/shared/datakey"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -12,7 +14,10 @@ import (
 )
 
 // Identity は、identity.Users を満たす
-type Identity struct{ Pool *pgxpool.Pool }
+type Identity struct {
+	Pool *pgxpool.Pool
+	Keys *datakey.Keyring // day60 ステップ3
+}
 
 func (i *Identity) ByIdentity(ctx context.Context, provider, subject string) (identity.User, error) {
 	var u identity.User
@@ -61,18 +66,26 @@ func (i *Identity) Atomically(ctx context.Context, f func(identity.Tx) error) er
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := f(&identityTx{ctx: ctx, tx: tx}); err != nil {
+	if err := f(&identityTx{ctx: ctx, tx: tx, keys: i.Keys}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
 type identityTx struct {
-	ctx context.Context
-	tx  pgx.Tx
+	ctx  context.Context
+	tx   pgx.Tx
+	keys *datakey.Keyring
 }
 
 func (t *identityTx) CreateUser(name, displayName string) (identity.User, error) {
+	if t.keys != nil {
+		me, err := createSealed(t.ctx, t.keys, t.tx, name, displayName, nil)
+		if errors.Is(err, account.ErrNameTaken) {
+			return identity.User{}, identity.ErrNameTaken
+		}
+		return identity.User{ID: me.ID, Name: me.Name}, err
+	}
 	var u identity.User
 	err := t.tx.QueryRow(t.ctx, `INSERT INTO users (name, display_name) VALUES ($1, $2) RETURNING id, name`, name, displayName).Scan(&u.ID, &u.Name)
 	if isUnique(err, "users_name_key") {

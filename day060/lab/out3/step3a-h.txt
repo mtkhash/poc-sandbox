@@ -1,0 +1,25 @@
+== 1. 戻す元の dump（quit60h がいる時）
+53355380
+== 2. DELETE /me
+DELETE /me 202
+erasures: done|1|t
+ledger:   1
+== 3. 戻すまでの書き込み（戻すと失われる）
+戻す前: users=2504 posts=35495 likes=40324 follows=100049 uploads=126 notifications=210832 refresh_tokens=2340 api_keys=94 erasures=6 
+== 4. sns を捨てて dump から作り直す
+DROP DATABASE
+CREATE DATABASE
+GRANT
+戻した（2.2 秒）
+戻した後: users=2505 posts=35494 likes=40326 follows=100051 uploads=127 notifications=210834 refresh_tokens=2341 api_keys=95 erasures=5 
+== 5. 戻した直後
+ログイン POST /tokens 200（1.39 秒後）
+users に 1
+消し直した: 戻してから 7.4 秒
+ログイン POST /tokens 401
+erasures: done|2|t
+{"time":"2026-11-18T07:23:23.467903334Z","level":"INFO","msg":"erasure requeued","n":1,"ms":126.534}
+{"time":"2026-11-18T07:23:23.517179792Z","level":"INFO","msg":"erasure done","ms":49.025}
+{"time":"2026-11-18T07:23:11.867700051Z","level":"INFO","msg":"erasure done","ms":71.34}
+{"time":"2026-11-18T07:23:23.351233709Z","level":"INFO","msg":"erasure requeued","n":1,"ms":10.58}
+{"time":"2026-11-18T07:23:23.461188167Z","level":"INFO","msg":"erasure done","ms":109.543}

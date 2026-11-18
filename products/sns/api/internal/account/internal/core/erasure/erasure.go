@@ -27,6 +27,8 @@ type Store interface {
 	// Process は、まだ済んでいない1件を、ほかの台と取り合わずに取り（SKIP LOCKED）、run が成功したら users の行を消して済みにする。
 	// run が失敗したら、試した回数と理由を書いて残し、その err を返す。1件もなければ false
 	Process(ctx context.Context, run func(context.Context, Job) error) (bool, error)
+	// Requeue は、消し終えたはずなのに戻ってきた人（古い dump から戻した時）を、もう一度積む。積んだ人数（day60 ステップ3）
+	Requeue(ctx context.Context) (int, error)
 }
 
 type Service struct {
@@ -50,6 +52,12 @@ func (s *Service) Kick() {
 // Once は、済んでいない依頼を順に片付ける。1件でも失敗したら、その回はそこで止める（同じ依頼をすぐ繰り返さない。次の回にやり直す）。
 // ログには名前も id も書かない（ログ・トレースに、消した人の写しを新しく作らない。理由は erasures.last_error に残る）
 func (s *Service) Once(ctx context.Context) (done, failed int) {
+	start := time.Now()
+	if n, err := s.Store.Requeue(ctx); err != nil {
+		slog.WarnContext(ctx, "消し直しの確かめに失敗しました", "err", err)
+	} else if n > 0 {
+		slog.InfoContext(ctx, "erasure requeued", "n", n, "ms", float64(time.Since(start).Microseconds())/1000)
+	}
 	for {
 		start := time.Now()
 		found, err := s.Store.Process(ctx, s.Others)

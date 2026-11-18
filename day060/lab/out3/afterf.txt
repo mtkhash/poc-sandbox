@@ -1,0 +1,41 @@
+== sns の表（id か名前で引ける行）
+passkeys+challenges|0
+totp+recovery|0
+identities|0
+password_resets|0
+uploads|0
+api_keys|0
+users|0
+email_verifications|0
+refresh_tokens|0
+likes（した）|0
+posts|0
+moderations|0
+follows|0
+notifications（宛て）|0
+notifications（他人宛てに名前）|0
+== bff の表
+bff_sessions|1
+== Redis（キーの名前・中身に名前か id）
+  sns:tag:posts:quit60f
+  sns:cache:["c09797b3d825917a6169e60a85af99b94b17015917",["quit60f"],["NlCmiZgQBgfP_PciWQDEv"]]
+  sns:tag:user:quit60f
+  sns:cache:["e0e310d853fb1f7379b7aa9b27636bcf4159400845",["quit60f","$undefined"],["NlCmiZgQBgfP_PciWQDEv"]]
+  rl:login:name:quit60f
+redis	5
+== RustFS（その人の画像の物）
+storage（upload id を含む物）	0
+== Loki（ログの行に名前か id）
+loki（quit60f）	0
+loki（01a1ed84-5459-7bda-83fe-0209c996d1ba）	0
+== Tempo（スパンの属性に名前か id）
+tempo（quit60f）	4
+tempo（01a1ed84-5459-7bda-83fe-0209c996d1ba）	0
+== コンテナの標準出力（docker logs）
+docker logs api	0
+docker logs api2	0
+docker logs web	0
+docker logs edge	2
+docker logs lb	2
+== バックアップ（pg_dump）
+pg_dump の行	12

@@ -62,6 +62,22 @@ func main() {
 		defer socialRead.Close()
 	}
 
+	// 消し終えた人の台帳と、利用者ごとの鍵（day60 ステップ3）。どちらも sns とは別の DB。設定がなければ nil（使わない）
+	var ledgerPool, keysPool *pgxpool.Pool
+	for _, o := range []struct {
+		key string
+		p   **pgxpool.Pool
+	}{{"DATABASE_URL_LEDGER", &ledgerPool}, {"DATABASE_URL_KEYS", &keysPool}} {
+		if os.Getenv(o.key) == "" {
+			continue
+		}
+		if *o.p, err = openPool(ctx, o.key); err != nil {
+			slog.Error("DBの設定が読めません", "key", o.key, "err", err)
+			os.Exit(1)
+		}
+		defer (*o.p).Close()
+	}
+
 	secret := os.Getenv("JWT_SECRET")
 	if len(secret) < 32 {
 		slog.Error("JWT_SECRET を32文字以上で設定してください")
@@ -134,7 +150,7 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("notices", "redis", noticeRedis != nil)
-	f, err := newFeatures(deps{accountPool: accountPool, socialPool: socialPool, socialRead: socialRead, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, storage: storage, spec: spec, rs: rs, fail: fail, logins: logins,
+	f, err := newFeatures(deps{accountPool: accountPool, socialPool: socialPool, socialRead: socialRead, ledgerPool: ledgerPool, keysPool: keysPool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, storage: storage, spec: spec, rs: rs, fail: fail, logins: logins,
 		// 知らせ（day56 ステップ2）。黙っている接続を中継に切られないよう、SSE_PING ごとに注釈を送る（0 で送らない）
 		events: social.EventsConfig{Ping: durationEnv("SSE_PING", 25*time.Second), Redis: noticeRedis}})
 	if err != nil {

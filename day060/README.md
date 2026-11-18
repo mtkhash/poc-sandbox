@@ -25,6 +25,10 @@ TAG=e node setup1.mjs > out2/setupe.json && TAG=e bash step2.sh          # A: �
 LAB_ERASE_FAIL=storage docker compose … up -d api api2                     # B の api（ステップ1と同じ起動に足す）
 TAG=d node setup1.mjs > out2/setupd.json && TAG=d bash step2.sh fail     # B: 1回目はストレージの所で失敗
 node ui2.mjs                                                               # 画面から退会
+# ステップ3（db/migrations/018・019 を流してから）
+bash step3a.sh h      # A: quit60h を作る → dump → 退会 → sns を dump から戻す → 消し直されるまで
+bash step3b.sh g      # B: quit60g を作る → dump → 退会 → dump を sns_restore に戻して audit
+bash step3perf.sh     # B の速さ（平文 → backfill → 覚えなし → 覚え 30s）。暗号の列への移し替えは go run ./cmd/datakey backfill|plain|audit
 ```
 
 ## ステップ1: 今のまま1人を消して、残りを数える
@@ -103,3 +107,39 @@ DELETE /me {password} ─▶ account（1つのトランザクション）: delet
 - **係の1回は 81〜92ms**（予想は 50ms 以内）。ストレージの削除と、作り置きの札を進める BFF への知らせの往復が入る
 - **Redis の作り置きの札（`sns:tag:user:…`・`sns:tag:posts:…`）は消さない**: 札は「この時刻より前の作り置きは使えない」の印で、TTL がない。消すと古い作り置きが使える扱いに戻るので、時刻を進めた（中身は退会の時刻になった）。名前は札のキーに残る。`rl:login:name:…` は 642 秒の TTL で消える
 - **curl の Cookie では、1回目の画面に名前が出る**: ステップ1と同じ。画面のフォームから退会すれば、BFF がセッションを消すので出ない
+
+## ステップ3: バックアップに残る分（戻したら消し直す・暗号シュレッディング）
+
+日本の個人情報保護法や GDPR（17 条）でも、バックアップをすぐ書き換えることまでは求められない。使わない状態に置き、決めた保持期間で消えればよい。条件は、戻した時に退会者を生き返らせないこと。そこで、戻した後に消し直す形（A）と、鍵を消して読めなくする形（B）を比べた。
+
+- A: 退会者の id を、別の DB `ledger` の `erased_users`（名前は持たない）に、消す係が sns を確定する前に書く。`erasures.name` は消し終えたら NULL にする。消す係は毎回、台帳にいて users にもいる人を積み直す（`Requeue`。入口も閉じ直す）。[018_ledger.sql](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/db/migrations/018_ledger.sql)
+- B: 1人ごとの DEK（32 バイト）を、別の DB `keys` の `user_keys` に、`DATA_KEK` で包んで置く。投稿の本文・表示名・自己紹介を AES-256-GCM で暗号の列（`body_enc` など。expand で足した）に書く。AAD は「id＋列の名前」。読む時は、書いた人の鍵をまとめて1回引き、`DATA_KEY_CACHE`（既定 30s）だけ覚える。鍵がなければ「（退会した利用者）」「（読めない投稿）」に置き換える（行を出さない形にすると、件数とページの区切りが SQL で決まらない）。退会の時は、social を消した後に鍵を消す。[019_data_keys.sql](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/db/migrations/019_data_keys.sql)・[shared/datakey](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/api/internal/shared/datakey/)（shared は外のライブラリを import できないので、DB の口は `internal/adapter/keystore`）
+
+| A: 戻したら消し直す | 1回目 | 直した後 |
+|---|---|---|
+| sns を dump から戻す | 2.2 秒 | 2.2 秒 |
+| 戻した直後（1.4 秒）のログイン | **200** | **200** |
+| 戻してから消し直し終わるまで | 10.2 秒 | 7.4 秒 |
+| 消し直しの係の1回 | 1,012ms（デッドロック） | 49〜110ms |
+| erasures の attempts | 1 | 2（2台がそれぞれ積み直した） |
+| 消し直した後のログイン・sns の表・RustFS | 401・0・0 | 401・0・0 |
+| 失われた書き込み（dump の後の友だちの投稿） | 3 | 3 |
+
+| B: dump を戻して今の鍵で開ける | 平文 | 開けた | 開けない |
+|---|---|---|---|
+| 退会者の本文・表示名 | 0 | 0 | 2・1 |
+| ほかの人の本文・自己紹介・表示名 | 35,490・21・2,502 | 3・0・3 | 0 |
+
+| B の速さ（GET /timeline 500 回/秒・17 秒、2回） | p50 | p95 | p99 | keys の DB への問い合わせ |
+|---|---|---|---|---|
+| 平文 | 4.93・5.13 | 10.1・73.6 | 19.1・272 | 0 |
+| 暗号・覚えなし | 5.18・5.23 | 10.5・86.1 | 24.3・373 | 約 9,400〜9,900（1要求に約 1.1 回） |
+| 暗号・覚え 30s | 5.10・5.15 | 8.5・12.9 | 16.9・31.7 | 約 120 |
+
+（ms。トレースを記録しない。1,000 回/秒・トレースを全部記録では3つとも頭打ちで比べられなかった。2回目の平文・覚えなしの裾の長さの原因は分からなかった）
+
+- **A は、戻した直後の数秒は退会者が生き返る**: 消し直すまでの間、ログインが 200 だった。戻す手順の中で、Go を起こす前に台帳で消し直すまでを1つにしないと、この隙間が残る。もう1つの弱みは、台帳を作る前に退会した人（ステップ2の quit60c〜e）は消し直されないこと
+- **2つの処理がロックを逆の順で取り、デッドロックした**: 積み直しは users → erasures、係は erasures → users の順でロックを取っていた。PostgreSQL が `deadlock_timeout` の 1 秒待ってから、片方を止めた。順を erasures → users にそろえると直った。2台が同じ人を積み直して2回消したが、2回目は「もう無い」で通るだけ
+- **B は、戻した直後から退会者の本文と表示名が読めない**: ほかの人は全部読めた。それでも dump には、名前（users の行と、他人宛ての知らせの JSON）・id・メール・パスワードのハッシュ・フォローといいねの組が平文で残る。消えるのは「何を書いたか」だけ
+- **暗号の重さは、p50 で 0.1〜0.3ms（2〜5%）**（予想は1割）。AES-GCM の計算より、keys の DB を引く往復のほうが重い。覚えなしの p99 は平文の 1.3 倍、30 秒覚えると平文と同じか速い。複数台では、消した鍵の覚えが最大 30 秒残る
+- **B で失う物**: 本文の CHECK（文字数・空白だけの禁止）は平文の列にしかなく、暗号の列はアプリの検証だけが守る。AI の検索（`ILIKE`）は暗号の本文に当たらない。既存の行は `cmd/datakey backfill` で移した（2,000 人・35,229 件で 17〜19 秒）

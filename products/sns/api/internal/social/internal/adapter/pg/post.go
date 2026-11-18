@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"sns-api/internal/shared/datakey"
 	"sns-api/internal/social/internal/core/post"
 
 	"github.com/google/uuid"
@@ -18,6 +19,8 @@ import (
 type Post struct {
 	Pool  *pgxpool.Pool
 	Reads *Reads
+	// Keys は、本文・表示名の暗号化の鍵（day60 ステップ3）。nil なら平文の列に書く
+	Keys *datakey.Keyring
 }
 
 // read は、viewer の読み取り f を、Reads が選んだ接続で行う。replica で失敗したら primary で読み直す（day58 ステップ5）
@@ -30,22 +33,31 @@ func (p *Post) read(ctx context.Context, viewer *uuid.UUID, f func(ctx context.C
 
 // postSelect は、投稿に書いた人・いいねの数・自分がいいねしたか・添えた画像（day55）を添える（$1 は見ている人）
 const postSelect = `
-	SELECT p.id, p.body, p.created_at, u.name, u.display_name,
+	SELECT p.id, p.author_id, p.body, p.body_enc, p.created_at, u.name, u.display_name, u.display_name_enc,
 	  (SELECT count(*) FROM likes l WHERE l.post_id = p.id),
 	  COALESCE(EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $1), false),
 	  (SELECT COALESCE(json_agg(json_build_object('id', up.id, 'owner', up.owner_id, 'ct', up.content_type, 'w', up.width, 'h', up.height) ORDER BY pm.position), '[]')
 	     FROM post_media pm JOIN uploads up ON up.id = pm.upload_id WHERE pm.post_id = p.id)
 	FROM posts p JOIN users u ON u.id = p.author_id`
 
-func scanPost(row pgx.Row) (post.Post, error) {
-	var p post.Post
+// sealedPost は、暗号の列を開く前の投稿（day60 ステップ3）
+type sealedPost struct {
+	post.Post
+	author         uuid.UUID
+	body, dn       *string
+	bodyEnc, dnEnc []byte
+}
+
+func scanPost(row pgx.Row) (sealedPost, error) {
+	var sp sealedPost
+	p := &sp.Post
 	var media []byte
-	err := row.Scan(&p.ID, &p.Body, &p.CreatedAt, &p.Author.Name, &p.Author.DisplayName, &p.Likes.Count, &p.Likes.ByMe, &media)
+	err := row.Scan(&p.ID, &sp.author, &sp.body, &sp.bodyEnc, &p.CreatedAt, &p.Author.Name, &sp.dn, &sp.dnEnc, &p.Likes.Count, &p.Likes.ByMe, &media)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return post.Post{}, post.ErrNotFound
+		return sealedPost{}, post.ErrNotFound
 	}
 	if err != nil {
-		return post.Post{}, err
+		return sealedPost{}, err
 	}
 	var ms []struct {
 		ID    uuid.UUID `json:"id"`
@@ -54,21 +66,53 @@ func scanPost(row pgx.Row) (post.Post, error) {
 		W, H  int
 	}
 	if err := json.Unmarshal(media, &ms); err != nil {
-		return post.Post{}, err
+		return sealedPost{}, err
 	}
 	p.Media = make([]post.Media, 0, len(ms))
 	for _, m := range ms {
 		p.Media = append(p.Media, post.Media{ID: m.ID, Owner: m.Owner, ContentType: m.CT, Width: m.W, Height: m.H})
 	}
 	p.CreatedAt = p.CreatedAt.UTC()
-	return p, nil
+	return sp, nil
 }
 
-func collectPosts(rows pgx.Rows, err error) ([]post.Post, error) {
-	if err != nil {
-		return nil, err
+// openPosts は、書いた人の鍵をまとめて1回引いて、本文と表示名を開く（day60 ステップ3）。
+// 鍵がない（退会して消した）時は、置き換えの文にする。行を出さない形にしないのは、件数・ページの区切りを SQL のままにするため
+func openPosts(ctx context.Context, keys *datakey.Keyring, sps []sealedPost) ([]post.Post, error) {
+	ids := make([]uuid.UUID, 0, len(sps))
+	for _, sp := range sps {
+		if sp.bodyEnc != nil || sp.dnEnc != nil {
+			ids = append(ids, sp.author)
+		}
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (post.Post, error) { return scanPost(r) })
+	set := datakey.Set{}
+	if len(ids) > 0 {
+		var err error
+		if set, err = keys.Get(ctx, ids...); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]post.Post, len(sps))
+	for i, sp := range sps {
+		out[i] = sp.Post
+		out[i].Body = set.Text(sp.author, fieldBody, sp.body, sp.bodyEnc, goneBody)
+		out[i].Author.DisplayName = set.Text(sp.author, fieldDisplayName, sp.dn, sp.dnEnc, goneName)
+	}
+	return out, nil
+}
+
+// collectPosts は、collectPosts(ctx, keys)(db.Query(…)) の形で使う（Query の2つの戻り値をそのまま受ける）
+func collectPosts(ctx context.Context, keys *datakey.Keyring) func(pgx.Rows, error) ([]post.Post, error) {
+	return func(rows pgx.Rows, err error) ([]post.Post, error) {
+		if err != nil {
+			return nil, err
+		}
+		sps, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (sealedPost, error) { return scanPost(r) })
+		if err != nil {
+			return nil, err
+		}
+		return openPosts(ctx, keys, sps)
+	}
 }
 
 func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, media []uuid.UUID, mod post.Moderation) (post.Post, error) {
@@ -77,11 +121,22 @@ func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, media 
 	if categories == nil {
 		categories = []string{}
 	}
+	// 鍵があれば、本文は暗号の列にだけ書く（day60 ステップ3）。posts の CHECK（1〜280 文字・空白だけの禁止）は平文の列にしか
+	// 書けないので、暗号化した行は、アプリ（openapi.yaml の検証）だけが守る
+	var plain *string = &body
+	var enc []byte
+	if p.Keys != nil {
+		var err error
+		if enc, err = p.Keys.Seal(ctx, author, fieldBody, body); err != nil {
+			return post.Post{}, err
+		}
+		plain = nil
+	}
 	err := pgx.BeginFunc(ctx, p.Pool, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `
-			WITH p AS (INSERT INTO posts (author_id, body) VALUES ($1, $2) RETURNING id),
+			WITH p AS (INSERT INTO posts (author_id, body, body_enc) VALUES ($1, $2, $7) RETURNING id),
 			  m AS (INSERT INTO moderations (post_id, verdict, categories, reason, model) SELECT id, $3, $4, $5, $6 FROM p)
-			SELECT id FROM p`, author, body, mod.Verdict, categories, mod.Reason, mod.Model).Scan(&id); err != nil {
+			SELECT id FROM p`, author, plain, mod.Verdict, categories, mod.Reason, mod.Model, enc).Scan(&id); err != nil {
 			return err
 		}
 		if len(media) == 0 {
@@ -95,7 +150,7 @@ func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, media 
 	p.Reads.Wrote(ctx, author)
 	// 応答のための読み直しは、書いた primary で読む。replica で読むと、確定の直後なのでほぼ毎回まだなく、
 	// 書けているのに 500 を返していた（day58 ステップ2。200 回中 199 回）
-	return getPost(ctx, p.Pool, &author, id)
+	return getPost(ctx, p.Pool, p.Keys, &author, id)
 }
 
 // attach は、画像を投稿に結ぶ（day55 ステップ5）。uploads の行を ready → attached にしてから post_media に入れる。
@@ -129,14 +184,22 @@ func attach(ctx context.Context, tx pgx.Tx, postID, author uuid.UUID, media []uu
 func (p *Post) Get(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (post.Post, error) {
 	var out post.Post
 	err := p.read(ctx, viewer, func(ctx context.Context, db *pgxpool.Pool) (err error) {
-		out, err = getPost(ctx, db, viewer, id)
+		out, err = getPost(ctx, db, p.Keys, viewer, id)
 		return err
 	})
 	return out, err
 }
 
-func getPost(ctx context.Context, db *pgxpool.Pool, viewer *uuid.UUID, id uuid.UUID) (post.Post, error) {
-	return scanPost(db.QueryRow(ctx, postSelect+` WHERE p.id = $2 AND `+canSeeSQL, viewer, id))
+func getPost(ctx context.Context, db *pgxpool.Pool, keys *datakey.Keyring, viewer *uuid.UUID, id uuid.UUID) (post.Post, error) {
+	sp, err := scanPost(db.QueryRow(ctx, postSelect+` WHERE p.id = $2 AND `+canSeeSQL, viewer, id))
+	if err != nil {
+		return post.Post{}, err
+	}
+	ps, err := openPosts(ctx, keys, []sealedPost{sp})
+	if err != nil {
+		return post.Post{}, err
+	}
+	return ps[0], nil
 }
 
 func (p *Post) Author(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (uuid.UUID, error) {
@@ -184,7 +247,7 @@ func (p *Post) Like(ctx context.Context, viewer, id uuid.UUID, on bool) (post.Li
 func (p *Post) Timeline(ctx context.Context, viewer uuid.UUID, limit int, before *uuid.UUID) ([]post.Post, error) {
 	var out []post.Post
 	err := p.read(ctx, &viewer, func(ctx context.Context, db *pgxpool.Pool) (err error) {
-		out, err = collectPosts(db.Query(ctx, postSelect+`
+		out, err = collectPosts(ctx, p.Keys)(db.Query(ctx, postSelect+`
 		WHERE (p.author_id = $1 OR p.author_id IN (
 		  SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'))
 		  AND ($2::uuid IS NULL OR p.id < $2)
@@ -197,7 +260,7 @@ func (p *Post) Timeline(ctx context.Context, viewer uuid.UUID, limit int, before
 func (p *Post) UserPosts(ctx context.Context, viewer *uuid.UUID, author uuid.UUID, limit int, before *uuid.UUID) ([]post.Post, error) {
 	var out []post.Post
 	err := p.read(ctx, viewer, func(ctx context.Context, db *pgxpool.Pool) (err error) {
-		out, err = collectPosts(db.Query(ctx, postSelect+`
+		out, err = collectPosts(ctx, p.Keys)(db.Query(ctx, postSelect+`
 		WHERE p.author_id = $2 AND ($3::uuid IS NULL OR p.id < $3)
 		ORDER BY p.id DESC LIMIT $4`, viewer, author, before, limit+1))
 		return err
@@ -226,7 +289,7 @@ func (p *Post) Entries(ctx context.Context, viewer uuid.UUID, limit int, before 
 	var out []post.Entry
 	err := p.read(ctx, &viewer, func(ctx context.Context, db *pgxpool.Pool) error {
 		rows, err := db.Query(ctx, `
-		SELECT p.id, p.author_id, p.body, p.created_at FROM posts p
+		SELECT p.id, p.author_id, p.body, p.body_enc, p.created_at FROM posts p
 		WHERE (p.author_id = $1 OR p.author_id IN (
 		  SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'))
 		  AND ($2::uuid IS NULL OR p.id < $2)
@@ -234,13 +297,34 @@ func (p *Post) Entries(ctx context.Context, viewer uuid.UUID, limit int, before 
 		if err != nil {
 			return err
 		}
-		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (post.Entry, error) {
-			var e post.Entry
-			err := r.Scan(&e.ID, &e.AuthorID, &e.Body, &e.CreatedAt)
-			e.CreatedAt = e.CreatedAt.UTC()
-			return e, err
+		type sealed struct {
+			e    post.Entry
+			body *string
+			enc  []byte
+		}
+		ss, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (sealed, error) {
+			var s sealed
+			err := r.Scan(&s.e.ID, &s.e.AuthorID, &s.body, &s.enc, &s.e.CreatedAt)
+			s.e.CreatedAt = s.e.CreatedAt.UTC()
+			return s, err
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		ids := make([]uuid.UUID, len(ss))
+		for i, s := range ss {
+			ids[i] = s.e.AuthorID
+		}
+		set, err := p.Keys.Get(ctx, ids...)
+		if err != nil {
+			return err
+		}
+		out = make([]post.Entry, len(ss))
+		for i, s := range ss {
+			out[i] = s.e
+			out[i].Body = set.Text(s.e.AuthorID, fieldBody, s.body, s.enc, goneBody)
+		}
+		return nil
 	})
 	return out, err
 }

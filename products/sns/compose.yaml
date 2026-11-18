@@ -179,6 +179,13 @@ services:
       ERASE_EVERY: ${ERASE_EVERY:-10s}
       # 実験用（day60 ステップ2）。storage で、消す処理の初回だけ、DB の分を消した後にストレージを消す所で失敗させる。空なら失敗させない
       LAB_ERASE_FAIL: ${LAB_ERASE_FAIL:-}
+      # 消し終えた人の台帳（day60 ステップ3。db/migrations/018）。sns を古い dump から戻しても、台帳にいる人を消し直す。空なら使わない
+      DATABASE_URL_LEDGER: ${DATABASE_URL_LEDGER-postgres://sns_ledger:sns_ledger@db:5432/ledger}
+      # 利用者ごとの鍵（day60 ステップ3。db/migrations/019）。DATA_KEK（16進で64文字。手元だけの値）で鍵を包む。どちらかを空にすると暗号化しない（平文の列に書く）。
+      # DATA_KEY_CACHE は鍵をメモリに覚える長さ（0 で覚えない）。退会で鍵を消しても、ほかの台の覚えはこの長さまで残る
+      DATABASE_URL_KEYS: ${DATABASE_URL_KEYS-postgres://sns_keys:sns_keys@db:5432/keys}
+      DATA_KEK: ${DATA_KEK-ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100}
+      DATA_KEY_CACHE: ${DATA_KEY_CACHE:-30s}
       # 同時にパスワードのハッシュを回す本数と、札を待つ上限（day57 ステップ6）。空なら CPU の半分（8 コアで 4）と 1s。超えたら 503 と Retry-After: 1
       PASSWORD_HASH_CONCURRENCY: ${PASSWORD_HASH_CONCURRENCY:-}
       PASSWORD_HASH_WAIT: ${PASSWORD_HASH_WAIT:-1s}
