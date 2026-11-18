@@ -4,6 +4,7 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	wa "sns-api/internal/account/internal/adapter/webauthn"
 	coreaccount "sns-api/internal/account/internal/core/account"
 	"sns-api/internal/account/internal/core/apikey"
+	"sns-api/internal/account/internal/core/erasure"
 	"sns-api/internal/account/internal/core/identity"
 	"sns-api/internal/account/internal/core/mfa"
 	"sns-api/internal/account/internal/core/passkey"
@@ -76,6 +78,10 @@ type Deps struct {
 	// HashConcurrency は、同時にパスワードのハッシュを回す本数、HashWait は札を待つ上限（day57 ステップ6）。超えたら ErrHashBusy（503）
 	HashConcurrency int
 	HashWait        time.Duration
+	// 退会した人の、ほかのモジュールの持ち物を消す口（day60 ステップ2。social の Erase）。attempt は、これまでに試した回数。
+	// nil なら消す係を回さない（依頼は erasures に溜まる）。EraseEvery は係を回す間隔（受け付けた時にも起こす）
+	EraseOthers func(ctx context.Context, userID uuid.UUID, name string, attempt int) error
+	EraseEvery  time.Duration
 }
 
 // Module は、この機能の HTTP の口。server が埋め込んで、StrictServerInterface の該当の操作を満たす
@@ -183,7 +189,14 @@ func New(d Deps) (*Module, error) {
 	verifySvc := &verify.Service{Emails: &pg.Verify{Pool: pool}, Mail: d.Mail, Passwords: verifyPasswords{passwords}, MailLimit: mails, LoginLimit: nameLimiter{d.Logins},
 		Clock: systemClock{}, AppURL: d.AppURL}
 	accountSvc := &coreaccount.Service{Users: acct, Sessions: &pg.Sessions{Pool: pool}, Passwords: passwords, Pwned: pwned, Limiter: d.Logins,
-		Tokens: d.Tokens, Emails: startEmail{verifySvc}, Clock: systemClock{}, RefreshTTL: d.RefreshTTL}
+		Tokens: d.Tokens, Emails: startEmail{verifySvc}, Clock: systemClock{}, RefreshTTL: d.RefreshTTL, Withdrawals: acct}
+	// 退会した人を消す係（day60 ステップ2）。api を何台並べても、依頼の行を SKIP LOCKED で取り合う
+	if d.EraseOthers != nil {
+		others := d.EraseOthers
+		er := erasure.New(&pg.Erasures{Pool: pool}, func(ctx context.Context, j erasure.Job) error { return others(ctx, j.UserID, j.Name, j.Attempts) })
+		accountSvc.AfterWithdraw = er.Kick
+		go er.Run(context.Background(), cmp.Or(d.EraseEvery, 10*time.Second))
+	}
 	// 2 段階認証（day38）。鍵がなければ nil のまま（nil の *mfa.Service を口に入れると、nil でない口になる）
 	var mfaSvc *mfa.Service
 	if d.TOTPKey != nil {

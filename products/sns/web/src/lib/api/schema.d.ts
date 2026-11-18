@@ -419,7 +419,12 @@ export interface paths {
         get: operations["getMe"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * 退会する（day60 ステップ2）
+         * @description パスワードで確かめ直す。受け付けた時点で、ログイン・アクセストークン・リフレッシュトークン・API キーは使えなくなる（202）。
+         *     投稿・画像・いいね・フォローなどは、後で消す係が消す（途中で失敗しても、やり直して同じ結果になる）。消し終わると、名前はまた使える
+         */
+        delete: operations["deleteMe"];
         options?: never;
         head?: never;
         /**
@@ -972,6 +977,9 @@ export interface components {
         TotpRecoveryCodes: {
             /** @description 回復コード。この応答でしか見せない */
             recoveryCodes: string[];
+        };
+        AccountDelete: {
+            password: components["schemas"]["Password"];
         };
         TotpDisable: {
             password: components["schemas"]["Password"];
@@ -2045,6 +2053,34 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    deleteMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountDelete"];
+            };
+        };
+        responses: {
+            /** @description 受け付けた。入口はもう閉じている */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["LoginTooManyRequests"];
+            503: components["responses"]["HashBusy"];
         };
     };
     updateMe: {

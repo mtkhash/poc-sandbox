@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { revokeApiKey, unlinkGoogle } from "~/app/actions";
-import { ApiKeyForm, ChangeEmailForm, PasskeyManager, SettingsForm, TotpForm } from "~/components/forms";
+import { ApiKeyForm, ChangeEmailForm, DeleteAccountForm, PasskeyManager, SettingsForm, TotpForm } from "~/components/forms";
 import { requireLogin } from "~/lib/bff";
 
 export default function Settings({ searchParams }: { searchParams: Promise<{ google?: string }> }) {
@@ -21,6 +21,8 @@ export default function Settings({ searchParams }: { searchParams: Promise<{ goo
       <p className="muted">自分のスクリプトなどから、あなたとして API を呼ぶためのキー。漏れたらすぐ取り消してください。</p>
       <ApiKeyForm />
       <Suspense fallback={<p className="muted">読み込んでいます…</p>}><ApiKeys /></Suspense>
+      <h2>退会</h2>
+      <DeleteAccountForm />
     </>
   );
 }

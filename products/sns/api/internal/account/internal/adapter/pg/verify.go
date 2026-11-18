@@ -17,7 +17,7 @@ type Verify struct{ Pool *pgxpool.Pool }
 
 func (v *Verify) OwnerOf(ctx context.Context, email string) (verify.User, error) {
 	var u verify.User
-	err := v.Pool.QueryRow(ctx, `SELECT id, name FROM users WHERE lower(email) = $1`, email).Scan(&u.ID, &u.Name)
+	err := v.Pool.QueryRow(ctx, `SELECT id, name FROM users WHERE lower(email) = $1 AND deleted_at IS NULL`, email).Scan(&u.ID, &u.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return verify.User{}, verify.ErrNotFound
 	}

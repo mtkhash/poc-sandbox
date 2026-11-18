@@ -76,3 +76,26 @@ func (h *AccountAPI) RevokeToken(ctx context.Context, req oapi.RevokeTokenReques
 	}
 	return oapi.RevokeToken204Response{}, nil
 }
+
+// DeleteMe は、退会（day60 ステップ2）。受け付けた時点で入口は閉じ、中身は消す係が後で消す
+func (h *AccountAPI) DeleteMe(ctx context.Context, req oapi.DeleteMeRequestObject) (oapi.DeleteMeResponseObject, error) {
+	who, err := h.Env.Caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = h.Core.Withdraw(ctx, account.User{ID: who.ID, Name: who.Name}, req.Body.Password, h.Env.ClientIP(ctx))
+	var many *account.TooManyError
+	switch {
+	case errors.As(err, &many):
+		return oapi.DeleteMe429ApplicationProblemPlusJSONResponse{LoginTooManyRequestsApplicationProblemPlusJSONResponse: tooMany(many.Wait)}, nil
+	case errors.Is(err, account.ErrNoPassword):
+		return oapi.DeleteMe409ApplicationProblemPlusJSONResponse{ConflictApplicationProblemPlusJSONResponse: conflict("パスワードのないアカウント（Google だけで登録）は、まだ退会の確かめ直しができません")}, nil
+	case errors.Is(err, account.ErrBadCredentials):
+		return oapi.DeleteMe403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden("パスワードが違います")}, nil
+	case errors.Is(err, account.ErrNotFound):
+		return oapi.DeleteMe401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized("利用者がいません")}, nil
+	case err != nil:
+		return nil, err
+	}
+	return oapi.DeleteMe202Response{}, nil
+}

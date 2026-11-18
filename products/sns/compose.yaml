@@ -175,6 +175,10 @@ services:
       OTEL_TRACES_SAMPLER: ${API_TRACES_SAMPLER:-parentbased_always_off}
       # 実験用（day57 ステップ3）。1 で :6060 に pprof を開く。空なら開かない（ホストの 6060 に繋いでも答えない）
       LAB_PPROF: ${LAB_PPROF:-}
+      # 退会した人の持ち物を消す係を回す間隔（day60 ステップ2）。退会を受け付けた時にも起こす。失敗した依頼は、次の回にやり直す
+      ERASE_EVERY: ${ERASE_EVERY:-10s}
+      # 実験用（day60 ステップ2）。storage で、消す処理の初回だけ、DB の分を消した後にストレージを消す所で失敗させる。空なら失敗させない
+      LAB_ERASE_FAIL: ${LAB_ERASE_FAIL:-}
       # 同時にパスワードのハッシュを回す本数と、札を待つ上限（day57 ステップ6）。空なら CPU の半分（8 コアで 4）と 1s。超えたら 503 と Retry-After: 1
       PASSWORD_HASH_CONCURRENCY: ${PASSWORD_HASH_CONCURRENCY:-}
       PASSWORD_HASH_WAIT: ${PASSWORD_HASH_WAIT:-1s}

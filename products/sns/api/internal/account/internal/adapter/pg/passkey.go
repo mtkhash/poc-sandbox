@@ -58,7 +58,7 @@ func (p *Passkey) List(ctx context.Context, userID uuid.UUID) ([]passkey.Passkey
 func (p *Passkey) ByCredential(ctx context.Context, credID []byte) (passkey.User, passkey.Passkey, bool, error) {
 	var u passkey.User
 	var k passkey.Passkey
-	err := p.Pool.QueryRow(ctx, `SELECT u.id, u.name, k.id, k.name, k.credential FROM passkeys k JOIN users u ON u.id = k.user_id WHERE k.id = $1`, credID).
+	err := p.Pool.QueryRow(ctx, `SELECT u.id, u.name, k.id, k.name, k.credential FROM passkeys k JOIN users u ON u.id = k.user_id WHERE k.id = $1 AND u.deleted_at IS NULL`, credID).
 		Scan(&u.ID, &u.Name, &k.ID, &k.Name, &k.Blob)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return passkey.User{}, passkey.Passkey{}, false, nil

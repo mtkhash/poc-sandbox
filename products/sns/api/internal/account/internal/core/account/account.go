@@ -153,6 +153,9 @@ type Service struct {
 	MFA        MFA
 	Clock      Clock
 	RefreshTTL time.Duration
+	// 退会（day60 ステップ2）。Withdrawals が受け付け、AfterWithdraw が消す係を起こす（nil なら次の回を待つ）
+	Withdrawals   Withdrawals
+	AfterWithdraw func()
 }
 
 // Register は、利用者を作る。メールは確認が済むまで使わない（day32 ステップ2）。day31 は、そのまま users.email に入れ、使われていれば 409 を返したので、
@@ -334,4 +337,50 @@ func (s *Service) pair(ctx context.Context, u User, refresh string) (TokenPair, 
 		return TokenPair{}, err
 	}
 	return TokenPair{Access: access, Refresh: refresh, ExpiresIn: int(s.Tokens.AccessTTL().Seconds())}, nil
+}
+
+// ---- 退会（day60 ステップ2） ----
+
+// ErrNoPassword は、パスワードのない人（Google だけで登録）。今は退会の確かめ直しができない
+var ErrNoPassword = errors.New("no password")
+
+// Withdrawals は、退会の受け付け（day60 ステップ2）。実装は adapter/pg
+type Withdrawals interface {
+	HasPassword(ctx context.Context, id uuid.UUID) (bool, error)
+	// Withdraw は、1つのトランザクションで、入口を全部閉じ（deleted_at・世代 +1・リフレッシュトークンと API キーの取り消し）、
+	// 消す係への依頼（erasures）を書く。もう退会していれば ErrNotFound
+	Withdraw(ctx context.Context, u User, now time.Time) error
+}
+
+// Withdraw は、パスワードで確かめ直してから退会を受け付ける。回数はログインと同じバケツで数える（総当たりの道にしない）。
+// 中身はここでは消さない。消すのは erasure の係で、受け付けた時に Kick で起こす
+func (s *Service) Withdraw(ctx context.Context, u User, password, ip string) error {
+	wait, err := s.Limiter.Allow(ctx, u.Name, ip, false)
+	if err != nil {
+		return err
+	}
+	if wait > 0 {
+		return &TooManyError{Wait: wait}
+	}
+	has, err := s.Withdrawals.HasPassword(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	if !has {
+		return ErrNoPassword
+	}
+	got, ok, err := s.Passwords.Check(ctx, u.Name, password)
+	if err != nil {
+		return err
+	}
+	if !ok || got.ID != u.ID {
+		return ErrBadCredentials
+	}
+	if err := s.Withdrawals.Withdraw(ctx, u, s.Clock.Now()); err != nil {
+		return err
+	}
+	if s.AfterWithdraw != nil {
+		s.AfterWithdraw()
+	}
+	return nil
 }

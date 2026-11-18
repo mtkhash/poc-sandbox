@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"os"
 	"runtime"
 	"strings"
@@ -115,18 +116,25 @@ func newFeatures(d deps) (*features, error) {
 	if id, origins := os.Getenv("WEBAUTHN_RP_ID"), os.Getenv("WEBAUTHN_ORIGINS"); id != "" && origins != "" {
 		webauthn = &account.WebAuthn{RPID: id, Origins: strings.Split(origins, ",")}
 	}
+	if v := os.Getenv("LAB_ERASE_FAIL"); v != "" {
+		slog.Warn("実験用: 退会の消す処理の初回を失敗させます", "LAB_ERASE_FAIL", v)
+	}
+	// social を先に作る。account の退会の消す係が、social の持ち物を消す口（Erase）を使う（day60 ステップ2）
+	soc, err := social.New(social.Deps{Pool: d.socialPool, ReadPool: d.socialRead, ReadAfterWrite: os.Getenv("READ_AFTER_WRITE"), StickyFor: durationEnv("READ_STICKY_FOR", 5*time.Second),
+		ReadTimeout: durationEnv("READ_REPLICA_TIMEOUT", 200*time.Millisecond), ReadBreak: durationEnv("READ_REPLICA_BREAK", 5*time.Second), ReadMaxLag: durationEnv("READ_MAX_LAG", time.Second), Env: env, Notify: d.notify, AI: d.ai, Spec: d.spec, Storage: d.storage, Events: d.events,
+		LabEraseFail: os.Getenv("LAB_ERASE_FAIL")})
+	if err != nil {
+		return nil, err
+	}
 	acc, err := account.New(account.Deps{
 		Pool: d.accountPool, Env: env, Tokens: jwtTokens{d.cfg}, Logins: loginRate{d.logins}, Mails: loginRate{mails},
 		Mail:  &smtp.Mailer{Addr: cmp.Or(os.Getenv("SMTP_ADDR"), "mailpit:1025"), From: cmp.Or(os.Getenv("MAIL_FROM"), "no-reply@sns.localhost")},
 		Pwned: pwned, Google: d.google, AppURL: cmp.Or(os.Getenv("APP_URL"), "http://localhost:8100"), RefreshTTL: d.cfg.refreshTTL, TOTPKey: totpKey, WebAuthn: webauthn,
 		// 同時のハッシュ（day57 ステップ6）。既定は CPU の半分（8 コアなら 4）。残りの半分を、ほかの API（タイムラインなど）に残す
 		HashConcurrency: intEnv("PASSWORD_HASH_CONCURRENCY", max(1, runtime.GOMAXPROCS(0)/2)), HashWait: durationEnv("PASSWORD_HASH_WAIT", time.Second),
+		// 退会（day60 ステップ2）。account と social は互いを import しないので、ここで social の Erase を渡す
+		EraseOthers: soc.Erase, EraseEvery: durationEnv("ERASE_EVERY", 10*time.Second),
 	})
-	if err != nil {
-		return nil, err
-	}
-	soc, err := social.New(social.Deps{Pool: d.socialPool, ReadPool: d.socialRead, ReadAfterWrite: os.Getenv("READ_AFTER_WRITE"), StickyFor: durationEnv("READ_STICKY_FOR", 5*time.Second),
-		ReadTimeout: durationEnv("READ_REPLICA_TIMEOUT", 200*time.Millisecond), ReadBreak: durationEnv("READ_REPLICA_BREAK", 5*time.Second), ReadMaxLag: durationEnv("READ_MAX_LAG", time.Second), Env: env, Notify: d.notify, AI: d.ai, Spec: d.spec, Storage: d.storage, Events: d.events})
 	if err != nil {
 		return nil, err
 	}

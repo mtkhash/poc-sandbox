@@ -1,0 +1,24 @@
+== 退会（DELETE /me）
+DELETE /me 202 0.071913s
+== 受け付けの直後
+JWT     GET /me                 401
+APIキー GET /v2/me              401
+ログイン POST /tokens           400
+ログイン POST /tokens           400
+画像    署名付きの URL          404
+画面    GET /settings           200 名前の出現=5
+refresh POST /tokens/refresh   401
+== 消した後 erasures: done|1|-|4ms
+受け付けから済むまで（この道具で見た）: 4275 ms
+== 消した後の入口
+JWT     GET /me                 401
+APIキー GET /v2/me              401
+ログイン POST /tokens           400
+ログイン POST /tokens           400
+画像    署名付きの URL          404
+画面    GET /settings           200 名前の出現=0
+== 名前の再利用
+POST /users 400
+POST /users 400
+POST /users 400
+友だち宛ての知らせに古い名前: 0

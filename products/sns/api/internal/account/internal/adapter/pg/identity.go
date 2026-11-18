@@ -17,7 +17,7 @@ type Identity struct{ Pool *pgxpool.Pool }
 func (i *Identity) ByIdentity(ctx context.Context, provider, subject string) (identity.User, error) {
 	var u identity.User
 	err := i.Pool.QueryRow(ctx,
-		`SELECT id, name FROM users WHERE id = (SELECT user_id FROM identities WHERE provider = $1 AND subject = $2)`,
+		`SELECT id, name FROM users WHERE deleted_at IS NULL AND id = (SELECT user_id FROM identities WHERE provider = $1 AND subject = $2)`,
 		provider, subject).Scan(&u.ID, &u.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identity.User{}, identity.ErrNotFound

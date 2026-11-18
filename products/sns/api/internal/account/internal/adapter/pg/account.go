@@ -38,9 +38,10 @@ func (a *Account) Create(ctx context.Context, name, displayName, passwordHash st
 	return u, err
 }
 
+// Generation・ByName・sessionTx.User は、退会を受け付けた人（deleted_at）を、いない人として扱う（day60 ステップ2。消し終わる前でも入口を閉じる）
 func (a *Account) Generation(ctx context.Context, id uuid.UUID) (int, error) {
 	var gen int
-	err := a.Pool.QueryRow(ctx, `SELECT token_generation FROM users WHERE id = $1`, id).Scan(&gen)
+	err := a.Pool.QueryRow(ctx, `SELECT token_generation FROM users WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&gen)
 	return gen, err
 }
 
@@ -48,7 +49,7 @@ func (a *Account) Generation(ctx context.Context, id uuid.UUID) (int, error) {
 func (a *Account) ByName(ctx context.Context, name string) (account.User, string, error) {
 	var u account.User
 	var hash string
-	err := a.Pool.QueryRow(ctx, `SELECT id, name, COALESCE(password_hash, '') FROM users WHERE name = $1`, name).Scan(&u.ID, &u.Name, &hash)
+	err := a.Pool.QueryRow(ctx, `SELECT id, name, COALESCE(password_hash, '') FROM users WHERE name = $1 AND deleted_at IS NULL`, name).Scan(&u.ID, &u.Name, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return account.User{}, "", account.ErrNotFound
 	}
@@ -124,7 +125,7 @@ func (t *sessionTx) Insert(tokenHash []byte, userID, family uuid.UUID, expires t
 
 func (t *sessionTx) User(id uuid.UUID) (account.User, error) {
 	var u account.User
-	err := t.tx.QueryRow(t.ctx, `SELECT id, name FROM users WHERE id = $1`, id).Scan(&u.ID, &u.Name)
+	err := t.tx.QueryRow(t.ctx, `SELECT id, name FROM users WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&u.ID, &u.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return account.User{}, account.ErrNotFound
 	}

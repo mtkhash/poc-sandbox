@@ -279,6 +279,9 @@ func (s *Service) Sweep(ctx context.Context) (deleted, failed int, err error) {
 	return deleted, failed, nil
 }
 
+// Purge は、deleting にした1件を、ストレージと表から消す（day60 ステップ2。退会の時に、持ち主の全部の画像に使う）
+func (s *Service) Purge(ctx context.Context, r Record) error { return s.purge(ctx, r) }
+
 func (s *Service) purge(ctx context.Context, r Record) error {
 	// 隔離の置き場所の元（complete の前なら残っている）と、書き直した物の両方。ない物を消してもエラーにならない
 	if err := s.Storage.Discard(ctx, incomingKey(r.Owner, r.ID)); err != nil {

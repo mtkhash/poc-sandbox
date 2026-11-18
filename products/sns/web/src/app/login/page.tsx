@@ -10,12 +10,14 @@ const GOOGLE_ERRORS: Record<string, string> = {
   "google-failed": "Google でのログインに失敗しました。もう一度やり直してください",
 };
 
-async function GoogleError({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const e = (await searchParams).error;
+async function GoogleError({ searchParams }: { searchParams: Promise<{ error?: string; withdrawn?: string }> }) {
+  const { error: e, withdrawn } = await searchParams;
+  // 退会を受け付けた後（day60 ステップ2）
+  if (withdrawn) return <p className="ok">退会を受け付けました。投稿などは、まもなく消えます</p>;
   return e && GOOGLE_ERRORS[e] ? <p className="error">{GOOGLE_ERRORS[e]}</p> : null;
 }
 
-export default function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+export default function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; withdrawn?: string }> }) {
   return (
     <>
       <h1>ログイン</h1>

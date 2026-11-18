@@ -20,6 +20,11 @@ cd ../../day060/lab
 TAG=b node setup1.mjs > out1/setupb.json          # quit60b と friend60b。投稿・画像・フォロー・いいね・API キー・画面のログイン
 bash count.sh quit60b <id> out1/backup.sql        # 置き場所ごとの痕跡（UPLOAD_ID で画像の id を渡す）
 TAG=b bash step1.sh                               # ロールで消す → superuser で消す → 入口を試す
+# ステップ2（db/migrations/017_erasure.sql を流してから）
+TAG=e node setup1.mjs > out2/setupe.json && TAG=e bash step2.sh          # A: 失敗なし
+LAB_ERASE_FAIL=storage docker compose … up -d api api2                     # B の api（ステップ1と同じ起動に足す）
+TAG=d node setup1.mjs > out2/setupd.json && TAG=d bash step2.sh fail     # B: 1回目はストレージの所で失敗
+node ui2.mjs                                                               # 画面から退会
 ```
 
 ## ステップ1: 今のまま1人を消して、残りを数える
@@ -50,3 +55,51 @@ TAG=b bash step1.sh                               # ロールで消す → super
 - **モジュールのロールでは消せない**: `sns_account`・`sns_social` とも `permission denied for table users`
 - **入口は、行が消えればすぐ閉じる**: JWT は世代を引く所（`checkNotRevoked`）で `ErrUserGone`、API キー・リフレッシュトークンは行ごと消えた。BFF のセッションは別の DB にあって CASCADE が届かないが、次に画面を開いた時、Go の 401 を受けて BFF が自分の行を消した。その1回の画面は、BFF のセッションにある名前で見出しを描いた
 - **DB の外は全部残る**: Redis・RustFS・Tempo・edge のログ・バックアップ。Go のログ（Loki）は利用者の名前や id を書かないので 0 だった。Tempo のスパンは id でなく、URL の名前で残る。他人宛ての知らせの JSON は外部キーで辿れないので、CASCADE では消えない
+
+## ステップ2: モジュールをまたぐ退会
+
+退会を「すぐ閉じる」と「後で消す」の2段に分けた。
+
+```
+DELETE /me {password} ─▶ account（1つのトランザクション）: deleted_at・世代 +1・リフレッシュと API キーの revoke・erasures に pending ─▶ 202
+消す係（起動の時・ERASE_EVERY=10s ごと・受け付けの直後）: erasures を FOR UPDATE SKIP LOCKED で1件
+ ├ social: 相手の名前を集める → post_media → posts → likes・follows → 画像（ストレージ → uploads の行）→ 他人宛ての知らせ（data->>'by'）→ 作り置きの札
+ └ account: 同じトランザクションで users を DELETE（残りは CASCADE）・done。失敗したらロールバックして attempts+1・last_error
+```
+
+- 表: [017_erasure.sql](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/db/migrations/017_erasure.sql)。`erasures` は users への外部キーを持たない（消した後も、済んだ記録として残す）。`sns_account` に users の DELETE、`sns_social` に notifications の DELETE を渡した
+- 受け付け: [pg/erasure.go](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/api/internal/account/internal/adapter/pg/erasure.go)・[core/erasure](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/api/internal/account/internal/core/erasure/)。ログイン・世代・Google・パスキー・リセット・メールの確認の SQL に `deleted_at IS NULL` を足した
+- social の消し方: [core/erase](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/api/internal/social/internal/core/erase/)・[pg/erase.go](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/api/internal/social/internal/adapter/pg/erase.go)。account と social は互いを import せず、`wire.go` が `soc.Erase` を account に渡す
+- 失敗を入れる口 `LAB_ERASE_FAIL=storage`: 1回目（attempts=0）だけ、ストレージを消す前に失敗させる
+
+| 入口 | 202 の直後 | 消し終えた後 |
+|---|---|---|
+| `DELETE /me` | 202（0.06〜0.08 秒） | ― |
+| JWT・API キー・名前とパスワードのログイン・リフレッシュ | 401 | 401 |
+| 画像の署名付きの URL | A は 404（もう消えていた）、B は 200 | 404 |
+| 画面（curl の Cookie） | 200・見出しに名前 | ログインの画面 |
+| 画面のフォームから退会 | `/login?withdrawn=1` へ 113ms、セッションも消える | ― |
+| 同じ名前で登録 | ― | 201 |
+
+| 置き場所 | 消す前 | A の後 | B の1回目の後 | B の2回目の後 |
+|---|---|---|---|---|
+| users | 1 | 0 | 1 | 0 |
+| refresh_tokens・api_keys | 2・1 | 0・0 | 2・1（revoke 済み） | 0・0 |
+| follows・posts・likes・moderations | 2・2・1・2 | 0 | 0 | 0 |
+| uploads・自分宛ての知らせ | 1・1 | 0・0 | 1・1 | 0・0 |
+| 他人宛ての知らせの名前 | 1 | 0 | 1 | 0 |
+| RustFS | 3 | 0 | 3 | 0 |
+| Redis | 3 | 3 | 3 | 3 |
+| edge のログ・Tempo | 1・1 | 1・1 | 1・1 | 1・1 |
+
+| 回 | erasures | 係の1回 |
+|---|---|---|
+| A | done・attempts 1 | 92ms |
+| B の1回目 | pending・attempts 1・last_error「実験: ストレージを消す所で失敗させました」 | 7ms |
+| B の2回目 | done・attempts 2（受け付けから 5.7 秒。もう1台の api2 が自分の 10 秒ごとの回で拾った） | 81ms |
+
+- **202 の直後に、入口は全部閉じた**: 行が残っていても、世代と revoke と `deleted_at` で断る。消す作業は、閉じた後でいつ終わってもよい
+- **失敗してからやり直しても、1回で済んだ時と同じになった**: A の後と B の2回目の後は、名前と id を置き換えると同じ。画像は uploads の行から辿り、ストレージ → 行の順に消すので、ストレージで失敗しても行が残り、次の回に物を見失わない（`sns-media/<id>/` を一覧にする形をやめた）。social の DB の削除は1回目で済んでいて、2回目は「もう無い」で通った
+- **係の1回は 81〜92ms**（予想は 50ms 以内）。ストレージの削除と、作り置きの札を進める BFF への知らせの往復が入る
+- **Redis の作り置きの札（`sns:tag:user:…`・`sns:tag:posts:…`）は消さない**: 札は「この時刻より前の作り置きは使えない」の印で、TTL がない。消すと古い作り置きが使える扱いに戻るので、時刻を進めた（中身は退会の時刻になった）。名前は札のキーに残る。`rl:login:name:…` は 642 秒の TTL で消える
+- **curl の Cookie では、1回目の画面に名前が出る**: ステップ1と同じ。画面のフォームから退会すれば、BFF がセッションを消すので出ない

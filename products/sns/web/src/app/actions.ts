@@ -196,6 +196,18 @@ export async function unlinkGoogle() {
   redirect(`/settings?google=${r.response.status === 204 ? "unlinked" : r.response.status === 409 ? "last" : "failed"}`);
 }
 
+// 退会（day60 ステップ2）。Go が 202 を返した時点で、トークンも API キーも使えない。BFF のセッションもここで消す
+// （消さないと、次に開いた画面が1回だけ、BFF に残った名前で描かれた。ステップ1）
+export async function deleteAccount(_: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.DELETE("/me", { body: { password: str(f, "password") }, headers: await clientIPHeaders() });
+    if (r.response.status !== 202) return toFormState(r);
+    await endSession();
+    redirect("/login?withdrawn=1");
+  });
+}
+
 export async function logout() {
   await endSession();
   redirect("/login");
