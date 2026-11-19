@@ -14,6 +14,10 @@ import (
 
 func main() {
 	kind, dsn := os.Args[1], os.Args[2]
+	if kind == "bench" {
+		bench(dsn, 1000)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	switch kind {
