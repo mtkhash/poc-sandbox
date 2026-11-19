@@ -198,6 +198,7 @@ paths:
       security:
         - bearerJWT: []
       summary: 認証アプリのコードを 1 回通して有効にする。回復コードをここで 1 度だけ渡す（day38）
+      description: 有効にすると、ほかの端末のログイン（アクセストークン・リフレッシュトークン）は止まる。呼んだ側のトークンも止まるので、応答の `session` に替える（day60 ステップ6）。API キーは止めない
       requestBody:
         required: true
         content:
@@ -210,7 +211,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TotpRecoveryCodes'
+                $ref: '#/components/schemas/TotpEnabled'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1844,15 +1845,18 @@ components:
           type: string
           minLength: 1
           maxLength: 64
-    TotpRecoveryCodes:
+    TotpEnabled:
       type: object
-      required: [recoveryCodes]
+      required: [recoveryCodes, session]
       properties:
         recoveryCodes:
           type: array
           items:
             type: string
           description: 回復コード。この応答でしか見せない
+        session:
+          $ref: '#/components/schemas/TokenPair'
+          description: 新しいトークンの組。呼んだ時のトークンは、ほかの端末のものと一緒に止めた（day60 ステップ6）
     AccountDelete:
       type: object
       additionalProperties: false

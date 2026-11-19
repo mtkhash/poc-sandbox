@@ -1,0 +1,25 @@
+{
+ "name": "mfa60d",
+ "before": {
+  "A_jwt": 200,
+  "B_jwt": 200
+ },
+ "confirm": {
+  "status": 200,
+  "ms": 14.6,
+  "session": "あり",
+  "recoveryCodes": 10
+ },
+ "A_jwt_401_after_ms": 1.7,
+ "A_jwt_tries": 1,
+ "after": {
+  "A_jwt": 401,
+  "A_refresh": 401,
+  "B_jwt": 401,
+  "B_refresh": 401,
+  "apiKey": 200,
+  "new_jwt": 200,
+  "new_refresh": 200,
+  "password_only": "202 切符（2段目を求める）"
+ }
+}

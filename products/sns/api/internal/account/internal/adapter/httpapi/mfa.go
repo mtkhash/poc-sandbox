@@ -112,7 +112,14 @@ func (h *MFAAPI) ConfirmMyTotp(ctx context.Context, req oapi.ConfirmMyTotpReques
 	case err != nil:
 		return nil, err
 	}
-	return oapi.ConfirmMyTotp200JSONResponse{RecoveryCodes: codes}, nil
+	// 有効にした時に、ほかのログインと一緒に、この画面の組も止めた（day60 ステップ6）。この画面には新しい鎖の組を渡し、
+	// BFF がセッションに書き直す。Go は JWT から「どの鎖か」が分からないので、自分の鎖だけ残す形にはしない。
+	// ここで失敗すると、有効にはなったがこの画面もログアウトになる（パスワードと2段目でログインし直せる）
+	pair, err := h.Login.Session(ctx, account.User{ID: who.ID, Name: who.Name})
+	if err != nil {
+		return nil, err
+	}
+	return oapi.ConfirmMyTotp200JSONResponse{RecoveryCodes: codes, Session: toTokenPair(pair)}, nil
 }
 
 func (h *MFAAPI) DisableMyTotp(ctx context.Context, req oapi.DisableMyTotpRequestObject) (oapi.DisableMyTotpResponseObject, error) {

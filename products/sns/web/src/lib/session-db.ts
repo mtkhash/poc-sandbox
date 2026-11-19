@@ -117,6 +117,18 @@ async function refresh(s: DbSession, rejected?: string): Promise<DbSession | nul
   }
 }
 
+// replaceSession は、今のセッションのトークンの組を、Go から受け取った新しい組に書き直す（day60 ステップ6）。
+// 2段目を有効にすると、Go はほかの端末と一緒にこの画面の組も止め、新しい組を1つだけ返す。書き直さないと、次の表示で
+// 古い組が 401 → リフレッシュも 401 になり、有効にした本人がログアウトされる
+export async function replaceSession(s: Session, pair: Schemas["TokenPair"]) {
+  if (!("sidHash" in s)) return;
+  const h = (s as DbSession).sidHash;
+  await pool.query(
+    `UPDATE bff_sessions SET access_token_enc = $2, access_expires_at = $3, refresh_token_enc = $4 WHERE sid_hash = $1`,
+    [h, enc(pair.accessToken, h), expiresAt(pair), enc(pair.refreshToken, h)],
+  );
+}
+
 export async function renewAfter401(s: Session, rejected: string): Promise<Session | null> {
   return "sidHash" in s ? refresh(s as DbSession, rejected) : null;
 }

@@ -1,0 +1,8 @@
+{
+ "name": "mfa60bui",
+ "enabled_message": "出た",
+ "settings_1": "200  名前の出現=6 有効です=true",
+ "settings_2": "200  名前の出現=6",
+ "A_jwt": 200,
+ "A_refresh": 200
+}

@@ -97,7 +97,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 認証アプリのコードを 1 回通して有効にする。回復コードをここで 1 度だけ渡す（day38） */
+        /**
+         * 認証アプリのコードを 1 回通して有効にする。回復コードをここで 1 度だけ渡す（day38）
+         * @description 有効にすると、ほかの端末のログイン（アクセストークン・リフレッシュトークン）は止まる。呼んだ側のトークンも止まるので、応答の `session` に替える（day60 ステップ6）。API キーは止めない
+         */
         post: operations["confirmMyTotp"];
         delete?: never;
         options?: never;
@@ -999,9 +1002,11 @@ export interface components {
         TotpCode: {
             code: string;
         };
-        TotpRecoveryCodes: {
+        TotpEnabled: {
             /** @description 回復コード。この応答でしか見せない */
             recoveryCodes: string[];
+            /** @description 新しいトークンの組。呼んだ時のトークンは、ほかの端末のものと一緒に止めた（day60 ステップ6） */
+            session: components["schemas"]["TokenPair"];
         };
         AccountDelete: {
             password: components["schemas"]["Password"];
@@ -1629,7 +1634,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TotpRecoveryCodes"];
+                    "application/json": components["schemas"]["TotpEnabled"];
                 };
             };
             400: components["responses"]["BadRequest"];

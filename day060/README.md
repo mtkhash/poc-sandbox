@@ -33,6 +33,7 @@ bash step3perf.sh     # B の速さ（平文 → backfill → 覚えなし → �
 node step5-idp.mjs &
 OIDC_ISSUER=http://host.docker.internal:8199 GOOGLE_CLIENT_ID=lab-client.day60 docker compose … up -d api api2   # ステップ1の起動に足す
 node step5-replay.mjs after; node step5-logout.mjs a
+TAG=d LABEL=after bash step6.sh   # ステップ6: もう1つの端末の組を持ったまま2段目を有効にする（TAG は毎回替える）
 ```
 
 ## ステップ1: 今のまま1人を消して、残りを数える
@@ -202,3 +203,25 @@ Google は Back-Channel Logout を出さないので、Node の標準ライブ�
 - **IdP のログアウトから SNS のセッションが止まるまで、数 ms**: 今までは、ID トークンを最初に1回確かめるだけで、7 日続いていた。止めた後に Google でもう一度ログインすると、新しいセッションは通る
 - **本物の ID トークンを logout token として送っても止まらない**: nonce が入っていて `events` がないので、400 になった。仕様が nonce を禁じているのは、この取り違えを防ぐため
 - **画面（BFF の Cookie）は測っていない**: 偽の IdP には認可の画面がなく、BFF の Google との往復を通せない。代わりにリフレッシュの 401 で確かめた
+
+## ステップ6: 2段目を有効にしたら、ほかのセッションを止める
+
+それまでは、2段目（TOTP）を有効にしても、前に取ったリフレッシュトークン（7 日）と JWT が生きたままだった。先にパスワードでログインした人を締め出せない。
+
+- 有効にする所（`POST /me/totp/confirm`、[pg/mfa.go](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/api/internal/account/internal/adapter/pg/mfa.go) の `Confirm`）で、有効にするのと同じトランザクションで世代を +1 し、その人のリフレッシュトークンを全部止める（パスワードのリセットと同じ SQL）。API キーは止めない
+- 応答（`TotpEnabled`）に、回復コードと**新しい組**（`session`）を入れる。Go は JWT からどの鎖かが分からないので、自分の鎖だけ残すより、全部止めて1本渡し直すほうが単純。BFF は `replaceSession` で今のセッション（`bff_sessions` の行か Cookie）を書き直す
+- 新しい鎖は確定の後に作る。ここで失敗すると、有効にはなるがその画面もログアウトになる（ログインし直せばよい）
+
+| 有効にした後 | 直す前 | 直した後 |
+|---|---|---|
+| もう1つの端末（A）の JWT・リフレッシュ | 200・200 | 401・401 |
+| A の JWT が 401 になるまで | 2 秒・1711 回で 401 にならない | 1.7ms（1回目） |
+| 有効にした側の古い組の JWT・リフレッシュ | 200・200 | 401・401 |
+| 新しい組の JWT・リフレッシュ | ― | 200・200 |
+| 画面（同じ Cookie で GET /settings） | 200・名前あり | 200・名前あり（ログインし直しなし） |
+| API キー | 200 | 200 |
+| パスワードだけでログイン | 202（2段目を求める） | 202 |
+| confirm の時間 p50 / p90（15 人、ほかの鎖 3 本ずつ） | 3.7 / 4.6ms | 4.5 / 5.5ms |
+
+予想どおりだった。confirm の重さは +0.8ms で、UPDATE 2本と鎖を1本作る分。同じ IP からのログインを繰り返すと 429 になるので、スクリプトは Redis の `rl:*` を消してから測る。
+

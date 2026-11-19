@@ -24,6 +24,11 @@ export async function endSession() {
   (await cookies()).delete(COOKIE);
 }
 
+// replaceSession は、Cookie の中の組を新しい組に替える（day60 ステップ6。Server Action からだけ呼ぶ）
+export async function replaceSession(s: Session, pair: Schemas["TokenPair"]) {
+  await startSession(s.userName, pair);
+}
+
 // Cookie に入れる方式では、Server Component から新しい Cookie を書けないので、401 の後の更新はしない（ログインの画面へ）
 export async function renewAfter401(_s: Session, _rejected: string): Promise<Session | null> {
   return null;

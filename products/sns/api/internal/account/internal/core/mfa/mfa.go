@@ -59,6 +59,7 @@ type Cred struct {
 type Store interface {
 	Get(ctx context.Context, id uuid.UUID) (Cred, bool, error)
 	SavePending(ctx context.Context, id uuid.UUID, enc []byte) error // 確認前のものは置き換える。確認済みなら置き換えない（ErrAlreadyEnabled）
+	// Confirm は、有効にし、回復コードを置き替え、その人のほかのログイン（JWT の世代・リフレッシュトークン）を止める。1つのトランザクションで（day60 ステップ6）
 	Confirm(ctx context.Context, id uuid.UUID, step int64, recovery [][]byte, now time.Time) error
 	Advance(ctx context.Context, id uuid.UUID, step int64) (bool, error)                     // last_step < step の時だけ進める。進めたら true
 	UseRecovery(ctx context.Context, id uuid.UUID, hash []byte, now time.Time) (bool, error) // 使っていない 1 つを使用済みにする。あれば true
@@ -122,7 +123,8 @@ func (s *Service) Begin(ctx context.Context, id uuid.UUID, name string) (Setup, 
 	return Setup{Secret: secret, URL: "otpauth://totp/" + url.PathEscape(s.Issuer+":"+name) + "?" + q.Encode()}, nil
 }
 
-// Confirm は、画面に出した秘密で作ったコードを 1 回通して、有効にする。回復コードをここで 1 度だけ渡す
+// Confirm は、画面に出した秘密で作ったコードを 1 回通して、有効にする。回復コードをここで 1 度だけ渡す。
+// 有効にした時、ほかの端末のログインは止める（day60 ステップ6）。有効にする前に盗まれていたリフレッシュトークンが、2段目を足しても生き続けたため
 func (s *Service) Confirm(ctx context.Context, id uuid.UUID, code string) ([]string, error) {
 	c, ok, err := s.Store.Get(ctx, id)
 	if err != nil {

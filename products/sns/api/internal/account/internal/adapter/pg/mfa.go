@@ -58,6 +58,14 @@ func (m *MFA) Confirm(ctx context.Context, id uuid.UUID, step int64, recovery []
 			return err
 		}
 	}
+	// ほかのログインを止める（day60 ステップ6）。パスワードのリセット（reset.go）と同じ2つ: 世代を進めて JWT を次の要求から断り、
+	// リフレッシュトークンの鎖を全部止める。有効にした画面には、この後で新しい組を渡す（httpapi）。API キーは止めない
+	if _, err := tx.Exec(ctx, `UPDATE users SET token_generation = token_generation + 1 WHERE id = $1`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL`, id, now); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
