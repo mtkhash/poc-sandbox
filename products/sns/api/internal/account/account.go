@@ -194,10 +194,12 @@ func New(d Deps) (*Module, error) {
 		Clock: systemClock{}, AppURL: d.AppURL}
 	accountSvc := &coreaccount.Service{Users: acct, Sessions: &pg.Sessions{Pool: pool}, Passwords: passwords, Pwned: pwned, Limiter: d.Logins,
 		Tokens: d.Tokens, Emails: startEmail{verifySvc}, Clock: systemClock{}, RefreshTTL: d.RefreshTTL, Withdrawals: acct}
+	identityPG := &pg.Identity{Pool: pool, Keys: d.Keys}
 	// 退会した人を消す係（day60 ステップ2）。api を何台並べても、依頼の行を SKIP LOCKED で取り合う
 	if d.EraseOthers != nil {
 		others := d.EraseOthers
 		er := erasure.New(&pg.Erasures{Pool: pool, Ledger: d.Ledger}, func(ctx context.Context, j erasure.Job) error { return others(ctx, j.UserID, j.Name, j.Attempts) })
+		er.Sweep = identityPG.SweepUsed // 使用済みの nonce・jti の期限切れ（day60 ステップ5）
 		accountSvc.AfterWithdraw = er.Kick
 		go er.Run(context.Background(), cmp.Or(d.EraseEvery, 10*time.Second))
 	}
@@ -221,7 +223,7 @@ func New(d Deps) (*Module, error) {
 		passkeySvc = &passkey.Service{Store: &pg.Passkey{Pool: pool}, Ceremony: cer, Passwords: passkeyPasswords{passwords, acct.ByName}, Limiter: nameLimiter{d.Logins},
 			Sessions: passkeySessions{accountSvc}, Clock: systemClock{}}
 	}
-	identitySvc := &identity.Service{Users: &pg.Identity{Pool: pool, Keys: d.Keys}, Sessions: loginSessions{accountSvc}}
+	identitySvc := &identity.Service{Users: identityPG, Sessions: loginSessions{accountSvc}}
 	if g := d.Google; g != nil {
 		identitySvc.IdP = google.New(g.Issuer, g.ClientID, g.HTTP)
 	}

@@ -29,6 +29,10 @@ node ui2.mjs                                                               # 画
 bash step3a.sh h      # A: quit60h を作る → dump → 退会 → sns を dump から戻す → 消し直されるまで
 bash step3b.sh g      # B: quit60g を作る → dump → 退会 → dump を sns_restore に戻して audit
 bash step3perf.sh     # B の速さ（平文 → backfill → 覚えなし → 覚え 30s）。暗号の列への移し替えは go run ./cmd/datakey backfill|plain|audit
+# ステップ5（db/migrations/020_used_once.sql を流してから）。偽の IdP を 8199 で起こし、Go を向ける
+node step5-idp.mjs &
+OIDC_ISSUER=http://host.docker.internal:8199 GOOGLE_CLIENT_ID=lab-client.day60 docker compose … up -d api api2   # ステップ1の起動に足す
+node step5-replay.mjs after; node step5-logout.mjs a
 ```
 
 ## ステップ1: 今のまま1人を消して、残りを数える
@@ -171,3 +175,30 @@ DB から作られたコピーを全部並べ、期限で消える所と、消�
 - **Loki は Tempo と同じ 14 日にした**: lgtm のイメージは、Loki の保持期間を切っていた。`LOKI_EXTRA_ARGS` で `-compactor.retention-enabled=true -store.retention=336h` を渡すと `retention_period: 2w` になり、消す API（`/loki/api/v1/delete`）が 404 から 200 になった
 - **Docker のログは、期間でなく大きさで決まる**: 何日で消えるかは、流れる量で変わる。本番は、ログの置き場所の保持期間で決める
 - **手が届かない所は、送る前に減らす**: Claude API に送った本文は、提供元の保持の決まりに従う。MCP の使い手に返した物、送ったメールも取り戻せない
+
+## ステップ5: nonce の使用済みと Back-Channel Logout
+
+Google は Back-Channel Logout を出さないので、Node の標準ライブラリだけで偽の IdP（[step5-idp.mjs](lab/step5-idp.mjs)）を書いた。ディスカバリー・JWKS（RS256）・ID トークン・logout token を出す。Go の `OIDC_ISSUER` をそこに向けた（Go は https を求めず、issuer が一致すればよかった）。
+
+- 使用済みの表: [020_used_once.sql](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/db/migrations/020_used_once.sql) の `used_once(kind, value_hash, expires_at)`。kind は `nonce`・`logout_jti`、値は SHA-256 だけを置く。`INSERT … ON CONFLICT DO NOTHING` で1行入った時だけ通す。期限を過ぎた行は、消す係が 10 秒ごとに消す
+- nonce をもぐ時点: Login は利用者が見つかった後、Register はひも付けと同じトランザクション、Link は確かめの直後。初めての人は、BFF が Login の 404 の後に**同じ組**で Register を呼ぶので、確かめた直後にもぐと Google で登録できなくなる
+- 受け口 `POST /backchannel-logout`（[identity.go](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/api/internal/account/internal/core/identity/identity.go) の `BackchannelLogout`）: 確かめるのは、署名・iss・aud・iat が 10 分以内・exp（あれば）・jti・`events` の `http://schemas.openid.net/event/backchannel-logout`・nonce がないこと・sub か sid。通れば、世代 +1 とリフレッシュトークンの revoke を1トランザクションで行う。API キーは止めない（IdP のログアウトは、その人のブラウザのログインの話で、自分で発行したスクリプトのキーとは別）。sid だけ・知らない sub は、200 で何もしない（IdP の sid を覚えていないので、どのログインか引けない）。応答はいつも `Cache-Control: no-store`
+
+| 同じ ID トークン＋nonce の組 | 直す前 | 直した後 |
+|---|---|---|
+| 新しい組でログイン 1回目・2回目 | 200・200 | 200・401 |
+| 登録で使った組でログイン | 200 | 401 |
+| 10 組をそれぞれ2回同時に（20 要求） | 200 が 20 | 200 が 10・401 が 10 |
+| リフレッシュの family の数 | 24 | 12 |
+
+| logout token | 応答 | その後の JWT・世代 |
+|---|---|---|
+| 正しくない9種（nonce 入り・events なし・別の event・期限切れ・別の aud・別の鍵・jti なし・exp なしで iat が 1 時間前・本物の ID トークン） | 400 | 200・0 のまま |
+| sid だけ・知らない sub | 200 | 200・0 のまま |
+| 正しい | 200（3.8〜4.5ms、サーバーの処理 2.4〜2.7ms） | JWT 401・リフレッシュ 401・API キー 200・世代 1 |
+| 同じ token の2回目 | 200（1.9〜2.0ms） | 世代 1 のまま |
+
+- **1回使った組は、登録で使った分も含めて二度と通らない**: 予想は「同じ組の2回目が 401」だった。登録に使った組でのログインも 401 になった。同時に送っても、行の一意の制約で片方だけが通った
+- **IdP のログアウトから SNS のセッションが止まるまで、数 ms**: 今までは、ID トークンを最初に1回確かめるだけで、7 日続いていた。止めた後に Google でもう一度ログインすると、新しいセッションは通る
+- **本物の ID トークンを logout token として送っても止まらない**: nonce が入っていて `events` がないので、400 になった。仕様が nonce を禁じているのは、この取り違えを防ぐため
+- **画面（BFF の Cookie）は測っていない**: 偽の IdP には認可の画面がなく、BFF の Google との往復を通せない。代わりにリフレッシュの 401 で確かめた

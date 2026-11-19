@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sns-api/internal/shared/httpenv"
+	"time"
 
 	"sns-api/internal/account/internal/core/identity"
 	"sns-api/oapi"
@@ -125,4 +127,23 @@ func (h *IdentityAPI) UnlinkGoogle(ctx context.Context, _ oapi.UnlinkGoogleReque
 		return nil, err
 	}
 	return oapi.UnlinkGoogle204Response{}, nil
+}
+
+// BackchannelLogout は、IdP から直に届く logout token を受ける（day60 ステップ5）。応答はいつも Cache-Control: no-store（仕様の 2.8）。
+// 確かめられない時の 400 には、詳しい理由を書かない（ログにだけ残す。偽造の手がかりにしない）。ログに名前・sub は書かない
+func (h *IdentityAPI) BackchannelLogout(ctx context.Context, req oapi.BackchannelLogoutRequestObject) (oapi.BackchannelLogoutResponseObject, error) {
+	noStore := "no-store"
+	start := time.Now()
+	ended, err := h.Core.BackchannelLogout(ctx, req.Body.LogoutToken)
+	switch {
+	case errors.Is(err, identity.ErrDisabled), errors.Is(err, identity.ErrUnavailable):
+		p, _ := idpProblem(err)
+		return oapi.BackchannelLogout503ApplicationProblemPlusJSONResponse{IdPUnavailableApplicationProblemPlusJSONResponse: oapi.IdPUnavailableApplicationProblemPlusJSONResponse(p)}, nil
+	case errors.Is(err, identity.ErrInvalid):
+		return oapi.BackchannelLogout400JSONResponse{Body: oapi.BackchannelLogoutError{Error: oapi.InvalidRequest}, Headers: oapi.BackchannelLogout400ResponseHeaders{CacheControl: &noStore}}, nil
+	case err != nil:
+		return nil, err
+	}
+	slog.InfoContext(ctx, "backchannel logout", "ended", ended, "ms", float64(time.Since(start).Microseconds())/1000)
+	return oapi.BackchannelLogout200Response{Headers: oapi.BackchannelLogout200ResponseHeaders{CacheControl: &noStore}}, nil
 }

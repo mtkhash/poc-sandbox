@@ -659,6 +659,54 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
 
+  /backchannel-logout:
+    post:
+      tags: [auth]
+      operationId: backchannelLogout
+      security: []
+      summary: IdP から直に届く「この人をログアウトさせた」を受け、その人のログインを終わらせる（OpenID Back-Channel Logout。day60 ステップ5）
+      description: |
+        ブラウザを通らず、IdP のサーバーがこの SNS のサーバーへ POST する。本文は `logout_token`（IdP が署名した JWT）。
+        ID トークンと同じ公開鍵で確かめ、`iss`・`aud`・`iat`（10 分以内）・`exp`（あれば）・`jti`・`events` の
+        `http://schemas.openid.net/event/backchannel-logout` を見る。`nonce` があれば断る（ID トークンを送り込まれるのを止める）。
+        通ったら、`sub` にひも付いた利用者の世代を進め、リフレッシュトークンを全部止める（API キーは止めない）。
+        同じ `jti` の2回目・知らない `sub`・`sid` だけの時は、何もせずに 200（IdP は 200 以外を送り直しうる）。
+        Google はこれを送らない（手元の偽の IdP で確かめた）。本番では、edge で IdP の送り元だけを通すか、BFF を通さずに Go へ届ける道にする
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [logout_token]
+              properties:
+                logout_token:
+                  type: string
+                  minLength: 1
+                  maxLength: 8192
+      responses:
+        '200':
+          description: 受け付けた
+          headers:
+            Cache-Control:
+              description: 'いつも `no-store`'
+              schema:
+                type: string
+        '400':
+          description: logout token を確かめられない（仕様の 2.8 の形）
+          headers:
+            Cache-Control:
+              description: 'いつも `no-store`'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackchannelLogoutError'
+        '503':
+          $ref: '#/components/responses/IdPUnavailable'
+
   /me:
     get:
       tags: [users]
@@ -2125,6 +2173,15 @@ components:
           additionalProperties:
             type: string
           description: PUT の時に付けるヘッダー（署名に入っている）
+    BackchannelLogoutError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [invalid_request]
+        error_description:
+          type: string
     Upload:
       type: object
       required: [id, key, expiresAt, put]

@@ -408,6 +408,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backchannel-logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * IdP から直に届く「この人をログアウトさせた」を受け、その人のログインを終わらせる（OpenID Back-Channel Logout。day60 ステップ5）
+         * @description ブラウザを通らず、IdP のサーバーがこの SNS のサーバーへ POST する。本文は `logout_token`（IdP が署名した JWT）。
+         *     ID トークンと同じ公開鍵で確かめ、`iss`・`aud`・`iat`（10 分以内）・`exp`（あれば）・`jti`・`events` の
+         *     `http://schemas.openid.net/event/backchannel-logout` を見る。`nonce` があれば断る（ID トークンを送り込まれるのを止める）。
+         *     通ったら、`sub` にひも付いた利用者の世代を進め、リフレッシュトークンを全部止める（API キーは止めない）。
+         *     同じ `jti` の2回目・知らない `sub`・`sid` だけの時は、何もせずに 200（IdP は 200 以外を送り直しうる）。
+         *     Google はこれを送らない（手元の偽の IdP で確かめた）。本番では、edge で IdP の送り元だけを通すか、BFF を通さずに Go へ届ける道にする
+         */
+        post: operations["backchannelLogout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -1155,6 +1180,11 @@ export interface components {
             headers: {
                 [key: string]: string;
             };
+        };
+        BackchannelLogoutError: {
+            /** @enum {string} */
+            error: "invalid_request";
+            error_description?: string;
         };
         Upload: {
             /** Format: uuid */
@@ -2032,6 +2062,44 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["BadRequest"];
+        };
+    };
+    backchannelLogout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    logout_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 受け付けた */
+            200: {
+                headers: {
+                    /** @description いつも `no-store` */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description logout token を確かめられない（仕様の 2.8 の形） */
+            400: {
+                headers: {
+                    /** @description いつも `no-store` */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackchannelLogoutError"];
+                };
+            };
+            503: components["responses"]["IdPUnavailable"];
         };
     };
     getMe: {

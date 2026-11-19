@@ -1,0 +1,107 @@
+{
+ "tag": "b",
+ "register": 201,
+ "before": {
+  "jwt": 200,
+  "apiKey": 200,
+  "gen": "0",
+  "refresh": 200
+ },
+ "invalid": {
+  "nonce": {
+   "status": 400,
+   "cacheControl": "no-store",
+   "jwtAfter": 200,
+   "gen": "0"
+  },
+  "noevents": {
+   "status": 400,
+   "cacheControl": "no-store",
+   "jwtAfter": 200,
+   "gen": "0"
+  },
+  "wrongevent": {
+   "status": 400,
+   "cacheControl": "no-store",
+   "jwtAfter": 200,
+   "gen": "0"
+  },
+  "expired": {
+   "status": 400,
+   "cacheControl": "no-store",
+   "jwtAfter": 200,
+   "gen": "0"
+  },
+  "aud": {
+   "status": 400,
+   "cacheControl": "no-store",
+   "jwtAfter": 200,
+   "gen": "0"
+  },
+  "otherkey": {
+   "status": 400,
+   "cacheControl": "no-store",
+   "jwtAfter": 200,
+   "gen": "0"
+  },
+  "nojti": {
+   "status": 400,
+   "cacheControl": "no-store",
+   "jwtAfter": 200,
+   "gen": "0"
+  },
+  "oldiat": {
+   "status": 400,
+   "cacheControl": "no-store",
+   "jwtAfter": 200,
+   "gen": "0"
+  },
+  "idtoken": {
+   "status": 400,
+   "cacheControl": "no-store",
+   "jwtAfter": 200,
+   "gen": "0"
+  },
+  "noField": {
+   "status": 400
+  }
+ },
+ "noop": {
+  "sidonly": {
+   "status": 200,
+   "jwtAfter": 200,
+   "gen": "0"
+  },
+  "unknownSub": {
+   "status": 200,
+   "jwtAfter": 200,
+   "gen": "0"
+  }
+ },
+ "logout": {
+  "status": 200,
+  "ms": 4.5,
+  "cacheControl": "no-store",
+  "body": "",
+  "gen": "1"
+ },
+ "after": {
+  "jwt": 401,
+  "apiKey": 200,
+  "refresh": 401,
+  "revokedRefresh": "2/2"
+ },
+ "replay": {
+  "status": 200,
+  "ms": 1.9,
+  "gen": "1"
+ },
+ "loginAgain": {
+  "status": 200,
+  "jwt": 200
+ },
+ "usedOnce": [
+  "logout_jti=6",
+  "nonce=16"
+ ]
+}

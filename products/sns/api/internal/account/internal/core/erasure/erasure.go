@@ -34,7 +34,9 @@ type Store interface {
 type Service struct {
 	Store  Store
 	Others Others
-	kick   chan struct{}
+	// Sweep は、ついでに回す掃除（day60 ステップ5: 期限を過ぎた使用済みの nonce・jti）。nil なら回さない。消した行の数を返す
+	Sweep func(context.Context) (int64, error)
+	kick  chan struct{}
 }
 
 func New(store Store, others Others) *Service {
@@ -53,6 +55,13 @@ func (s *Service) Kick() {
 // ログには名前も id も書かない（ログ・トレースに、消した人の写しを新しく作らない。理由は erasures.last_error に残る）
 func (s *Service) Once(ctx context.Context) (done, failed int) {
 	start := time.Now()
+	if s.Sweep != nil {
+		if n, err := s.Sweep(ctx); err != nil {
+			slog.WarnContext(ctx, "使用済みの値の掃除に失敗しました", "err", err)
+		} else if n > 0 {
+			slog.InfoContext(ctx, "used once swept", "n", n)
+		}
+	}
 	if n, err := s.Store.Requeue(ctx); err != nil {
 		slog.WarnContext(ctx, "消し直しの確かめに失敗しました", "err", err)
 	} else if n > 0 {
