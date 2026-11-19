@@ -43,6 +43,23 @@ type fakePurger struct{ s *fakeStore }
 
 func (p fakePurger) Purge(context.Context, media.Record) error { p.s.uploads--; return nil }
 
+// failOnce は、1回目だけストレージを消す所で失敗する（day60 ステップ2 の LAB_ERASE_FAIL=storage の代わり）
+type failOnce struct {
+	s      *fakeStore
+	failed *bool
+}
+
+var errStorage = errors.New("ストレージに届かない")
+
+func (p failOnce) Purge(context.Context, media.Record) error {
+	if !*p.failed {
+		*p.failed = true
+		return errStorage
+	}
+	p.s.uploads--
+	return nil
+}
+
 type fakeNotify struct{ users, posts []string }
 
 func (n *fakeNotify) Invalidate(_ context.Context, users, posts []string) {
@@ -60,8 +77,8 @@ func TestEraseRetryEndsSame(t *testing.T) {
 
 	retry := &fakeStore{posts: 2, uploads: 1, notices: 1}
 	n2 := &fakeNotify{}
-	svc := &erase.Service{Store: retry, Media: fakePurger{retry}, Notify: n2, FailStorageOnce: true}
-	if err := svc.Erase(ctx, uuid.New(), "quit", 0); !errors.Is(err, erase.ErrLab) {
+	svc := &erase.Service{Store: retry, Media: failOnce{retry, new(bool)}, Notify: n2}
+	if err := svc.Erase(ctx, uuid.New(), "quit", 0); !errors.Is(err, errStorage) {
 		t.Fatalf("初回は失敗するはず: %v", err)
 	}
 	if retry.uploads != 1 || retry.notices != 1 || n2.users != nil {

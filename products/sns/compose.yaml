@@ -188,8 +188,6 @@ services:
       LAB_PPROF: ${LAB_PPROF:-}
       # 退会した人の持ち物を消す係を回す間隔（day60 ステップ2）。退会を受け付けた時にも起こす。失敗した依頼は、次の回にやり直す
       ERASE_EVERY: ${ERASE_EVERY:-10s}
-      # 実験用（day60 ステップ2）。storage で、消す処理の初回だけ、DB の分を消した後にストレージを消す所で失敗させる。空なら失敗させない
-      LAB_ERASE_FAIL: ${LAB_ERASE_FAIL:-}
       # 消し終えた人の台帳（day60 ステップ3。db/migrations/018）。sns を古い dump から戻しても、台帳にいる人を消し直す。空なら使わない
       DATABASE_URL_LEDGER: ${DATABASE_URL_LEDGER-postgres://sns_ledger:sns_ledger@db:5432/ledger}
       # 利用者ごとの鍵（day60 ステップ3。db/migrations/019）。DATA_KEK（16進で64文字。手元だけの値）で鍵を包む。どちらかを空にすると暗号化しない（平文の列に書く）。

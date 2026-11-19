@@ -5,7 +5,6 @@ package erase
 
 import (
 	"context"
-	"errors"
 
 	"sns-api/internal/social/internal/core/media"
 
@@ -36,15 +35,10 @@ type Notifier interface {
 	Invalidate(ctx context.Context, users, posts []string)
 }
 
-// ErrLab は、実験用に失敗させた時（LAB_ERASE_FAIL=storage）
-var ErrLab = errors.New("実験: ストレージを消す所で失敗させました（LAB_ERASE_FAIL=storage）")
-
 type Service struct {
 	Store  Store
 	Media  Purger // 画像を使わない設定なら nil（表の行は users の CASCADE で消える）
 	Notify Notifier
-	// FailStorageOnce は、実験用（day60 ステップ2）。初回（attempt 0）だけ、DB の分を消した後、ストレージを消す所で失敗する
-	FailStorageOnce bool
 }
 
 func (s *Service) Erase(ctx context.Context, id uuid.UUID, name string, attempt int) error {
@@ -57,9 +51,6 @@ func (s *Service) Erase(ctx context.Context, id uuid.UUID, name string, attempt 
 	}
 	if err := s.Store.DeleteRelations(ctx, id); err != nil {
 		return err
-	}
-	if s.FailStorageOnce && attempt == 0 {
-		return ErrLab
 	}
 	if s.Media != nil {
 		rs, err := s.Store.Uploads(ctx, id)

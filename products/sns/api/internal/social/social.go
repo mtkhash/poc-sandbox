@@ -74,8 +74,6 @@ type Deps struct {
 	Spec                               *openapi3.T // AI の答えの形（JSON Schema）を仕様から作る
 	Storage                            StorageConfig
 	Events                             EventsConfig
-	// LabEraseFail は、実験用（day60 ステップ2）。"storage" で、退会の消す処理の初回だけ、ストレージを消す所で失敗させる
-	LabEraseFail string
 	// Keys は、投稿の本文・表示名・自己紹介を、利用者ごとの鍵で暗号化する（day60 ステップ3）。nil なら平文
 	Keys *datakey.Keyring
 }
@@ -143,7 +141,7 @@ func New(d Deps) (*Module, error) {
 	if mediaAPI.Core != nil { // nil の *media.Service を入れると、nil でない口になる
 		postAPI.Media = mediaAPI.Core
 	}
-	eraser := &erase.Service{Store: &pg.Erase{Pool: pool}, Notify: d.Notify, FailStorageOnce: d.LabEraseFail == "storage"}
+	eraser := &erase.Service{Store: &pg.Erase{Pool: pool}, Notify: d.Notify}
 	if mediaAPI.Core != nil {
 		eraser.Media = mediaAPI.Core
 	}

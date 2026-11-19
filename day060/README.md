@@ -2,7 +2,7 @@
 
 ## ステータス
 
-進行中
+完了
 
 SNS（[products/sns/](https://github.com/mtkhash/poc-sandbox/tree/day60/products/sns/)）に退会を足す。暗号シュレッディング・派生データ・モジュールをまたぐ削除（SNS の改善案「退会とデータの削除」）と、nonce を使用済みにする・Back-Channel Logout・2段目を有効にしたらほかのセッションを止める（SNS の改善案「認証・認可」）。
 
@@ -22,7 +22,7 @@ bash count.sh quit60b <id> out1/backup.sql        # 置き場所ごとの痕跡�
 TAG=b bash step1.sh                               # ロールで消す → superuser で消す → 入口を試す
 # ステップ2（db/migrations/017_erasure.sql を流してから）
 TAG=e node setup1.mjs > out2/setupe.json && TAG=e bash step2.sh          # A: 失敗なし
-LAB_ERASE_FAIL=storage docker compose … up -d api api2                     # B の api（ステップ1と同じ起動に足す）
+LAB_ERASE_FAIL=storage docker compose … up -d api api2                     # B の api（この口はまとめで外した。ステップ2のコミット c726c43 にある）
 TAG=d node setup1.mjs > out2/setupd.json && TAG=d bash step2.sh fail     # B: 1回目はストレージの所で失敗
 node ui2.mjs                                                               # 画面から退会
 # ステップ3（db/migrations/018・019 を流してから）
@@ -79,7 +79,7 @@ DELETE /me {password} ─▶ account（1つのトランザクション）: delet
 - 表: [017_erasure.sql](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/db/migrations/017_erasure.sql)。`erasures` は users への外部キーを持たない（消した後も、済んだ記録として残す）。`sns_account` に users の DELETE、`sns_social` に notifications の DELETE を渡した
 - 受け付け: [pg/erasure.go](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/api/internal/account/internal/adapter/pg/erasure.go)・[core/erasure](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/api/internal/account/internal/core/erasure/)。ログイン・世代・Google・パスキー・リセット・メールの確認の SQL に `deleted_at IS NULL` を足した
 - social の消し方: [core/erase](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/api/internal/social/internal/core/erase/)・[pg/erase.go](https://github.com/mtkhash/poc-sandbox/blob/day60/products/sns/api/internal/social/internal/adapter/pg/erase.go)。account と social は互いを import せず、`wire.go` が `soc.Erase` を account に渡す
-- 失敗を入れる口 `LAB_ERASE_FAIL=storage`: 1回目（attempts=0）だけ、ストレージを消す前に失敗させる
+- 失敗を入れる口 `LAB_ERASE_FAIL=storage`: 1回目（attempts=0）だけ、ストレージを消す前に失敗させる（まとめで外し、単体テストの偽のストレージに置き換えた）
 
 | 入口 | 202 の直後 | 消し終えた後 |
 |---|---|---|
@@ -224,4 +224,31 @@ Google は Back-Channel Logout を出さないので、Node の標準ライブ�
 | confirm の時間 p50 / p90（15 人、ほかの鎖 3 本ずつ） | 3.7 / 4.6ms | 4.5 / 5.5ms |
 
 予想どおりだった。confirm の重さは +0.8ms で、UPDATE 2本と鎖を1本作る分。同じ IP からのログインを繰り返すと 429 になるので、スクリプトは Redis の `rl:*` を消してから測る。
+
+## まとめ
+
+- **退会は「すぐ閉じる」と「後で消す」の2段にする**: 入口は世代・revoke・`deleted_at` で 202 の直後に閉じ、持ち物は outbox の依頼を各モジュールが消す。消す処理は「もう無い」を成功にして、失敗してもやり直せば同じ結果になる
+- **DB の中は CASCADE で消えても、外のコピーは数えないと分からない**: Redis・画像・トレース・ログ・他人宛ての知らせの JSON・Mailpit・バックアップ。消す係が消す所と、期限で消える所に分け、期限のなかった4か所（作り置きの札・BFF のセッション・Loki・Docker のログ）に期限を付けた
+- **バックアップは、戻した時に生き返らせないこと**: 台帳で消し直す形は、戻した直後の数秒に生き返る。鍵を消す形は戻した直後から読めないが、暗号にした列だけ。p50 の重さは 0.1〜0.3ms
+- **セッションを止める口を増やした**: 退会・IdP のログアウト（Back-Channel Logout）・2段目を有効にした時。どれも、世代を +1 してリフレッシュトークンを止める、パスワードのリセットと同じ仕組み。API キーは、退会の時だけ止める
+- **1回だけ通す値は、一意の制約で守る**: nonce と logout token の jti を `used_once` に入れ、同時の2本目も DB が断った。もぐ時点は「ログインや登録が成り立った所」
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 予想 | 結果 |
+|---|---|---|
+| 1行の DELETE で DB の中が消えるか | 通る。約 15 の表 | 外部キーの引き金の順で止まった。投稿を先に消すと通る |
+| DB の外に残る所 | 7〜8 か所 | 6 か所（知らせの JSON・Redis・RustFS・Tempo・edge のログ・dump）。BFF は画面を開くと消え、Loki は 0 |
+| 退会の直後の入口 | すぐ 401 | 全部 401。画面は1回だけ名前が出る |
+| 途中で失敗した退会のやり直し | 同じ結果になる | 同じ。係の1回は 81〜92ms（予想は 50ms 以内） |
+| 古い dump から戻した時 | 台帳で消し直せる | 7〜10 秒は生き返る。デッドロックを直した |
+| 暗号シュレッディングの重さ | 1割 | p50 で 0.1〜0.3ms（2〜5%）、覚え 30s で p99 は平文と同じ |
+| 期限のない派生データ | 2 か所 | 4 か所＋Mailpit。全部に期限を付けた |
+| 同じ nonce の組の2回目 | 401 | 401。登録で使った組も 401、同時の 20 本は 10 本だけ通る |
+| IdP のログアウトから止まるまで | 20ms 以内 | 2.4〜2.7ms（サーバーの処理） |
+| 2段目を有効にした後のほかの端末 | リフレッシュも JWT も 401、今の画面は続く | そのとおり。confirm は p50 で +0.8ms |
+
+## 後片付け
+
+`LAB_ERASE_FAIL` を外した（テストは偽のストレージで失敗させる形にした）。lab の利用者（quit60*・friend60*・g60*・mfa60* の 61 人）・その鍵・BFF のセッションを SQL で消し、dump（約 300MB）と、トークン・Cookie の入った `out*/setup*.json`・`page*.html` も消した。`ledger`・`keys` の DB は仕組みの一部なので残す。
 

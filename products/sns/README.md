@@ -44,6 +44,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 - 止め方（day59）: api は SIGTERM で `/readyz` を 503 にし、`SHUTDOWN_DRAIN`（既定 0）だけ待ってから、処理中を `SHUTDOWN_TIMEOUT`（既定 25s）まで待ち、SSE を閉じさせて終わる（終了コード 0）。Docker の待ちは `API_STOP_GRACE`（既定 30s）。web は Next.js の `server.close()` に加え、SIGTERM の後の応答に `Connection: close` を付け、中継中の SSE を閉じる（`WEB_STOP_GRACE`、既定 10s）。2台を順に入れ替える時は、1台目が戻ってから lb・edge が戻すまで（`fail_timeout` の 10 秒）待ってから2台目を止める
 - CSP（day59）: `CSP_MODE`（`enforce` 既定・`report`・`off`）。殻の `<script>` は `'self'` と起動の時に数えたハッシュ、流した中身は要求ごとの nonce で許す。方針を変える時は `report`（Report-Only）で違反の報告（`/api/csp-report` のログ）が 0 になってから強制する。`CSP_REPORT_TO=1` で report-to も付ける。本文の上限は edge が `EDGE_MAX_BODY`（既定 1m）、Go が 16KB
 - Safari（WebKit）は、http の localhost で `Secure` の Cookie を受け取らないので、手元ではログインできない（day59）。Chromium・Firefox を使う
+- 退会（day60）: `DELETE /me` で入口を閉じ、`erasures` に積んだ依頼を消す係が `ERASE_EVERY`（既定 10s）ごとに social → account の順で消す。台帳 `DATABASE_URL_LEDGER`（DB `ledger`）にいる人は、古い dump から戻しても消し直す。投稿の本文・表示名・自己紹介は、利用者ごとの鍵（`DATABASE_URL_KEYS` の DB `keys`、`DATA_KEK` で包む、`DATA_KEY_CACHE` だけ覚える）で暗号化し、退会で鍵を消す（どちらかを空にすると平文）。既存の行の移し替えは `go run ./cmd/datakey backfill`。Google のログインの nonce と logout token の jti は `used_once` で1回だけ通し、IdP の Back-Channel Logout は `POST /backchannel-logout`（`OIDC_ISSUER` で IdP を替えられる）。2段目を有効にすると、ほかのセッションを止める。保持期間: 作り置きの札 `CACHE_TAG_TTL_S`（既定 2 時間）・Loki `LOKI_RETENTION`（336h）・Mailpit `MAILPIT_MAX_AGE`（7d）・Docker のログ 10MB × 3。DB のボリュームが day59 以前のものなら、`db/migrations/017_erasure.sql`〜`020_used_once.sql` を手で流す
 - 実験用の口（`LAB_*`・`/lab/timeline`。`LAB_PPROF=1` で Go の pprof を 127.0.0.1:6060 に。day57）は環境変数を付けた時だけ開く。値は [compose.yaml](compose.yaml) のコメント
 - 外向けのドキュメント: http://localhost:8101/docs/v2（v1・移行の案内 `/docs/v1-to-v2`、仕様は `/v2/openapi.yaml`）。API キーは画面の設定で発行する
 - 外向けの回数の制限・応答の確かめ・v1 の終わりの日は、Compose の `V1_*`・`CHECK_RESPONSES`
@@ -69,17 +70,15 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 
 ### 認証・認可
 
-- **外部の IdP の残り**（day29）: nonce を使用済みにする（今は同じ ID トークン＋nonce の組が2回通る）、Google のログアウトや口座の削除を知る（ID トークンは1回確かめるだけで、その後に Google で止められても SNS のセッションは7日続く。OpenID の Back-Channel Logout・RISC）、ほかの IdP（Apple・Microsoft。Apple はメールを隠す中継のアドレスを出す）
-- **2段階の認証の残り**（day38）: 有効にした時にほかのセッション（リフレッシュトークンの鎖）を止める（今は、有効にする前に取ったリフレッシュトークンが残る）、パスワードのない人の再確認（Google をもう一度通す）、パスキーを2段目としても使う、認証アプリもメールも失った人の取り戻し。パスワードのリセットの後に、登録済みのパスキーを一覧で見せて確かめさせる。NIST SP 800-63B-4 の「MFA の一部なら8文字」は、登録の時点では MFA を持たないので、そのまま使えない
+- **外部の IdP の残り**（day29・day60）: Google の口座の削除・乗っ取りを知る（Google は Back-Channel Logout を出さず、RISC を出す）。Back-Channel Logout の sid だけの token（IdP の sid を覚えていないので、今は 200 で何もしない）、ほかの IdP（Apple・Microsoft。Apple はメールを隠す中継のアドレスを出す）
+- **2段階の認証の残り**（day38）: パスワードのない人の再確認（Google をもう一度通す）、パスキーを2段目としても使う、認証アプリもメールも失った人の取り戻し。パスワードのリセットの後に、登録済みのパスキーを一覧で見せて確かめさせる。NIST SP 800-63B-4 の「MFA の一部なら8文字」は、登録の時点では MFA を持たないので、そのまま使えない
 - **BFF からの呼び出しだと証明する**: Go は、利用者のトークンさえあれば誰が呼んでも答える。ネットワークの中だからと信じず、サービス用のトークンや mTLS で BFF からだと証明させる。day31 で `X-Client-IP` だけは合言葉（`PROXY_SECRET`）付きの時に信じるようにした（Docker のネットワークの範囲で信じると、ホストからの直の接続も同じ範囲に見えた）。全部の呼び出しへの証明は残り
 
 ### 退会とデータの削除
 
-今は退会がない。行を `DELETE` するだけなら新しい概念は少ないので、次の3つを中心にする（週末向け）。
-
-- **バックアップの中は消せない**: 利用者ごとの鍵で暗号化し、鍵だけを消して読めなくする（暗号シュレッディング）
-- **派生したデータ**: ログ・トレース（Loki・Tempo）・Redis・作り置き・MCP や要約の出力に残るコピーを数え上げ、保持期間で消える所と能動的に消す所に分ける
-- **モジュールをまたぐ削除**: account と social がそれぞれ自分の持ち物を消す（day36 の列ごとの持ち主）。片方が失敗しても、やり直せば同じ結果になる削除（outbox・ジョブ・冪等性）。退会した瞬間にすべての入口を閉じる（day31 の API キー・day32 のトークンの世代）
+- **戻した直後の数秒**（day60 ステップ3）: 古い dump から戻すと、消す係が台帳で消し直すまでの 7〜10 秒、退会者がログインできた。戻す手順の中で、Go を起こす前に消し直すまでを1つにする。台帳を作る前に退会した人は消し直されない
+- **暗号にしていない列**（day60 ステップ3）: 名前・メール・パスワードのハッシュ・フォローといいねの組・他人宛ての知らせの JSON は、古い dump に平文で残る。暗号の列は本文の CHECK がなく、AI の検索（`ILIKE`）が当たらない
+- **退会した名前の使い回し**: 今は消し終えるとすぐ同じ名前で登録できる。他人の投稿の @名前 や古いリンクが新しい人を指す。止めるには名前（かハッシュ）を残すことになり、消すこととぶつかる
 
 ### メールを本番で届ける（day31・day32 の続き）
 
@@ -122,7 +121,6 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 
 - **色の範囲**: iPhone の写真は Display P3 の ICC プロファイルを持つが、Go は読まずに sRGB として書き直すので、ICC は落ちる。プロファイルを読んで変換するか、残すか（色の差を並べて見る）
 - **書き出す形式**: Go の標準と `x/image` には WebP・AVIF を書く道具がなく、今は JPEG と PNG。libvips（cgo）や別のサービスで書くと、大きさと時間はどう変わるか
-- **退会の時のストレージ**: 利用者の行を消すと uploads は CASCADE で消えるが、ストレージの物は残る（今は利用者を消す機能がないので起きない）。上の「退会とデータの削除」と一緒に
 - **配る仕組み**: 署名した URL の前に CDN を置く（CloudFront の署名付き Cookie など、URL ごとの署名をやめる）。今は URL が1つ 435 文字で、20 件 × 4 枚のタイムラインの応答の 88KB のうち 70KB が URL
 - **大きい物**: 動画や 100MB を超える物は、マルチパートのアップロード（部分ごとに署名）と、途中からの再開が要る
 - **元のファイルを配る時**: 書き直さずに配るなら（原寸のダウンロードなど）、ウイルスの検査（ClamAV）と、別のドメイン・`Content-Disposition: attachment` が要る
@@ -156,6 +154,7 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day57](../../day057/README.md) | 負荷と速さ: pprof の口（`LAB_PPROF`）、索引 `likes (user_id, post_id)`、パスワードのハッシュを argon2id にしてログインの時に作り直す、同時のハッシュを札で絞り 503 と Retry-After、実験用のメモリの上限（`API_MEM_LIMIT`・`API_GOMEMLIMIT`）。`api/pprof.go`・`adapter/password`・`015_likes_user.sql` | `day57` |
 | [day58](../../day058/README.md) | 読み取りの replica: profile `replica` の `db-replica`（`pg_basebackup`・非同期）、social の読み取りだけを `DATABASE_URL_SOCIAL_READ` へ、書いた人を primary に戻す `READ_AFTER_WRITE`（sticky・lsn）、replica の時間切れ・ブレーカー・遅れの見張り（`READ_REPLICA_*`・`READ_MAX_LAG`）。`adapter/pg/reads.go`・`reads_health.go`・`016_replication.sql`・`db/pg_hba.conf` | `day58` |
 | [day59](../../day059/README.md) | 止めずに出す: Go の graceful shutdown（`shutdown.go`・`/readyz`・SSE を閉じる `Hub.Close`・`SHUTDOWN_*`・`stop_grace_period`）、web の止め方（SIGTERM の後の `Connection: close`・`/api/events` の中継を閉じる）、CSP（`proxy.ts` の nonce と殻のハッシュ・`CSP_MODE`・`/api/csp-report`）、edge の `EDGE_MAX_BODY`、`server_tokens off`・`poweredByHeader: false` | `day59` |
+| [day60](../../day060/README.md) | 退会とセッションの終わり: `DELETE /me` と消す係（`erasures`・`core/erasure`・social の `core/erase`、ストレージの物も消す）、台帳（`ledger`）、利用者ごとの鍵の暗号（`shared/datakey`・`adapter/keystore`・`cmd/datakey`）、保持期間（作り置きの札・BFF のセッション・Loki・Docker のログ・Mailpit）、nonce と jti の `used_once`、`POST /backchannel-logout`、2段目を有効にしたらほかのセッションを止める。`017_erasure.sql`〜`020_used_once.sql` | `day60` |
 | [day56](../../day056/README.md) | リアルタイムの知らせ: `GET /events`（SSE。Hub が利用者ごとに接続を持ち、1件ごとに Flush）、表 `notifications` と Last-Event-ID・`?after=N` の出し直し、ping・JWT の期限で閉じる、Redis の pub/sub で Go の台をまたぐ（購読が戻ったら接続を閉じて出し直させる）、web2 と `cacheHandlers`（作り置きと札を Redis に）、画面の知らせ（Web Locks の代表のタブ・BroadcastChannel・CLOSED からの開き直し）。`core/notice`・`adapter/live`・`014_notifications.sql`・`web/cache-handler.cjs`・`components/notices.tsx` | `day56` |
 | [day55](../../day055/README.md) | 画像の添付: RustFS（S3 互換）と presigned PUT、隔離と公開の2つのバケツ、マジックバイトで種類を確かめる、書き直し（表示用 2048・サムネイル 400）・画素の上限・EXIF を落として向きを焼き込む、`post_media`・使われていない画像を消す処理、署名した GET の URL（1時間の区切り）、画面からの添付。`core/media`・`adapter/s3`・`adapter/imaging`・`012_uploads.sql`・`013_post_media.sql` | `day55` |
 
