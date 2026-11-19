@@ -74,7 +74,7 @@ func (v *Verifier) Verify(ctx context.Context, idToken, nonce string) (identity.
 	if err != nil {
 		return identity.Claims{}, err
 	}
-	return identity.Claims{Subject: c.Subject, Email: c.Email, EmailVerified: c.EmailVerified}, nil
+	return identity.Claims{Subject: c.Subject, Email: c.Email, EmailVerified: c.EmailVerified, Expires: c.ExpiresAt.Time}, nil
 }
 
 // verify は、署名（RS256・JWKS の公開鍵）、iss、aud、exp、nonce を確かめる
@@ -112,6 +112,68 @@ func (v *Verifier) verify(ctx context.Context, raw, nonce string) (googleClaims,
 		return googleClaims{}, fmt.Errorf("%w: sub がありません", errIDTokenInvalid)
 	}
 	return c, nil
+}
+
+// ---- Back-Channel Logout の logout token（day60 ステップ5。OpenID Back-Channel Logout 1.0 の 2.4・2.6） ----
+
+// backchannelEvent は、logout token の events に入る印
+const backchannelEvent = "http://schemas.openid.net/event/backchannel-logout"
+
+// logoutMaxAge は、iat からどれだけの間 logout token を受けるか。exp は任意なので、iat で区切る（jti もこの間だけ覚えればよい）
+const logoutMaxAge = 10 * time.Minute
+
+type logoutClaims struct {
+	Nonce  *json.RawMessage           `json:"nonce"` // あってはならない（ID トークンを logout token として送り込まれるのを止める）
+	Events map[string]json.RawMessage `json:"events"`
+	Sid    string                     `json:"sid"`
+	jwt.RegisteredClaims
+}
+
+// VerifyLogout は、identity.IdP を満たす。ID トークンと同じ鍵（JWKS）で署名されるので、中身で ID トークンと見分ける:
+// events にその印があり、nonce がない。ほかに iss・aud・iat（新しすぎず古すぎない）・exp（あれば）・jti・sub か sid
+func (v *Verifier) VerifyLogout(ctx context.Context, raw string) (identity.LogoutClaims, error) {
+	var c logoutClaims
+	var keyErr error
+	_, err := jwt.ParseWithClaims(raw, &c, func(t *jwt.Token) (any, error) {
+		kid, _ := t.Header["kid"].(string)
+		k, err := v.key(ctx, kid)
+		keyErr = err
+		return k, err
+	},
+		jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}),
+		jwt.WithAudience(v.clientID),
+		jwt.WithIssuedAt(), // exp は任意（あれば確かめる）
+		jwt.WithLeeway(30*time.Second),
+		jwt.WithTimeFunc(v.now),
+	)
+	if errors.Is(keyErr, errIdPUnavailable) {
+		return identity.LogoutClaims{}, keyErr
+	}
+	bad := func(why string) (identity.LogoutClaims, error) {
+		return identity.LogoutClaims{}, fmt.Errorf("%w: logout token の%s", errIDTokenInvalid, why)
+	}
+	switch {
+	case err != nil:
+		return identity.LogoutClaims{}, fmt.Errorf("%w: %w", errIDTokenInvalid, err)
+	case !slices.Contains(v.issuers, c.Issuer):
+		return bad("iss が " + strconv.Quote(c.Issuer))
+	case c.IssuedAt == nil:
+		return bad("iat がありません")
+	case v.now().Sub(c.IssuedAt.Time) > logoutMaxAge+30*time.Second:
+		return bad("iat が古すぎます")
+	case c.ID == "":
+		return bad("jti がありません")
+	case c.Nonce != nil:
+		return bad("中に nonce があります（ID トークンではないか）")
+	case c.Subject == "" && c.Sid == "":
+		return bad("sub も sid もありません")
+	}
+	ev, ok := c.Events[backchannelEvent]
+	if !ok || !strings.HasPrefix(strings.TrimSpace(string(ev)), "{") {
+		return bad("events に " + backchannelEvent + " の印がありません")
+	}
+	return identity.LogoutClaims{Issuer: c.Issuer, Subject: c.Subject, SessionID: c.Sid, JTI: c.ID,
+		Expires: c.IssuedAt.Time.Add(logoutMaxAge + time.Minute)}, nil
 }
 
 // key は kid の公開鍵を返す。覚えている鍵が期限切れか、知らない kid なら取り直す（鍵の入れ替えの後に来たトークン）

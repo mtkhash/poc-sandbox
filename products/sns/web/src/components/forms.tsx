@@ -2,7 +2,7 @@
 
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
-import { changeEmail, completeUpload, confirmEmail, confirmReset, confirmTotp, createApiKey, createPost, deletePasskey, disableTotp, login, loginMfa, passkeyBegin, passkeyFinish, passkeyLoginBegin, passkeyLoginFinish, register, registerWithGoogle, requestReset, startTotp, startUpload, summarize, updateMe } from "~/app/actions";
+import { changeEmail, completeUpload, confirmEmail, confirmReset, confirmTotp, createApiKey, createPost, deleteAccount, deletePasskey, disableTotp, login, loginMfa, passkeyBegin, passkeyFinish, passkeyLoginBegin, passkeyLoginFinish, register, registerWithGoogle, requestReset, startTotp, startUpload, summarize, updateMe } from "~/app/actions";
 import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
@@ -367,6 +367,19 @@ export function SummaryForm() {
       {state.message && <p className="error">{state.message}</p>}
       {state.summary && <p className="summary">{state.summary} <small className="muted">（元にした投稿 {state.sources} 件）</small></p>}
       <button disabled={pending}>{pending ? "考えています…" : "AI に聞く"}</button>
+    </form>
+  );
+}
+
+// 退会（day60 ステップ2）。パスワードで確かめ直す。受け付けたらログインの画面へ
+export function DeleteAccountForm() {
+  const [state, action, pending] = useActionState(deleteAccount, {});
+  return (
+    <form action={action} className="card">
+      <p className="muted">投稿・画像・いいね・フォローを消し、ログインできなくします。取り消せません。</p>
+      <Field label="パスワード" name="password" type="password" state={state} required autoComplete="current-password" />
+      {state.message && <p className="error">{state.message}</p>}
+      <button disabled={pending}>退会する</button>
     </form>
   );
 }

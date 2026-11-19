@@ -1,0 +1,1 @@
+{"tag":"before","register":201,"registerAgain":409,"login1":200,"login2":200,"loginWithRegisterPair":200,"families":"4","parallel":{"pairs":10,"requests":20,"ok":20,"codes":{"200":20}},"familiesAfter":"24"}

@@ -1,0 +1,1 @@
+{"tag":"after","register":201,"registerAgain":409,"login1":200,"login2":401,"loginWithRegisterPair":401,"families":"2","parallel":{"pairs":10,"requests":20,"ok":10,"codes":{"200":10,"401":10}},"familiesAfter":"12"}

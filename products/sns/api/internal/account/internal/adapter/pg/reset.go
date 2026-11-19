@@ -17,7 +17,7 @@ type Reset struct{ Pool *pgxpool.Pool }
 
 func (r *Reset) ByEmail(ctx context.Context, email string) (reset.User, error) {
 	var u reset.User
-	err := r.Pool.QueryRow(ctx, `SELECT id, name, email FROM users WHERE lower(email) = $1`, email).Scan(&u.ID, &u.Name, &u.Email)
+	err := r.Pool.QueryRow(ctx, `SELECT id, name, email FROM users WHERE lower(email) = $1 AND deleted_at IS NULL`, email).Scan(&u.ID, &u.Name, &u.Email)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return reset.User{}, reset.ErrNotFound
 	}

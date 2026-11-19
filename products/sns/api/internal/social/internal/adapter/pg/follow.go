@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"sns-api/internal/shared/datakey"
 	"sns-api/internal/social/internal/core/follow"
 
 	"github.com/google/uuid"
@@ -12,7 +13,10 @@ import (
 )
 
 // Follow は、follow.Follows を満たす
-type Follow struct{ Pool *pgxpool.Pool }
+type Follow struct {
+	Pool *pgxpool.Pool
+	Keys *datakey.Keyring // day60 ステップ3
+}
 
 // UserRef は、名前から id と鍵の有無を引く（フォローの前に）
 func (f *Follow) UserRef(ctx context.Context, name string) (uuid.UUID, bool, error) {
@@ -44,15 +48,38 @@ func (f *Follow) Unfollow(ctx context.Context, follower, followee uuid.UUID) err
 
 func (f *Follow) Requests(ctx context.Context, me uuid.UUID) ([]follow.Summary, error) {
 	rows, err := f.Pool.Query(ctx, `
-		SELECT u.name, u.display_name FROM follows f JOIN users u ON u.id = f.follower_id
+		SELECT u.id, u.name, u.display_name, u.display_name_enc FROM follows f JOIN users u ON u.id = f.follower_id
 		WHERE f.followee_id = $1 AND f.status = 'pending' ORDER BY f.created_at`, me)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (follow.Summary, error) {
-		var u follow.Summary
-		return u, r.Scan(&u.Name, &u.DisplayName)
+	type sealed struct {
+		id  uuid.UUID
+		s   follow.Summary
+		dn  *string
+		enc []byte
+	}
+	ss, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (sealed, error) {
+		var s sealed
+		return s, r.Scan(&s.id, &s.s.Name, &s.dn, &s.enc)
 	})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, len(ss))
+	for i, s := range ss {
+		ids[i] = s.id
+	}
+	set, err := f.Keys.Get(ctx, ids...) // day60 ステップ3
+	if err != nil {
+		return nil, err
+	}
+	out := make([]follow.Summary, len(ss))
+	for i, s := range ss {
+		out[i] = s.s
+		out[i].DisplayName = set.Text(s.id, fieldDisplayName, s.dn, s.enc, goneName)
+	}
+	return out, nil
 }
 
 func (f *Follow) Approve(ctx context.Context, me uuid.UUID, from string) error {

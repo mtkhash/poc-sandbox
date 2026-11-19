@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"sns-api/internal/shared/datakey"
 	"sns-api/internal/shared/httpenv"
 	"sns-api/internal/social/internal/adapter/claude"
 	"sns-api/internal/social/internal/adapter/httpapi"
@@ -15,12 +16,14 @@ import (
 	"sns-api/internal/social/internal/adapter/pg"
 	"sns-api/internal/social/internal/adapter/s3"
 	"sns-api/internal/social/internal/core/ai"
+	"sns-api/internal/social/internal/core/erase"
 	"sns-api/internal/social/internal/core/follow"
 	"sns-api/internal/social/internal/core/media"
 	"sns-api/internal/social/internal/core/post"
 	"sns-api/internal/social/internal/core/user"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
@@ -71,6 +74,8 @@ type Deps struct {
 	Spec                               *openapi3.T // AI の答えの形（JSON Schema）を仕様から作る
 	Storage                            StorageConfig
 	Events                             EventsConfig
+	// Keys は、投稿の本文・表示名・自己紹介を、利用者ごとの鍵で暗号化する（day60 ステップ3）。nil なら平文
+	Keys *datakey.Keyring
 }
 
 // Module は、この機能の HTTP の口。AIEnabled は AI を使うか
@@ -84,6 +89,12 @@ type Module struct {
 	AIEnabled          bool
 	// CloseStreams は、止める時に長い接続（SSE）を閉じさせ、閉じた本数を返す（day59 ステップ2）
 	CloseStreams func() int
+	eraser       *erase.Service
+}
+
+// Erase は、退会した人の social の持ち物を消す（day60 ステップ2）。account の消す係が、users の行を消す前に呼ぶ。attempt はこれまでに試した回数
+func (m *Module) Erase(ctx context.Context, userID uuid.UUID, name string, attempt int) error {
+	return m.eraser.Erase(ctx, userID, name, attempt)
 }
 
 func New(d Deps) (*Module, error) {
@@ -92,10 +103,10 @@ func New(d Deps) (*Module, error) {
 	if err != nil {
 		return nil, err
 	}
-	followSvc := &follow.Service{Follows: &pg.Follow{Pool: pool}, Notify: d.Notify}
-	userSvc := &user.Service{Users: &pg.User{Pool: pool}, Notify: d.Notify}
+	followSvc := &follow.Service{Follows: &pg.Follow{Pool: pool, Keys: d.Keys}, Notify: d.Notify}
+	userSvc := &user.Service{Users: &pg.User{Pool: pool, Keys: d.Keys}, Notify: d.Notify}
 	// cl が nil の時は口を nil のままにする（nil の *Claude を入れると、nil でない口になる）
-	aiSvc := &ai.Service{Posts: &pg.AIPosts{Pool: pool}}
+	aiSvc := &ai.Service{Posts: &pg.AIPosts{Pool: pool, Keys: d.Keys}}
 	if cl != nil {
 		aiSvc.Moderator, aiSvc.Summarizer = cl, cl
 	}
@@ -111,7 +122,7 @@ func New(d Deps) (*Module, error) {
 	reads := &pg.Reads{Primary: pool, Replica: d.ReadPool, Mode: d.ReadAfterWrite, StickyFor: d.StickyFor,
 		Timeout: d.ReadTimeout, Break: d.ReadBreak, MaxLag: d.ReadMaxLag}
 	go reads.Watch(context.Background())
-	postSvc := &post.Service{Posts: &pg.Post{Pool: pool, Reads: reads}, Moderator: aiSvc, Notify: d.Notify, Events: rec}
+	postSvc := &post.Service{Posts: &pg.Post{Pool: pool, Reads: reads, Keys: d.Keys}, Moderator: aiSvc, Notify: d.Notify, Events: rec}
 	mediaAPI := &httpapi.MediaAPI{Env: d.Env}
 	if sc := d.Storage; sc.Endpoint != "" {
 		store := s3.New(sc.Config)
@@ -130,7 +141,12 @@ func New(d Deps) (*Module, error) {
 	if mediaAPI.Core != nil { // nil の *media.Service を入れると、nil でない口になる
 		postAPI.Media = mediaAPI.Core
 	}
+	eraser := &erase.Service{Store: &pg.Erase{Pool: pool}, Notify: d.Notify}
+	if mediaAPI.Core != nil {
+		eraser.Media = mediaAPI.Core
+	}
 	return &Module{
+		eraser:       eraser,
 		FollowAPI:    &httpapi.FollowAPI{Core: followSvc, Env: d.Env},
 		UserAPI:      &httpapi.UserAPI{Core: userSvc, Env: d.Env},
 		PostAPI:      postAPI,

@@ -1,0 +1,6 @@
+group	field	plain	opened	failed
+quit60g	posts.body	0	0	2
+quit60g	users.display_name	0	0	1
+ほかの人	posts.body	35490	3	0
+ほかの人	users.bio	21	0	0
+ほかの人	users.display_name	2502	3	0

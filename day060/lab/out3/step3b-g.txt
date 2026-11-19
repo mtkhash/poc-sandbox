@@ -1,0 +1,24 @@
+== 1. dump（quit60g がいる時）と、その時点の鍵で開けるか
+keys の行: 1
+dump の中の平文: 名前 2 行・本文 0 行・表示名 1 行
+-- 消す前の sns を、今の鍵で
+group	field	plain	opened	failed
+quit60g	posts.body	0	2	0
+quit60g	users.display_name	0	1	0
+ほかの人	posts.body	35490	3	0
+ほかの人	users.bio	21	0	0
+ほかの人	users.display_name	2502	3	0
+== 2. DELETE /me
+DELETE /me 202
+erasures: done|1
+keys の行: 0
+== 3. dump を sns_restore に戻して、今の鍵で開ける
+NOTICE:  database "sns_restore" does not exist, skipping
+DROP DATABASE
+CREATE DATABASE
+group	field	plain	opened	failed
+quit60g	posts.body	0	0	2
+quit60g	users.display_name	0	0	1
+ほかの人	posts.body	35490	3	0
+ほかの人	users.bio	21	0	0
+ほかの人	users.display_name	2502	3	0

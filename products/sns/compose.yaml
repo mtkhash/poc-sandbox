@@ -2,8 +2,17 @@
 # ブラウザが開くのは web（Next.js の BFF）だけ。api（Go）は web からだけ呼ぶ想定だが、確かめるためにホストの 127.0.0.1 にも出す
 name: sns
 
+# コンテナの標準出力（edge・lb のアクセスログに、URL の利用者の名前が入る）の持ち方（day60 ステップ4）。Docker の json-file は、既定では回さずに溜め続ける。
+# 1つのコンテナで 10MB × 3 本までにする。期間ではなく大きさで決まるので、何日で消えるかは流れる量で変わる（本番はログの置き場所の保持期間で決める）
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   db:
+    logging: *logging
     image: postgres:18-alpine
     environment:
       # ローカル学習用の固定値
@@ -29,6 +38,7 @@ services:
   # -R: primary_conninfo と standby.signal を書く、-C -S: db にレプリケーションスロットを作る（受け取るまで WAL を消さない）。
   # ロール・GRANT・データの中の pg_hba.conf も写るので、sns_social のまま繋げる。REPLICA_ARGS で設定を足す（遅らせるなど）
   db-replica:
+    logging: *logging
     image: postgres:18-alpine
     user: postgres
     environment:
@@ -59,6 +69,7 @@ services:
     profiles: [replica]
 
   api: &api
+    logging: *logging
     build:
       context: ./api
     # 実験用（day57 ステップ6）。メモリの上限。既定の 0 は上限なし（512m などで、超えると OOM で落ちるかを見る）
@@ -175,6 +186,15 @@ services:
       OTEL_TRACES_SAMPLER: ${API_TRACES_SAMPLER:-parentbased_always_off}
       # 実験用（day57 ステップ3）。1 で :6060 に pprof を開く。空なら開かない（ホストの 6060 に繋いでも答えない）
       LAB_PPROF: ${LAB_PPROF:-}
+      # 退会した人の持ち物を消す係を回す間隔（day60 ステップ2）。退会を受け付けた時にも起こす。失敗した依頼は、次の回にやり直す
+      ERASE_EVERY: ${ERASE_EVERY:-10s}
+      # 消し終えた人の台帳（day60 ステップ3。db/migrations/018）。sns を古い dump から戻しても、台帳にいる人を消し直す。空なら使わない
+      DATABASE_URL_LEDGER: ${DATABASE_URL_LEDGER-postgres://sns_ledger:sns_ledger@db:5432/ledger}
+      # 利用者ごとの鍵（day60 ステップ3。db/migrations/019）。DATA_KEK（16進で64文字。手元だけの値）で鍵を包む。どちらかを空にすると暗号化しない（平文の列に書く）。
+      # DATA_KEY_CACHE は鍵をメモリに覚える長さ（0 で覚えない）。退会で鍵を消しても、ほかの台の覚えはこの長さまで残る
+      DATABASE_URL_KEYS: ${DATABASE_URL_KEYS-postgres://sns_keys:sns_keys@db:5432/keys}
+      DATA_KEK: ${DATA_KEK-ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100}
+      DATA_KEY_CACHE: ${DATA_KEY_CACHE:-30s}
       # 同時にパスワードのハッシュを回す本数と、札を待つ上限（day57 ステップ6）。空なら CPU の半分（8 コアで 4）と 1s。超えたら 503 と Retry-After: 1
       PASSWORD_HASH_CONCURRENCY: ${PASSWORD_HASH_CONCURRENCY:-}
       PASSWORD_HASH_WAIT: ${PASSWORD_HASH_WAIT:-1s}
@@ -193,6 +213,7 @@ services:
 
   # 2台目の Go（day34 ステップ1）。1台目と同じ設定で、ホストの口だけ 8102。profile lb の時だけ起動する
   api2:
+    logging: *logging
     <<: *api
     # ports は1台目の一覧を丸ごと置き換える（pprof の 6060 は1台目だけ。day57 ステップ3）
     ports:
@@ -201,6 +222,7 @@ services:
 
   # 回数のバケツの共有の置き場所（day34 ステップ3）。最初は BSD ライセンスの最後の版（7.2）に固定していたが、Dependabot の更新（#138）で 8.0 に上げた。8.0 は AGPLv3 / RSALv2 / SSPLv1 から選ぶ形で、手元の学習用では問題にしない。day34 ステップ3 の測定は 8.0.6 でも同じ結果だった。永続化はしない（落ちたらバケツは満タンに戻る）
   redis:
+    logging: *logging
     image: redis:8.0-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
@@ -210,6 +232,7 @@ services:
 
   # Go の前の負荷分散（day34 ステップ1）。api と api2 に順に振る。設定は lb/default.conf。ホストの口は 8103
   lb:
+    logging: *logging
     image: nginx:1.29-alpine
     volumes:
       - ./lb/default.conf:/etc/nginx/conf.d/default.conf:ro
@@ -221,6 +244,7 @@ services:
     profiles: [lb]
 
   web: &web
+    logging: *logging
     build:
       context: ./web
     environment:
@@ -269,11 +293,13 @@ services:
 
   # 2台目の Next.js（day56 ステップ5）。web と同じイメージ・同じ設定。edge が EDGE_WEB_UPSTREAMS で2台に振る
   web2:
+    logging: *logging
     <<: *web
     profiles: [web2]
 
   # いちばん外側の中継（day31 ステップ2）。X-Forwarded-For を接続の相手の IP で上書きしてから web に渡す。設定は edge/default.conf
   edge:
+    logging: *logging
     image: nginx:1.29-alpine
     volumes:
       # テンプレートとして置き、起動の時に ${EDGE_WEB_UPSTREAMS} を埋める（nginx のイメージの envsubst。day56 ステップ5）
@@ -292,13 +318,18 @@ services:
 
   # メールを受けるだけの SMTP（day31 ステップ4）。外には送らない。受けたメールは http://127.0.0.1:8025 か、その API（/api/v1/messages）で見る
   mailpit:
+    logging: *logging
     image: axllent/mailpit:v1.33.1
+    # 受けたメールの持ち方（day60 ステップ4）。既定は 500 通までで、期限はない。メールには宛先・名前・リンクが入るので、7 日で消す
+    environment:
+      MP_MAX_AGE: ${MAILPIT_MAX_AGE:-7d}
     ports:
       - "127.0.0.1:8025:8025"
 
   # 画像の置き場所（day55）。S3 互換のオブジェクトストレージ。MinIO は 2025 年に公式のイメージの配布をやめたので、RustFS（Apache-2.0）にした。
   # 9000 が S3 の API、9001 は管理画面。ホストには 9100・9101 で出す
   storage:
+    logging: *logging
     image: rustfs/rustfs:1.0.4
     environment:
       RUSTFS_ACCESS_KEY: local-only-storage-key
@@ -313,9 +344,14 @@ services:
   # トレースを見る道具（ステップ1）。Grafana・Tempo・Loki・Prometheus と OTel Collector を1つにまとめた学習用のイメージ（day10 と同じ）。
   # データのボリュームは付けないので、作り直すと消える
   lgtm:
+    logging: *logging
     image: grafana/otel-lgtm:0.40.0
     # 要る時だけ起動する（約 714 MiB。day26 ステップ6）
     profiles: [trace]
+    # Loki の保持期間（day60 ステップ4）。このイメージの Loki は retention_enabled: false で、期限なしに持つ（Tempo は既定で 336h）。
+    # Tempo にそろえて 14 日にし、消す API（/loki/api/v1/delete）も開く。ボリュームがないので、コンテナを作り直しても消える
+    environment:
+      LOKI_EXTRA_ARGS: ${LOKI_EXTRA_ARGS:--compactor.retention-enabled=true -compactor.delete-request-store=filesystem -store.retention=${LOKI_RETENTION:-336h}}
     ports:
       # Grafana は既定で、ログインなしの人に Admin の権限を与える。必ず 127.0.0.1 に限る
       - "127.0.0.1:3000:3000"

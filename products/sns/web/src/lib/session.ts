@@ -11,5 +11,6 @@ export type { Session } from "./session-shared";
 export const startSession = store.startSession;
 export const endSession = store.endSession;
 export const renewAfter401 = store.renewAfter401;
+export const replaceSession = store.replaceSession;
 // 1つのリクエストの中で1回だけ読む（React の cache。レイアウトとページの両方から呼ぶので、そのままだと2回読み、2回リフレッシュしうる）
 export const readSession = cache(store.readSession);

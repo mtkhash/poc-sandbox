@@ -3,8 +3,10 @@ package identity_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"sns-api/internal/account/internal/core/identity"
 
@@ -21,7 +23,20 @@ func (fakeIdP) Verify(_ context.Context, tok, _ string) (identity.Claims, error)
 	case "down":
 		return identity.Claims{}, identity.ErrUnavailable
 	}
-	return identity.Claims{Subject: tok, Email: tok + "@gmail.test", EmailVerified: true}, nil
+	return identity.Claims{Subject: tok, Email: tok + "@gmail.test", EmailVerified: true, Expires: time.Now().Add(time.Hour)}, nil
+}
+
+// VerifyLogout は、"logout:<sub>:<jti>" を受ける（day60 ステップ5）。sub が空なら sid だけの token。それ以外は確かめられない
+func (fakeIdP) VerifyLogout(_ context.Context, tok string) (identity.LogoutClaims, error) {
+	parts := strings.Split(tok, ":")
+	if len(parts) != 3 || parts[0] != "logout" {
+		return identity.LogoutClaims{}, identity.ErrInvalid
+	}
+	c := identity.LogoutClaims{Issuer: "idp", Subject: parts[1], JTI: parts[2], Expires: time.Now().Add(time.Minute)}
+	if c.Subject == "" {
+		c.SessionID = "sid"
+	}
+	return c, nil
 }
 
 // fakeUsers は、表の偽物。最後の手段を外せない決まりは identity.go にあり、ここは1行ずつ書き換えるだけ
@@ -33,10 +48,31 @@ type fakeUsers struct {
 	links    map[uuid.UUID]map[string]string
 	names    map[string]bool
 	locked   int
+
+	onceMu sync.Mutex // Atomically の中からも呼ぶので、mu とは別
+	used   map[string]bool
+	ended  map[uuid.UUID]int // EndSessions を呼ばれた回数
 }
 
 func newFake() *fakeUsers {
-	return &fakeUsers{users: map[uuid.UUID]identity.User{}, password: map[uuid.UUID]bool{}, bySub: map[string]uuid.UUID{}, links: map[uuid.UUID]map[string]string{}, names: map[string]bool{}}
+	return &fakeUsers{users: map[uuid.UUID]identity.User{}, password: map[uuid.UUID]bool{}, bySub: map[string]uuid.UUID{}, links: map[uuid.UUID]map[string]string{}, names: map[string]bool{},
+		used: map[string]bool{}, ended: map[uuid.UUID]int{}}
+}
+
+func (f *fakeUsers) UseOnce(_ context.Context, kind, value string, _ time.Time) (bool, error) {
+	f.onceMu.Lock()
+	defer f.onceMu.Unlock()
+	k := kind + "\x00" + value
+	if f.used[k] {
+		return false, nil
+	}
+	f.used[k] = true
+	return true, nil
+}
+
+func (f *fakeUsers) EndSessions(_ context.Context, id uuid.UUID) error {
+	f.ended[id]++
+	return nil
 }
 
 func (f *fakeUsers) addPasswordUser(name string) identity.User {
@@ -79,7 +115,7 @@ func (f *fakeUsers) List(_ context.Context, userID uuid.UUID) (identity.Identiti
 func (f *fakeUsers) Atomically(_ context.Context, fn func(identity.Tx) error) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return fn(f)
+	return fn(fakeTx{f})
 }
 
 func (f *fakeUsers) CreateUser(name, display string) (identity.User, error) {
@@ -104,6 +140,14 @@ func (f *fakeUsers) AddIdentity(userID uuid.UUID, provider, sub, _ string, _ boo
 }
 
 func (f *fakeUsers) LockUser(uuid.UUID) error { f.locked++; return nil }
+
+// fakeTx は、トランザクションの中の口。UseOnce だけ形が違う（ctx を持たない）。偽物の Atomically は戻さないので、
+// 失敗する操作が、もぐ前に返る形でだけ使う
+type fakeTx struct{ *fakeUsers }
+
+func (t fakeTx) UseOnce(kind, value string, exp time.Time) (bool, error) {
+	return t.fakeUsers.UseOnce(ctx, kind, value, exp)
+}
 
 func (f *fakeUsers) HasPassword(id uuid.UUID) (bool, error) { return f.password[id], nil }
 
@@ -171,7 +215,7 @@ func TestLoginNeedsAnExistingLink(t *testing.T) {
 	if _, err := s.Register(ctx, "g1", "n", "dave", "Dave"); err != nil {
 		t.Fatal(err)
 	}
-	tok, err := s.Login(ctx, "g1", "n")
+	tok, err := s.Login(ctx, "g1", "n2")
 	if err != nil || tok.Access != "access:dave" || len(ss.logged) != 2 {
 		t.Fatalf("%+v %v %v", tok, err, ss.logged)
 	}
@@ -183,8 +227,8 @@ func TestRegisterRefusesTakenNameAndTakenGoogle(t *testing.T) {
 	if _, err := s.Register(ctx, "g1", "n", "alice", "A"); !errors.Is(err, identity.ErrNameTaken) {
 		t.Fatalf("名前: %v", err)
 	}
-	s.Register(ctx, "g2", "n", "dave", "D")
-	if _, err := s.Register(ctx, "g2", "n", "dave2", "D"); !errors.Is(err, identity.ErrIdentityTaken) {
+	s.Register(ctx, "g2", "n2", "dave", "D")
+	if _, err := s.Register(ctx, "g2", "n3", "dave2", "D"); !errors.Is(err, identity.ErrIdentityTaken) {
 		t.Fatalf("同じ Google: %v", err)
 	}
 }
@@ -192,16 +236,16 @@ func TestRegisterRefusesTakenNameAndTakenGoogle(t *testing.T) {
 func TestLinkIsIdempotentButNotForSomeoneElsesGoogle(t *testing.T) {
 	f, s, _ := setup()
 	alice, bob := f.addPasswordUser("alice"), f.addPasswordUser("bob")
-	if err := s.Link(ctx, alice.ID, "g1", "n"); err != nil {
+	if err := s.Link(ctx, alice.ID, "g1", "n1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Link(ctx, alice.ID, "g1", "n"); err != nil {
+	if err := s.Link(ctx, alice.ID, "g1", "n2"); err != nil {
 		t.Fatalf("同じひも付けをもう一度: %v", err)
 	}
-	if err := s.Link(ctx, alice.ID, "g2", "n"); !errors.Is(err, identity.ErrHasIdentity) {
+	if err := s.Link(ctx, alice.ID, "g2", "n3"); !errors.Is(err, identity.ErrHasIdentity) {
 		t.Fatalf("別の Google: %v", err)
 	}
-	if err := s.Link(ctx, bob.ID, "g1", "n"); !errors.Is(err, identity.ErrIdentityTaken) {
+	if err := s.Link(ctx, bob.ID, "g1", "n4"); !errors.Is(err, identity.ErrIdentityTaken) {
 		t.Fatalf("alice の Google: %v", err)
 	}
 }
@@ -209,14 +253,14 @@ func TestLinkIsIdempotentButNotForSomeoneElsesGoogle(t *testing.T) {
 func TestUnlinkKeepsAtLeastOneWayToLogIn(t *testing.T) {
 	f, s, _ := setup()
 	alice := f.addPasswordUser("alice")
-	s.Link(ctx, alice.ID, "g1", "n")
+	s.Link(ctx, alice.ID, "g1", "n1")
 	if err := s.Unlink(ctx, alice.ID); err != nil {
 		t.Fatalf("パスワードあり: %v", err)
 	}
 	if err := s.Unlink(ctx, alice.ID); err != nil {
 		t.Fatalf("もう一度（何もしない）: %v", err)
 	}
-	s.Register(ctx, "g9", "n", "dave", "D")
+	s.Register(ctx, "g9", "n2", "dave", "D")
 	dave, _ := f.ByIdentity(ctx, "", "g9")
 	if err := s.Unlink(ctx, dave.ID); !errors.Is(err, identity.ErrLastLogin) {
 		t.Fatalf("パスワードなし: %v", err)
@@ -226,5 +270,62 @@ func TestUnlinkKeepsAtLeastOneWayToLogIn(t *testing.T) {
 	}
 	if f.locked != 3 {
 		t.Fatalf("ロックした回数: %d", f.locked)
+	}
+}
+
+// day60 ステップ5: nonce は、ログイン・登録・ひも付けが成り立った時に使用済みになる
+func TestNonceIsUsedOnlyOnce(t *testing.T) {
+	f, s, _ := setup()
+	// 初めての人のログイン（404）は nonce をもがない。BFF は同じ組で登録する
+	if _, err := s.Login(ctx, "g1", "n1"); !errors.Is(err, identity.ErrNotFound) {
+		t.Fatalf("未登録: %v", err)
+	}
+	// 名前が使われていた登録（409）も、もがない
+	f.addPasswordUser("alice")
+	if _, err := s.Register(ctx, "g1", "n1", "alice", "A"); !errors.Is(err, identity.ErrNameTaken) {
+		t.Fatalf("名前: %v", err)
+	}
+	if _, err := s.Register(ctx, "g1", "n1", "dave", "D"); err != nil {
+		t.Fatalf("同じ組で登録し直す: %v", err)
+	}
+	// 登録で使った組・ログインで使った組は、2回目が通らない
+	if _, err := s.Login(ctx, "g1", "n1"); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("登録の組でログイン: %v", err)
+	}
+	if _, err := s.Login(ctx, "g1", "n2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Login(ctx, "g1", "n2"); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("同じ組の2回目: %v", err)
+	}
+	bob := f.addPasswordUser("bob")
+	if err := s.Link(ctx, bob.ID, "g7", "n2"); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("ログインの組でひも付け: %v", err)
+	}
+}
+
+// day60 ステップ5: logout token で、その人のログインを全部終わらせる。2回目・知らない人・sid だけは、何もせずに通す
+func TestBackchannelLogout(t *testing.T) {
+	f, s, _ := setup()
+	s.Register(ctx, "g1", "n1", "dave", "D")
+	dave, _ := f.ByIdentity(ctx, "", "g1")
+	if ended, err := s.BackchannelLogout(ctx, "logout:g1:j1"); err != nil || !ended || f.ended[dave.ID] != 1 {
+		t.Fatalf("1回目: %v %v %d", ended, err, f.ended[dave.ID])
+	}
+	if ended, err := s.BackchannelLogout(ctx, "logout:g1:j1"); err != nil || ended || f.ended[dave.ID] != 1 {
+		t.Fatalf("同じ jti の2回目: %v %v %d", ended, err, f.ended[dave.ID])
+	}
+	if ended, err := s.BackchannelLogout(ctx, "logout:nobody:j2"); err != nil || ended {
+		t.Fatalf("知らない人: %v %v", ended, err)
+	}
+	if ended, err := s.BackchannelLogout(ctx, "logout::j3"); err != nil || ended {
+		t.Fatalf("sid だけ: %v %v", ended, err)
+	}
+	if _, err := s.BackchannelLogout(ctx, "bad"); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("確かめられない: %v", err)
+	}
+	s.IdP = nil
+	if _, err := s.BackchannelLogout(ctx, "logout:g1:j4"); !errors.Is(err, identity.ErrDisabled) {
+		t.Fatalf("設定なし: %v", err)
 	}
 }

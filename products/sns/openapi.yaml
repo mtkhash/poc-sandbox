@@ -198,6 +198,7 @@ paths:
       security:
         - bearerJWT: []
       summary: 認証アプリのコードを 1 回通して有効にする。回復コードをここで 1 度だけ渡す（day38）
+      description: 有効にすると、ほかの端末のログイン（アクセストークン・リフレッシュトークン）は止まる。呼んだ側のトークンも止まるので、応答の `session` に替える（day60 ステップ6）。API キーは止めない
       requestBody:
         required: true
         content:
@@ -210,7 +211,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TotpRecoveryCodes'
+                $ref: '#/components/schemas/TotpEnabled'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -659,6 +660,54 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
 
+  /backchannel-logout:
+    post:
+      tags: [auth]
+      operationId: backchannelLogout
+      security: []
+      summary: IdP から直に届く「この人をログアウトさせた」を受け、その人のログインを終わらせる（OpenID Back-Channel Logout。day60 ステップ5）
+      description: |
+        ブラウザを通らず、IdP のサーバーがこの SNS のサーバーへ POST する。本文は `logout_token`（IdP が署名した JWT）。
+        ID トークンと同じ公開鍵で確かめ、`iss`・`aud`・`iat`（10 分以内）・`exp`（あれば）・`jti`・`events` の
+        `http://schemas.openid.net/event/backchannel-logout` を見る。`nonce` があれば断る（ID トークンを送り込まれるのを止める）。
+        通ったら、`sub` にひも付いた利用者の世代を進め、リフレッシュトークンを全部止める（API キーは止めない）。
+        同じ `jti` の2回目・知らない `sub`・`sid` だけの時は、何もせずに 200（IdP は 200 以外を送り直しうる）。
+        Google はこれを送らない（手元の偽の IdP で確かめた）。本番では、edge で IdP の送り元だけを通すか、BFF を通さずに Go へ届ける道にする
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [logout_token]
+              properties:
+                logout_token:
+                  type: string
+                  minLength: 1
+                  maxLength: 8192
+      responses:
+        '200':
+          description: 受け付けた
+          headers:
+            Cache-Control:
+              description: 'いつも `no-store`'
+              schema:
+                type: string
+        '400':
+          description: logout token を確かめられない（仕様の 2.8 の形）
+          headers:
+            Cache-Control:
+              description: 'いつも `no-store`'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackchannelLogoutError'
+        '503':
+          $ref: '#/components/responses/IdPUnavailable'
+
   /me:
     get:
       tags: [users]
@@ -702,6 +751,37 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+    delete:
+      tags: [users]
+      operationId: deleteMe
+      # 退会は本人のログイン（JWT）だけ。API キーでは退会させない（外向けにも出さない）
+      security:
+        - bearerJWT: []
+      summary: 退会する（day60 ステップ2）
+      description: |
+        パスワードで確かめ直す。受け付けた時点で、ログイン・アクセストークン・リフレッシュトークン・API キーは使えなくなる（202）。
+        投稿・画像・いいね・フォローなどは、後で消す係が消す（途中で失敗しても、やり直して同じ結果になる）。消し終わると、名前はまた使える
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountDelete'
+      responses:
+        '202':
+          description: 受け付けた。入口はもう閉じている
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/LoginTooManyRequests'
+        '503':
+          $ref: '#/components/responses/HashBusy'
 
   /me/follow-requests:
     get:
@@ -1765,15 +1845,25 @@ components:
           type: string
           minLength: 1
           maxLength: 64
-    TotpRecoveryCodes:
+    TotpEnabled:
       type: object
-      required: [recoveryCodes]
+      required: [recoveryCodes, session]
       properties:
         recoveryCodes:
           type: array
           items:
             type: string
           description: 回復コード。この応答でしか見せない
+        session:
+          $ref: '#/components/schemas/TokenPair'
+          description: 新しいトークンの組。呼んだ時のトークンは、ほかの端末のものと一緒に止めた（day60 ステップ6）
+    AccountDelete:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password:
+          $ref: '#/components/schemas/Password'
     TotpDisable:
       type: object
       additionalProperties: false
@@ -2087,6 +2177,15 @@ components:
           additionalProperties:
             type: string
           description: PUT の時に付けるヘッダー（署名に入っている）
+    BackchannelLogoutError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [invalid_request]
+        error_description:
+          type: string
     Upload:
       type: object
       required: [id, key, expiresAt, put]

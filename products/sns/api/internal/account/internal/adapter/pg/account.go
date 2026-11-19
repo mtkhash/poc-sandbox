@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"sns-api/internal/account/internal/core/account"
+	"sns-api/internal/shared/datakey"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -13,7 +14,10 @@ import (
 )
 
 // Account は、account.Users を満たす。リフレッシュトークンは Sessions（同じ型の別の見せ方ではなく、別の型）
-type Account struct{ Pool *pgxpool.Pool }
+type Account struct {
+	Pool *pgxpool.Pool
+	Keys *datakey.Keyring // 表示名を暗号化する鍵（day60 ステップ3）。nil なら平文
+}
 
 // meColumns は、登録の応答（Me）に返す列。social のプロフィールの列も入る（day36 の論点4）
 const meColumns = `id, name, display_name, bio, is_private, created_at`
@@ -29,6 +33,9 @@ func scanAccountMe(row pgx.Row, extra ...any) (account.Me, error) {
 }
 
 func (a *Account) Create(ctx context.Context, name, displayName, passwordHash string) (account.Me, error) {
+	if a.Keys != nil {
+		return createSealed(ctx, a.Keys, a.Pool, name, displayName, &passwordHash)
+	}
 	u, err := scanAccountMe(a.Pool.QueryRow(ctx,
 		`INSERT INTO users (name, display_name, password_hash) VALUES ($1, $2, $3) RETURNING `+meColumns,
 		name, displayName, passwordHash))
@@ -38,9 +45,37 @@ func (a *Account) Create(ctx context.Context, name, displayName, passwordHash st
 	return u, err
 }
 
+// createSealed は、表示名を暗号の列にだけ書いて登録する（day60 ステップ3）。鍵は id にひも付くので、id を DB の既定（uuidv7()）でなく
+// ここで作り、先に鍵を作ってから INSERT する。平文の表示名は、一瞬も sns の表（と WAL・dump）に入らない
+func createSealed(ctx context.Context, keys *datakey.Keyring, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, name, displayName string, passwordHash *string) (account.Me, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return account.Me{}, err
+	}
+	enc, err := keys.Seal(ctx, id, datakey.FieldDisplayName, displayName)
+	if err != nil {
+		return account.Me{}, err
+	}
+	u := account.Me{ID: id, Name: name, DisplayName: displayName}
+	err = q.QueryRow(ctx, `INSERT INTO users (id, name, display_name_enc, password_hash) VALUES ($1, $2, $3, $4) RETURNING is_private, created_at`,
+		id, name, enc, passwordHash).Scan(&u.IsPrivate, &u.CreatedAt)
+	if err != nil {
+		_ = keys.Shred(ctx, id) // 名前が取られていた時など。使われない鍵を残さない
+		if isUnique(err, "users_name_key") {
+			return account.Me{}, account.ErrNameTaken
+		}
+		return account.Me{}, err
+	}
+	u.CreatedAt = u.CreatedAt.UTC()
+	return u, nil
+}
+
+// Generation・ByName・sessionTx.User は、退会を受け付けた人（deleted_at）を、いない人として扱う（day60 ステップ2。消し終わる前でも入口を閉じる）
 func (a *Account) Generation(ctx context.Context, id uuid.UUID) (int, error) {
 	var gen int
-	err := a.Pool.QueryRow(ctx, `SELECT token_generation FROM users WHERE id = $1`, id).Scan(&gen)
+	err := a.Pool.QueryRow(ctx, `SELECT token_generation FROM users WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&gen)
 	return gen, err
 }
 
@@ -48,7 +83,7 @@ func (a *Account) Generation(ctx context.Context, id uuid.UUID) (int, error) {
 func (a *Account) ByName(ctx context.Context, name string) (account.User, string, error) {
 	var u account.User
 	var hash string
-	err := a.Pool.QueryRow(ctx, `SELECT id, name, COALESCE(password_hash, '') FROM users WHERE name = $1`, name).Scan(&u.ID, &u.Name, &hash)
+	err := a.Pool.QueryRow(ctx, `SELECT id, name, COALESCE(password_hash, '') FROM users WHERE name = $1 AND deleted_at IS NULL`, name).Scan(&u.ID, &u.Name, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return account.User{}, "", account.ErrNotFound
 	}
@@ -124,7 +159,7 @@ func (t *sessionTx) Insert(tokenHash []byte, userID, family uuid.UUID, expires t
 
 func (t *sessionTx) User(id uuid.UUID) (account.User, error) {
 	var u account.User
-	err := t.tx.QueryRow(t.ctx, `SELECT id, name FROM users WHERE id = $1`, id).Scan(&u.ID, &u.Name)
+	err := t.tx.QueryRow(t.ctx, `SELECT id, name FROM users WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&u.ID, &u.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return account.User{}, account.ErrNotFound
 	}

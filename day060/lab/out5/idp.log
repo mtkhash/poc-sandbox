@@ -1,0 +1,1 @@
+fake idp http://host.docker.internal:8199 client_id=lab-client.day60

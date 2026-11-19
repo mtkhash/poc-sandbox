@@ -1,0 +1,6 @@
+node_modules
+# トークン・Cookie・バックアップ（手元だけの値と 50MB の dump）
+out*/setup*.json
+out*/backup*.sql
+out*/page*.html
+out*/restore*.log

@@ -30,6 +30,11 @@ export async function startSession(userName: string, pair: Schemas["TokenPair"])
      VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))`,
     [h, userName, enc(pair.accessToken, h), expiresAt(pair), enc(pair.refreshToken, h), SESSION_TTL_S],
   );
+  // 期限切れの行を消す（day60 ステップ4）。それまでは、ログアウトか 401 の時に自分の行を消すだけで、来なくなった人の行
+  // （名前と、暗号化したトークン）が残り続けた（189 行中 38 行）。ログインのたびに少しずつ消し、ログインを待たせない量に限る
+  await pool.query(
+    `DELETE FROM bff_sessions WHERE sid_hash IN (SELECT sid_hash FROM bff_sessions WHERE expires_at < now() LIMIT 100)`,
+  );
   (await cookies()).set(COOKIE, sid, COOKIE_OPTIONS);
 }
 
@@ -110,6 +115,18 @@ async function refresh(s: DbSession, rejected?: string): Promise<DbSession | nul
   } finally {
     c.release();
   }
+}
+
+// replaceSession は、今のセッションのトークンの組を、Go から受け取った新しい組に書き直す（day60 ステップ6）。
+// 2段目を有効にすると、Go はほかの端末と一緒にこの画面の組も止め、新しい組を1つだけ返す。書き直さないと、次の表示で
+// 古い組が 401 → リフレッシュも 401 になり、有効にした本人がログアウトされる
+export async function replaceSession(s: Session, pair: Schemas["TokenPair"]) {
+  if (!("sidHash" in s)) return;
+  const h = (s as DbSession).sidHash;
+  await pool.query(
+    `UPDATE bff_sessions SET access_token_enc = $2, access_expires_at = $3, refresh_token_enc = $4 WHERE sid_hash = $1`,
+    [h, enc(pair.accessToken, h), expiresAt(pair), enc(pair.refreshToken, h)],
+  );
 }
 
 export async function renewAfter401(s: Session, rejected: string): Promise<Session | null> {

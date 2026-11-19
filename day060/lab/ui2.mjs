@@ -1,0 +1,22 @@
+// day60 ステップ2: 設定の画面から退会し、ログインの画面へ戻ること・BFF のセッションが消えることを見る。 node ui2.mjs
+import { chromium } from "playwright";
+const API = "http://127.0.0.1:8101", WEB = "http://localhost:8100", NAME = "quit60ui", PW = "quit-password-day60-xyz";
+await fetch(`${API}/users`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: NAME, password: PW, displayName: "画面から退会" }) });
+const browser = await chromium.launch();
+const page = await (await browser.newContext()).newPage();
+await page.goto(`${WEB}/login`);
+await page.fill('input[name="name"]', NAME);
+await page.fill('input[name="password"]', PW);
+await page.click('button:has-text("ログイン")');
+await page.waitForURL(`${WEB}/`);
+await page.goto(`${WEB}/settings`);
+const form = page.locator("form", { has: page.locator('button:has-text("退会する")') });
+await form.locator('input[name="password"]').fill(PW);
+const t0 = Date.now();
+await form.locator('button:has-text("退会する")').click();
+await page.waitForURL(/\/login\?withdrawn=1/);
+console.log("移った先:", page.url(), `${Date.now() - t0}ms`);
+console.log("知らせ:", await page.locator("p.ok").innerText());
+await page.goto(`${WEB}/settings`);
+console.log("もう一度 /settings:", page.url());
+await browser.close();

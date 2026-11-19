@@ -40,6 +40,10 @@ function redisHandler(url) {
   };
   const entryKey = (k) => `sns:cache:${k}`;
   const tagKey = (t) => `sns:tag:${t}`;
+  // 札の期限（day60 ステップ4）。札は「この時刻より前に作った作り置きは使えない」の印で、それまで期限がなく、退会した人の名前がキーに残り続けた。
+  // 札が要るのは、札の時刻より前に作った作り置きが残っている間だけ。作り置きは長くても expire（lib/public.ts の 3600 秒）で消えるので、
+  // それより長く持てば、札が消えても古い作り置きは出ない。expire がこれを超える作り置きは、set で警告する
+  const TAG_TTL_MS = Number(process.env.CACHE_TAG_TTL_S ?? 7200) * 1000;
   const pendingSets = new Map(); // この台で書いている途中の分。同じ台の get は書き終わりを待つ（インターフェースの決まり）
 
   return {
@@ -89,6 +93,7 @@ function redisHandler(url) {
       try {
         const entry = await pendingEntry;
         if (entry.expire === 0) return; // 毎回作り直す分は置かない（既定の handler と同じ）
+        if (entry.expire * 1000 > TAG_TTL_MS) warn("set", new Error(`expire ${entry.expire}s が札の期限 ${TAG_TTL_MS / 1000}s より長い`));
         const bytes = Buffer.from(await new Response(entry.value).arrayBuffer());
         const { value: _, ...meta } = entry;
         // 消すのは Redis の期限に任せる（Next.js は消しに来ない）
@@ -118,8 +123,10 @@ function redisHandler(url) {
           const f = { stale: String(now) };
           if (durations.expire !== undefined) f.expired = String(now + durations.expire * 1000);
           m.hSet(tagKey(t), f);
+          m.pExpire(tagKey(t), (durations.expire ?? 0) * 1000 + TAG_TTL_MS);
         } else {
           m.hSet(tagKey(t), { expired: String(now) }); // updateTag・引数1つの revalidateTag。すぐ使えなくする
+          m.pExpire(tagKey(t), TAG_TTL_MS);
         }
       }
       try {

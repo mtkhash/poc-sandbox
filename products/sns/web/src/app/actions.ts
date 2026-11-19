@@ -11,7 +11,7 @@ import { clientIPHeaders, deviceToken, rememberDevice, requireLogin, toFormState
 import { UNAVAILABLE } from "~/lib/errors";
 import { MFA_COOKIE, MFA_PATH, SIGNUP_COOKIE, SIGNUP_PATH, type Signup } from "~/lib/oidc";
 import { unsealValue } from "~/lib/seal";
-import { endSession, startSession } from "~/lib/session";
+import { endSession, replaceSession, startSession } from "~/lib/session";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
 
@@ -94,10 +94,12 @@ export async function startTotp(_: FormState, f: FormData): Promise<FormState> {
 
 export async function confirmTotp(prev: FormState, f: FormData): Promise<FormState> {
   return guard(async () => {
-    const { go } = await requireLogin();
+    const { session, go } = await requireLogin();
     const r = await go.POST("/me/totp/confirm", { body: { code: str(f, "code") }, headers: await clientIPHeaders() });
     // 間違えても、秘密の画面は残す（同じ秘密でもう一度入れられるように）
     if (!r.data) return { totp: prev.totp, ...toFormState(r) };
+    // 有効にすると、Go はほかの端末と一緒にこの画面の組も止める。返ってきた新しい組に書き直す（day60 ステップ6）
+    await replaceSession(session, r.data.session);
     return { ok: true, recoveryCodes: r.data.recoveryCodes };
   });
 }
@@ -194,6 +196,18 @@ export async function unlinkGoogle() {
   const { go } = await requireLogin();
   const r = await go.DELETE("/me/identities/google");
   redirect(`/settings?google=${r.response.status === 204 ? "unlinked" : r.response.status === 409 ? "last" : "failed"}`);
+}
+
+// 退会（day60 ステップ2）。Go が 202 を返した時点で、トークンも API キーも使えない。BFF のセッションもここで消す
+// （消さないと、次に開いた画面が1回だけ、BFF に残った名前で描かれた。ステップ1）
+export async function deleteAccount(_: FormState, f: FormData): Promise<FormState> {
+  return guard(async () => {
+    const { go } = await requireLogin();
+    const r = await go.DELETE("/me", { body: { password: str(f, "password") }, headers: await clientIPHeaders() });
+    if (r.response.status !== 202) return toFormState(r);
+    await endSession();
+    redirect("/login?withdrawn=1");
+  });
 }
 
 export async function logout() {

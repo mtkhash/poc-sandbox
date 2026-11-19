@@ -97,7 +97,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 認証アプリのコードを 1 回通して有効にする。回復コードをここで 1 度だけ渡す（day38） */
+        /**
+         * 認証アプリのコードを 1 回通して有効にする。回復コードをここで 1 度だけ渡す（day38）
+         * @description 有効にすると、ほかの端末のログイン（アクセストークン・リフレッシュトークン）は止まる。呼んだ側のトークンも止まるので、応答の `session` に替える（day60 ステップ6）。API キーは止めない
+         */
         post: operations["confirmMyTotp"];
         delete?: never;
         options?: never;
@@ -408,6 +411,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backchannel-logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * IdP から直に届く「この人をログアウトさせた」を受け、その人のログインを終わらせる（OpenID Back-Channel Logout。day60 ステップ5）
+         * @description ブラウザを通らず、IdP のサーバーがこの SNS のサーバーへ POST する。本文は `logout_token`（IdP が署名した JWT）。
+         *     ID トークンと同じ公開鍵で確かめ、`iss`・`aud`・`iat`（10 分以内）・`exp`（あれば）・`jti`・`events` の
+         *     `http://schemas.openid.net/event/backchannel-logout` を見る。`nonce` があれば断る（ID トークンを送り込まれるのを止める）。
+         *     通ったら、`sub` にひも付いた利用者の世代を進め、リフレッシュトークンを全部止める（API キーは止めない）。
+         *     同じ `jti` の2回目・知らない `sub`・`sid` だけの時は、何もせずに 200（IdP は 200 以外を送り直しうる）。
+         *     Google はこれを送らない（手元の偽の IdP で確かめた）。本番では、edge で IdP の送り元だけを通すか、BFF を通さずに Go へ届ける道にする
+         */
+        post: operations["backchannelLogout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -419,7 +447,12 @@ export interface paths {
         get: operations["getMe"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * 退会する（day60 ステップ2）
+         * @description パスワードで確かめ直す。受け付けた時点で、ログイン・アクセストークン・リフレッシュトークン・API キーは使えなくなる（202）。
+         *     投稿・画像・いいね・フォローなどは、後で消す係が消す（途中で失敗しても、やり直して同じ結果になる）。消し終わると、名前はまた使える
+         */
+        delete: operations["deleteMe"];
         options?: never;
         head?: never;
         /**
@@ -969,9 +1002,14 @@ export interface components {
         TotpCode: {
             code: string;
         };
-        TotpRecoveryCodes: {
+        TotpEnabled: {
             /** @description 回復コード。この応答でしか見せない */
             recoveryCodes: string[];
+            /** @description 新しいトークンの組。呼んだ時のトークンは、ほかの端末のものと一緒に止めた（day60 ステップ6） */
+            session: components["schemas"]["TokenPair"];
+        };
+        AccountDelete: {
+            password: components["schemas"]["Password"];
         };
         TotpDisable: {
             password: components["schemas"]["Password"];
@@ -1147,6 +1185,11 @@ export interface components {
             headers: {
                 [key: string]: string;
             };
+        };
+        BackchannelLogoutError: {
+            /** @enum {string} */
+            error: "invalid_request";
+            error_description?: string;
         };
         Upload: {
             /** Format: uuid */
@@ -1591,7 +1634,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TotpRecoveryCodes"];
+                    "application/json": components["schemas"]["TotpEnabled"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -2026,6 +2069,44 @@ export interface operations {
             400: components["responses"]["BadRequest"];
         };
     };
+    backchannelLogout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    logout_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 受け付けた */
+            200: {
+                headers: {
+                    /** @description いつも `no-store` */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description logout token を確かめられない（仕様の 2.8 の形） */
+            400: {
+                headers: {
+                    /** @description いつも `no-store` */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackchannelLogoutError"];
+                };
+            };
+            503: components["responses"]["IdPUnavailable"];
+        };
+    };
     getMe: {
         parameters: {
             query?: never;
@@ -2045,6 +2126,34 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    deleteMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountDelete"];
+            };
+        };
+        responses: {
+            /** @description 受け付けた。入口はもう閉じている */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["LoginTooManyRequests"];
+            503: components["responses"]["HashBusy"];
         };
     };
     updateMe: {

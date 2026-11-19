@@ -1,0 +1,24 @@
+== 消す前
+JWT     GET /me           200
+APIキー GET /v2/me        200
+画像    署名付きの URL    200
+画面    GET /settings     200  名前の出現=6
+== モジュールのロールで消す
+sns_account: ERROR:  permission denied for table users 
+sns_social: ERROR:  permission denied for table users 
+== superuser で消す
+Timing is on.
+BEGIN
+Time: 0.112 ms
+DELETE 2
+Time: 2.480 ms
+DELETE 1
+Time: 4.783 ms
+COMMIT
+Time: 0.804 ms
+== 消した後
+JWT     GET /me           401
+APIキー GET /v2/me        401
+画像    署名付きの URL    200
+画面    GET /settings     200  名前の出現=5
+refresh POST /tokens/refresh 401
