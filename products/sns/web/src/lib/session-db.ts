@@ -30,6 +30,11 @@ export async function startSession(userName: string, pair: Schemas["TokenPair"])
      VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))`,
     [h, userName, enc(pair.accessToken, h), expiresAt(pair), enc(pair.refreshToken, h), SESSION_TTL_S],
   );
+  // 期限切れの行を消す（day60 ステップ4）。それまでは、ログアウトか 401 の時に自分の行を消すだけで、来なくなった人の行
+  // （名前と、暗号化したトークン）が残り続けた（189 行中 38 行）。ログインのたびに少しずつ消し、ログインを待たせない量に限る
+  await pool.query(
+    `DELETE FROM bff_sessions WHERE sid_hash IN (SELECT sid_hash FROM bff_sessions WHERE expires_at < now() LIMIT 100)`,
+  );
   (await cookies()).set(COOKIE, sid, COOKIE_OPTIONS);
 }
 
