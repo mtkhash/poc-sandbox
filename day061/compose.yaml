@@ -1,0 +1,28 @@
+# day61: DB への接続のしかた。ソケットは名前付きのボリュームで、同じ「マシン」にいるコンテナと分け合う
+name: day61
+services:
+  pg:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: lab
+    # 2つ目のソケットの置き場所は Mac のディレクトリ（ステップ1: Mac からソケットに繋げるか）
+    command: ["postgres", "-c", "unix_socket_directories=/var/run/postgresql,/hostsock"]
+    ports: ["127.0.0.1:5461:5432"]
+    volumes:
+      - pgsock:/var/run/postgresql
+      - ./hostsock:/hostsock
+  mysql:
+    image: mysql:9.7
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: lab
+      MYSQL_USER: app
+      MYSQL_PASSWORD: app
+    ports: ["127.0.0.1:3361:3306"]
+    volumes:
+      - mysock:/var/run/mysqld
+volumes:
+  pgsock:
+  mysock:

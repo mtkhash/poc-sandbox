@@ -1,0 +1,45 @@
+// probe は、DSN で DB に繋ぎ、サーバーから見てどの通り道で来たかを出す（day61）
+package main
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"time"
+
+	_ "github.com/go-sql-driver/mysql"
+	"github.com/jackc/pgx/v5"
+)
+
+func main() {
+	kind, dsn := os.Args[1], os.Args[2]
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	switch kind {
+	case "pg":
+		c, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			fmt.Println("ERR", err)
+			os.Exit(1)
+		}
+		defer c.Close(ctx)
+		var addr *string
+		c.QueryRow(ctx, "select inet_client_addr()::text").Scan(&addr)
+		if addr == nil {
+			fmt.Println("socket (inet_client_addr = NULL)")
+		} else {
+			fmt.Println("tcp from", *addr)
+		}
+	case "mysql":
+		db, _ := sql.Open("mysql", dsn)
+		defer db.Close()
+		var typ, host string
+		err := db.QueryRowContext(ctx, `select CONNECTION_TYPE, PROCESSLIST_HOST from performance_schema.threads where PROCESSLIST_ID = connection_id()`).Scan(&typ, &host)
+		if err != nil {
+			fmt.Println("ERR", err)
+			os.Exit(1)
+		}
+		fmt.Println(typ, "host =", host)
+	}
+}
