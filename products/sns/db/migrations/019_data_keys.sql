@@ -17,9 +17,11 @@ GRANT SELECT (display_name_enc, bio_enc), UPDATE (display_name, display_name_enc
 -- 鍵は sns の外の DB に置く（sns の dump に鍵が入ると、古い dump から鍵ごと戻せる）。鍵の DB のバックアップは、データより短く持つ前提
 CREATE ROLE sns_keys LOGIN PASSWORD 'sns_keys';
 CREATE DATABASE keys OWNER sns_keys;
-\connect keys sns_keys
+-- 流している人（app）のまま繋ぎ直し、表の持ち主を後で渡す。sns_keys で繋ぎ直すと、CI のように TCP とパスワードで流す時に通らない
+\connect keys
 CREATE TABLE user_keys (
   user_id    uuid        PRIMARY KEY,
   dek_enc    bytea       NOT NULL,  -- DEK（32バイト）を KEK（DB の外の DATA_KEK）で包んだ物。nonce ‖ 暗号文
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE user_keys OWNER TO sns_keys;
