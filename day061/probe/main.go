@@ -14,6 +14,10 @@ import (
 
 func main() {
 	kind, dsn := os.Args[1], os.Args[2]
+	if kind == "fakepg" {
+		fakePG(dsn) // dsn の所に、証明書と鍵の置き場所を渡す
+		return
+	}
 	if kind == "bench" {
 		bench(dsn, 1000)
 		return
@@ -34,6 +38,14 @@ func main() {
 			fmt.Println("socket (inet_client_addr = NULL)")
 		} else {
 			fmt.Println("tcp from", *addr)
+		}
+		var ssl bool
+		var ver *string
+		c.QueryRow(ctx, "select ssl, version from pg_stat_ssl where pid = pg_backend_pid()").Scan(&ssl, &ver)
+		if ssl {
+			fmt.Println("  tls:", *ver)
+		} else {
+			fmt.Println("  tls: なし（平文）")
 		}
 	case "mysql":
 		db, _ := sql.Open("mysql", dsn)
