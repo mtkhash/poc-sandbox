@@ -13,6 +13,10 @@ import (
 )
 
 func main() {
+	if os.Args[1] == "step5" {
+		step5()
+		return
+	}
 	kind, dsn := os.Args[1], os.Args[2]
 	if kind == "fakepg" {
 		fakePG(dsn) // dsn の所に、証明書と鍵の置き場所を渡す
