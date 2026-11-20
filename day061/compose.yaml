@@ -1,0 +1,42 @@
+# day61: DB への接続のしかた。ソケットは名前付きのボリュームで、同じ「マシン」にいるコンテナと分け合う
+name: day61
+services:
+  pg:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: lab
+    # 2つ目のソケットの置き場所は Mac のディレクトリ（ステップ1: Mac からソケットに繋げるか）
+    # TLS（ステップ4）: 鍵は postgres の持ち物で 0600 でないと起動しないので、Mac から渡した物を写してから起こす
+    entrypoint: ["sh", "-c", "mkdir -p /tls && cp /certs/server.* /tls/ && chown postgres /tls/* && chmod 600 /tls/server.key && exec docker-entrypoint.sh \"$$@\"", "--"]
+    command: ["postgres", "-c", "unix_socket_directories=/var/run/postgresql,/hostsock",
+              "-c", "ssl=on", "-c", "ssl_cert_file=/tls/server.crt", "-c", "ssl_key_file=/tls/server.key"]
+    networks:
+      default:
+        aliases: [db2] # 証明書の名前（pg）と違う名前（ステップ4）
+    ports: ["127.0.0.1:5461:5432"]
+    volumes:
+      - pgsock:/var/run/postgresql
+      - ./hostsock:/hostsock
+      - ./certs:/certs:ro
+  mysql:
+    image: mysql:9.7
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: lab
+      MYSQL_USER: app
+      MYSQL_PASSWORD: app
+    ports: ["127.0.0.1:3361:3306"]
+    volumes:
+      - mysock:/var/run/mysqld
+  # 偽の PostgreSQL（ステップ4）。別の CA の自己署名で TLS を受け、平文のパスワードを求める
+  fake:
+    image: alpine:3
+    command: ["/probe", "fakepg", "/certs"]
+    volumes:
+      - ./probe/probe-linux:/probe:ro
+      - ./certs:/certs:ro
+volumes:
+  pgsock:
+  mysock:

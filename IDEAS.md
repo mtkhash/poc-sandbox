@@ -10,42 +10,41 @@
 
 | day | 題材 | 中身 |
 |---|---|---|
-| 61 | SNS: メールを本番で届ける | 業者・SPF/DKIM/DMARC・跳ね返り（SNS の改善案）。Apple でログイン（メールを隠す中継のアドレス） |
-| 62 | DB への接続のしかた | Unix ソケット・TCP・TLS・DSN の各項目（下の「DB への接続と OS への指示」） |
-| 63 | 送っている中身を覗く | tcpdump / Wireshark、SCRAM・TLS の開始・PREPARE（同上） |
-| 64 | 接続プールとキャンセル | `database/sql`・PHP-FPM・Puma・PgBouncer、`context`（同上） |
-| 65 | SPOF と冗長化 | SPOF を数える・層ごとの冗長化・機能を落として動き続ける・どこまで広げるか・壊して確かめる（下の「可用性・冗長化」）。アクティブなヘルスチェック（HAProxy・Envoy）とトークンの世代の覚え置き（SNS の改善案「Go を複数台にする の残り」）。壊した時の記録をポストモーテムの形で書く |
-| 66–67 | 社内検索のチャットボット | ES ＋ ベクトルを RRF、閲覧権限、出典、PDF の抽出、問いのログからの評価（下の「AI の API・MCP」） |
-| 68 | eval | 決まった答えのない出力を、別のモデルの採点などで確かめる（同上） |
-| 69 | SNS: AI の API の残り | ストリーミング、プロンプトキャッシュ、`unchecked` の判定し直しとブレーカー、人の確認の画面（同上） |
-| 70 | MCP の認可と残り | OAuth、リソース・プロンプト・MCP Apps、day14 の掲示板・day1 のトラッカーを MCP サーバーにする（同上） |
-| 71 | プロンプトインジェクション | 区切りで包む対策を測る・プロフィール経由・二段目（同上） |
-| 72 | GraphQL | day14 の掲示板を GraphQL で、N+1 と DataLoader、OpenAPI と比べる |
-| 73 | gRPC / Connect | protobuf と OpenAPI、ストリーミング、ブラウザからの呼び方 |
-| 74 | 決済 | Stripe のテストモード、webhook の署名と冪等（day42）。合わせて使う: Postman の webhook のテスト |
-| 75 | エッジ | Cloudflare Workers ＋ D1/KV を Cloud Run と比べる（冷えた起動・置き場所・制限） |
-| 76 | フィーチャーフラグとカナリア | 一部の人だけに出す・戻す・フラグの片付け |
-| 77 | GitHub Actions 以外の CI | GitLab・CircleCI・Cloud Build など、Postman CLI（下の「CI」）。Dev Containers で手元と CI を同じ環境にする（下の「開発環境の取り決め」） |
-| 78 | 守りの残り | gitleaks を push の前に・依存の棚卸し（下の「セキュリティ・依存関係の管理」）。cosign の署名・distroless、BFF からの呼び出しだと証明する（mTLS・サービス用のトークン。SNS の改善案） |
-| 79 | 監視ツールの比較表 | Sentry・LGTM・Elastic・クラウド標準（下の「計測・監視」） |
-| 80 | GA4 | gtag.js・カスタムイベント・UTM・SPA の遷移・Cookie の同意（同上） |
-| 81–82 | マイクロサービスに分ける | 別々のデプロイ・サービスごとの DB・REST/gRPC・分散トレース（下の「アプリの中の構造」） |
-| 83 | ブランドサイト: 3D とシェーダー | Three.js（R3F）・GLSL、文字の演出（可変フォント・SplitText・SVG）、Lenis・Motion（下の「ブランドサイト」） |
-| 84 | 悪条件でも使える UI | 遅い回線・瞬断を再現し、対策の前後で測る（下の「悪条件でも使える UI」） |
-| 85 | オウンドメディアの SEO | メタ情報・OGP・構造化データ・サイトマップ・Lighthouse（下の「ブログ・メディア運営」） |
-| 86 | アフィリエイト | 3役を手元に立てる、ITP で切れる所を Chromium と WebKit で比べる（同上） |
-| 87 | はてなブログと WordPress の運用 | AtomPub で下書きの投稿、WordPress の更新・総当たり・バックアップ（同上） |
-| 88 | アクセシビリティ | WCAG、スクリーンリーダー（VoiceOver）とキーボードだけで SNS を操作する、自動の検査で見つかる範囲 |
-| 89 | データ分析 | DuckDB・Parquet で day53 のログや SNS のデータを集計し、PostgreSQL と比べる |
-| 90 | デスクトップアプリ | Tauri と Electron（大きさ・メモリ・署名と配布）。入れ方の比較（Homebrew・`pkgutil`。下の「入れ方の比較」） |
-| 91–92 | スマホアプリ | iOS（SwiftUI）と React Native（下の「優先度の低いもの」） |
-| 93 | マイコン | Pico W で Rust（embassy）と TinyGo（下の「マイコン」）。値を MQTT・時系列 DB・Grafana へ（下の「組み込み・IoT」） |
-| 94 | C# と Go の構造の残り | ASP.NET で core と adapter（下の「アプリの中の構造」）。クリーンアーキテクチャ・DDD・CQRS・決まりの重さでの使い分け・package main の横断の置き場所（SNS の改善案） |
-| 95 | 非機能要件を後から書く | SNS の目標値を書いて実測で突き合わせる、データの扱いと復元訓練（下の「非機能要件」） |
-| 96 | テスト計画と線引き | デシジョンテーブル（SNS の見える範囲）・ミューテーション（同上） |
-| 97 | Four Keys と ADR | PR・タグ・Actions から計算、ADR、完了の定義（同上） |
-| 98 | 公開の前の検査 | 履歴全体の秘密の検査・業務の記述の見直し、LICENSE・`SECURITY.md`・Rulesets（下の「ポートフォリオ」「リポジトリを運営する側の作法」） |
-| 99–100 | ポートフォリオサイト | 下の「ポートフォリオサイト」 |
+| 62 | 送っている中身を覗く | tcpdump / Wireshark、SCRAM・TLS の開始・PREPARE（下の「DB への接続と OS への指示」） |
+| 63 | 接続プールとキャンセル | `database/sql`・PHP-FPM・Puma・PgBouncer、`context`（同上） |
+| 64 | SPOF と冗長化 | SPOF を数える・層ごとの冗長化・機能を落として動き続ける・どこまで広げるか・壊して確かめる（下の「可用性・冗長化」）。アクティブなヘルスチェック（HAProxy・Envoy）とトークンの世代の覚え置き（SNS の改善案「Go を複数台にする の残り」）。壊した時の記録をポストモーテムの形で書く |
+| 65–66 | 社内検索のチャットボット | ES ＋ ベクトルを RRF、閲覧権限、出典、PDF の抽出、問いのログからの評価（下の「AI の API・MCP」） |
+| 67 | eval | 決まった答えのない出力を、別のモデルの採点などで確かめる（同上） |
+| 68 | SNS: AI の API の残り | ストリーミング、プロンプトキャッシュ、`unchecked` の判定し直しとブレーカー、人の確認の画面（同上） |
+| 69 | MCP の認可と残り | OAuth、リソース・プロンプト・MCP Apps、day14 の掲示板・day1 のトラッカーを MCP サーバーにする（同上） |
+| 70 | プロンプトインジェクション | 区切りで包む対策を測る・プロフィール経由・二段目（同上） |
+| 71 | GraphQL | day14 の掲示板を GraphQL で、N+1 と DataLoader、OpenAPI と比べる |
+| 72 | gRPC / Connect | protobuf と OpenAPI、ストリーミング、ブラウザからの呼び方 |
+| 73 | 決済 | Stripe のテストモード、webhook の署名と冪等（day42）。合わせて使う: Postman の webhook のテスト |
+| 74 | エッジ | Cloudflare Workers ＋ D1/KV を Cloud Run と比べる（冷えた起動・置き場所・制限） |
+| 75 | フィーチャーフラグとカナリア | 一部の人だけに出す・戻す・フラグの片付け |
+| 76 | GitHub Actions 以外の CI | GitLab・CircleCI・Cloud Build など、Postman CLI（下の「CI」）。Dev Containers で手元と CI を同じ環境にする（下の「開発環境の取り決め」） |
+| 77 | 守りの残り | gitleaks を push の前に・依存の棚卸し（下の「セキュリティ・依存関係の管理」）。cosign の署名・distroless、BFF からの呼び出しだと証明する（mTLS・サービス用のトークン。SNS の改善案） |
+| 78 | 監視ツールの比較表 | Sentry・LGTM・Elastic・クラウド標準（下の「計測・監視」） |
+| 79 | GA4 | gtag.js・カスタムイベント・UTM・SPA の遷移・Cookie の同意（同上） |
+| 80–81 | マイクロサービスに分ける | 別々のデプロイ・サービスごとの DB・REST/gRPC・分散トレース（下の「アプリの中の構造」） |
+| 82 | ブランドサイト: 3D とシェーダー | Three.js（R3F）・GLSL、文字の演出（可変フォント・SplitText・SVG）、Lenis・Motion（下の「ブランドサイト」） |
+| 83 | 悪条件でも使える UI | 遅い回線・瞬断を再現し、対策の前後で測る（下の「悪条件でも使える UI」） |
+| 84 | オウンドメディアの SEO | メタ情報・OGP・構造化データ・サイトマップ・Lighthouse（下の「ブログ・メディア運営」） |
+| 85 | アフィリエイト | 3役を手元に立てる、ITP で切れる所を Chromium と WebKit で比べる（同上） |
+| 86 | はてなブログと WordPress の運用 | AtomPub で下書きの投稿、WordPress の更新・総当たり・バックアップ（同上） |
+| 87 | アクセシビリティ | WCAG、スクリーンリーダー（VoiceOver）とキーボードだけで SNS を操作する、自動の検査で見つかる範囲 |
+| 88 | データ分析 | DuckDB・Parquet で day53 のログや SNS のデータを集計し、PostgreSQL と比べる |
+| 89 | デスクトップアプリ | Tauri と Electron（大きさ・メモリ・署名と配布）。入れ方の比較（Homebrew・`pkgutil`。下の「入れ方の比較」） |
+| 90–91 | スマホアプリ | iOS（SwiftUI）と React Native（下の「優先度の低いもの」） |
+| 92 | マイコン | Pico W で Rust（embassy）と TinyGo（下の「マイコン」）。値を MQTT・時系列 DB・Grafana へ（下の「組み込み・IoT」） |
+| 93 | C# と Go の構造の残り | ASP.NET で core と adapter（下の「アプリの中の構造」）。クリーンアーキテクチャ・DDD・CQRS・決まりの重さでの使い分け・package main の横断の置き場所（SNS の改善案） |
+| 94 | 非機能要件を後から書く | SNS の目標値を書いて実測で突き合わせる、データの扱いと復元訓練（下の「非機能要件」） |
+| 95 | テスト計画と線引き | デシジョンテーブル（SNS の見える範囲）・ミューテーション（同上） |
+| 96 | Four Keys と ADR | PR・タグ・Actions から計算、ADR、完了の定義（同上） |
+| 97 | 公開の前の検査 | 履歴全体の秘密の検査・業務の記述の見直し、LICENSE・`SECURITY.md`・Rulesets（下の「ポートフォリオ」「リポジトリを運営する側の作法」） |
+| 98–99 | ポートフォリオサイト | 下の「ポートフォリオサイト」 |
+| 100 | SNS: メールを本番で届ける | 業者・SPF/DKIM/DMARC・跳ね返り（SNS の改善案）。Apple でログイン（メールを隠す中継のアドレス） |。独自ドメインはポートフォリオのサイトで買うものを使う
 | 101 | 振り返り | 101 日の全体を見返す |
 
 ## インフラ・運用
@@ -75,7 +74,6 @@ DB が1つという前提（advisory lock・1つのトランザクション）�
 
 アプリの1行（`db.Query()`・`os.Open()`）が、ネットワークと OS に何を頼んでいるか。システムコールと解放の漏れは day45 で扱う。残り:
 
-- **接続のしかた**: apt で積んだ DB（`localhost` は Unix ソケット、`127.0.0.1` は TCP。day17）・コンテナ・マネージド（TLS 前提・IAM 認証・Cloud SQL Auth Proxy）。DSN の各項目（`charset`・`parseTime`・`tls`・`sslmode`）が何を変えるか
 - **送っている中身**: DB のプロトコルを tcpdump / Wireshark で覗く（ハンドシェイク・SCRAM・TLS の開始・PREPARE → EXECUTE と、クライアント側の埋め込み）
 - **接続プール**: `database/sql` の `SetMaxOpenConns` などと、PHP-FPM（リクエストごと）・Puma（プロセスごと）の違い。足りない時の待ち・`max_connections`・PgBouncer・RDS Proxy
 - **キャンセル**: `context` でクエリが止まるか

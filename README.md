@@ -85,3 +85,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day58](day058/README.md) | SNS: PostgreSQL のレプリカ（書いた直後に見えない・sticky と LSN と remote_apply・読み取りを逃がす・replica が落ちた時） |
 | [day59](day059/README.md) | SNS: 止めずに出す（graceful shutdown・Node と keep-alive・expand/contract と lock_timeout・CSP の nonce と殻・層ごとの上限と Cookie） |
 | [day60](day060/README.md) | SNS: 退会とセッションの終わり（モジュールをまたぐ削除・戻したら消し直す台帳と暗号シュレッディング・派生データの保持期間・nonce の使用済みと Back-Channel Logout・2段目でほかのセッションを止める） |
+| [day61](day061/README.md) | DB への接続のしかた（Unix ソケットと TCP・通り道で変わる認証・sslmode と偽のサーバー・DSN の各項目・Cloud SQL の Auth Proxy と IAM 認証） |
