@@ -23,7 +23,11 @@ func main() {
 		return
 	}
 	if kind == "bench" {
-		bench(dsn, 1000)
+		n := 1000
+		if v := os.Getenv("N"); v != "" { // 遠い DB では回数を減らす（ステップ6）
+			fmt.Sscan(v, &n)
+		}
+		bench(dsn, n)
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
