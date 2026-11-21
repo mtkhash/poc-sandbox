@@ -10,8 +10,7 @@
 
 | day | 題材 | 中身 |
 |---|---|---|
-| 62 | 送っている中身を覗く | tcpdump / Wireshark、SCRAM・TLS の開始・PREPARE（下の「DB への接続と OS への指示」） |
-| 63 | 接続プールとキャンセル | `database/sql`・PHP-FPM・Puma・PgBouncer、`context`（同上） |
+| 63 | 接続プールとキャンセル | `database/sql`・PHP-FPM・Puma・PgBouncer、`context`（下の「DB への接続と OS への指示」） |
 | 64 | SPOF と冗長化 | SPOF を数える・層ごとの冗長化・機能を落として動き続ける・どこまで広げるか・壊して確かめる（下の「可用性・冗長化」）。アクティブなヘルスチェック（HAProxy・Envoy）とトークンの世代の覚え置き（SNS の改善案「Go を複数台にする の残り」）。壊した時の記録をポストモーテムの形で書く |
 | 65–66 | 社内検索のチャットボット | ES ＋ ベクトルを RRF、閲覧権限、出典、PDF の抽出、問いのログからの評価（下の「AI の API・MCP」） |
 | 67 | eval | 決まった答えのない出力を、別のモデルの採点などで確かめる（同上） |
@@ -74,7 +73,6 @@ DB が1つという前提（advisory lock・1つのトランザクション）�
 
 アプリの1行（`db.Query()`・`os.Open()`）が、ネットワークと OS に何を頼んでいるか。システムコールと解放の漏れは day45 で扱う。残り:
 
-- **送っている中身**: DB のプロトコルを tcpdump / Wireshark で覗く（ハンドシェイク・SCRAM・TLS の開始・PREPARE → EXECUTE と、クライアント側の埋め込み）
 - **接続プール**: `database/sql` の `SetMaxOpenConns` などと、PHP-FPM（リクエストごと）・Puma（プロセスごと）の違い。足りない時の待ち・`max_connections`・PgBouncer・RDS Proxy
 - **キャンセル**: `context` でクエリが止まるか
 

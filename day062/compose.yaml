@@ -1,0 +1,38 @@
+# day62: 送っている中身を覗く。day61 と同じ PostgreSQL 17・MySQL 9.7
+name: day62
+services:
+  pg:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: lab
+    ports: ["127.0.0.1:5462:5432"]
+    # TLS（ステップ3）: 鍵は postgres の持ち物で 0600 でないと起動しないので、写してから起こす
+    entrypoint: ["sh", "-c", "mkdir -p /tls && cp /certs/server.* /tls/ && chown postgres /tls/* && chmod 600 /tls/server.key && exec docker-entrypoint.sh \"$$@\"", "--"]
+    command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/server.crt", "-c", "ssl_key_file=/tls/server.key"]
+    volumes:
+      - ./certs:/certs:ro
+  # PostgreSQL 18（ステップ3）。ssl_groups の既定が X25519:prime256v1 で、HelloRetryRequest が要るかを比べる
+  pg18:
+    image: postgres:18-alpine
+    profiles: [pg18]
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: lab
+    entrypoint: ["sh", "-c", "mkdir -p /tls && cp /certs/server.* /tls/ && chown postgres /tls/* && chmod 600 /tls/server.key && exec docker-entrypoint.sh \"$$@\"", "--"]
+    command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/server.crt", "-c", "ssl_key_file=/tls/server.key"]
+    networks:
+      default:
+        aliases: [pg] # 証明書の名前（pg 自身はこの間止める）
+    volumes:
+      - ./certs:/certs:ro
+  mysql:
+    image: mysql:9.7
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: lab
+      MYSQL_USER: app
+      MYSQL_PASSWORD: app
+    ports: ["127.0.0.1:3362:3306"]

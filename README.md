@@ -86,3 +86,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day59](day059/README.md) | SNS: 止めずに出す（graceful shutdown・Node と keep-alive・expand/contract と lock_timeout・CSP の nonce と殻・層ごとの上限と Cookie） |
 | [day60](day060/README.md) | SNS: 退会とセッションの終わり（モジュールをまたぐ削除・戻したら消し直す台帳と暗号シュレッディング・派生データの保持期間・nonce の使用済みと Back-Channel Logout・2段目でほかのセッションを止める） |
 | [day61](day061/README.md) | DB への接続のしかた（Unix ソケットと TCP・通り道で変わる認証・sslmode と偽のサーバー・DSN の各項目・Cloud SQL の Auth Proxy と IAM 認証） |
+| [day62](day062/README.md) | 送っている中身を覗く（tcpdump・tshark、PostgreSQL の接続と SCRAM、TLS の開始と HelloRetryRequest・direct、PREPARE と手元での埋め込み、MySQL の caching_sha2_password） |
