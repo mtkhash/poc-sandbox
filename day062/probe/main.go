@@ -15,6 +15,12 @@ func main() {
 	switch os.Args[1] {
 	case "pgprep":
 		pgPrep(os.Args[2], os.Args[3])
+	case "myconn":
+		kl := ""
+		if len(os.Args) > 3 {
+			kl = os.Args[3]
+		}
+		myConn(os.Args[2], kl)
 	case "myprep":
 		myPrep(os.Args[2])
 	case "bench":
