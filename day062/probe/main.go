@@ -13,6 +13,12 @@ import (
 func main() {
 	ctx := context.Background()
 	switch os.Args[1] {
+	case "pgprep":
+		pgPrep(os.Args[2], os.Args[3])
+	case "myprep":
+		myPrep(os.Args[2])
+	case "bench":
+		prepBench(os.Args[2], os.Args[3], os.Args[4])
 	case "simple": // ステップ1: 接続 → select 1（simple protocol）→ 閉じる
 		cfg, err := pgx.ParseConfig(os.Args[2])
 		if err != nil {
