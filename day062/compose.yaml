@@ -1,0 +1,18 @@
+# day62: 送っている中身を覗く。day61 と同じ PostgreSQL 17・MySQL 9.7
+name: day62
+services:
+  pg:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: lab
+    ports: ["127.0.0.1:5462:5432"]
+  mysql:
+    image: mysql:9.7
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: lab
+      MYSQL_USER: app
+      MYSQL_PASSWORD: app
+    ports: ["127.0.0.1:3362:3306"]
