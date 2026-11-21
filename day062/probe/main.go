@@ -7,13 +7,27 @@ import (
 	"os"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func main() {
 	ctx := context.Background()
 	switch os.Args[1] {
 	case "simple": // ステップ1: 接続 → select 1（simple protocol）→ 閉じる
-		c, err := pgx.Connect(ctx, os.Args[2])
+		cfg, err := pgx.ParseConfig(os.Args[2])
+		if err != nil {
+			panic(err)
+		}
+		if len(os.Args) > 3 { // ステップ3: TLS の鍵をファイルに書き出す（SSLKEYLOGFILE と同じ形式）
+			f, _ := os.Create(os.Args[3])
+			defer f.Close()
+			for _, fc := range append([]*pgconn.FallbackConfig{{TLSConfig: cfg.TLSConfig}}, cfg.Fallbacks...) {
+				if fc.TLSConfig != nil {
+					fc.TLSConfig.KeyLogWriter = f
+				}
+			}
+		}
+		c, err := pgx.ConnectConfig(ctx, cfg)
 		if err != nil {
 			fmt.Println("ERR", err)
 			os.Exit(1)
