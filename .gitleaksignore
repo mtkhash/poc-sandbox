@@ -9,3 +9,6 @@ f6dd76b59c3517190e5628e18bd1f4f381858d4b:day024/scripts/seed-local.sh:generic-ap
 7ca8412c988a4f0bf863fad974a1fca425f4c697:day056/lab/step4.mjs:generic-api-key:36
 61df9481334b8b4d56a9266917d3221361732dbb:day056/lab/step3.mjs:generic-api-key:34
 61df9481334b8b4d56a9266917d3221361732dbb:day056/lab/step3.mjs:generic-api-key:128
+# DB の接続の中身を覗く実験（day62 ステップ2・3）。password= は使い捨てのコンテナに作った実験用のユーザーの値で、秘密ではない
+245c98cd2d4abbf920cba7ef4bdefb6045a8b440:day062/step2.sh:generic-api-key:9
+7c8309beb86dd9373e397a97a6d6fff70d1bf70d:day062/step3.sh:generic-api-key:4
