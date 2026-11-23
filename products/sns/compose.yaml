@@ -223,7 +223,7 @@ services:
   # 回数のバケツの共有の置き場所（day34 ステップ3）。最初は BSD ライセンスの最後の版（7.2）に固定していたが、Dependabot の更新（#138）で 8.0 に上げた。8.0 は AGPLv3 / RSALv2 / SSPLv1 から選ぶ形で、手元の学習用では問題にしない。day34 ステップ3 の測定は 8.0.6 でも同じ結果だった。永続化はしない（落ちたらバケツは満タンに戻る）
   redis:
     logging: *logging
-    image: redis:8.0-alpine
+    image: redis:8.10-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
       - "127.0.0.1:6379:6379"
