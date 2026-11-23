@@ -1,0 +1,10 @@
+# day63: 接続プールとキャンセル。PostgreSQL 17（max_connections は既定の 100）
+name: day63
+services:
+  pg:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: lab
+    ports: ["127.0.0.1:5463:5432"]
