@@ -51,6 +51,73 @@ func main() {
 	admin, _ := sql.Open("pgx", dsn)
 	admin.SetMaxOpenConns(1)
 	switch os.Args[1] {
+	case "pgb": // ステップ4: pgb <DSN> <同時の本数> <none|prep|setleak>
+		target := os.Args[2]
+		c, _ := strconv.Atoi(os.Args[3])
+		db, _ := sql.Open("pgx", target)
+		db.SetMaxIdleConns(c)
+		var peak int
+		stop := make(chan struct{})
+		go func() { // DB（pg）から見た、app の client backend の数の最大
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				var n int
+				admin.QueryRow("select count(*) from pg_stat_activity where datname='lab' and backend_type='client backend' and pid <> pg_backend_pid()").Scan(&n)
+				peak = max(peak, n)
+				time.Sleep(5 * time.Millisecond)
+			}
+		}()
+		if os.Args[4] == "setleak" { // A が取引の外で SET し、接続を返す
+			a, _ := sql.Open("pgx", target)
+			a.Exec("set statement_timeout = '10ms'")
+			a.Close()
+		}
+		q, rounds := "select pg_sleep(0.05)", 1
+		if os.Args[4] == "prep" {
+			q, rounds = "select $1::int", 20
+		}
+		var mu sync.Mutex
+		errs := map[string]int{}
+		ok := 0
+		t0 := time.Now()
+		var wg sync.WaitGroup
+		for range c {
+			wg.Go(func() {
+				for i := range rounds {
+					var err error
+					if rounds > 1 {
+						_, err = db.Exec(q, i)
+					} else {
+						_, err = db.Exec(q)
+					}
+					mu.Lock()
+					if err != nil {
+						m := err.Error()
+						if i := strings.Index(m, "FATAL"); i >= 0 {
+							m = m[i:]
+						}
+						if i := strings.Index(m, "stmtcache_"); i >= 0 {
+							m = m[:i+10] + "…" + m[strings.IndexByte(m[i:], '"')+i:]
+						}
+						errs[m]++
+					} else {
+						ok++
+					}
+					mu.Unlock()
+				}
+			})
+		}
+		wg.Wait()
+		el := time.Since(t0).Round(time.Millisecond)
+		close(stop)
+		fmt.Printf("時間 %v、成功 %d、DB の接続の最大 %d\n", el, ok, peak)
+		for m, n := range errs {
+			fmt.Printf("  失敗 %d: %.110s\n", n, m)
+		}
 	case "http": // ステップ3: http <URL> <同時の本数> <全部の本数>
 		url := os.Args[2]
 		c, _ := strconv.Atoi(os.Args[3])

@@ -20,3 +20,19 @@ services:
   puma:
     build: puma
     profiles: [apps]
+  # ステップ4: PgBouncer（transaction モード・本物の接続 10 本・max_prepared_statements=0）
+  pgb0:
+    image: edoburu/pgbouncer:latest
+    profiles: [pgb]
+    entrypoint: ["pgbouncer", "/etc/pgbouncer/pgbouncer.ini"]
+    volumes:
+      - ./pgbouncer/pgb0.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+  # ステップ4: PgBouncer（transaction モード・本物の接続 10 本・max_prepared_statements=200）
+  pgb200:
+    image: edoburu/pgbouncer:latest
+    profiles: [pgb]
+    entrypoint: ["pgbouncer", "/etc/pgbouncer/pgbouncer.ini"]
+    volumes:
+      - ./pgbouncer/pgb200.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
