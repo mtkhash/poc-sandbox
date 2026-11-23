@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"net/http"
+
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -49,6 +51,57 @@ func main() {
 	admin, _ := sql.Open("pgx", dsn)
 	admin.SetMaxOpenConns(1)
 	switch os.Args[1] {
+	case "http": // ステップ3: http <URL> <同時の本数> <全部の本数>
+		url := os.Args[2]
+		c, _ := strconv.Atoi(os.Args[3])
+		total, _ := strconv.Atoi(os.Args[4])
+		conns := func() int {
+			var n int
+			admin.QueryRow("select count(*) from pg_stat_activity where datname='lab' and backend_type='client backend' and pid <> pg_backend_pid()").Scan(&n)
+			return n
+		}
+		before := sessions(admin)
+		var peak int
+		stop := make(chan struct{})
+		go func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				peak = max(peak, conns())
+				time.Sleep(5 * time.Millisecond)
+			}
+		}()
+		jobs := make(chan int)
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		fails := 0
+		t0 := time.Now()
+		for range c {
+			wg.Go(func() {
+				for range jobs {
+					r, err := http.Get(url)
+					if err == nil {
+						r.Body.Close()
+					}
+					if err != nil || r.StatusCode != 200 {
+						mu.Lock()
+						fails++
+						mu.Unlock()
+					}
+				}
+			})
+		}
+		for i := range total {
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
+		el := time.Since(t0).Round(time.Millisecond)
+		close(stop)
+		fmt.Printf("時間 %v、失敗 %d、作った接続 %d、同時に開いた最大 %d、終わった後に開いている %d\n", el, fails, sessions(admin)-before, peak, conns())
 	case "limit": // ステップ2: limit <MaxOpenConns（0 で上限なし）> <同時の本数> <期限 ms（0 でなし）>
 		maxOpen, _ := strconv.Atoi(os.Args[2])
 		c, _ := strconv.Atoi(os.Args[3])

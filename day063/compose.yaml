@@ -8,3 +8,15 @@ services:
       POSTGRES_PASSWORD: app
       POSTGRES_DB: lab
     ports: ["127.0.0.1:5463:5432"]
+  # ステップ3: nginx ＋ PHP-FPM（ワーカー 10）と、Puma（2 × 5）
+  php:
+    build: php
+    profiles: [apps]
+  web:
+    image: nginx:1.30-alpine
+    profiles: [apps]
+    volumes:
+      - ./php/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+  puma:
+    build: puma
+    profiles: [apps]
