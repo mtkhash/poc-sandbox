@@ -8,6 +8,14 @@ services:
       POSTGRES_PASSWORD: app
       POSTGRES_DB: lab
     ports: ["127.0.0.1:5463:5432"]
+  # ステップ5: キャンセルを比べる MySQL
+  mysql:
+    image: mysql:9.7
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: lab
+      MYSQL_USER: app
+      MYSQL_PASSWORD: app
   # ステップ3: nginx ＋ PHP-FPM（ワーカー 10）と、Puma（2 × 5）
   php:
     build: php

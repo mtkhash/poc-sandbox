@@ -51,6 +51,8 @@ func main() {
 	admin, _ := sql.Open("pgx", dsn)
 	admin.SetMaxOpenConns(1)
 	switch os.Args[1] {
+	case "cancel": // ステップ5: cancel <pg|mysql|http-ctx|http-noctx>
+		cancelTest(os.Args[2])
 	case "pgb": // ステップ4: pgb <DSN> <同時の本数> <none|prep|setleak>
 		target := os.Args[2]
 		c, _ := strconv.Atoi(os.Args[3])
