@@ -1,10 +1,10 @@
-# day65 社内検索のチャットボット（前半）
+# day65 社内検索のチャットボット
 
-架空の会社 Example Holdings（day54 と同じ名前。茶のブランド NAGI〔day48・50〕を売り、EC サイトを自社で作る）の社内文書 30 本を、Elasticsearch の BM25 とベクトルを RRF で混ぜて検索し、Claude が検索をツールで使って出典つきで答える。閲覧権限（all・eng・hr・exec・sales）で、見えない文書が答えに混ざらないかを確かめる。PDF の抽出もここで扱う。day66 で差分の更新・Haiku と Opus・問いのログからの評価をする。使い捨ての実験なので `day065/` の中に置く。
+架空の会社 Example Holdings（day54 と同じ名前。茶のブランド NAGI〔day48・50〕を売り、EC サイトを自社で作る）の社内文書 30 本を、Elasticsearch の BM25 とベクトルを RRF で混ぜて検索し、Claude が検索をツールで使って出典つきで答える。閲覧権限（all・eng・hr・exec・sales）で、見えない文書が答えに混ざらないかを確かめる。PDF の抽出・差分の更新・Haiku と Opus・問いのログからの評価もここで扱う。使い捨ての実験なので `day065/` の中に置く。
 
 ## ステータス
 
-完了（day66 に続く）
+進行中（ステップ1〜4 は PR #236、ステップ5〜 はこのブランチ）
 
 ## まとめ
 
@@ -25,7 +25,7 @@ HNSW  : num_candidates 100 では、話題の離れた小さな文書の島に�
 
 ## 進め方
 
-1=準備（文書・PDF の抽出・区切る）、2=ES で BM25＋kNN＋RRF、3=閲覧権限、4=Claude が検索して出典つきで答える、（day66）5=差分の更新、6=Haiku と Opus、7=問いのログからの評価、8=まとめ
+1=準備（文書・PDF の抽出・区切る）、2=ES で BM25＋kNN＋RRF、3=閲覧権限、4=Claude が検索して出典つきで答える、5=差分の更新、6=Haiku と Opus、7=問いのログからの評価、8=まとめ
 
 ```sh
 npm install
@@ -191,8 +191,8 @@ kNN の上位 10 件を後で捨てる（post-filter）と、探しながら絞�
 | 出典 | search_result の引用は元の文の断片で、段落（PDF の表は行）を指す。見える 10 問で全部正解の文書を指した |
 | PDF の抽出 | pdf.js は部首の字（263 字）、pdftotext は表の行を2つに、`-layout` は2段組を混ぜる。pdf.js ＋ 正規化で字・文・表の行が全部一致 |
 | 見えない文書を聞かれた時 | 4/4 で「見つからない」。検索を 2〜3 回重ねるので費用は倍 |
-| Haiku と Opus・差分の更新・問いのログからの評価 | day66 |
+| Haiku と Opus・差分の更新・問いのログからの評価 | ステップ5〜 |
 
 ## 後片付け
 
-ES（`docker compose`、trial のライセンス・索引 `docs`・`docs_noise`）と poppler のイメージは day66 で使うので残す。`out/`（PDF・抜き出した文字・Claude の答え）はコミットしない。
+ES（`docker compose`、trial のライセンス・索引 `docs`・`docs_noise`）と poppler のイメージはステップ5〜 で使うので残す。`out/`（PDF・抜き出した文字・Claude の答え）はコミットしない。
