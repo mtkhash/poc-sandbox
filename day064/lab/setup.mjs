@@ -47,12 +47,15 @@ async function user(name, email) {
 
 const a = await user("spof64a");
 if (!fs.existsSync("state.json")) for (let i = 1; i <= 3; i++) await call("POST", "/posts", a, { body: `spof64a の投稿 ${i}` });
-for (let i = 1; i <= 10; i++) {
+// day64 ステップ2: SPOF_FROM..SPOF_POOL で足す（確認のメールは IP ごとに10通までなので、9人ずつ api を起こし直して作る）
+const FROM = Number(process.env.SPOF_FROM || 1), POOL = Number(process.env.SPOF_POOL || 10);
+for (let i = FROM; i <= POOL; i++) {
   const n = `spof64u${String(i).padStart(2, "0")}`;
   await user(n, `${n}@example.test`);
   console.log("作った", n);
 }
 
+if (process.env.SPOF_NO_LOGIN) process.exit(0);
 const browser = await chromium.launch();
 const ctx = await browser.newContext();
 const page = await ctx.newPage();

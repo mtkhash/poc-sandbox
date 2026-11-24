@@ -13,6 +13,7 @@ SNS（[products/sns/](../products/sns/README.md)）の部品を1つずつ落と�
 ```bash
 cd products/sns && docker compose --profile web up -d --wait   # 既定の1台: db・api・storage・mailpit・web・edge
 cd day064/lab && node setup.mjs && ./step1.sh                  # 部品を kill → check.mjs → up -d --wait → check.mjs を2回
+source env2.sh && ./step2.sh                                   # ステップ2: web2・api2・lb・redis・replica を足した構成。kill の後 40 秒 check.mjs を繰り返す
 ```
 
 ## ステップ1: SPOF を数える（1台の構成）
@@ -37,3 +38,26 @@ edge（:8100）経由のブラウザ（Playwright、[lab/check.mjs](lab/check.mj
 - **戻した後**: api・web とも、手を加えずに db につなぎ直した
 - **外の AI（判定）は、もう機能を落として動いている**: 手元の鍵が無効（401）で、投稿は `判定せずに載せます` で通った（day28 の fail-open）
 - 落としたメールは捨てられ、送り直されない（api のログに `lookup mailpit … no such host`）
+
+## ステップ2: 層ごとに二重にする
+
+web・web2（edge が振る）、api・api2（lb が振る）、redis（回数のバケツ・知らせ・作り置き）、db-replica（social の読み取り）を足し（[lab/env2.sh](lab/env2.sh)）、部品を1つずつ kill して 40 秒の間 a〜f を繰り返した（[lab/step2.sh](lab/step2.sh)）。通った回数/流した回数（2回分）。
+
+| 落とす | 予想 | a | b | c | d | e | f |
+|---|---|---|---|---|---|---|---|
+| web の片方（edge 1秒） | 全部通る | 5/5 | 5/5 | 5/5 | 5/5 | 5/5 | 4/5※ |
+| api の片方 | 全部通る | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 | 4/6※ |
+| lb | 全滅 | 0/6 | 0/6 | 0/6 | 0/6 | 0/6 | 0/6 |
+| redis | 通る・投稿が遅い | 6/6 | 6/6 | 6/6（+150〜250ms） | 6/6 | 6/6 | 6/6（+190ms） |
+| db（primary） | 全滅 | 0/6 | 0/6 | 0/6 | 0/6 | 0/6 | 0/6 |
+| db-replica | 全部通る | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 | 6/6 |
+
+※ 部品と関係なく、確かめ役の f がメールの上限（IP ごとに1分10通、Redis で共有）を使い切ったもの。
+
+全滅の SPOF は edge・lb・db の3つが残り、予想どおり。予想と違ったのは次の所。
+
+- **web の片方は、edge のつなぐ待ちしだい**: 既定（60秒）では、落ちた直後から（10秒を待たずに）消えた台へのつなぎで 3〜39 秒待ち、ブラウザの 15 秒で打ち切られる操作が出た（`connect() failed (113: Host is unreachable)`。ARP が引けない間は 14 秒前後、その後は約 3 秒）。edge に `proxy_connect_timeout 1s` を足すと（[edge/default.conf](https://github.com/mtkhash/poc-sandbox/blob/day64/products/sns/edge/default.conf)）失敗は 0 件、回し直された分が約 1 秒遅れるだけ。この設定は残した
+- **redis で遅れたのは投稿でなくログインとリセット**: 回数のバケツのブレーカー（5秒）が切れるたびに、最初の1回が 200ms の時間切れを待つ（day34）。投稿は遅れなかった。作り置きの札は消せず（`札を消せませんでした … 100ms で時間切れ`）、web と web2 の間で古い画面が残りうる
+- **db（primary）は replica があっても全滅**: social の読み取りは replica へ逃がしているが、BFF のセッション・利用者の表・トークンの世代が primary にある。db を戻した後は、ステップ1と同じく未ログインのプロフィールが作り置きの 500 のまま
+- **db-replica は時間切れも出ず**: 名前が消えて `no such host` ですぐ失敗し、primary で読んだ
+- **web と web2 のイメージが違うと、POST が 409**: compose の web2 は web と別にビルドされ、古い web と新しい web2 が混ざると Server Action の ID が合わず `Failed to find Server Action`。edge が古い方に振ったログイン・投稿は全部失敗した。同じイメージにすると直った。台を増やすと「同じ版が揃っているか」が新しい失敗の元になる

@@ -11,7 +11,8 @@ const LIMIT = 15000;
 const label = process.argv[2] || "-";
 const n = Number(fs.existsSync("counter") ? fs.readFileSync("counter", "utf8") : 0) + 1;
 fs.writeFileSync("counter", String(n));
-const who = `spof64u${String(((n - 1) % 10) + 1).padStart(2, "0")}`;
+const POOL = Number(process.env.SPOF_POOL || 10); // day64 ステップ2: 回す人の数
+const who = `spof64u${String(((n - 1) % POOL) + 1).padStart(2, "0")}`;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const short = (s) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
 
