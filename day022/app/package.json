@@ -49,6 +49,7 @@
   "overrides": {
     "@esbuild-kit/core-utils": {
       "esbuild": "0.25.12"
-    }
+    },
+    "effect": "3.22.5"
   }
 }
