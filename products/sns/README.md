@@ -91,7 +91,7 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 
 ### 複数台・データベース
 
-- **Go を複数台にする の残り**（day34）: day32 のトークンの世代を数秒メモリに覚えて DB を引く回数を減らす（止めてから効くまでが台ごとにずれる）、固まった台を外すアクティブなヘルスチェック（無料の nginx にはない。HAProxy・Envoy など）、API キー・BFF 経由を Redis に通した形の測定
+- **Go を複数台にする の残り**（day34）: day32 のトークンの世代を数秒メモリに覚えて DB を引く回数を減らす（止めてから効くまでが台ごとにずれる）（固まった台を外す能動的なヘルスチェックは day64 ステップ3 で測り、HAProxy でも DOWN まで約3.5秒・送った分は失敗するので nginx のままにした）、API キー・BFF 経由を Redis に通した形の測定
 - **作り置きが失敗を覚える**（day64 ステップ1）: `web/src/lib/public.ts` の `publicProfile`・`publicPosts` が Go の 500 を値として返すので、`'use cache'` に失敗が入り、db が戻った後も未ログインのプロフィールが約5分（`revalidate: 300`）エラーのまま。2xx・404 以外は例外にして作り置きさせない
 - **web と web2 が別にビルドされる**（day64 ステップ2）: compose の web2 は web と別のイメージになり、版がずれると Server Action の ID が合わず POST が 409（`Failed to find Server Action`）。同じイメージ名を使う
 - **ログインの確かめが毎回 primary を読む**: トークンの世代（day32）を、リクエストごとに account のロールで primary から引く。social の読み取りを replica へ逃がしても、primary への問い合わせの数は半分にしかならない（day58 ステップ3。CPU では軽い）。上の「数秒メモリに覚える」か、replica で読む

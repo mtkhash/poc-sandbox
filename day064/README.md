@@ -14,6 +14,7 @@ SNS（[products/sns/](../products/sns/README.md)）の部品を1つずつ落と�
 cd products/sns && docker compose --profile web up -d --wait   # 既定の1台: db・api・storage・mailpit・web・edge
 cd day064/lab && node setup.mjs && ./step1.sh                  # 部品を kill → check.mjs → up -d --wait → check.mjs を2回
 source env2.sh && ./step2.sh                                   # ステップ2: web2・api2・lb・redis・replica を足した構成。kill の後 40 秒 check.mjs を繰り返す
+sh step3/run.sh 1                                               # ステップ3: 検証用の LB（nginx-v1・haproxy-a・haproxy-b）× kill・pause × GET・POST
 ```
 
 ## ステップ1: SPOF を数える（1台の構成）
@@ -61,3 +62,22 @@ web・web2（edge が振る）、api・api2（lb が振る）、redis（回数�
 - **db（primary）は replica があっても全滅**: social の読み取りは replica へ逃がしているが、BFF のセッション・利用者の表・トークンの世代が primary にある。db を戻した後は、ステップ1と同じく未ログインのプロフィールが作り置きの 500 のまま
 - **db-replica は時間切れも出ず**: 名前が消えて `no such host` ですぐ失敗し、primary で読んだ
 - **web と web2 のイメージが違うと、POST が 409**: compose の web2 は web と別にビルドされ、古い web と新しい web2 が混ざると Server Action の ID が合わず `Failed to find Server Action`。edge が古い方に振ったログイン・投稿は全部失敗した。同じイメージにすると直った。台を増やすと「同じ版が揃っているか」が新しい失敗の元になる
+
+## ステップ3: 能動的なヘルスチェック（HAProxy）
+
+api・api2 の前に検証用の LB を立て、day34 ステップ5 と同じ負荷（毎秒40件を25秒、5秒目に api2 を止める。[lab/step3/fo.mjs](lab/step3/fo.mjs)）で失敗（200/401 以外）を数えた。HAProxy 3.4.8 は `option httpchk GET /readyz`・`inter 1s fall 2 rise 2`・`timeout check 1s`・`timeout connect 1s`・`timeout server 20s`・`retries 1`・`option redispatch`（[haproxy-a.cfg](lab/step3/haproxy-a.cfg)）、b はそれに `on-marked-down shutdown-sessions`。2回の値。
+
+| 止め方・種類 | 予想（HAProxy） | nginx-v1（つなぐ 1s・読む 5s） | haproxy-a | haproxy-b |
+|---|---|---|---|---|
+| kill GET | 0 | 0／0 | 0／0 | 20／21 |
+| kill POST | 0〜2 | 1／0 | 0／1 | 22／23 |
+| pause GET（客5秒） | 約50 | 105／96 | 66／66 | 66／66 |
+| pause POST（客5秒） | 約50 | 97／93 | 67／66 | 67／67 |
+| pause GET（客12秒） | — | **0／0**（最大 5.03 秒） | 66／66 | 66／66 |
+| pause POST（客12秒） | — | 97／97（504） | 67／67 | 67／66 |
+
+- **外すまで 3.5 秒**: 止めてから DOWN まで、どの回も 3.48〜3.53 秒。1秒間隔 × 2回に、各回の時間切れ 1 秒が足される（予想の 2〜3 秒より長い）。戻すと pause は 1.1〜1.9 秒、kill は起動を含めて 2.9〜3.8 秒で UP。消えた IP を拾い直すには `resolvers`（127.0.0.11）が要った
+- **固まった台に送った分は救えない**: pause の失敗は、DOWN の前に api2 に振られた件数（60〜68件）とほぼ同じ。DOWN にしても送った分は `timeout server`（20秒）まで待ち続ける（`66 sessions active, 0 requeued`）。予想より多いのは、外すまでが 3.5 秒だったため
+- **shutdown-sessions は数を変えず、速さだけ変える**: pause の失敗が返るまでが、客の待ち（5秒・12秒）から DOWN の時点（p50 約1.7秒・最大3.5秒）になる。代わりに kill では、送り直しを待っていた接続まで DOWN の時に切り、20〜23件が失敗した
+- **読む待ちを縮めた nginx は、GET なら待てる客に 0 件**: 5 秒待って次の台に送り直す。HAProxy は既定ではつなぐ時の失敗しか送り直さない（`retry-on` を付けていない）。POST はどちらも送り直さない
+- **決めたこと**: SNS の lb は nginx のままにする。能動的なチェックが効くのは「外した後に来る分」で、固まった台に送った分は、どの道具でも読む待ちか客の諦めまで失敗する。固まった台を早く外すより、固まらせない（day58 の時間切れ・day57 の札で絞る）・GET は短い読む待ちで送り直す、の方が効く
