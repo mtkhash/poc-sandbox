@@ -15,6 +15,7 @@ cd products/sns && docker compose --profile web up -d --wait   # 既定の1台: 
 cd day064/lab && node setup.mjs && ./step1.sh                  # 部品を kill → check.mjs → up -d --wait → check.mjs を2回
 source env2.sh && ./step2.sh                                   # ステップ2: web2・api2・lb・redis・replica を足した構成。kill の後 40 秒 check.mjs を繰り返す
 sh step3/run.sh 1                                               # ステップ3: 検証用の LB（nginx-v1・haproxy-a・haproxy-b）× kill・pause × GET・POST
+source step4/env4.sh && sh step4/c.sh                         # ステップ4: cookie のセッション・TOKEN_GEN_TTL・STALE で primary を落とす（ほか a.sh・b.sh・d.sh）
 ```
 
 ## ステップ1: SPOF を数える（1台の構成）
@@ -81,3 +82,28 @@ api・api2 の前に検証用の LB を立て、day34 ステップ5 と同じ負
 - **shutdown-sessions は数を変えず、速さだけ変える**: pause の失敗が返るまでが、客の待ち（5秒・12秒）から DOWN の時点（p50 約1.7秒・最大3.5秒）になる。代わりに kill では、送り直しを待っていた接続まで DOWN の時に切り、20〜23件が失敗した
 - **読む待ちを縮めた nginx は、GET なら待てる客に 0 件**: 5 秒待って次の台に送り直す。HAProxy は既定ではつなぐ時の失敗しか送り直さない（`retry-on` を付けていない）。POST はどちらも送り直さない
 - **決めたこと**: SNS の lb は nginx のままにする。能動的なチェックが効くのは「外した後に来る分」で、固まった台に送った分は、どの道具でも読む待ちか客の諦めまで失敗する。固まった台を早く外すより、固まらせない（day58 の時間切れ・day57 の札で絞る）・GET は短い読む待ちで送り直す、の方が効く
+
+## ステップ4: 機能を落として動き続ける
+
+primary が落ちても読むだけは生かせるかを見るため、primary を引く所を3つ外した。
+
+- **セッション**: BFF を `BFF_SESSION_STORE=cookie` にする（day25 の口）
+- **トークンの世代**: Go の台のメモリに覚える（[api/gencache.go](https://github.com/mtkhash/poc-sandbox/blob/day64/products/sns/api/gencache.go)）。`TOKEN_GEN_TTL` の間は DB を引かない。`TOKEN_GEN_STALE` の間は、DB に聞けない時に GET・HEAD だけ最後の世代で判定する。この台で世代を進めた時（リセット・2段目・Back-Channel Logout・退会が 2xx）は覚えを捨てる。既定はどちらも 0（今までどおり毎回 DB）
+- **作り置き**: `publicProfile`・`publicPosts` は、Go の 5xx を値で返さず投げ、作り置きに入れない（[web/src/lib/public.ts](https://github.com/mtkhash/poc-sandbox/blob/day64/products/sns/web/src/lib/public.ts)）
+
+| 測ったこと | 予想 | 結果 |
+|---|---|---|
+| 世代を引いた回数（同じ人の GET を毎秒20件・30秒・2台） | 約98%減る | TTL 0 で 600 回 → 5s で 12 回（2台 × 30秒 ÷ 5秒） |
+| 世代を進めてから古いトークンが断られるまで（5回） | 台ごとに 0〜5 秒 | 受けた台は 18〜92ms（覚えを捨てる）、もう1台は 0.3〜4.4 秒 |
+| primary を落とした時のタイムライン（STALE 5m） | 通る | **ほぼ通らない**（1/3・0/3）。世代は覚えで通る（13件）が、その先で止まる |
+| db を戻してから、冷えたプロフィールが見えるまで | 1秒未満 | 0 秒（直す前の版は 278 秒） |
+| 温めたプロフィールは落ちている間も見えるか | 見える | 直す前・後とも 20 秒の間ずっと見えた |
+
+世代を外しても、タイムラインは primary の別の所で止まった。
+
+- **鍵**: 投稿者の名前を復号する利用者ごとの鍵（day60 の `keys` の DB）を、replica で読む時も primary から引く
+- **ブレーカーの数え違い**: 鍵の失敗を「replica の失敗」と数え、ブレーカーを開いて primary で読み直し、500 になる（`reads_health.go`）
+- **プロフィール**: `Profile` は replica に逃がす先に入っておらず、social の primary で読む（a が通らない理由）
+- **SSE と裏の仕事**: `/events` と、裏の仕事（使用済みの値の掃除など）も primary を引き、落ちている間ずっとエラーを出す
+
+読むだけを生かすには、読む道にある依存（鍵・プロフィール）を全部 replica か覚えに寄せる必要がある。1つずつ外しても、次の primary が見つかる。STALE は障害の間、止めたトークンでも読み取りに通すので、既定は 0 のままにした。

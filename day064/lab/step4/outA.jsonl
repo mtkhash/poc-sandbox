@@ -1,0 +1,4 @@
+{"ttl":"0","rep":1,"gen_queries":600,"load":{"sent":600,"sec":29.968,"codes":{"200":600}}}
+{"ttl":"0","rep":2,"gen_queries":600,"load":{"sent":600,"sec":29.969,"codes":{"200":600}}}
+{"ttl":"5s","rep":1,"gen_queries":12,"load":{"sent":600,"sec":29.962,"codes":{"200":600}}}
+{"ttl":"5s","rep":2,"gen_queries":12,"load":{"sent":600,"sec":29.966,"codes":{"200":600}}}

@@ -1,0 +1,93 @@
+{"t":-1,"label":"stale5m-1-before","op":"a","ok":true,"status":200,"ms":478,"note":"プロフィールが見える（227 投稿）"}
+{"t":-1,"label":"stale5m-1-before","op":"b","ok":true,"status":200,"ms":103,"note":"タイムラインと投稿の欄が見える"}
+{"t":-1,"label":"stale5m-1-before","op":"c","ok":true,"status":200,"ms":384,"note":"spof64u29 で入れた"}
+{"t":-1,"label":"stale5m-1-before","op":"d","ok":true,"status":200,"ms":872,"note":"一覧に出た"}
+{"t":-1,"label":"stale5m-1-before","op":"e","ok":true,"status":200,"ms":870,"note":"画像も出た（幅 8）"}
+{"t":-1,"label":"stale5m-1-before","op":"f","ok":true,"status":200,"ms":248,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"stale5m-1","op":"a","ok":false,"status":200,"ms":237,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 2908783080 もう一度"}
+{"t":0,"label":"stale5m-1","op":"b","ok":true,"status":200,"ms":177,"note":"タイムラインと投稿の欄が見える"}
+{"t":0,"label":"stale5m-1","op":"c","ok":false,"status":200,"ms":530,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":0,"label":"stale5m-1","op":"d","ok":false,"status":200,"ms":171,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":0,"label":"stale5m-1","op":"e","ok":false,"status":"-","ms":43,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":0,"label":"stale5m-1","op":"f","ok":false,"status":200,"ms":5711,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"t":17,"label":"stale5m-1","op":"a","ok":false,"status":200,"ms":258,"note":"SNS ログイン 登録 いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 2908783080"}
+{"t":17,"label":"stale5m-1","op":"b","ok":false,"status":200,"ms":129,"note":"/ SNS 読み込んでいます…"}
+{"t":17,"label":"stale5m-1","op":"c","ok":false,"status":200,"ms":351,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":17,"label":"stale5m-1","op":"d","ok":false,"status":200,"ms":88,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":17,"label":"stale5m-1","op":"e","ok":false,"status":200,"ms":73,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":17,"label":"stale5m-1","op":"f","ok":false,"status":200,"ms":5501,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"t":35,"label":"stale5m-1","op":"a","ok":false,"status":200,"ms":184,"note":"SNS ログイン 登録 いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 2908783080"}
+{"t":35,"label":"stale5m-1","op":"b","ok":false,"status":200,"ms":116,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":35,"label":"stale5m-1","op":"c","ok":false,"status":200,"ms":419,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":35,"label":"stale5m-1","op":"d","ok":false,"status":200,"ms":93,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":35,"label":"stale5m-1","op":"e","ok":false,"status":200,"ms":83,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":35,"label":"stale5m-1","op":"f","ok":false,"status":200,"ms":5450,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"label":"stale5m-1","op":"up","sec":4}
+{"label":"stale5m-1-back","op":"a","ok":true,"status":200,"ms":492,"note":"プロフィールが見える（229 投稿）"}
+{"label":"stale5m-1-back","op":"b","ok":true,"status":200,"ms":162,"note":"タイムラインと投稿の欄が見える"}
+{"label":"stale5m-1-back","op":"c","ok":true,"status":200,"ms":346,"note":"spof64u03 で入れた"}
+{"label":"stale5m-1-back","op":"d","ok":true,"status":200,"ms":346,"note":"一覧に出た"}
+{"label":"stale5m-1-back","op":"e","ok":true,"status":200,"ms":334,"note":"画像も出た（幅 8）"}
+{"label":"stale5m-1-back","op":"f","ok":false,"status":200,"ms":5430,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届かない"}
+{"t":-1,"label":"stale5m-2-before","op":"a","ok":true,"status":200,"ms":416,"note":"プロフィールが見える（231 投稿）"}
+{"t":-1,"label":"stale5m-2-before","op":"b","ok":true,"status":200,"ms":105,"note":"タイムラインと投稿の欄が見える"}
+{"t":-1,"label":"stale5m-2-before","op":"c","ok":true,"status":200,"ms":274,"note":"spof64u04 で入れた"}
+{"t":-1,"label":"stale5m-2-before","op":"d","ok":true,"status":200,"ms":849,"note":"一覧に出た"}
+{"t":-1,"label":"stale5m-2-before","op":"e","ok":true,"status":200,"ms":875,"note":"画像も出た（幅 8）"}
+{"t":-1,"label":"stale5m-2-before","op":"f","ok":true,"status":200,"ms":235,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"stale5m-2","op":"a","ok":false,"status":200,"ms":263,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 2908783080 もう一度"}
+{"t":0,"label":"stale5m-2","op":"b","ok":false,"status":200,"ms":144,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":0,"label":"stale5m-2","op":"c","ok":false,"status":200,"ms":341,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":0,"label":"stale5m-2","op":"d","ok":false,"status":200,"ms":115,"note":"投稿の欄がない: SNS @spof64a 承認待ち 設定 知らせ ログアウト いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 "}
+{"t":0,"label":"stale5m-2","op":"e","ok":false,"status":200,"ms":80,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":0,"label":"stale5m-2","op":"f","ok":false,"status":200,"ms":5496,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届かない"}
+{"t":17,"label":"stale5m-2","op":"a","ok":false,"status":200,"ms":186,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 2908783080 もう一度"}
+{"t":17,"label":"stale5m-2","op":"b","ok":false,"status":200,"ms":159,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":17,"label":"stale5m-2","op":"c","ok":false,"status":200,"ms":347,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":17,"label":"stale5m-2","op":"d","ok":false,"status":200,"ms":91,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":17,"label":"stale5m-2","op":"e","ok":false,"status":200,"ms":70,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":17,"label":"stale5m-2","op":"f","ok":false,"status":200,"ms":5435,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届かない"}
+{"t":34,"label":"stale5m-2","op":"a","ok":false,"status":200,"ms":202,"note":"SNS ログイン 登録 いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 2908783080"}
+{"t":34,"label":"stale5m-2","op":"b","ok":false,"status":200,"ms":149,"note":"/ SNS @spof64a 承認待ち 設定 知らせ ログアウト 読み込んでいます…"}
+{"t":34,"label":"stale5m-2","op":"c","ok":false,"status":200,"ms":274,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":34,"label":"stale5m-2","op":"d","ok":false,"status":200,"ms":88,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":34,"label":"stale5m-2","op":"e","ok":false,"status":200,"ms":68,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":34,"label":"stale5m-2","op":"f","ok":false,"status":200,"ms":5420,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"label":"stale5m-2","op":"up","sec":4}
+{"label":"stale5m-2-back","op":"a","ok":true,"status":200,"ms":453,"note":"プロフィールが見える（233 投稿）"}
+{"label":"stale5m-2-back","op":"b","ok":true,"status":200,"ms":147,"note":"タイムラインと投稿の欄が見える"}
+{"label":"stale5m-2-back","op":"c","ok":true,"status":200,"ms":552,"note":"spof64u08 で入れた"}
+{"label":"stale5m-2-back","op":"d","ok":true,"status":200,"ms":364,"note":"一覧に出た"}
+{"label":"stale5m-2-back","op":"e","ok":true,"status":200,"ms":875,"note":"画像も出た（幅 8）"}
+{"label":"stale5m-2-back","op":"f","ok":false,"status":200,"ms":5525,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届かない"}
+{"t":-1,"label":"stale0-1-before","op":"a","ok":true,"status":200,"ms":431,"note":"プロフィールが見える（235 投稿）"}
+{"t":-1,"label":"stale0-1-before","op":"b","ok":true,"status":200,"ms":133,"note":"タイムラインと投稿の欄が見える"}
+{"t":-1,"label":"stale0-1-before","op":"c","ok":true,"status":200,"ms":293,"note":"spof64u09 で入れた"}
+{"t":-1,"label":"stale0-1-before","op":"d","ok":true,"status":200,"ms":854,"note":"一覧に出た"}
+{"t":-1,"label":"stale0-1-before","op":"e","ok":true,"status":200,"ms":866,"note":"画像も出た（幅 8）"}
+{"t":-1,"label":"stale0-1-before","op":"f","ok":false,"status":200,"ms":5507,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届かない"}
+{"t":0,"label":"stale0-1","op":"a","ok":false,"status":200,"ms":252,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 2908783080 もう一度"}
+{"t":0,"label":"stale0-1","op":"b","ok":false,"status":200,"ms":123,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":0,"label":"stale0-1","op":"c","ok":false,"status":200,"ms":542,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":0,"label":"stale0-1","op":"d","ok":false,"status":200,"ms":74,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":0,"label":"stale0-1","op":"e","ok":false,"status":200,"ms":77,"note":"投稿の欄がない: SNS 読み込んでいます…"}
+{"t":0,"label":"stale0-1","op":"f","ok":false,"status":200,"ms":5497,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"t":17,"label":"stale0-1","op":"a","ok":false,"status":200,"ms":183,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 2908783080 もう一度"}
+{"t":17,"label":"stale0-1","op":"b","ok":false,"status":200,"ms":100,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":17,"label":"stale0-1","op":"c","ok":false,"status":200,"ms":301,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":17,"label":"stale0-1","op":"d","ok":false,"status":200,"ms":74,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":17,"label":"stale0-1","op":"e","ok":false,"status":200,"ms":61,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":17,"label":"stale0-1","op":"f","ok":false,"status":200,"ms":5484,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届かない"}
+{"t":33,"label":"stale0-1","op":"a","ok":false,"status":200,"ms":283,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 2908783080 もう一度"}
+{"t":33,"label":"stale0-1","op":"b","ok":false,"status":200,"ms":138,"note":"/ SNS @spof64a 承認待ち 設定 知らせ ログアウト いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 "}
+{"t":33,"label":"stale0-1","op":"c","ok":false,"status":200,"ms":507,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":33,"label":"stale0-1","op":"d","ok":false,"status":200,"ms":66,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":33,"label":"stale0-1","op":"e","ok":false,"status":200,"ms":64,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1191537720 もう一度"}
+{"t":33,"label":"stale0-1","op":"f","ok":false,"status":200,"ms":5515,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届かない"}
+{"label":"stale0-1","op":"up","sec":3}
+{"label":"stale0-1-back","op":"a","ok":true,"status":200,"ms":497,"note":"プロフィールが見える（237 投稿）"}
+{"label":"stale0-1-back","op":"b","ok":true,"status":200,"ms":104,"note":"タイムラインと投稿の欄が見える"}
+{"label":"stale0-1-back","op":"c","ok":true,"status":200,"ms":332,"note":"spof64u13 で入れた"}
+{"label":"stale0-1-back","op":"d","ok":true,"status":200,"ms":360,"note":"一覧に出た"}
+{"label":"stale0-1-back","op":"e","ok":true,"status":200,"ms":868,"note":"画像も出た（幅 8）"}
+{"label":"stale0-1-back","op":"f","ok":true,"status":200,"ms":240,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}

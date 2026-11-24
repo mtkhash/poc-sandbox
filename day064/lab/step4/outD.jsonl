@@ -1,0 +1,6 @@
+{"mode":"cold","rep":"new-1","during_down":{"other":20},"first_ok_after_up_s":0.001,"after_up":{"ok":1}}
+{"mode":"warm","rep":"new-1","during_down":{"ok":20},"first_ok_after_up_s":0,"after_up":{"ok":1}}
+{"mode":"cold","rep":"new-2","during_down":{"other":20},"first_ok_after_up_s":0,"after_up":{"ok":1}}
+{"mode":"warm","rep":"new-2","during_down":{"ok":20},"first_ok_after_up_s":0,"after_up":{"ok":1}}
+{"mode":"cold","rep":"old-1","during_down":{"other":20},"first_ok_after_up_s":278.207,"after_up":{"other":278,"ok":1}}
+{"mode":"warm","rep":"old-1","during_down":{"ok":20},"first_ok_after_up_s":0,"after_up":{"ok":1}}

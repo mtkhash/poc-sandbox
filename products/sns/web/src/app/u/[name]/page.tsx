@@ -88,7 +88,9 @@ async function MyPosts({ posts, name, me }: { posts: ReturnType<typeof fetchPost
 }
 
 async function PublicPosts({ name, cursor }: { name: string; cursor?: string }) {
-  const r = await publicPosts(name, cursor);
+  // 作り置きの中で 5xx を投げる（day64 ステップ4）。一覧だけが読めない時は、プロフィールは出したまま、今までどおりこの行で知らせる
+  const r = await publicPosts(name, cursor).catch(() => null);
+  if (!r) return <p className="error">投稿を読めませんでした</p>;
   if (r.data) return <PostList page={r.data} moreHref={(c) => `/u/${name}?cursor=${c}`} />;
   if (r.status === 403) return <p className="card muted">🔒 {r.detail}</p>;
   return <p className="error">投稿を読めませんでした</p>;

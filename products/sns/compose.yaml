@@ -101,6 +101,10 @@ services:
       WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
       WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-http://localhost:8100}
       ACCESS_TTL: ${ACCESS_TTL:-5m}
+      # トークンの世代を台のメモリに覚える（day64 ステップ4）。TTL の間は DB を引かない（ほかの台で止めても最大 TTL は通る）。
+      # STALE は、DB に聞けない時に読み取り（GET）だけ、覚えてからこの間は最後の世代で通す。どちらも 0 で今までどおり毎回 DB
+      TOKEN_GEN_TTL: ${TOKEN_GEN_TTL:-0}
+      TOKEN_GEN_STALE: ${TOKEN_GEN_STALE:-0}
       # 実験用（ステップ4）。往復の遅れの代わりに全部を待たせる・一部のパスだけ遅くする・失敗させる
       LAB_DELAY: ${LAB_DELAY:-}
       LAB_SLOW_PATH: ${LAB_SLOW_PATH:-}

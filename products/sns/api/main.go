@@ -158,7 +158,10 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("ai", "enabled", f.social.AIEnabled)
-	handler, err := newHandler(&server{store: &store{acc: f.account}, cfg: cfg, rs: rs, fail: fail, accountModule: f.account, socialModule: f.social})
+	// トークンの世代を覚える長さ（day64 ステップ4）。TTL の間は DB を引かない、STALE は DB に聞けない時に読み取りだけ覚えで通す長さ。どちらも 0 で今までどおり
+	gens := newGenCache(durationEnv("TOKEN_GEN_TTL", 0), durationEnv("TOKEN_GEN_STALE", 0))
+	slog.Info("token generation cache", "enabled", gens != nil)
+	handler, err := newHandler(&server{store: &store{acc: f.account, gens: gens}, cfg: cfg, rs: rs, fail: fail, accountModule: f.account, socialModule: f.social})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)
 		os.Exit(1)
