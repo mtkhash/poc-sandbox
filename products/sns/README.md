@@ -91,8 +91,9 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 
 ### 複数台・データベース
 
-- **Go を複数台にする の残り**（day34）: day32 のトークンの世代を数秒メモリに覚えて DB を引く回数を減らす（止めてから効くまでが台ごとにずれる）、固まった台を外すアクティブなヘルスチェック（無料の nginx にはない。HAProxy・Envoy など）、API キー・BFF 経由を Redis に通した形の測定
-- **ログインの確かめが毎回 primary を読む**: トークンの世代（day32）を、リクエストごとに account のロールで primary から引く。social の読み取りを replica へ逃がしても、primary への問い合わせの数は半分にしかならない（day58 ステップ3。CPU では軽い）。上の「数秒メモリに覚える」か、replica で読む
+- **Go を複数台にする の残り**（day34）: （トークンの世代の覚え置きは day64 ステップ4 で `TOKEN_GEN_TTL` に、能動的なヘルスチェックは day64 ステップ3 で測り nginx のままにした）API キー・BFF 経由を Redis に通した形の測定
+- **primary が落ちると読むだけも止まる**（day64 ステップ4）: 世代は覚え（`TOKEN_GEN_STALE`）で通るようにしたが、replica で読む時も、利用者ごとの鍵（`keys` の DB）とプロフィール（`Profile`）を primary から引く。鍵の失敗を replica の失敗と数えてブレーカーを開く（`reads_health.go`）のも直す
+- **web と web2 が別にビルドされる**（day64 ステップ2）: compose の web2 は web と別のイメージになり、版がずれると Server Action の ID が合わず POST が 409（`Failed to find Server Action`）。同じイメージ名を使う
 - **書いた人の覚えを台の間で持つ**: sticky・LSN の覚えは Go のメモリだけにあり、Go が複数台だと、書いた台と読む台が違えば効かない（day58 ステップ3）。BFF のセッションか Cookie に LSN を持たせる、Redis に置く
 - **時間切れがない**: api の HTTP サーバーにも DB の問い合わせにも時間切れがない。replica を固めると、直す前は返事が来ないまま 10 秒（道具の上限）待った（day58 ステップ5）。replica の読み取りにだけ 200ms を付けた
 
@@ -155,6 +156,7 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day58](../../day058/README.md) | 読み取りの replica: profile `replica` の `db-replica`（`pg_basebackup`・非同期）、social の読み取りだけを `DATABASE_URL_SOCIAL_READ` へ、書いた人を primary に戻す `READ_AFTER_WRITE`（sticky・lsn）、replica の時間切れ・ブレーカー・遅れの見張り（`READ_REPLICA_*`・`READ_MAX_LAG`）。`adapter/pg/reads.go`・`reads_health.go`・`016_replication.sql`・`db/pg_hba.conf` | `day58` |
 | [day59](../../day059/README.md) | 止めずに出す: Go の graceful shutdown（`shutdown.go`・`/readyz`・SSE を閉じる `Hub.Close`・`SHUTDOWN_*`・`stop_grace_period`）、web の止め方（SIGTERM の後の `Connection: close`・`/api/events` の中継を閉じる）、CSP（`proxy.ts` の nonce と殻のハッシュ・`CSP_MODE`・`/api/csp-report`）、edge の `EDGE_MAX_BODY`、`server_tokens off`・`poweredByHeader: false` | `day59` |
 | [day60](../../day060/README.md) | 退会とセッションの終わり: `DELETE /me` と消す係（`erasures`・`core/erasure`・social の `core/erase`、ストレージの物も消す）、台帳（`ledger`）、利用者ごとの鍵の暗号（`shared/datakey`・`adapter/keystore`・`cmd/datakey`）、保持期間（作り置きの札・BFF のセッション・Loki・Docker のログ・Mailpit）、nonce と jti の `used_once`、`POST /backchannel-logout`、2段目を有効にしたらほかのセッションを止める。`017_erasure.sql`〜`020_used_once.sql` | `day60` |
+| [day64](../../day064/README.md) | SPOF と冗長化: edge の `proxy_connect_timeout 1s`、トークンの世代を台のメモリに覚える（`TOKEN_GEN_TTL`・DB に聞けない時の読み取りだけ `TOKEN_GEN_STALE`。既定はどちらも 0。`api/gencache.go`）、作り置きに Go の 5xx を入れない（`web/src/lib/public.ts`） | `day64` |
 | [day56](../../day056/README.md) | リアルタイムの知らせ: `GET /events`（SSE。Hub が利用者ごとに接続を持ち、1件ごとに Flush）、表 `notifications` と Last-Event-ID・`?after=N` の出し直し、ping・JWT の期限で閉じる、Redis の pub/sub で Go の台をまたぐ（購読が戻ったら接続を閉じて出し直させる）、web2 と `cacheHandlers`（作り置きと札を Redis に）、画面の知らせ（Web Locks の代表のタブ・BroadcastChannel・CLOSED からの開き直し）。`core/notice`・`adapter/live`・`014_notifications.sql`・`web/cache-handler.cjs`・`components/notices.tsx` | `day56` |
 | [day55](../../day055/README.md) | 画像の添付: RustFS（S3 互換）と presigned PUT、隔離と公開の2つのバケツ、マジックバイトで種類を確かめる、書き直し（表示用 2048・サムネイル 400）・画素の上限・EXIF を落として向きを焼き込む、`post_media`・使われていない画像を消す処理、署名した GET の URL（1時間の区切り）、画面からの添付。`core/media`・`adapter/s3`・`adapter/imaging`・`012_uploads.sql`・`013_post_media.sql` | `day55` |
 

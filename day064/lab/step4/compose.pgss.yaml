@@ -1,0 +1,4 @@
+# day64 ステップ4: 世代を引いた回数を数えるため、db に pg_stat_statements を読み込む（測る間だけ）
+services:
+  db:
+    command: ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf", "-c", "shared_preload_libraries=pg_stat_statements"]

@@ -1,0 +1,358 @@
+{"t":0,"label":"edge0-web-1","op":"a","ok":true,"status":200,"ms":14799,"note":"プロフィールが見える（78 投稿）"}
+{"t":0,"label":"edge0-web-1","op":"b","ok":true,"status":200,"ms":3208,"note":"タイムラインと投稿の欄が見える"}
+{"t":0,"label":"edge0-web-1","op":"c","ok":true,"status":200,"ms":321,"note":"spof64u24 で入れた"}
+{"t":0,"label":"edge0-web-1","op":"d","ok":true,"status":200,"ms":354,"note":"一覧に出た"}
+{"t":0,"label":"edge0-web-1","op":"e","ok":true,"status":200,"ms":857,"note":"画像も出た（幅 8）"}
+{"t":0,"label":"edge0-web-1","op":"f","ok":true,"status":200,"ms":244,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":36,"label":"edge0-web-1","op":"a","ok":true,"status":200,"ms":3266,"note":"プロフィールが見える（80 投稿）"}
+{"t":36,"label":"edge0-web-1","op":"b","ok":true,"status":200,"ms":2980,"note":"タイムラインと投稿の欄が見える"}
+{"t":36,"label":"edge0-web-1","op":"c","ok":true,"status":200,"ms":309,"note":"spof64u25 で入れた"}
+{"t":36,"label":"edge0-web-1","op":"d","ok":true,"status":200,"ms":350,"note":"一覧に出た"}
+{"t":36,"label":"edge0-web-1","op":"e","ok":true,"status":200,"ms":876,"note":"画像も出た（幅 8）"}
+{"t":36,"label":"edge0-web-1","op":"f","ok":true,"status":200,"ms":247,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"edge0-web-1","op":"up","sec":2}
+{"label":"edge0-web-1-back","op":"a","ok":true,"status":200,"ms":677,"note":"プロフィールが見える（82 投稿）"}
+{"label":"edge0-web-1-back","op":"b","ok":true,"status":200,"ms":166,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge0-web-1-back","op":"c","ok":true,"status":200,"ms":402,"note":"spof64u26 で入れた"}
+{"label":"edge0-web-1-back","op":"d","ok":true,"status":200,"ms":359,"note":"一覧に出た"}
+{"label":"edge0-web-1-back","op":"e","ok":true,"status":200,"ms":877,"note":"画像も出た（幅 8）"}
+{"label":"edge0-web-1-back","op":"f","ok":true,"status":200,"ms":245,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge0-web-2","op":"a","ok":false,"status":200,"ms":15002,"note":"15秒で打ち切り"}
+{"t":0,"label":"edge0-web-2","op":"b","ok":false,"status":200,"ms":15002,"note":"page.goto: Timeout 15000ms exceeded."}
+{"t":0,"label":"edge0-web-2","op":"c","ok":true,"status":200,"ms":3466,"note":"spof64u27 で入れた"}
+{"t":0,"label":"edge0-web-2","op":"d","ok":true,"status":200,"ms":6240,"note":"一覧に出た"}
+{"t":0,"label":"edge0-web-2","op":"e","ok":true,"status":200,"ms":882,"note":"画像も出た（幅 8）"}
+{"t":0,"label":"edge0-web-2","op":"f","ok":true,"status":200,"ms":1931,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"edge0-web-2","op":"up","sec":2}
+{"label":"edge0-web-2-back","op":"a","ok":true,"status":200,"ms":459,"note":"プロフィールが見える（86 投稿）"}
+{"label":"edge0-web-2-back","op":"b","ok":true,"status":200,"ms":97,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge0-web-2-back","op":"c","ok":true,"status":200,"ms":371,"note":"spof64u28 で入れた"}
+{"label":"edge0-web-2-back","op":"d","ok":true,"status":200,"ms":864,"note":"一覧に出た"}
+{"label":"edge0-web-2-back","op":"e","ok":true,"status":200,"ms":884,"note":"画像も出た（幅 8）"}
+{"label":"edge0-web-2-back","op":"f","ok":true,"status":200,"ms":225,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge0b-web-1","op":"a","ok":true,"status":200,"ms":14499,"note":"プロフィールが見える（88 投稿）"}
+{"t":0,"label":"edge0b-web-1","op":"b","ok":true,"status":200,"ms":3248,"note":"タイムラインと投稿の欄が見える"}
+{"t":0,"label":"edge0b-web-1","op":"c","ok":true,"status":200,"ms":3394,"note":"spof64u29 で入れた"}
+{"t":0,"label":"edge0b-web-1","op":"d","ok":true,"status":200,"ms":348,"note":"一覧に出た"}
+{"t":0,"label":"edge0b-web-1","op":"e","ok":true,"status":200,"ms":360,"note":"画像も出た（幅 8）"}
+{"t":0,"label":"edge0b-web-1","op":"f","ok":true,"status":200,"ms":248,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":38,"label":"edge0b-web-1","op":"a","ok":true,"status":200,"ms":3242,"note":"プロフィールが見える（90 投稿）"}
+{"t":38,"label":"edge0b-web-1","op":"b","ok":true,"status":200,"ms":3174,"note":"タイムラインと投稿の欄が見える"}
+{"t":38,"label":"edge0b-web-1","op":"c","ok":true,"status":200,"ms":3348,"note":"spof64u30 で入れた"}
+{"t":38,"label":"edge0b-web-1","op":"d","ok":true,"status":200,"ms":354,"note":"一覧に出た"}
+{"t":38,"label":"edge0b-web-1","op":"e","ok":true,"status":200,"ms":342,"note":"画像も出た（幅 8）"}
+{"t":38,"label":"edge0b-web-1","op":"f","ok":true,"status":200,"ms":239,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"edge0b-web-1","op":"up","sec":1}
+{"label":"edge0b-web-1-back","op":"a","ok":true,"status":200,"ms":455,"note":"プロフィールが見える（92 投稿）"}
+{"label":"edge0b-web-1-back","op":"b","ok":true,"status":200,"ms":99,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge0b-web-1-back","op":"c","ok":true,"status":200,"ms":382,"note":"spof64u01 で入れた"}
+{"label":"edge0b-web-1-back","op":"d","ok":true,"status":200,"ms":346,"note":"一覧に出た"}
+{"label":"edge0b-web-1-back","op":"e","ok":true,"status":200,"ms":867,"note":"画像も出た（幅 8）"}
+{"label":"edge0b-web-1-back","op":"f","ok":true,"status":200,"ms":326,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge0b-web-2","op":"a","ok":false,"status":200,"ms":15003,"note":"15秒で打ち切り"}
+{"t":0,"label":"edge0b-web-2","op":"b","ok":false,"status":200,"ms":15003,"note":"15秒で打ち切り"}
+{"t":0,"label":"edge0b-web-2","op":"c","ok":true,"status":200,"ms":14741,"note":"spof64u02 で入れた"}
+{"t":0,"label":"edge0b-web-2","op":"d","ok":true,"status":200,"ms":10183,"note":"一覧に出た"}
+{"t":0,"label":"edge0b-web-2","op":"e","ok":true,"status":200,"ms":872,"note":"画像も出た（幅 8）"}
+{"t":0,"label":"edge0b-web-2","op":"f","ok":true,"status":200,"ms":3337,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"edge0b-web-2","op":"up","sec":1}
+{"label":"edge0b-web-2-back","op":"a","ok":true,"status":200,"ms":450,"note":"プロフィールが見える（96 投稿）"}
+{"label":"edge0b-web-2-back","op":"b","ok":true,"status":200,"ms":187,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge0b-web-2-back","op":"c","ok":true,"status":200,"ms":338,"note":"spof64u03 で入れた"}
+{"label":"edge0b-web-2-back","op":"d","ok":true,"status":200,"ms":358,"note":"一覧に出た"}
+{"label":"edge0b-web-2-back","op":"e","ok":true,"status":200,"ms":853,"note":"画像も出た（幅 8）"}
+{"label":"edge0b-web-2-back","op":"f","ok":true,"status":200,"ms":229,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge1b-web-1","op":"a","ok":true,"status":200,"ms":1455,"note":"プロフィールが見える（155 投稿）"}
+{"t":0,"label":"edge1b-web-1","op":"b","ok":true,"status":200,"ms":109,"note":"タイムラインと投稿の欄が見える"}
+{"t":0,"label":"edge1b-web-1","op":"c","ok":true,"status":200,"ms":349,"note":"spof64u11 で入れた"}
+{"t":0,"label":"edge1b-web-1","op":"d","ok":true,"status":200,"ms":358,"note":"一覧に出た"}
+{"t":0,"label":"edge1b-web-1","op":"e","ok":true,"status":200,"ms":893,"note":"画像も出た（幅 8）"}
+{"t":0,"label":"edge1b-web-1","op":"f","ok":false,"status":200,"ms":6620,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届かない"}
+{"t":19,"label":"edge1b-web-1","op":"a","ok":true,"status":200,"ms":1185,"note":"プロフィールが見える（157 投稿）"}
+{"t":19,"label":"edge1b-web-1","op":"b","ok":true,"status":200,"ms":1110,"note":"タイムラインと投稿の欄が見える"}
+{"t":19,"label":"edge1b-web-1","op":"c","ok":true,"status":200,"ms":329,"note":"spof64u12 で入れた"}
+{"t":19,"label":"edge1b-web-1","op":"d","ok":true,"status":200,"ms":375,"note":"一覧に出た"}
+{"t":19,"label":"edge1b-web-1","op":"e","ok":true,"status":200,"ms":879,"note":"画像も出た（幅 8）"}
+{"t":19,"label":"edge1b-web-1","op":"f","ok":true,"status":200,"ms":1273,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":39,"label":"edge1b-web-1","op":"a","ok":true,"status":200,"ms":1443,"note":"プロフィールが見える（159 投稿）"}
+{"t":39,"label":"edge1b-web-1","op":"b","ok":true,"status":200,"ms":137,"note":"タイムラインと投稿の欄が見える"}
+{"t":39,"label":"edge1b-web-1","op":"c","ok":true,"status":200,"ms":1360,"note":"spof64u13 で入れた"}
+{"t":39,"label":"edge1b-web-1","op":"d","ok":true,"status":200,"ms":355,"note":"一覧に出た"}
+{"t":39,"label":"edge1b-web-1","op":"e","ok":true,"status":200,"ms":895,"note":"画像も出た（幅 8）"}
+{"t":39,"label":"edge1b-web-1","op":"f","ok":true,"status":200,"ms":1294,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"edge1b-web-1","op":"up","sec":2}
+{"label":"edge1b-web-1-back","op":"a","ok":true,"status":200,"ms":482,"note":"プロフィールが見える（161 投稿）"}
+{"label":"edge1b-web-1-back","op":"b","ok":true,"status":200,"ms":185,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge1b-web-1-back","op":"c","ok":true,"status":200,"ms":367,"note":"spof64u14 で入れた"}
+{"label":"edge1b-web-1-back","op":"d","ok":true,"status":200,"ms":353,"note":"一覧に出た"}
+{"label":"edge1b-web-1-back","op":"e","ok":true,"status":200,"ms":334,"note":"画像も出た（幅 8）"}
+{"label":"edge1b-web-1-back","op":"f","ok":true,"status":200,"ms":445,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge1b-api-1","op":"a","ok":true,"status":200,"ms":1477,"note":"プロフィールが見える（163 投稿）"}
+{"t":0,"label":"edge1b-api-1","op":"b","ok":true,"status":200,"ms":154,"note":"タイムラインと投稿の欄が見える"}
+{"t":0,"label":"edge1b-api-1","op":"c","ok":true,"status":200,"ms":303,"note":"spof64u15 で入れた"}
+{"t":0,"label":"edge1b-api-1","op":"d","ok":true,"status":200,"ms":345,"note":"一覧に出た"}
+{"t":0,"label":"edge1b-api-1","op":"e","ok":true,"status":200,"ms":872,"note":"画像も出た（幅 8）"}
+{"t":0,"label":"edge1b-api-1","op":"f","ok":true,"status":200,"ms":267,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":19,"label":"edge1b-api-1","op":"a","ok":true,"status":200,"ms":464,"note":"プロフィールが見える（165 投稿）"}
+{"t":19,"label":"edge1b-api-1","op":"b","ok":true,"status":200,"ms":1145,"note":"タイムラインと投稿の欄が見える"}
+{"t":19,"label":"edge1b-api-1","op":"c","ok":true,"status":200,"ms":294,"note":"spof64u16 で入れた"}
+{"t":19,"label":"edge1b-api-1","op":"d","ok":true,"status":200,"ms":353,"note":"一覧に出た"}
+{"t":19,"label":"edge1b-api-1","op":"e","ok":true,"status":200,"ms":864,"note":"画像も出た（幅 8）"}
+{"t":19,"label":"edge1b-api-1","op":"f","ok":true,"status":200,"ms":261,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":38,"label":"edge1b-api-1","op":"a","ok":true,"status":200,"ms":439,"note":"プロフィールが見える（167 投稿）"}
+{"t":38,"label":"edge1b-api-1","op":"b","ok":true,"status":200,"ms":1122,"note":"タイムラインと投稿の欄が見える"}
+{"t":38,"label":"edge1b-api-1","op":"c","ok":true,"status":200,"ms":256,"note":"spof64u17 で入れた"}
+{"t":38,"label":"edge1b-api-1","op":"d","ok":true,"status":200,"ms":358,"note":"一覧に出た"}
+{"t":38,"label":"edge1b-api-1","op":"e","ok":true,"status":200,"ms":865,"note":"画像も出た（幅 8）"}
+{"t":38,"label":"edge1b-api-1","op":"f","ok":false,"status":200,"ms":5474,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届かない"}
+{"label":"edge1b-api-1","op":"up","sec":1}
+{"label":"edge1b-api-1-back","op":"a","ok":true,"status":200,"ms":465,"note":"プロフィールが見える（169 投稿）"}
+{"label":"edge1b-api-1-back","op":"b","ok":true,"status":200,"ms":120,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge1b-api-1-back","op":"c","ok":true,"status":200,"ms":308,"note":"spof64u18 で入れた"}
+{"label":"edge1b-api-1-back","op":"d","ok":true,"status":200,"ms":346,"note":"一覧に出た"}
+{"label":"edge1b-api-1-back","op":"e","ok":true,"status":200,"ms":346,"note":"画像も出た（幅 8）"}
+{"label":"edge1b-api-1-back","op":"f","ok":true,"status":200,"ms":225,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge1b-lb-1","op":"a","ok":false,"status":200,"ms":189,"note":"SNS ログイン 登録 いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399"}
+{"t":0,"label":"edge1b-lb-1","op":"b","ok":false,"status":200,"ms":106,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":0,"label":"edge1b-lb-1","op":"c","ok":false,"status":200,"ms":229,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":0,"label":"edge1b-lb-1","op":"d","ok":false,"status":200,"ms":58,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":0,"label":"edge1b-lb-1","op":"e","ok":false,"status":200,"ms":54,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":0,"label":"edge1b-lb-1","op":"f","ok":false,"status":200,"ms":5471,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"t":17,"label":"edge1b-lb-1","op":"a","ok":false,"status":200,"ms":155,"note":"SNS ログイン 登録 いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399"}
+{"t":17,"label":"edge1b-lb-1","op":"b","ok":false,"status":200,"ms":105,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":17,"label":"edge1b-lb-1","op":"c","ok":false,"status":200,"ms":221,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":17,"label":"edge1b-lb-1","op":"d","ok":false,"status":200,"ms":58,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":17,"label":"edge1b-lb-1","op":"e","ok":false,"status":200,"ms":55,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":17,"label":"edge1b-lb-1","op":"f","ok":false,"status":200,"ms":5450,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"t":33,"label":"edge1b-lb-1","op":"a","ok":false,"status":200,"ms":130,"note":"SNS ログイン 登録 いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399"}
+{"t":33,"label":"edge1b-lb-1","op":"b","ok":false,"status":200,"ms":94,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":33,"label":"edge1b-lb-1","op":"c","ok":false,"status":200,"ms":207,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":33,"label":"edge1b-lb-1","op":"d","ok":false,"status":200,"ms":54,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":33,"label":"edge1b-lb-1","op":"e","ok":false,"status":200,"ms":48,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":33,"label":"edge1b-lb-1","op":"f","ok":false,"status":200,"ms":5431,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"label":"edge1b-lb-1","op":"up","sec":2}
+{"label":"edge1b-lb-1-back","op":"a","ok":true,"status":200,"ms":442,"note":"プロフィールが見える（171 投稿）"}
+{"label":"edge1b-lb-1-back","op":"b","ok":true,"status":200,"ms":100,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge1b-lb-1-back","op":"c","ok":true,"status":200,"ms":321,"note":"spof64u22 で入れた"}
+{"label":"edge1b-lb-1-back","op":"d","ok":true,"status":200,"ms":352,"note":"一覧に出た"}
+{"label":"edge1b-lb-1-back","op":"e","ok":true,"status":200,"ms":868,"note":"画像も出た（幅 8）"}
+{"label":"edge1b-lb-1-back","op":"f","ok":true,"status":200,"ms":245,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge1b-redis-1","op":"a","ok":true,"status":200,"ms":409,"note":"プロフィールが見える（173 投稿）"}
+{"t":0,"label":"edge1b-redis-1","op":"b","ok":true,"status":200,"ms":80,"note":"タイムラインと投稿の欄が見える"}
+{"t":0,"label":"edge1b-redis-1","op":"c","ok":true,"status":200,"ms":458,"note":"spof64u23 で入れた"}
+{"t":0,"label":"edge1b-redis-1","op":"d","ok":true,"status":200,"ms":363,"note":"一覧に出た"}
+{"t":0,"label":"edge1b-redis-1","op":"e","ok":true,"status":200,"ms":888,"note":"画像も出た（幅 8）"}
+{"t":0,"label":"edge1b-redis-1","op":"f","ok":true,"status":200,"ms":442,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":18,"label":"edge1b-redis-1","op":"a","ok":true,"status":200,"ms":413,"note":"プロフィールが見える（175 投稿）"}
+{"t":18,"label":"edge1b-redis-1","op":"b","ok":true,"status":200,"ms":85,"note":"タイムラインと投稿の欄が見える"}
+{"t":18,"label":"edge1b-redis-1","op":"c","ok":true,"status":200,"ms":498,"note":"spof64u24 で入れた"}
+{"t":18,"label":"edge1b-redis-1","op":"d","ok":true,"status":200,"ms":859,"note":"一覧に出た"}
+{"t":18,"label":"edge1b-redis-1","op":"e","ok":true,"status":200,"ms":870,"note":"画像も出た（幅 8）"}
+{"t":18,"label":"edge1b-redis-1","op":"f","ok":true,"status":200,"ms":462,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":37,"label":"edge1b-redis-1","op":"a","ok":true,"status":200,"ms":382,"note":"プロフィールが見える（177 投稿）"}
+{"t":37,"label":"edge1b-redis-1","op":"b","ok":true,"status":200,"ms":79,"note":"タイムラインと投稿の欄が見える"}
+{"t":37,"label":"edge1b-redis-1","op":"c","ok":true,"status":200,"ms":456,"note":"spof64u25 で入れた"}
+{"t":37,"label":"edge1b-redis-1","op":"d","ok":true,"status":200,"ms":860,"note":"一覧に出た"}
+{"t":37,"label":"edge1b-redis-1","op":"e","ok":true,"status":200,"ms":872,"note":"画像も出た（幅 8）"}
+{"t":37,"label":"edge1b-redis-1","op":"f","ok":true,"status":200,"ms":449,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"edge1b-redis-1","op":"up","sec":1}
+{"label":"edge1b-redis-1-back","op":"a","ok":true,"status":200,"ms":438,"note":"プロフィールが見える（179 投稿）"}
+{"label":"edge1b-redis-1-back","op":"b","ok":true,"status":200,"ms":118,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge1b-redis-1-back","op":"c","ok":true,"status":200,"ms":285,"note":"spof64u26 で入れた"}
+{"label":"edge1b-redis-1-back","op":"d","ok":true,"status":200,"ms":352,"note":"一覧に出た"}
+{"label":"edge1b-redis-1-back","op":"e","ok":true,"status":200,"ms":883,"note":"画像も出た（幅 8）"}
+{"label":"edge1b-redis-1-back","op":"f","ok":true,"status":200,"ms":245,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge1b-db-1","op":"a","ok":false,"status":200,"ms":197,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1707279531 もう一度"}
+{"t":0,"label":"edge1b-db-1","op":"b","ok":false,"status":200,"ms":115,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":0,"label":"edge1b-db-1","op":"c","ok":false,"status":200,"ms":212,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":0,"label":"edge1b-db-1","op":"d","ok":false,"status":200,"ms":51,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":0,"label":"edge1b-db-1","op":"e","ok":false,"status":200,"ms":46,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":0,"label":"edge1b-db-1","op":"f","ok":false,"status":200,"ms":5473,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"t":17,"label":"edge1b-db-1","op":"a","ok":false,"status":200,"ms":158,"note":"SNS ログイン 登録 いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1707279531"}
+{"t":17,"label":"edge1b-db-1","op":"b","ok":false,"status":200,"ms":94,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":17,"label":"edge1b-db-1","op":"c","ok":false,"status":200,"ms":257,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":17,"label":"edge1b-db-1","op":"d","ok":false,"status":200,"ms":53,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":17,"label":"edge1b-db-1","op":"e","ok":false,"status":200,"ms":43,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":17,"label":"edge1b-db-1","op":"f","ok":false,"status":200,"ms":5442,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"t":33,"label":"edge1b-db-1","op":"a","ok":false,"status":200,"ms":140,"note":"SNS ログイン 登録 いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3288233667"}
+{"t":33,"label":"edge1b-db-1","op":"b","ok":false,"status":200,"ms":89,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":33,"label":"edge1b-db-1","op":"c","ok":false,"status":200,"ms":205,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":33,"label":"edge1b-db-1","op":"d","ok":false,"status":200,"ms":43,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":33,"label":"edge1b-db-1","op":"e","ok":false,"status":200,"ms":44,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":33,"label":"edge1b-db-1","op":"f","ok":false,"status":200,"ms":5425,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"label":"edge1b-db-1","op":"up","sec":4}
+{"label":"edge1b-db-1-back","op":"a","ok":false,"status":200,"ms":203,"note":"SNS ログイン 登録 いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3693297260"}
+{"label":"edge1b-db-1-back","op":"b","ok":true,"status":200,"ms":121,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge1b-db-1-back","op":"c","ok":true,"status":200,"ms":318,"note":"spof64u30 で入れた"}
+{"label":"edge1b-db-1-back","op":"d","ok":true,"status":200,"ms":344,"note":"一覧に出た"}
+{"label":"edge1b-db-1-back","op":"e","ok":true,"status":200,"ms":871,"note":"画像も出た（幅 8）"}
+{"label":"edge1b-db-1-back","op":"f","ok":true,"status":200,"ms":248,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge1b-db-replica-1","op":"a","ok":true,"status":200,"ms":385,"note":"プロフィールが見える（183 投稿）"}
+{"t":0,"label":"edge1b-db-replica-1","op":"b","ok":true,"status":200,"ms":95,"note":"タイムラインと投稿の欄が見える"}
+{"t":0,"label":"edge1b-db-replica-1","op":"c","ok":true,"status":200,"ms":285,"note":"spof64u01 で入れた"}
+{"t":0,"label":"edge1b-db-replica-1","op":"d","ok":true,"status":200,"ms":347,"note":"一覧に出た"}
+{"t":0,"label":"edge1b-db-replica-1","op":"e","ok":true,"status":200,"ms":868,"note":"画像も出た（幅 8）"}
+{"t":0,"label":"edge1b-db-replica-1","op":"f","ok":true,"status":200,"ms":254,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":18,"label":"edge1b-db-replica-1","op":"a","ok":true,"status":200,"ms":431,"note":"プロフィールが見える（185 投稿）"}
+{"t":18,"label":"edge1b-db-replica-1","op":"b","ok":true,"status":200,"ms":89,"note":"タイムラインと投稿の欄が見える"}
+{"t":18,"label":"edge1b-db-replica-1","op":"c","ok":true,"status":200,"ms":283,"note":"spof64u02 で入れた"}
+{"t":18,"label":"edge1b-db-replica-1","op":"d","ok":true,"status":200,"ms":352,"note":"一覧に出た"}
+{"t":18,"label":"edge1b-db-replica-1","op":"e","ok":true,"status":200,"ms":886,"note":"画像も出た（幅 8）"}
+{"t":18,"label":"edge1b-db-replica-1","op":"f","ok":true,"status":200,"ms":254,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":36,"label":"edge1b-db-replica-1","op":"a","ok":true,"status":200,"ms":392,"note":"プロフィールが見える（187 投稿）"}
+{"t":36,"label":"edge1b-db-replica-1","op":"b","ok":true,"status":200,"ms":73,"note":"タイムラインと投稿の欄が見える"}
+{"t":36,"label":"edge1b-db-replica-1","op":"c","ok":true,"status":200,"ms":237,"note":"spof64u03 で入れた"}
+{"t":36,"label":"edge1b-db-replica-1","op":"d","ok":true,"status":200,"ms":366,"note":"一覧に出た"}
+{"t":36,"label":"edge1b-db-replica-1","op":"e","ok":true,"status":200,"ms":878,"note":"画像も出た（幅 8）"}
+{"t":36,"label":"edge1b-db-replica-1","op":"f","ok":true,"status":200,"ms":259,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"edge1b-db-replica-1","op":"up","sec":3}
+{"label":"edge1b-db-replica-1-back","op":"a","ok":true,"status":200,"ms":462,"note":"プロフィールが見える（189 投稿）"}
+{"label":"edge1b-db-replica-1-back","op":"b","ok":true,"status":200,"ms":89,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge1b-db-replica-1-back","op":"c","ok":true,"status":200,"ms":318,"note":"spof64u04 で入れた"}
+{"label":"edge1b-db-replica-1-back","op":"d","ok":true,"status":200,"ms":342,"note":"一覧に出た"}
+{"label":"edge1b-db-replica-1-back","op":"e","ok":true,"status":200,"ms":344,"note":"画像も出た（幅 8）"}
+{"label":"edge1b-db-replica-1-back","op":"f","ok":true,"status":200,"ms":221,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge1b-web-2","op":"a","ok":true,"status":200,"ms":1438,"note":"プロフィールが見える（191 投稿）"}
+{"t":0,"label":"edge1b-web-2","op":"b","ok":true,"status":200,"ms":1125,"note":"タイムラインと投稿の欄が見える"}
+{"t":0,"label":"edge1b-web-2","op":"c","ok":true,"status":200,"ms":282,"note":"spof64u05 で入れた"}
+{"t":0,"label":"edge1b-web-2","op":"d","ok":true,"status":200,"ms":351,"note":"一覧に出た"}
+{"t":0,"label":"edge1b-web-2","op":"e","ok":true,"status":200,"ms":885,"note":"画像も出た（幅 8）"}
+{"t":0,"label":"edge1b-web-2","op":"f","ok":true,"status":200,"ms":1283,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":20,"label":"edge1b-web-2","op":"a","ok":true,"status":200,"ms":1091,"note":"プロフィールが見える（193 投稿）"}
+{"t":20,"label":"edge1b-web-2","op":"b","ok":true,"status":200,"ms":1129,"note":"タイムラインと投稿の欄が見える"}
+{"t":20,"label":"edge1b-web-2","op":"c","ok":true,"status":200,"ms":1267,"note":"spof64u06 で入れた"}
+{"t":20,"label":"edge1b-web-2","op":"d","ok":true,"status":200,"ms":358,"note":"一覧に出た"}
+{"t":20,"label":"edge1b-web-2","op":"e","ok":true,"status":200,"ms":871,"note":"画像も出た（幅 8）"}
+{"t":20,"label":"edge1b-web-2","op":"f","ok":true,"status":200,"ms":242,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"edge1b-web-2","op":"up","sec":1}
+{"label":"edge1b-web-2-back","op":"a","ok":true,"status":200,"ms":451,"note":"プロフィールが見える（195 投稿）"}
+{"label":"edge1b-web-2-back","op":"b","ok":true,"status":200,"ms":107,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge1b-web-2-back","op":"c","ok":true,"status":200,"ms":278,"note":"spof64u07 で入れた"}
+{"label":"edge1b-web-2-back","op":"d","ok":true,"status":200,"ms":865,"note":"一覧に出た"}
+{"label":"edge1b-web-2-back","op":"e","ok":true,"status":200,"ms":885,"note":"画像も出た（幅 8）"}
+{"label":"edge1b-web-2-back","op":"f","ok":true,"status":200,"ms":282,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge1b-api-2","op":"a","ok":true,"status":200,"ms":1412,"note":"プロフィールが見える（197 投稿）"}
+{"t":0,"label":"edge1b-api-2","op":"b","ok":true,"status":200,"ms":109,"note":"タイムラインと投稿の欄が見える"}
+{"t":0,"label":"edge1b-api-2","op":"c","ok":true,"status":200,"ms":302,"note":"spof64u08 で入れた"}
+{"t":0,"label":"edge1b-api-2","op":"d","ok":true,"status":200,"ms":350,"note":"一覧に出た"}
+{"t":0,"label":"edge1b-api-2","op":"e","ok":true,"status":200,"ms":880,"note":"画像も出た（幅 8）"}
+{"t":0,"label":"edge1b-api-2","op":"f","ok":true,"status":200,"ms":250,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":19,"label":"edge1b-api-2","op":"a","ok":true,"status":200,"ms":404,"note":"プロフィールが見える（199 投稿）"}
+{"t":19,"label":"edge1b-api-2","op":"b","ok":true,"status":200,"ms":1148,"note":"タイムラインと投稿の欄が見える"}
+{"t":19,"label":"edge1b-api-2","op":"c","ok":true,"status":200,"ms":254,"note":"spof64u09 で入れた"}
+{"t":19,"label":"edge1b-api-2","op":"d","ok":true,"status":200,"ms":348,"note":"一覧に出た"}
+{"t":19,"label":"edge1b-api-2","op":"e","ok":true,"status":200,"ms":877,"note":"画像も出た（幅 8）"}
+{"t":19,"label":"edge1b-api-2","op":"f","ok":true,"status":200,"ms":238,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":38,"label":"edge1b-api-2","op":"a","ok":true,"status":200,"ms":387,"note":"プロフィールが見える（201 投稿）"}
+{"t":38,"label":"edge1b-api-2","op":"b","ok":true,"status":200,"ms":1139,"note":"タイムラインと投稿の欄が見える"}
+{"t":38,"label":"edge1b-api-2","op":"c","ok":true,"status":200,"ms":233,"note":"spof64u10 で入れた"}
+{"t":38,"label":"edge1b-api-2","op":"d","ok":true,"status":200,"ms":869,"note":"一覧に出た"}
+{"t":38,"label":"edge1b-api-2","op":"e","ok":true,"status":200,"ms":881,"note":"画像も出た（幅 8）"}
+{"t":38,"label":"edge1b-api-2","op":"f","ok":false,"status":200,"ms":5504,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届かない"}
+{"label":"edge1b-api-2","op":"up","sec":2}
+{"label":"edge1b-api-2-back","op":"a","ok":true,"status":200,"ms":453,"note":"プロフィールが見える（203 投稿）"}
+{"label":"edge1b-api-2-back","op":"b","ok":true,"status":200,"ms":97,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge1b-api-2-back","op":"c","ok":true,"status":200,"ms":314,"note":"spof64u11 で入れた"}
+{"label":"edge1b-api-2-back","op":"d","ok":true,"status":200,"ms":360,"note":"一覧に出た"}
+{"label":"edge1b-api-2-back","op":"e","ok":true,"status":200,"ms":343,"note":"画像も出た（幅 8）"}
+{"label":"edge1b-api-2-back","op":"f","ok":false,"status":200,"ms":5426,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届かない"}
+{"t":0,"label":"edge1b-lb-2","op":"a","ok":false,"status":200,"ms":179,"note":"SNS ログイン 登録 いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399"}
+{"t":0,"label":"edge1b-lb-2","op":"b","ok":false,"status":200,"ms":96,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":0,"label":"edge1b-lb-2","op":"c","ok":false,"status":200,"ms":224,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":0,"label":"edge1b-lb-2","op":"d","ok":false,"status":200,"ms":60,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":0,"label":"edge1b-lb-2","op":"e","ok":false,"status":200,"ms":46,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":0,"label":"edge1b-lb-2","op":"f","ok":false,"status":200,"ms":5489,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"t":16,"label":"edge1b-lb-2","op":"a","ok":false,"status":200,"ms":153,"note":"SNS ログイン 登録 いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399"}
+{"t":16,"label":"edge1b-lb-2","op":"b","ok":false,"status":200,"ms":96,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":16,"label":"edge1b-lb-2","op":"c","ok":false,"status":200,"ms":225,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":16,"label":"edge1b-lb-2","op":"d","ok":false,"status":200,"ms":68,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":16,"label":"edge1b-lb-2","op":"e","ok":false,"status":200,"ms":42,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":16,"label":"edge1b-lb-2","op":"f","ok":false,"status":200,"ms":5467,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"t":32,"label":"edge1b-lb-2","op":"a","ok":false,"status":200,"ms":151,"note":"SNS ログイン 登録 いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399"}
+{"t":32,"label":"edge1b-lb-2","op":"b","ok":false,"status":200,"ms":90,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":32,"label":"edge1b-lb-2","op":"c","ok":false,"status":200,"ms":212,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":32,"label":"edge1b-lb-2","op":"d","ok":false,"status":200,"ms":93,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"t":32,"label":"edge1b-lb-2","op":"e","ok":false,"status":200,"ms":50,"note":"投稿の欄がない: SNS 読み込んでいます…"}
+{"t":32,"label":"edge1b-lb-2","op":"f","ok":false,"status":200,"ms":5475,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"label":"edge1b-lb-2","op":"up","sec":1}
+{"label":"edge1b-lb-2-back","op":"a","ok":true,"status":200,"ms":436,"note":"プロフィールが見える（205 投稿）"}
+{"label":"edge1b-lb-2-back","op":"b","ok":true,"status":200,"ms":104,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge1b-lb-2-back","op":"c","ok":true,"status":200,"ms":343,"note":"spof64u15 で入れた"}
+{"label":"edge1b-lb-2-back","op":"d","ok":true,"status":200,"ms":362,"note":"一覧に出た"}
+{"label":"edge1b-lb-2-back","op":"e","ok":true,"status":200,"ms":877,"note":"画像も出た（幅 8）"}
+{"label":"edge1b-lb-2-back","op":"f","ok":true,"status":200,"ms":271,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge1b-redis-2","op":"a","ok":true,"status":200,"ms":412,"note":"プロフィールが見える（207 投稿）"}
+{"t":0,"label":"edge1b-redis-2","op":"b","ok":true,"status":200,"ms":81,"note":"タイムラインと投稿の欄が見える"}
+{"t":0,"label":"edge1b-redis-2","op":"c","ok":true,"status":200,"ms":494,"note":"spof64u16 で入れた"}
+{"t":0,"label":"edge1b-redis-2","op":"d","ok":true,"status":200,"ms":855,"note":"一覧に出た"}
+{"t":0,"label":"edge1b-redis-2","op":"e","ok":true,"status":200,"ms":898,"note":"画像も出た（幅 8）"}
+{"t":0,"label":"edge1b-redis-2","op":"f","ok":true,"status":200,"ms":448,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":18,"label":"edge1b-redis-2","op":"a","ok":true,"status":200,"ms":436,"note":"プロフィールが見える（209 投稿）"}
+{"t":18,"label":"edge1b-redis-2","op":"b","ok":true,"status":200,"ms":82,"note":"タイムラインと投稿の欄が見える"}
+{"t":18,"label":"edge1b-redis-2","op":"c","ok":true,"status":200,"ms":486,"note":"spof64u17 で入れた"}
+{"t":18,"label":"edge1b-redis-2","op":"d","ok":true,"status":200,"ms":358,"note":"一覧に出た"}
+{"t":18,"label":"edge1b-redis-2","op":"e","ok":true,"status":200,"ms":869,"note":"画像も出た（幅 8）"}
+{"t":18,"label":"edge1b-redis-2","op":"f","ok":true,"status":200,"ms":433,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":36,"label":"edge1b-redis-2","op":"a","ok":true,"status":200,"ms":138,"note":"プロフィールが見える（211 投稿）"}
+{"t":36,"label":"edge1b-redis-2","op":"b","ok":true,"status":200,"ms":84,"note":"タイムラインと投稿の欄が見える"}
+{"t":36,"label":"edge1b-redis-2","op":"c","ok":true,"status":200,"ms":436,"note":"spof64u18 で入れた"}
+{"t":36,"label":"edge1b-redis-2","op":"d","ok":true,"status":200,"ms":870,"note":"一覧に出た"}
+{"t":36,"label":"edge1b-redis-2","op":"e","ok":true,"status":200,"ms":879,"note":"画像も出た（幅 8）"}
+{"t":36,"label":"edge1b-redis-2","op":"f","ok":true,"status":200,"ms":487,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"edge1b-redis-2","op":"up","sec":1}
+{"label":"edge1b-redis-2-back","op":"a","ok":true,"status":200,"ms":429,"note":"プロフィールが見える（213 投稿）"}
+{"label":"edge1b-redis-2-back","op":"b","ok":true,"status":200,"ms":91,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge1b-redis-2-back","op":"c","ok":true,"status":200,"ms":319,"note":"spof64u19 で入れた"}
+{"label":"edge1b-redis-2-back","op":"d","ok":true,"status":200,"ms":357,"note":"一覧に出た"}
+{"label":"edge1b-redis-2-back","op":"e","ok":true,"status":200,"ms":877,"note":"画像も出た（幅 8）"}
+{"label":"edge1b-redis-2-back","op":"f","ok":true,"status":200,"ms":242,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge1b-db-2","op":"a","ok":false,"status":200,"ms":194,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1707279531 もう一度"}
+{"t":0,"label":"edge1b-db-2","op":"b","ok":false,"status":200,"ms":107,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":0,"label":"edge1b-db-2","op":"c","ok":false,"status":200,"ms":288,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":0,"label":"edge1b-db-2","op":"d","ok":false,"status":200,"ms":54,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":0,"label":"edge1b-db-2","op":"e","ok":false,"status":200,"ms":47,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":0,"label":"edge1b-db-2","op":"f","ok":false,"status":200,"ms":5444,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"t":17,"label":"edge1b-db-2","op":"a","ok":false,"status":200,"ms":130,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3288233667 もう一度"}
+{"t":17,"label":"edge1b-db-2","op":"b","ok":false,"status":200,"ms":92,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":17,"label":"edge1b-db-2","op":"c","ok":false,"status":200,"ms":276,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":17,"label":"edge1b-db-2","op":"d","ok":false,"status":200,"ms":48,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":17,"label":"edge1b-db-2","op":"e","ok":false,"status":200,"ms":49,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":17,"label":"edge1b-db-2","op":"f","ok":false,"status":200,"ms":5421,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"t":33,"label":"edge1b-db-2","op":"a","ok":false,"status":200,"ms":171,"note":"SNS ログイン 登録 いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3693297260"}
+{"t":33,"label":"edge1b-db-2","op":"b","ok":false,"status":200,"ms":107,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":33,"label":"edge1b-db-2","op":"c","ok":false,"status":200,"ms":272,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"t":33,"label":"edge1b-db-2","op":"d","ok":false,"status":200,"ms":51,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":33,"label":"edge1b-db-2","op":"e","ok":false,"status":200,"ms":46,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"t":33,"label":"edge1b-db-2","op":"f","ok":false,"status":200,"ms":5476,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"label":"edge1b-db-2","op":"up","sec":3}
+{"label":"edge1b-db-2-back","op":"a","ok":false,"status":200,"ms":216,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3693297260 もう一度"}
+{"label":"edge1b-db-2-back","op":"b","ok":true,"status":200,"ms":139,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge1b-db-2-back","op":"c","ok":true,"status":200,"ms":310,"note":"spof64u23 で入れた"}
+{"label":"edge1b-db-2-back","op":"d","ok":true,"status":200,"ms":352,"note":"一覧に出た"}
+{"label":"edge1b-db-2-back","op":"e","ok":true,"status":200,"ms":352,"note":"画像も出た（幅 8）"}
+{"label":"edge1b-db-2-back","op":"f","ok":true,"status":200,"ms":219,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":0,"label":"edge1b-db-replica-2","op":"a","ok":true,"status":200,"ms":400,"note":"プロフィールが見える（217 投稿）"}
+{"t":0,"label":"edge1b-db-replica-2","op":"b","ok":true,"status":200,"ms":83,"note":"タイムラインと投稿の欄が見える"}
+{"t":0,"label":"edge1b-db-replica-2","op":"c","ok":true,"status":200,"ms":276,"note":"spof64u24 で入れた"}
+{"t":0,"label":"edge1b-db-replica-2","op":"d","ok":true,"status":200,"ms":361,"note":"一覧に出た"}
+{"t":0,"label":"edge1b-db-replica-2","op":"e","ok":true,"status":200,"ms":353,"note":"画像も出た（幅 8）"}
+{"t":0,"label":"edge1b-db-replica-2","op":"f","ok":true,"status":200,"ms":239,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":17,"label":"edge1b-db-replica-2","op":"a","ok":true,"status":200,"ms":409,"note":"プロフィールが見える（219 投稿）"}
+{"t":17,"label":"edge1b-db-replica-2","op":"b","ok":true,"status":200,"ms":76,"note":"タイムラインと投稿の欄が見える"}
+{"t":17,"label":"edge1b-db-replica-2","op":"c","ok":true,"status":200,"ms":314,"note":"spof64u25 で入れた"}
+{"t":17,"label":"edge1b-db-replica-2","op":"d","ok":true,"status":200,"ms":342,"note":"一覧に出た"}
+{"t":17,"label":"edge1b-db-replica-2","op":"e","ok":true,"status":200,"ms":348,"note":"画像も出た（幅 8）"}
+{"t":17,"label":"edge1b-db-replica-2","op":"f","ok":true,"status":200,"ms":223,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"t":35,"label":"edge1b-db-replica-2","op":"a","ok":true,"status":200,"ms":384,"note":"プロフィールが見える（221 投稿）"}
+{"t":35,"label":"edge1b-db-replica-2","op":"b","ok":true,"status":200,"ms":79,"note":"タイムラインと投稿の欄が見える"}
+{"t":35,"label":"edge1b-db-replica-2","op":"c","ok":true,"status":200,"ms":280,"note":"spof64u26 で入れた"}
+{"t":35,"label":"edge1b-db-replica-2","op":"d","ok":true,"status":200,"ms":352,"note":"一覧に出た"}
+{"t":35,"label":"edge1b-db-replica-2","op":"e","ok":true,"status":200,"ms":880,"note":"画像も出た（幅 8）"}
+{"t":35,"label":"edge1b-db-replica-2","op":"f","ok":true,"status":200,"ms":265,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"edge1b-db-replica-2","op":"up","sec":3}
+{"label":"edge1b-db-replica-2-back","op":"a","ok":true,"status":200,"ms":455,"note":"プロフィールが見える（223 投稿）"}
+{"label":"edge1b-db-replica-2-back","op":"b","ok":true,"status":200,"ms":99,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge1b-db-replica-2-back","op":"c","ok":true,"status":200,"ms":291,"note":"spof64u27 で入れた"}
+{"label":"edge1b-db-replica-2-back","op":"d","ok":true,"status":200,"ms":348,"note":"一覧に出た"}
+{"label":"edge1b-db-replica-2-back","op":"e","ok":true,"status":200,"ms":879,"note":"画像も出た（幅 8）"}
+{"label":"edge1b-db-replica-2-back","op":"f","ok":true,"status":200,"ms":254,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}

@@ -18,7 +18,8 @@ import (
 
 // store は、認証のミドルウェアが「誰か」を調べるための入れ物（世代の確認・API キーから持ち主を引く）。表は account のモジュールが持ち、ここは口を呼ぶだけ（day36）
 type store struct {
-	acc *account.Module
+	acc  *account.Module
+	gens *genCache // トークンの世代の覚え（day64 ステップ4）。nil なら毎回 DB
 }
 
 // authConfig は認証の設定。値は環境変数から（main.go）
@@ -104,7 +105,7 @@ func identify(cfg authConfig, st *store, keyEntry bool, next http.Handler) http.
 			default:
 				p, err = parseAccessToken(cfg, raw)
 				if err == nil {
-					err = st.checkNotRevoked(ctx, p)
+					err = st.checkNotRevoked(ctx, p, r.Method == http.MethodGet || r.Method == http.MethodHead)
 				}
 			}
 			if errors.Is(err, errWrongEntry) {
@@ -127,6 +128,15 @@ func identify(cfg authConfig, st *store, keyEntry bool, next http.Handler) http.
 				return
 			}
 			ctx = context.WithValue(ctx, principalKey, p)
+		}
+		// この台で世代を進めたら、覚えを捨てる（day64 ステップ4）。ほかの台は ttl が過ぎるまで古い覚えのまま
+		if st.gens != nil && bumpsGeneration(r.Method, r.URL.Path) {
+			rec := &statusRecorder{ResponseWriter: w}
+			next.ServeHTTP(rec, r.WithContext(ctx))
+			if rec.status >= 200 && rec.status < 300 {
+				st.gens.clear()
+			}
+			return
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -216,14 +226,35 @@ func parseAccessToken(cfg authConfig, raw string) (principal, error) {
 // 署名を確かめるだけなら DB を引かずに済むのが JWT の良さだったが、それだと止めても期限（5分）まで使えた（day31 で約 276 秒）。
 // ここで毎リクエスト1回 DB を引く。消された利用者のトークンも、ここで断る。
 // 時刻で比べる形（tokens_valid_after）を先に試すと、iat が秒の単位のため、リセットと同じ秒にログインし直したトークンも断られた
-func (s *store) checkNotRevoked(ctx context.Context, p principal) error {
-	gen, err := s.acc.TokenGeneration(ctx, p.id)
+// day64 ステップ4 から、TOKEN_GEN_TTL の間は台のメモリに覚えた世代で判定し、DB に聞けない時は読み取りだけ TOKEN_GEN_STALE の間は覚えで通す（gencache.go）
+func (s *store) checkNotRevoked(ctx context.Context, p principal, readOnly bool) error {
+	return checkGeneration(ctx, s.gens, s.acc.TokenGeneration, p, readOnly)
+}
+
+// checkGeneration は checkNotRevoked の中身。世代を引く口を差し替えてテストする（day64 ステップ4）
+func checkGeneration(ctx context.Context, gens *genCache, lookup func(context.Context, uuid.UUID) (int, error), p principal, readOnly bool) error {
+	// 覚えた世代が新しければ DB を引かない（day64 ステップ4。TOKEN_GEN_TTL）
+	if gen, ok := gens.fresh(p.id); ok {
+		return compareGen(p, gen)
+	}
+	gen, err := lookup(ctx, p.id)
 	if errors.Is(err, account.ErrUserGone) {
+		gens.forget(p.id)
 		return errTokenInvalid
 	}
 	if err != nil {
+		// DB に聞けない時、読み取りだけは最後に知っていた世代で通す（day64 ステップ4。TOKEN_GEN_STALE）。書き込みは今までどおり 500
+		if g, age, ok := gens.fallback(p.id); ok && readOnly {
+			slog.WarnContext(ctx, "トークンの世代: DB に聞けないので覚えで判定します", "user", p.id, "age", age.Round(time.Millisecond).String(), "err", err)
+			return compareGen(p, g)
+		}
 		return err
 	}
+	gens.put(p.id, gen)
+	return compareGen(p, gen)
+}
+
+func compareGen(p principal, gen int) error {
 	if p.gen != gen {
 		return fmt.Errorf("%w: 止められたトークンです", errTokenInvalid)
 	}

@@ -1,0 +1,31 @@
+ttl=0	/timeline	p50=3.3	p99=20.2
+== ¼ˆ10å›žï¼‰
+  10 sns_social@sns 	
+  10 sns_account@sns 	SELECT token_generation FROM users WHERE id = $1 AND deleted_at IS NULL
+   1 sns_social@sns 	-- ping
+   1 sns_account@sns 	-- ping
+ttl=0	/users/spof64a/posts	p50=2.7	p99=13.6
+== ¼ˆ10å›žï¼‰
+  10 sns_social@sns 	SELECT u.id, COALESCE((NOT u.is_private OR u.id = $1 OR EXISTS (
+  10 sns_social@sns 	
+  10 sns_account@sns 	SELECT token_generation FROM users WHERE id = $1 AND deleted_at IS NULL
+   2 sns_account@sns 	-- ping
+   1 sns_social@sns 	-- ping
+   1 sns_ledger@ledger 	SELECT user_id FROM erased_users
+   1 sns_ledger@ledger 	-- ping
+   1 sns_account@sns 	rollback
+   1 sns_account@sns 	begin
+   1 sns_account@sns 	SELECT user_id, name, attempts FROM erasures WHERE state = 'pending' ORDER BY created_at L
+   1 sns_account@sns 	SELECT id, name FROM users WHERE id = ANY($1)
+   1 sns_account@sns 	DELETE FROM used_once WHERE expires_at < now()
+ttl=5s	/timeline	p50=3.6	p99=13.8
+== ¼ˆ10å›žï¼‰
+  10 sns_social@sns 	
+   1 sns_social@sns 	-- ping
+ttl=5s	/users/spof64a/posts	p50=4.4	p99=20.4
+== ¼ˆ10å›žï¼‰
+  10 sns_social@sns 	SELECT u.id, COALESCE((NOT u.is_private OR u.id = $1 OR EXISTS (
+  10 sns_social@sns 	
+   1 sns_social@sns 	-- ping
+   1 sns_account@sns 	SELECT token_generation FROM users WHERE id = $1 AND deleted_at IS NULL
+   1 sns_account@sns 	-- ping

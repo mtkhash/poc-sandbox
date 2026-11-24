@@ -1,0 +1,156 @@
+{"label":"edge-1","op":"a","ok":false,"status":"-","ms":14,"note":"page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8100/u/spof64a"}
+{"label":"edge-1","op":"b","ok":false,"status":"-","ms":3,"note":"page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8100/"}
+{"label":"edge-1","op":"c","ok":false,"status":"-","ms":6,"note":"page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8100/login"}
+{"label":"edge-1","op":"d","ok":false,"status":"-","ms":35,"note":"page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8100/"}
+{"label":"edge-1","op":"e","ok":false,"status":"-","ms":5,"note":"page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8100/"}
+{"label":"edge-1","op":"f","ok":false,"status":"-","ms":3,"note":"page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8100/reset"}
+{"label":"edge-1","op":"up","sec":1}
+{"label":"edge-1-back","op":"a","ok":true,"status":200,"ms":487,"note":"プロフィールが見える（43 投稿）"}
+{"label":"edge-1-back","op":"b","ok":true,"status":200,"ms":129,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge-1-back","op":"c","ok":true,"status":200,"ms":315,"note":"spof64u08 で入れた"}
+{"label":"edge-1-back","op":"d","ok":true,"status":200,"ms":368,"note":"一覧に出た"}
+{"label":"edge-1-back","op":"e","ok":true,"status":200,"ms":868,"note":"画像も出た（幅 8）"}
+{"label":"edge-1-back","op":"f","ok":true,"status":200,"ms":254,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"web-1","op":"a","ok":false,"status":"-","ms":15004,"note":"15秒で打ち切り"}
+{"label":"web-1","op":"b","ok":false,"status":"-","ms":15002,"note":"page.goto: Timeout 15000ms exceeded."}
+{"label":"web-1","op":"c","ok":false,"status":502,"ms":15002,"note":"15秒で打ち切り"}
+{"label":"web-1","op":"d","ok":false,"status":502,"ms":3141,"note":"投稿の欄がない: 502 Bad Gateway nginx"}
+{"label":"web-1","op":"e","ok":false,"status":502,"ms":3126,"note":"投稿の欄がない: 502 Bad Gateway nginx"}
+{"label":"web-1","op":"f","ok":false,"status":502,"ms":15002,"note":"15秒で打ち切り"}
+{"label":"web-1","op":"up","sec":1}
+{"label":"web-1-back","op":"a","ok":true,"status":200,"ms":628,"note":"プロフィールが見える（45 投稿）"}
+{"label":"web-1-back","op":"b","ok":true,"status":200,"ms":113,"note":"タイムラインと投稿の欄が見える"}
+{"label":"web-1-back","op":"c","ok":true,"status":200,"ms":350,"note":"spof64u10 で入れた"}
+{"label":"web-1-back","op":"d","ok":true,"status":200,"ms":353,"note":"一覧に出た"}
+{"label":"web-1-back","op":"e","ok":true,"status":200,"ms":880,"note":"画像も出た（幅 8）"}
+{"label":"web-1-back","op":"f","ok":true,"status":200,"ms":266,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"api-1","op":"a","ok":false,"status":200,"ms":196,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"label":"api-1","op":"b","ok":false,"status":200,"ms":108,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"label":"api-1","op":"c","ok":false,"status":200,"ms":307,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"label":"api-1","op":"d","ok":false,"status":200,"ms":54,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"label":"api-1","op":"e","ok":false,"status":200,"ms":48,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"label":"api-1","op":"f","ok":false,"status":200,"ms":5461,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"label":"api-1","op":"up","sec":2}
+{"label":"api-1-back","op":"a","ok":true,"status":200,"ms":504,"note":"プロフィールが見える（47 投稿）"}
+{"label":"api-1-back","op":"b","ok":true,"status":200,"ms":105,"note":"タイムラインと投稿の欄が見える"}
+{"label":"api-1-back","op":"c","ok":true,"status":200,"ms":325,"note":"spof64u02 で入れた"}
+{"label":"api-1-back","op":"d","ok":true,"status":200,"ms":360,"note":"一覧に出た"}
+{"label":"api-1-back","op":"e","ok":true,"status":200,"ms":875,"note":"画像も出た（幅 8）"}
+{"label":"api-1-back","op":"f","ok":true,"status":200,"ms":256,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"db-1","op":"a","ok":false,"status":200,"ms":188,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3288233667 もう一度"}
+{"label":"db-1","op":"b","ok":false,"status":200,"ms":107,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"label":"db-1","op":"c","ok":false,"status":200,"ms":275,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"label":"db-1","op":"d","ok":false,"status":200,"ms":59,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"label":"db-1","op":"e","ok":false,"status":200,"ms":48,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"label":"db-1","op":"f","ok":false,"status":200,"ms":5463,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"label":"db-1","op":"up","sec":4}
+{"label":"db-1-back","op":"a","ok":false,"status":200,"ms":294,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1629084000 もう一度"}
+{"label":"db-1-back","op":"b","ok":true,"status":200,"ms":204,"note":"タイムラインと投稿の欄が見える"}
+{"label":"db-1-back","op":"c","ok":true,"status":200,"ms":396,"note":"spof64u04 で入れた"}
+{"label":"db-1-back","op":"d","ok":true,"status":200,"ms":354,"note":"一覧に出た"}
+{"label":"db-1-back","op":"e","ok":true,"status":200,"ms":852,"note":"画像も出た（幅 8）"}
+{"label":"db-1-back","op":"f","ok":false,"status":200,"ms":5420,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届かない"}
+{"label":"storage-1","op":"a","ok":true,"status":200,"ms":424,"note":"プロフィールが見える（51 投稿）"}
+{"label":"storage-1","op":"b","ok":true,"status":200,"ms":97,"note":"タイムラインと投稿の欄が見える"}
+{"label":"storage-1","op":"c","ok":true,"status":200,"ms":293,"note":"spof64u05 で入れた"}
+{"label":"storage-1","op":"d","ok":true,"status":200,"ms":872,"note":"一覧に出た"}
+{"label":"storage-1","op":"e","ok":false,"status":200,"ms":150,"note":"error: Failed to fetch"}
+{"label":"storage-1","op":"f","ok":true,"status":200,"ms":243,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"storage-1","op":"up","sec":1}
+{"label":"storage-1-back","op":"a","ok":true,"status":200,"ms":187,"note":"プロフィールが見える（51 投稿）"}
+{"label":"storage-1-back","op":"b","ok":true,"status":200,"ms":95,"note":"タイムラインと投稿の欄が見える"}
+{"label":"storage-1-back","op":"c","ok":true,"status":200,"ms":285,"note":"spof64u06 で入れた"}
+{"label":"storage-1-back","op":"d","ok":true,"status":200,"ms":351,"note":"一覧に出た"}
+{"label":"storage-1-back","op":"e","ok":true,"status":200,"ms":859,"note":"画像も出た（幅 8）"}
+{"label":"storage-1-back","op":"f","ok":true,"status":200,"ms":260,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"mailpit-1","op":"a","ok":true,"status":200,"ms":187,"note":"プロフィールが見える（52 投稿）"}
+{"label":"mailpit-1","op":"b","ok":true,"status":200,"ms":86,"note":"タイムラインと投稿の欄が見える"}
+{"label":"mailpit-1","op":"c","ok":true,"status":200,"ms":293,"note":"spof64u07 で入れた"}
+{"label":"mailpit-1","op":"d","ok":true,"status":200,"ms":354,"note":"一覧に出た"}
+{"label":"mailpit-1","op":"e","ok":true,"status":200,"ms":869,"note":"画像も出た（幅 8）"}
+{"label":"mailpit-1","op":"f","ok":false,"status":200,"ms":5305,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メールmailpit に聞けない"}
+{"label":"mailpit-1","op":"up","sec":16}
+{"label":"mailpit-1-back","op":"a","ok":true,"status":200,"ms":515,"note":"プロフィールが見える（54 投稿）"}
+{"label":"mailpit-1-back","op":"b","ok":true,"status":200,"ms":139,"note":"タイムラインと投稿の欄が見える"}
+{"label":"mailpit-1-back","op":"c","ok":true,"status":200,"ms":338,"note":"spof64u08 で入れた"}
+{"label":"mailpit-1-back","op":"d","ok":true,"status":200,"ms":355,"note":"一覧に出た"}
+{"label":"mailpit-1-back","op":"e","ok":true,"status":200,"ms":872,"note":"画像も出た（幅 8）"}
+{"label":"mailpit-1-back","op":"f","ok":true,"status":200,"ms":250,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"edge-2","op":"a","ok":false,"status":"-","ms":14,"note":"page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8100/u/spof64a"}
+{"label":"edge-2","op":"b","ok":false,"status":"-","ms":3,"note":"page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8100/"}
+{"label":"edge-2","op":"c","ok":false,"status":"-","ms":4,"note":"page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8100/login"}
+{"label":"edge-2","op":"d","ok":false,"status":"-","ms":31,"note":"page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8100/"}
+{"label":"edge-2","op":"e","ok":false,"status":"-","ms":5,"note":"page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8100/"}
+{"label":"edge-2","op":"f","ok":false,"status":"-","ms":3,"note":"page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8100/reset"}
+{"label":"edge-2","op":"up","sec":2}
+{"label":"edge-2-back","op":"a","ok":true,"status":200,"ms":271,"note":"プロフィールが見える（56 投稿）"}
+{"label":"edge-2-back","op":"b","ok":true,"status":200,"ms":96,"note":"タイムラインと投稿の欄が見える"}
+{"label":"edge-2-back","op":"c","ok":true,"status":200,"ms":256,"note":"spof64u10 で入れた"}
+{"label":"edge-2-back","op":"d","ok":true,"status":200,"ms":350,"note":"一覧に出た"}
+{"label":"edge-2-back","op":"e","ok":true,"status":200,"ms":867,"note":"画像も出た（幅 8）"}
+{"label":"edge-2-back","op":"f","ok":true,"status":200,"ms":249,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"web-2","op":"a","ok":false,"status":"-","ms":15003,"note":"15秒で打ち切り"}
+{"label":"web-2","op":"b","ok":false,"status":"-","ms":15001,"note":"page.goto: Timeout 15000ms exceeded."}
+{"label":"web-2","op":"c","ok":false,"status":502,"ms":15001,"note":"15秒で打ち切り"}
+{"label":"web-2","op":"d","ok":false,"status":502,"ms":3168,"note":"投稿の欄がない: 502 Bad Gateway nginx"}
+{"label":"web-2","op":"e","ok":false,"status":502,"ms":3106,"note":"投稿の欄がない: 502 Bad Gateway nginx"}
+{"label":"web-2","op":"f","ok":false,"status":502,"ms":15001,"note":"15秒で打ち切り"}
+{"label":"web-2","op":"up","sec":1}
+{"label":"web-2-back","op":"a","ok":true,"status":200,"ms":663,"note":"プロフィールが見える（60 投稿）"}
+{"label":"web-2-back","op":"b","ok":true,"status":200,"ms":125,"note":"タイムラインと投稿の欄が見える"}
+{"label":"web-2-back","op":"c","ok":true,"status":200,"ms":377,"note":"spof64u02 で入れた"}
+{"label":"web-2-back","op":"d","ok":true,"status":200,"ms":357,"note":"一覧に出た"}
+{"label":"web-2-back","op":"e","ok":true,"status":200,"ms":886,"note":"画像も出た（幅 8）"}
+{"label":"web-2-back","op":"f","ok":true,"status":200,"ms":268,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"api-2","op":"a","ok":false,"status":200,"ms":226,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"label":"api-2","op":"b","ok":false,"status":200,"ms":104,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"label":"api-2","op":"c","ok":false,"status":200,"ms":230,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"label":"api-2","op":"d","ok":false,"status":200,"ms":114,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"label":"api-2","op":"e","ok":false,"status":200,"ms":69,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3227098399 もう一度"}
+{"label":"api-2","op":"f","ok":false,"status":200,"ms":5468,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"label":"api-2","op":"up","sec":2}
+{"label":"api-2-back","op":"a","ok":true,"status":200,"ms":435,"note":"プロフィールが見える（62 投稿）"}
+{"label":"api-2-back","op":"b","ok":true,"status":200,"ms":92,"note":"タイムラインと投稿の欄が見える"}
+{"label":"api-2-back","op":"c","ok":true,"status":200,"ms":324,"note":"spof64u04 で入れた"}
+{"label":"api-2-back","op":"d","ok":true,"status":200,"ms":355,"note":"一覧に出た"}
+{"label":"api-2-back","op":"e","ok":true,"status":200,"ms":870,"note":"画像も出た（幅 8）"}
+{"label":"api-2-back","op":"f","ok":true,"status":200,"ms":254,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"db-2","op":"a","ok":false,"status":200,"ms":203,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3288233667 もう一度"}
+{"label":"db-2","op":"b","ok":false,"status":200,"ms":112,"note":"/ SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"label":"db-2","op":"c","ok":false,"status":200,"ms":229,"note":"error: いま処理できません。時間をおいてもう一度試してください"}
+{"label":"db-2","op":"d","ok":false,"status":200,"ms":50,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"label":"db-2","op":"e","ok":false,"status":200,"ms":42,"note":"投稿の欄がない: SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 3950196642 もう一度"}
+{"label":"db-2","op":"f","ok":false,"status":200,"ms":5465,"note":"error「いま処理できません。時間をおいてもう一度試してください」・メール届かない"}
+{"label":"db-2","op":"up","sec":4}
+{"label":"db-2-back","op":"a","ok":false,"status":200,"ms":191,"note":"SNS いま表示できません サーバーにつながりにくくなっています。時間をおいて、もう一度試してください。 問い合わせ番号: 1629084000 もう一度"}
+{"label":"db-2-back","op":"b","ok":true,"status":200,"ms":137,"note":"タイムラインと投稿の欄が見える"}
+{"label":"db-2-back","op":"c","ok":true,"status":200,"ms":281,"note":"spof64u06 で入れた"}
+{"label":"db-2-back","op":"d","ok":true,"status":200,"ms":344,"note":"一覧に出た"}
+{"label":"db-2-back","op":"e","ok":true,"status":200,"ms":864,"note":"画像も出た（幅 8）"}
+{"label":"db-2-back","op":"f","ok":true,"status":200,"ms":252,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"storage-2","op":"a","ok":true,"status":200,"ms":459,"note":"プロフィールが見える（66 投稿）"}
+{"label":"storage-2","op":"b","ok":true,"status":200,"ms":135,"note":"タイムラインと投稿の欄が見える"}
+{"label":"storage-2","op":"c","ok":true,"status":200,"ms":290,"note":"spof64u07 で入れた"}
+{"label":"storage-2","op":"d","ok":true,"status":200,"ms":364,"note":"一覧に出た"}
+{"label":"storage-2","op":"e","ok":false,"status":200,"ms":148,"note":"error: Failed to fetch"}
+{"label":"storage-2","op":"f","ok":true,"status":200,"ms":253,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"storage-2","op":"up","sec":2}
+{"label":"storage-2-back","op":"a","ok":true,"status":200,"ms":425,"note":"プロフィールが見える（67 投稿）"}
+{"label":"storage-2-back","op":"b","ok":true,"status":200,"ms":96,"note":"タイムラインと投稿の欄が見える"}
+{"label":"storage-2-back","op":"c","ok":true,"status":200,"ms":271,"note":"spof64u08 で入れた"}
+{"label":"storage-2-back","op":"d","ok":true,"status":200,"ms":344,"note":"一覧に出た"}
+{"label":"storage-2-back","op":"e","ok":true,"status":200,"ms":866,"note":"画像も出た（幅 8）"}
+{"label":"storage-2-back","op":"f","ok":true,"status":200,"ms":245,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}
+{"label":"mailpit-2","op":"a","ok":true,"status":200,"ms":481,"note":"プロフィールが見える（69 投稿）"}
+{"label":"mailpit-2","op":"b","ok":true,"status":200,"ms":117,"note":"タイムラインと投稿の欄が見える"}
+{"label":"mailpit-2","op":"c","ok":true,"status":200,"ms":291,"note":"spof64u09 で入れた"}
+{"label":"mailpit-2","op":"d","ok":true,"status":200,"ms":360,"note":"一覧に出た"}
+{"label":"mailpit-2","op":"e","ok":true,"status":200,"ms":875,"note":"画像も出た（幅 8）"}
+{"label":"mailpit-2","op":"f","ok":false,"status":200,"ms":5323,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メールmailpit に聞けない"}
+{"label":"mailpit-2","op":"up","sec":16}
+{"label":"mailpit-2-back","op":"a","ok":true,"status":200,"ms":405,"note":"プロフィールが見える（71 投稿）"}
+{"label":"mailpit-2-back","op":"b","ok":true,"status":200,"ms":77,"note":"タイムラインと投稿の欄が見える"}
+{"label":"mailpit-2-back","op":"c","ok":true,"status":200,"ms":287,"note":"spof64u10 で入れた"}
+{"label":"mailpit-2-back","op":"d","ok":true,"status":200,"ms":361,"note":"一覧に出た"}
+{"label":"mailpit-2-back","op":"e","ok":true,"status":200,"ms":353,"note":"画像も出た（幅 8）"}
+{"label":"mailpit-2-back","op":"f","ok":true,"status":200,"ms":224,"note":"受け付け「そのメールで登録した人がいれば、リセットのリンクを送りました。30分以内に開いてください」・メール届いた"}

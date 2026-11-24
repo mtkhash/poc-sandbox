@@ -1,0 +1,5 @@
+{"rep":"1","name":"spof64g160611","first401_ms":{"api":62,"api2":2082},"last200_ms":{"api2":1982}}
+{"rep":"2","name":"spof64g299523","first401_ms":{"api":42,"api2":1153},"last200_ms":{"api2":1052}}
+{"rep":"3","name":"spof64g339232","first401_ms":{"api":92,"api2":295},"last200_ms":{"api2":193,"api":-9}}
+{"rep":"4","name":"spof64g479684","first401_ms":{"api":65,"api2":4404},"last200_ms":{"api2":4303}}
+{"rep":"5","name":"spof64g521118","first401_ms":{"api":18,"api2":3350},"last200_ms":{"api2":3248}}
