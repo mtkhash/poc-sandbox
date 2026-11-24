@@ -1,0 +1,13 @@
+{
+  "name": "day065",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.13.0",
+    "diff": "8.0.4",
+    "marked": "18.3.0",
+    "playwright": "1.64.1",
+    "unpdf": "2.2.2",
+    "yaml": "2.8.3"
+  }
+}
