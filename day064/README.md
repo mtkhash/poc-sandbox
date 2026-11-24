@@ -16,6 +16,7 @@ cd day064/lab && node setup.mjs && ./step1.sh                  # 部品を kill 
 source env2.sh && ./step2.sh                                   # ステップ2: web2・api2・lb・redis・replica を足した構成。kill の後 40 秒 check.mjs を繰り返す
 sh step3/run.sh 1                                               # ステップ3: 検証用の LB（nginx-v1・haproxy-a・haproxy-b）× kill・pause × GET・POST
 source step4/env4.sh && sh step4/c.sh                         # ステップ4: cookie のセッション・TOKEN_GEN_TTL・STALE で primary を落とす（ほか a.sh・b.sh・d.sh）
+sh step5/run-sync.sh && sh step5/run-db.sh                    # ステップ5: 往復の遅れを足す中継（step5/delay）を挟んで、同期の書き込みと api → db を測る
 ```
 
 ## ステップ1: SPOF を数える（1台の構成）
@@ -107,3 +108,29 @@ primary が落ちても読むだけは生かせるかを見るため、primary �
 - **SSE と裏の仕事**: `/events` と、裏の仕事（使用済みの値の掃除など）も primary を引き、落ちている間ずっとエラーを出す
 
 読むだけを生かすには、読む道にある依存（鍵・プロフィール）を全部 replica か覚えに寄せる必要がある。1つずつ外しても、次の primary が見つかる。STALE は障害の間、止めたトークンでも読み取りに通すので、既定は 0 のままにした。
+
+## ステップ5: どこまで広げるか
+
+AZ 間（往復 1ms）・リージョン間（50ms）を、往復の遅れを足す TCP の中継（[lab/step5/delay/main.go](lab/step5/delay/main.go)）で作った。Docker Desktop のカーネルでは `tc qdisc … netem` が `Operation not supported` だった。実際に足された往復は約 +0.1・+1.2・+51.5ms。
+
+PostgreSQL 17 の primary と同期の standby（`synchronous_commit=on`）の間に挟んだ。2回の値。
+
+| 往復 | 予想（1件） | 1件 p50 | 1本の件/秒 | 8本の件/秒 |
+|---|---|---|---|---|
+| 0 | 0.5ms | 0.67〜0.69ms | 1208〜1426 | 4604〜5138 |
+| 1ms | 1.5ms | 1.68〜1.69ms | 558〜580 | 2964〜3038 |
+| 50ms | 51ms | 53.5〜53.6ms | 18〜19 | 146〜147 |
+| 50ms・`local` | — | 0.65ms | 1467〜1469 | 6178〜6681 |
+
+SNS の api → db（account・social・keys・ledger）に挟み、`GET /timeline`・`GET /users/{name}/posts` を50回（p50）。
+
+| 往復 | TTL 0: timeline | TTL 0: posts | TTL 5s: timeline | TTL 5s: posts |
+|---|---|---|---|---|
+| なし | 2.1〜2.5ms | 1.6〜2.1ms | 1.7〜1.8ms | 1.4〜1.6ms |
+| 1ms | 4.1〜4.4ms | 4.9〜5.2ms | 2.8〜3.5ms | 3.7〜4.4ms |
+| 50ms | 112ms | 162ms | 60ms | 110ms |
+
+- **時間 ≒ 往復の回数 × 遅れ**: 同期の書き込みは1件に往復1回で、遅れがそのまま足される。8本にすると、まとめて書くので 50ms でも1本の約8倍（予想どおり）
+- **タイムラインの問い合わせは2回**（予想は約4回）: 世代と、タイムラインの1本（複数の表を1つの文で引く）。投稿の一覧は3回（世代・見える範囲の確かめ・一覧）。鍵は覚え（`DATA_KEY_CACHE`）で0回。世代を覚える（TTL 5s）と1回減り、50ms では 112→60ms
+- **非同期（`local`）は 50ms でも 0 の時と同じ速さ**。代わりに、落ちた時に standby に届いていない分が消える（day43）
+- **決めたこと（線引き）**: 同期の相手と、api から引く DB は同じリージョン（往復 1ms 以内）に置く。リージョンをまたぐのは非同期の replica だけにし、消えうる分は冪等なやり直し（day42）で補う。台数は、1台 → 同期の相手で2台 → リージョンごとにその組（費用も台数に比例して倍になる）

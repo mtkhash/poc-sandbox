@@ -1,0 +1,7 @@
+FROM golang:1.27-alpine AS b
+WORKDIR /src
+COPY delay/main.go .
+RUN go mod init delay >/dev/null 2>&1 && CGO_ENABLED=0 go build -o /delay .
+FROM alpine:3
+COPY --from=b /delay /delay
+ENTRYPOINT ["/delay"]

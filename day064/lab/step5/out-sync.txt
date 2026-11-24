@@ -1,0 +1,14 @@
+rtt 0ms: 直 400µs 中継 550µs
+0ms#1	on	ha=sync	p50=690µs	p99=1.17ms	1本=1208/s	8本=4604/s
+rtt 1ms: 直 290µs 中継 1.48ms
+1ms#1	on	ha=sync	p50=1.69ms	p99=2.68ms	1本=558/s	8本=2964/s
+rtt 50ms: 直 300µs 中継 51.72ms
+50ms#1	on	ha=sync	p50=53.52ms	p99=67.13ms	1本=18/s	8本=146/s
+50ms#1	local	ha=sync	p50=650µs	p99=1.35ms	1本=1467/s	8本=6681/s
+rtt 0ms: 直 280µs 中継 420µs
+0ms#2	on	ha=sync	p50=670µs	p99=1.25ms	1本=1426/s	8本=5138/s
+rtt 1ms: 直 270µs 中継 1.47ms
+1ms#2	on	ha=sync	p50=1.68ms	p99=2.39ms	1本=580/s	8本=3038/s
+rtt 50ms: 直 410µs 中継 52.35ms
+50ms#2	on	ha=sync	p50=53.61ms	p99=58.87ms	1本=19/s	8本=147/s
+50ms#2	local	ha=sync	p50=650µs	p99=890µs	1本=1469/s	8本=6178/s
