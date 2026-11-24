@@ -89,3 +89,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day62](day062/README.md) | 送っている中身を覗く（tcpdump・tshark、PostgreSQL の接続と SCRAM、TLS の開始と HelloRetryRequest・direct、PREPARE と手元での埋め込み、MySQL の caching_sha2_password） |
 | [day63](day063/README.md) | 接続プールとキャンセル（database/sql の既定・足りない時の待ちと max_connections・PHP-FPM と Puma・PgBouncer の transaction モード・context で止まるか） |
 | [day64](day064/README.md) | SNS: SPOF と冗長化（部品を1つずつ落とす・LB のつなぐ待ち・HAProxy の能動的なヘルスチェック・トークンの世代の覚え置きと読むだけの縮退・往復の遅れ・ポストモーテム） |
+| [day65](day065/README.md) | 社内検索のチャットボット（前半）（PDF の抽出と康熙部首の字・ES の BM25＋kNN＋RRF と num_candidates・閲覧権限の filter・search_result で出典つきの答え） |
