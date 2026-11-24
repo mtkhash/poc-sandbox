@@ -1,0 +1,2 @@
+# PDF・抜き出した文字・プレビューは render.mjs と step1-extract.mjs で作り直せる
+out/
