@@ -16,6 +16,12 @@ docker build -t day065-poppler -f Dockerfile.poppler .   # pdftotext（比べる
 node render.mjs          # format: pdf の文書を Chromium で PDF に印刷し、正解の innerText を out/truth に残す
 node step1-extract.mjs   # pdf.js・pdftotext・pdftotext -layout で抜き、正解と比べる
 node step1-chunks.mjs    # チャンクの数とトークン数（day51 の e5 の数え方）
+(cd ../day051 && npm install)   # 埋め込み（e5）と Wiki のチャンクは day51 のものを使う
+docker compose up -d --build    # Elasticsearch 9.2.0 + kuromoji（:9265）
+node load.mjs            # 115 本を入れる（NOISE=1 で day51 の README 1,885 本を開発部の Wiki として足す）
+node step2.mjs           # questions.json の 27 問を BM25・kNN・ES の RRF・アプリの RRF で比べる（NC=num_candidates）
+node step2-exact.mjs     # kNN（HNSW）と総当たりの順位
+node step2-candidates.mjs   # num_candidates ごとの、HNSW の総当たりとの一致
 ```
 
 ## ステップ1 準備
@@ -54,3 +60,32 @@ node step1-chunks.mjs    # チャンクの数とトークン数（day51 の e5 �
 | チャンク数 | 約 150 | 115（文書が短かった） |
 
 Chromium の PDF は字を論理の順に書くので、順番は予想より崩れなかった。崩れたのは**字そのもの**（ToUnicode の対応で部首の字になる）と、**道具が行を組み直す所**（`-layout` の段・既定の表）だった。
+
+## ステップ2 ES で BM25 ＋ kNN ＋ RRF
+
+ES 9.2.0 に、本文（kuromoji）と e5 の 384 次元（`dense_vector`、HNSW、cosine）を入れた（[load.mjs](load.mjs)。本文にも問いにも `normalize` をかける）。問いは測る前に [questions.json](questions.json) に 27 問（言い換え 14・珍しい語 6・表の値 7）と正解の文書を書いた。数えるのは文書の単位で、hit@1 は正解の文書が1位か。
+
+- **ES の `retriever.rrf` は Basic で断られる**: `403 security_exception: current license is non-compliant for [Reciprocal Rank Fusion (RRF)]`。trial（30 日）を有効にすると通る。アプリで混ぜた RRF（day52）と点数が小数5桁まで同じで、27 問中 2 問で上位5件の順が違ったのは同点の並びだけだった
+- **30 本だけでは差が出ない**: kNN が珍しい語も 6/6 で1位。競う相手が少ないので、近いだけで1位になる。社内の検索なら規程のほかに技術メモが混ざるので、day51 の README のチャンク（1,885 本。この day の README は今回の文書の説明を含むので除いた）を、eng だけが見る「開発部の Wiki」として足した 2,000 本でも測った
+- **`num_candidates: 100` では、HNSW が近い文書を取り逃がした**: 2,000 本で、総当たり（`script_score` の cosine）なら 22/27 問で正解が1位なのに、HNSW（k=50）では 12 問で上位 50 件にも入らなかった。セグメントは1つ。上位 10 の再現率は `num_candidates` 50 で 68%・100 で 81%・200 で 95%・**500 で 100%**、ES の `took` はどれも 1ms（2,000 で 3ms）。以下は 500 で測った
+
+| 2,000 本（Wiki 入り）、num_candidates 500 | 言い換え hit@1 | 珍しい語 hit@1 | 表の値 hit@1 | hit@1 | recall@5 | MRR | 時間（中央） |
+|---|---|---|---|---|---|---|---|
+| BM25 | 10/14 | 6/6 | 6/7 | 81% | 93% | 0.87 | 6.8ms |
+| kNN | 12/14 | 4/6 | 7/7 | 85% | 96% | 0.90 | 7.1ms |
+| RRF（ES） | 13/14 | 6/6 | 7/7 | **96%** | 100% | 0.98 | 8.2ms |
+| RRF（アプリ。2つを並べて投げる） | 13/14 | 6/6 | 7/7 | 96% | 100% | 0.98 | 6.4ms |
+| （参考）num_candidates 100 の kNN | 8/14 | 2/6 | 4/7 | 52% | 52% | 0.52 | |
+| （参考）num_candidates 100 の RRF | 8/14 | 4/6 | 7/7 | 70% | 96% | 0.79 | |
+
+問いの埋め込みは 3〜5ms。30 本だけの時は BM25 81%・kNN と RRF 93%。kNN が取れなかった珍しい語は「ENG-05」「#ask-keiri」で、総当たりでも Wiki のチャンクが前に来た（e5 は記号と番号を意味として扱えない）。BM25 が外したのは「何時から何時までは必ず働いていないといけない？」（コアタイムの語がない。Wiki の day43 が1位）など、語の合わない言い換え。
+
+| | 予想 | 結果 |
+|---|---|---|
+| 言い換え | BM25 60%・kNN 85%・RRF 90%（recall@5） | hit@1 で BM25 71%・kNN 86%・RRF 93%。recall@5 は BM25 も 93% |
+| 珍しい語 | BM25 と RRF は全部、kNN は半分 | 当たり（kNN 4/6） |
+| 表の値（PDF） | kNN が外しやすい | 外れ。kNN 7/7。大きいチャンクでも、表の題と語が問いに近い |
+| 時間 | RRF 10ms 前後 | 6〜8ms。ES の中の RRF は2つを並べて投げるアプリより少し遅い |
+| ES の RRF | Basic で断られる | 当たり（403。trial で通る） |
+
+外れた所: 混ぜた結果を左右したのは「BM25 と kNN のどちらが強いか」でなく、**kNN が近いものを取れているか**だった。`num_candidates` が足りないと、kNN の上位 50 件は Wiki で埋まり、RRF の点の半分が雑音になる（70%）。2,000 本なら 500 にしても 1ms なので、件数が小さいうちは大きめに取ってよい。

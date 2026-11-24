@@ -1,0 +1,17 @@
+services:
+  es:
+    build:
+      context: .
+      dockerfile: Dockerfile.es
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+      # day52 と同じ。Docker の VM のディスクが埋まり気味でもシャードを置く
+      cluster.routing.allocation.disk.threshold_enabled: "false"
+    ports:
+      - "127.0.0.1:9265:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+volumes:
+  es-data:
