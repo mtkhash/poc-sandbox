@@ -9,7 +9,7 @@ import { rrf, search } from './es.mjs'
 
 export const MODEL = process.env.MODEL ?? 'claude-opus-5-5'
 const PRICE = { 'claude-opus-5-5': [4, 20], 'claude-haiku-5-5': [0.1, 0.5] }[MODEL]
-const USERS = { 一般: ['all'], 開発: ['all', 'eng'], 人事: ['all', 'hr'], 役員: ['all', 'exec'], 営業: ['all', 'sales'] }
+const USERS = { 一般: ['all'], 開発: ['all', 'eng'], 人事: ['all', 'hr'], 役員: ['all', 'exec'], 営業: ['all', 'sales'], 全部: ['all', 'eng', 'hr', 'exec', 'sales'] } // 全部は評価用（ステップ7）
 
 const SYSTEM = `あなたは Example Holdings 株式会社の社内文書を調べて答えるアシスタントです。
 - 答えは search ツールで見つけた社内文書だけに基づいてください。一般の知識や推測で補わないでください
