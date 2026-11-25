@@ -6,12 +6,13 @@ import YAML from 'yaml'
 
 export const DIR = dirname(fileURLToPath(import.meta.url))
 
-export function loadDocs() {
-  return readdirSync(join(DIR, 'docs'))
+// DOCS_DIR で文書のフォルダを替えられる（ステップ5の実験で、docs/ を書き換えずに写しを使う）
+export function loadDocs(dir = process.env.DOCS_DIR ?? join(DIR, 'docs')) {
+  return readdirSync(dir)
     .filter((f) => f.endsWith('.md'))
     .sort()
     .map((f) => {
-      const src = readFileSync(join(DIR, 'docs', f), 'utf8')
+      const src = readFileSync(join(dir, f), 'utf8')
       const [, fm, md] = src.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
       return { ...YAML.parse(fm), md }
     })
