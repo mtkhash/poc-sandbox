@@ -1,7 +1,20 @@
 // ES への問い合わせと、検索の3つの形（day65 ステップ2）
 export const ES = 'http://localhost:9265'
 // NOISE=1 で、day51 の README のチャンクを「開発部の Wiki」として混ぜた索引を使う
-export const INDEX = process.env.NOISE ? 'docs_noise' : 'docs'
+export const INDEX = process.env.INDEX ?? (process.env.NOISE ? 'docs_noise' : 'docs')
+
+// 索引の定義。hash は差分の更新（ステップ5）で、入れた中身を見分けるのに使う
+const text = { type: 'text', analyzer: 'kuromoji' }
+export const MAPPING = {
+  settings: { number_of_shards: 1, number_of_replicas: 0 },
+  mappings: {
+    properties: {
+      doc_id: { type: 'keyword' }, groups: { type: 'keyword' }, format: { type: 'keyword' }, no: { type: 'integer' }, hash: { type: 'keyword' },
+      title: text, heading: text, body: text,
+      embedding: { type: 'dense_vector', dims: 384, similarity: 'cosine', index: true, index_options: { type: 'hnsw' } },
+    },
+  },
+}
 
 export async function json(path, body, method = 'POST') {
   const res = await fetch(`${ES}${path}`, {
