@@ -103,5 +103,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`  検索: ${r.searches.map((s) => s.query).join(' / ')}  ${JSON.stringify(r.check)}  ${r.tokens.input}+${r.tokens.output} tok $${r.cost.toFixed(4)} ${r.sec.toFixed(1)}s ${r.stop}`)
   }
   mkdirSync('out', { recursive: true })
-  writeFileSync(`out/chat-${MODEL}${only ? '-part' : ''}.json`, JSON.stringify(out, null, 2))
+  writeFileSync(`out/chat-${MODEL}${only ? '-part' : ''}${process.env.RUN ? `-r${process.env.RUN}` : ''}.json`, JSON.stringify(out, null, 2))
 }
