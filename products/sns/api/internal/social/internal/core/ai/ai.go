@@ -45,8 +45,11 @@ type Moderator interface {
 	Moderate(ctx context.Context, body string) (Moderation, error)
 }
 
+// TextFunc は、要約の続きの文字を受け取る（少しずつ返す時。day67 ステップ2）。nil なら全部できてから返す
+type TextFunc func(text string)
+
 type Summarizer interface {
-	Summarize(ctx context.Context, timeline []Post, question string, search SearchFunc) (Summary, error)
+	Summarize(ctx context.Context, timeline []Post, question string, search SearchFunc, onText TextFunc) (Summary, error)
 }
 
 // Posts は、AI に見せる投稿を表から引く口。見える範囲の決まりは実装（adapter/pg）の SQL が持つ。
@@ -74,7 +77,15 @@ func (s *Service) Moderate(ctx context.Context, body string) (Moderation, error)
 	return s.Moderator.Moderate(ctx, body)
 }
 
+// Enabled は、AI の要約が使える設定か。少しずつ返す時に、流し始める前（状態コードを決める前）に確かめる
+func (s *Service) Enabled() bool { return s.Summarizer != nil }
+
 func (s *Service) Summarize(ctx context.Context, viewer uuid.UUID, question string) (Summary, error) {
+	return s.SummarizeStream(ctx, viewer, question, nil)
+}
+
+// SummarizeStream は、Summarize と同じことをし、できた所から onText に渡す（day67 ステップ2）
+func (s *Service) SummarizeStream(ctx context.Context, viewer uuid.UUID, question string, onText TextFunc) (Summary, error) {
 	if s.Summarizer == nil {
 		return Summary{}, ErrDisabled
 	}
@@ -85,5 +96,5 @@ func (s *Service) Summarize(ctx context.Context, viewer uuid.UUID, question stri
 	search := func(ctx context.Context, query, author string) ([]Post, error) {
 		return s.Posts.Search(ctx, viewer, query, author, searchHits)
 	}
-	return s.Summarizer.Summarize(ctx, timeline, question, search)
+	return s.Summarizer.Summarize(ctx, timeline, question, search, onText)
 }

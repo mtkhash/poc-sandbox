@@ -34,7 +34,7 @@ type fakeSummarizer struct {
 	searched    bool
 }
 
-func (f *fakeSummarizer) Summarize(ctx context.Context, tl []ai.Post, q string, search ai.SearchFunc) (ai.Summary, error) {
+func (f *fakeSummarizer) Summarize(ctx context.Context, tl []ai.Post, q string, search ai.SearchFunc, _ ai.TextFunc) (ai.Summary, error) {
 	f.gotTimeline, f.gotQuestion = tl, q
 	_, err := search(ctx, "harbor", "")
 	f.searched = err == nil

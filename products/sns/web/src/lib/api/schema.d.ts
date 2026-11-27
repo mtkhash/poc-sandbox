@@ -824,6 +824,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/timeline/summary/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * タイムラインの要約を、できた所から少しずつ返す（Server-Sent Events）
+         * @description `text/event-stream` で返す。`event:` が種類、`data:` が JSON。
+         *
+         *     - `delta`: 要約の続きの文字。`data` は `{"text": "…"}`。つなげると要約になる
+         *     - `done`: 終わり。`data` は `TimelineSummary`（`summary` は全文、`postIds` は元にした投稿）
+         *     - `error`: 途中で要約できなくなった。`data` は `{"detail": "…"}`。それまでの `delta` は捨てる
+         *
+         *     道具を呼ぶ往復の間は何も流れない。15 字に満たない答えは呼び直すので、15 字たまるまでは流さない
+         */
+        post: operations["streamTimelineSummary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/parts/timeline": {
         parameters: {
             query?: never;
@@ -2828,6 +2854,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TimelineSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            503: components["responses"]["AIUnavailable"];
+        };
+    };
+    streamTimelineSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SummaryRequest"];
+            };
+        };
+        responses: {
+            /** @description 要約の流れ（done か error で閉じる） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
                 };
             };
             400: components["responses"]["BadRequest"];

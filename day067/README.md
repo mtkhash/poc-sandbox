@@ -17,6 +17,9 @@ node day067/step1.mjs seed
 # .env のキーで作り直す。LAB_AI_CACHE=off でキャッシュの印を外す
 LAB_AI_CACHE=off LOGIN_IP_BURST=100000 LOGIN_NAME_BURST=1000 PWNED_PASSWORDS_URL=off docker compose up -d --force-recreate api
 node day067/step1.mjs run off   # 判定 10 回・要約 5 回（MOD_RUNS・SUM_RUNS）。out/step1-<名札>.json に Go のログの値
+# ステップ2: web も起動し（docker compose --profile web up -d --build）、Playwright を入れる（cd day067 && npm install）
+node day067/step2.mjs q          # まとめて（json）・流す Go 直（go）・流す edge → BFF（edge）を RUNS 回ずつ交互に。QUESTION= で問いなし、ONLY=go,edge で絞る
+node day067/step2-ui.mjs         # 画面のフォームで問い、要約の文字が増える時刻を記録
 ```
 
 ## ステップ1: プロンプトキャッシュ
@@ -39,3 +42,34 @@ node day067/step1.mjs run off   # 判定 10 回・要約 5 回（MOD_RUNS・SUM_
 - 1 回目の書きは 1.25 倍なので、5 分（既定の TTL）の間に 2 回呼ばれなければ損になる。判定は投稿のたびに呼ぶので、投稿が 5 分に 1 回より多い間は得になる
 
 このステップの料金は約 $0.015。
+
+## ステップ2: ストリーミング（Go → BFF → 画面）
+
+```
+Claude ─SSE─▶ Go POST /timeline/summary/stream ─SSE（delta・done・error）─▶ BFF /api/summary（素通し）─▶ edge ─▶ 画面の fetch（ReadableStream）
+```
+
+- **Go**: 各往復を `Messages.NewStreaming` で受け、`Message.Accumulate` で全体も組み立てる（道具を呼ぶループ・見せていない id を落とす所は今までどおり）。構造化した出力は JSON が文字のかけらで流れるので、途中の JSON から `summary` の値だけを読めた所まで取り出して `event: delta` で送る（エスケープ・`\uXXXX`・UTF-8 の途中で切れた所の手前で止める。1 バイトずつ流すテストあり）。15 字に満たない答えは呼び直す（day66）ので、15 字たまるまで送らない。最後に `event: done` で全文と `postIds`
+- **BFF**: Route Handler で、Cookie を JWT に替えて本文を写すだけ（`/api/events` と同じ形）。Server Action と違い Origin を確かめないので、自分で `Origin` を見る。画面のフォームは Server Action をやめ、`fetch` で読む
+
+**JSON の順番**: 最初は、2 往復目の答えが `{"postIds":["01a2…` で始まり、id の列を書き終えるまで要約の 1 字目が出なかった。Claude はスキーマの `properties` の順に書き、Go の `map` は JSON にする時に名前の順（`postIds` → `summary`）に並べ替える。仕様の順（`required: [summary, postIds]`）で送るように、`properties` だけ順番を持った JSON にした。判定のスキーマも `categories` → `reason` → `verdict` の順で送っている（理由を書いてから判定する形）が、変えると判定が変わりうるので、そのまま
+
+ラーメンの問い（2 往復）。時間は押してから（ms、中央値）:
+
+| 道 | 回 | 見出し | 最初の字 | 終わり |
+|---|---|---|---|---|
+| まとめて（今まで） | 5 | 3738 | 3738 | 3738 |
+| 流す・Go 直・`postIds` が先 | 5 | 9 | 3235 | 3894 |
+| 流す・Go 直・`summary` が先 | 10 | 7 | 3393 | 4191 |
+| 流す・edge → BFF・`summary` が先 | 10 | 32 | 3189 | 4154 |
+| 同じ・溜めない印（`X-Accel-Buffering`・`no-transform`）を外す | 3 | 31 | 2945 | 3716 |
+| 問いなし（道具なし・1 往復）・まとめて | 5 | 3387 | 3387 | 3387 |
+| 問いなし・流す・Go 直 | 5 | 7 | **1066** | 2929 |
+
+- **2 往復の要約は、最初の字が全体の 8 割の所まで出ない**。Go のログで塊の始まりを見ると、1 往復目（道具を呼ぶ）が約 1.5 秒、2 往復目は最初の 1 件（`message_start`）まで 0.7〜1.0 秒、考える塊が 0.4〜1.0 秒、答えの文が 0.7〜1.1 秒。流せるのは最後の文の所だけで、待ちの多くは往復と考える時間だった
+- 道具のない要約では、最初の字が 3.4 秒 → 1.1 秒になった
+- 1 回ごとのばらつき（最初の字 2.9〜5.0 秒）が大きく、5 回の中央値では `summary` を先にした差も edge を通した差も見えない。最初の字から終わりまでの間は、Go 直 0.8〜1.0 秒・edge 0.6〜1.0 秒で同じ。`summary` を先にすると、終わりの前に `postIds`（id 3 件で約 0.4 秒）を書く間ができる
+- **溜めない印を外しても、edge（nginx）も Next.js も溜めなかった**（件ごとに約 30 の塊で届いた）。ただ `no-transform` がないと、Next.js が gzip で包んだ（件ごとには届いた）
+- 画面（Chromium）では、文字が 3.44 秒から 20ms ごとに増え、3.95 秒で文が書き終わり、4.32 秒に `done` で「元にした投稿 3 件」が付いた（[out/step2-ui.png](out/step2-ui.png)）
+
+このステップの料金は、要約 約 70 回で約 $0.03。

@@ -1384,6 +1384,42 @@ paths:
         '503':
           $ref: '#/components/responses/AIUnavailable'
 
+  # 少しずつ返す要約（day67 ステップ2）。中身は /timeline/summary と同じで、答えができた所から流す
+  /timeline/summary/stream:
+    post:
+      tags: [ai]
+      operationId: streamTimelineSummary
+      security:
+        - bearerJWT: []
+      summary: タイムラインの要約を、できた所から少しずつ返す（Server-Sent Events）
+      description: |
+        `text/event-stream` で返す。`event:` が種類、`data:` が JSON。
+
+        - `delta`: 要約の続きの文字。`data` は `{"text": "…"}`。つなげると要約になる
+        - `done`: 終わり。`data` は `TimelineSummary`（`summary` は全文、`postIds` は元にした投稿）
+        - `error`: 途中で要約できなくなった。`data` は `{"detail": "…"}`。それまでの `delta` は捨てる
+
+        道具を呼ぶ往復の間は何も流れない。15 字に満たない答えは呼び直すので、15 字たまるまでは流さない
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SummaryRequest'
+      responses:
+        '200':
+          description: 要約の流れ（done か error で閉じる）
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/AIUnavailable'
+
   /parts/timeline:
     get:
       tags: [parts]

@@ -2,7 +2,7 @@
 
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
-import { changeEmail, completeUpload, confirmEmail, confirmReset, confirmTotp, createApiKey, createPost, deleteAccount, deletePasskey, disableTotp, login, loginMfa, passkeyBegin, passkeyFinish, passkeyLoginBegin, passkeyLoginFinish, register, registerWithGoogle, requestReset, startTotp, startUpload, summarize, updateMe } from "~/app/actions";
+import { changeEmail, completeUpload, confirmEmail, confirmReset, confirmTotp, createApiKey, createPost, deleteAccount, deletePasskey, disableTotp, login, loginMfa, passkeyBegin, passkeyFinish, passkeyLoginBegin, passkeyLoginFinish, register, registerWithGoogle, requestReset, startTotp, startUpload, updateMe } from "~/app/actions";
 import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
@@ -358,15 +358,69 @@ export function ApiKeyForm() {
   );
 }
 
-// タイムラインの要約（day28）。1回に数秒かかり料金も出るので、ボタンを押した時だけ呼ぶ（表示のたびには呼ばない）
+// タイムラインの要約（day28）。1回に数秒かかり料金も出るので、ボタンを押した時だけ呼ぶ（表示のたびには呼ばない）。
+// できた所から出す（day67 ステップ2）: BFF の /api/summary が Go の SSE を写し、ここで event: delta をつなげる
 export function SummaryForm() {
-  const [state, action, pending] = useActionState(summarize, {});
+  const [text, setText] = useState("");
+  const [sources, setSources] = useState<number | null>(null);
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState(false);
+  async function ask(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const question = String(new FormData(e.currentTarget).get("question") ?? "");
+    setText("");
+    setSources(null);
+    setMessage("");
+    setPending(true);
+    try {
+      const r = await fetch("/api/summary", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
+      if (r.status === 401) return setMessage("ログインし直してください");
+      if (!r.ok || !r.body) {
+        const p = await r.json().catch(() => null);
+        return setMessage(p?.detail ?? "いま要約できません");
+      }
+      // SSE の件は空行で区切られる。塊は件の途中で切れるので、空行までを溜めてから読む
+      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += value;
+        let i;
+        while ((i = buf.indexOf("\n\n")) >= 0) {
+          const block = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          const event = /^event: (.*)$/m.exec(block)?.[1];
+          const data = /^data: (.*)$/m.exec(block)?.[1];
+          if (!event || !data) continue; // : started などの注釈
+          const d = JSON.parse(data);
+          if (event === "delta") setText((t) => t + d.text);
+          if (event === "done") {
+            setText(d.summary);
+            setSources(d.postIds.length);
+          }
+          if (event === "error") {
+            setText("");
+            setMessage(d.detail);
+          }
+        }
+      }
+    } catch {
+      setMessage("つながりが切れました。やり直してください");
+    } finally {
+      setPending(false);
+    }
+  }
   return (
-    <form action={action} className="card">
+    <form onSubmit={ask} className="card">
       <input name="question" maxLength={200} placeholder="タイムラインについて聞く（空なら最近の要約）" />
-      {state.message && <p className="error">{state.message}</p>}
-      {state.summary && <p className="summary">{state.summary} <small className="muted">（元にした投稿 {state.sources} 件）</small></p>}
-      <button disabled={pending}>{pending ? "考えています…" : "AI に聞く"}</button>
+      {message && <p className="error">{message}</p>}
+      {text && (
+        <p className="summary">
+          {text} {sources !== null && <small className="muted">（元にした投稿 {sources} 件）</small>}
+        </p>
+      )}
+      <button disabled={pending}>{pending ? (text ? "書いています…" : "考えています…") : "AI に聞く"}</button>
     </form>
   );
 }
