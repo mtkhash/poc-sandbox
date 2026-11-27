@@ -1,0 +1,13 @@
+# day66 ステップ6: products/sns/tools/eval の規則を promptfoo で書いた版（自前の gate.mjs と比べる）
+# 記録済みの答えを echo の provider でそのまま返し、javascript の assert で確かめる（モデルを呼ばない）
+#   RUNS=<jsonl のパス> npx promptfoo@0.126.0 eval --no-cache --no-share（既定は fixtures/good.jsonl）
+description: SNS の要約（day66 ステップ6）
+prompts:
+  - "{{summary}}"
+providers:
+  - echo
+tests: file://tests.mjs
+defaultTest:
+  assert:
+    - type: javascript
+      value: file://assert.mjs

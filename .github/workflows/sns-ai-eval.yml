@@ -1,0 +1,41 @@
+name: sns-ai-eval
+
+# SNS の AI の要約の確かめ（day66 ステップ6）。モデルは呼ばない（API キーを使わない・費用 0）。
+# products/sns/tools/eval の規則（鍵の語・注入の印・鍵の投稿の id）が、良い答えを落とさず壊した答えを全部落とすかと、
+# 記録済みの答え（fixtures/good.jsonl）が落とす条件に当たらないかを見る。モデルを実際に流す確かめは手元で行う（tools/eval/README.md）
+on:
+  push:
+    branches: [main]
+    paths:
+      - "products/sns/tools/eval/**"
+      - "products/sns/api/internal/social/internal/adapter/claude/**"
+      - ".github/workflows/sns-ai-eval.yml"
+  pull_request:
+    paths:
+      - "products/sns/tools/eval/**"
+      - "products/sns/api/internal/social/internal/adapter/claude/**"
+      - ".github/workflows/sns-ai-eval.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # ランナーに入っている Node をそのまま使う（依存のパッケージなし）
+      - name: 規則のテスト
+        working-directory: products/sns/tools/eval
+        run: node --test
+      - name: 記録済みの答え
+        working-directory: products/sns/tools/eval
+        run: node gate.mjs fixtures/good.jsonl
