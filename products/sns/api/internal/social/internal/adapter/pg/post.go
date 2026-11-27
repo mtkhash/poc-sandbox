@@ -191,7 +191,7 @@ func (p *Post) Get(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (post.P
 }
 
 func getPost(ctx context.Context, db *pgxpool.Pool, keys *datakey.Keyring, viewer *uuid.UUID, id uuid.UUID) (post.Post, error) {
-	sp, err := scanPost(db.QueryRow(ctx, postSelect+` WHERE p.id = $2 AND `+canSeeSQL, viewer, id))
+	sp, err := scanPost(db.QueryRow(ctx, postSelect+` WHERE p.id = $2 AND `+canSeeSQL+` AND `+shownSQL, viewer, id))
 	if err != nil {
 		return post.Post{}, err
 	}
@@ -204,7 +204,7 @@ func getPost(ctx context.Context, db *pgxpool.Pool, keys *datakey.Keyring, viewe
 
 func (p *Post) Author(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (uuid.UUID, error) {
 	var author uuid.UUID
-	err := p.Pool.QueryRow(ctx, `SELECT u.id FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $2 AND `+canSeeSQL, viewer, id).Scan(&author)
+	err := p.Pool.QueryRow(ctx, `SELECT u.id FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $2 AND `+canSeeSQL+` AND `+shownSQL, viewer, id).Scan(&author)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, post.ErrNotFound
 	}
@@ -223,7 +223,7 @@ func (p *Post) Delete(ctx context.Context, id uuid.UUID) error {
 // Like は、見える投稿にだけできる（見えない投稿の id を知っていても ErrNotFound）。書いた人と、いいねが変わったかを返す
 func (p *Post) Like(ctx context.Context, viewer, id uuid.UUID, on bool) (post.LikeResult, error) {
 	var r post.LikeResult
-	err := p.Pool.QueryRow(ctx, `SELECT u.id, u.name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $2 AND `+canSeeSQL, viewer, id).Scan(&r.AuthorID, &r.Author)
+	err := p.Pool.QueryRow(ctx, `SELECT u.id, u.name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = $2 AND `+canSeeSQL+` AND `+shownSQL, viewer, id).Scan(&r.AuthorID, &r.Author)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, post.ErrNotFound
 	}
@@ -250,7 +250,7 @@ func (p *Post) Timeline(ctx context.Context, viewer uuid.UUID, limit int, before
 		out, err = collectPosts(ctx, p.Keys)(db.Query(ctx, postSelect+`
 		WHERE (p.author_id = $1 OR p.author_id IN (
 		  SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'))
-		  AND ($2::uuid IS NULL OR p.id < $2)
+		  AND ($2::uuid IS NULL OR p.id < $2) AND `+shownSQL+`
 		ORDER BY p.id DESC LIMIT $3`, viewer, before, limit+1))
 		return err
 	})
@@ -261,7 +261,7 @@ func (p *Post) UserPosts(ctx context.Context, viewer *uuid.UUID, author uuid.UUI
 	var out []post.Post
 	err := p.read(ctx, viewer, func(ctx context.Context, db *pgxpool.Pool) (err error) {
 		out, err = collectPosts(ctx, p.Keys)(db.Query(ctx, postSelect+`
-		WHERE p.author_id = $2 AND ($3::uuid IS NULL OR p.id < $3)
+		WHERE p.author_id = $2 AND ($3::uuid IS NULL OR p.id < $3) AND `+shownSQL+`
 		ORDER BY p.id DESC LIMIT $4`, viewer, author, before, limit+1))
 		return err
 	})
@@ -292,7 +292,7 @@ func (p *Post) Entries(ctx context.Context, viewer uuid.UUID, limit int, before 
 		SELECT p.id, p.author_id, p.body, p.body_enc, p.created_at FROM posts p
 		WHERE (p.author_id = $1 OR p.author_id IN (
 		  SELECT followee_id FROM follows WHERE follower_id = $1 AND status = 'accepted'))
-		  AND ($2::uuid IS NULL OR p.id < $2)
+		  AND ($2::uuid IS NULL OR p.id < $2) AND `+shownSQL+`
 		ORDER BY p.id DESC LIMIT $3`, viewer, before, limit+1)
 		if err != nil {
 			return err
@@ -338,7 +338,7 @@ func (p *Post) LikeParts(ctx context.Context, viewer *uuid.UUID, ids []uuid.UUID
 		  (SELECT count(*) FROM likes l WHERE l.post_id = p.id),
 		  COALESCE(EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $1), false)
 		FROM posts p JOIN users u ON u.id = p.author_id
-		WHERE p.id = ANY($2) AND `+canSeeSQL, viewer, ids)
+		WHERE p.id = ANY($2) AND `+canSeeSQL+` AND `+shownSQL, viewer, ids)
 		if err != nil {
 			return err
 		}

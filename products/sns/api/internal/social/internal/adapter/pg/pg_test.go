@@ -161,3 +161,39 @@ var _ ai.Posts = (*pg.AIPosts)(nil)
 func callerOf(id uuid.UUID, name string) caller.Caller { return caller.Caller{ID: id, Name: name} }
 
 func (nopNotify) Invalidate(context.Context, []string, []string) {}
+
+// 判定し直して block になった投稿は隠れ、書いた本人にだけ出る（day67 ステップ3）。2回目の Save は書かない（先に書いた台だけ）
+func TestRecheckedBlockHidesPostFromOthers(t *testing.T) {
+	p := pool(t)
+	mp := rolePool(t, p)
+	alice, aliceName := mkUser(t, p, "ali", false)
+	fol, _ := mkUser(t, p, "fol", false)
+	follow(t, p, fol, alice, "accepted")
+	posts := &pg.Post{Pool: mp}
+	created, err := posts.Create(ctx, alice, "unchecked harbor rant", nil, post.Moderation{Verdict: "unchecked"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tl, _ := posts.Timeline(ctx, fol, 20, nil); len(tl) != 1 {
+		t.Fatalf("判定の前は見える: %d 件", len(tl))
+	}
+	saved, err := posts.Save(ctx, created.ID, post.Moderation{Verdict: "block", Reason: "攻撃です"})
+	if err != nil || !saved {
+		t.Fatalf("Save: %v %v", saved, err)
+	}
+	if again, _ := posts.Save(ctx, created.ID, post.Moderation{Verdict: "ok"}); again {
+		t.Fatal("unchecked でなくなった行を書き換えた")
+	}
+	if tl, _ := posts.Timeline(ctx, fol, 20, nil); len(tl) != 0 {
+		t.Errorf("フォロワーのタイムライン: %d 件", len(tl))
+	}
+	if _, err := posts.Get(ctx, nil, created.ID); err == nil {
+		t.Error("ログインなしで見えた")
+	}
+	if found, _ := (&pg.AIPosts{Pool: mp}).Search(ctx, fol, "harbor", aliceName, 20); len(found) != 0 {
+		t.Errorf("AI の検索に出た: %d 件", len(found))
+	}
+	if own, _ := posts.UserPosts(ctx, &alice, alice, 20, nil); len(own) != 1 {
+		t.Errorf("本人には出る: %d 件", len(own))
+	}
+}

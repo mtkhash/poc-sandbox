@@ -32,10 +32,10 @@ func TestSummaryStreamerShortAnswer(t *testing.T) {
 func TestPartialSummary(t *testing.T) {
 	for raw, want := range map[string]string{
 		`{"postIds":[],"summ`:           "",
-		`{"summary":"あい\`:             "あい",
-		`{"summary":"あい\u30`:          "あい",
+		`{"summary":"あい\`:               "あい",
+		`{"summary":"あい\u30`:            "あい",
 		`{"summary":"a\ud83c`:           "a",
-		`{"summary":"a🍜`:     "a🍜",
+		`{"summary":"a🍜`:                "a🍜",
 		`{"summary": "done", "postIds"`: "done",
 	} {
 		if got := partialSummary(raw); got != want {

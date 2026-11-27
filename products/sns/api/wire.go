@@ -138,7 +138,10 @@ func newFeatures(d deps) (*features, error) {
 	// social を先に作る。account の退会の消す係が、social の持ち物を消す口（Erase）を使う（day60 ステップ2）
 	soc, err := social.New(social.Deps{Pool: d.socialPool, ReadPool: d.socialRead, ReadAfterWrite: os.Getenv("READ_AFTER_WRITE"), StickyFor: durationEnv("READ_STICKY_FOR", 5*time.Second),
 		ReadTimeout: durationEnv("READ_REPLICA_TIMEOUT", 200*time.Millisecond), ReadBreak: durationEnv("READ_REPLICA_BREAK", 5*time.Second), ReadMaxLag: durationEnv("READ_MAX_LAG", time.Second), Env: env, Notify: d.notify, AI: d.ai, Spec: d.spec, Storage: d.storage, Events: d.events,
-		Keys: keys})
+		Keys: keys,
+		// 判定し直す係（day67 ステップ3）。借りる期限は、1件の判定の持ち時間（AI_MODERATION_BUDGET）× 1周の件数より長くする
+		Recheck: social.RecheckConfig{Every: durationEnv("RECHECK_EVERY", 30*time.Second), Lease: durationEnv("RECHECK_LEASE", time.Minute),
+			Batch: intEnv("RECHECK_BATCH", 10), Max: intEnv("RECHECK_MAX", 5)}})
 	if err != nil {
 		return nil, err
 	}

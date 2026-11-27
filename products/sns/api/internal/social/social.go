@@ -31,6 +31,9 @@ import (
 // AIConfig は、Claude の設定。APIKey が空なら AI は使わない
 type AIConfig = claude.Config
 
+// RecheckConfig は、判定せずに載せた投稿を判定し直す係の設定（day67 ステップ3）。Every が 0 なら回さない
+type RecheckConfig = post.Recheck
+
 // StorageConn は、ストレージへのつなぎ方（宛先・鍵・バケツ）
 type StorageConn = s3.Config
 
@@ -75,7 +78,8 @@ type Deps struct {
 	Storage                            StorageConfig
 	Events                             EventsConfig
 	// Keys は、投稿の本文・表示名・自己紹介を、利用者ごとの鍵で暗号化する（day60 ステップ3）。nil なら平文
-	Keys *datakey.Keyring
+	Keys    *datakey.Keyring
+	Recheck RecheckConfig
 }
 
 // Module は、この機能の HTTP の口。AIEnabled は AI を使うか
@@ -122,7 +126,12 @@ func New(d Deps) (*Module, error) {
 	reads := &pg.Reads{Primary: pool, Replica: d.ReadPool, Mode: d.ReadAfterWrite, StickyFor: d.StickyFor,
 		Timeout: d.ReadTimeout, Break: d.ReadBreak, MaxLag: d.ReadMaxLag}
 	go reads.Watch(context.Background())
-	postSvc := &post.Service{Posts: &pg.Post{Pool: pool, Reads: reads, Keys: d.Keys}, Moderator: aiSvc, Notify: d.Notify, Events: rec}
+	posts := &pg.Post{Pool: pool, Reads: reads, Keys: d.Keys}
+	postSvc := &post.Service{Posts: posts, Moderator: aiSvc, Notify: d.Notify, Events: rec, Rechecks: posts}
+	if cl != nil && d.Recheck.Every > 0 {
+		// api を何台並べても、行を SKIP LOCKED で借り合うので、同じ投稿を2台で判定しない（day67 ステップ3）
+		go postSvc.RunRecheck(context.Background(), d.Recheck)
+	}
 	mediaAPI := &httpapi.MediaAPI{Env: d.Env}
 	if sc := d.Storage; sc.Endpoint != "" {
 		store := s3.New(sc.Config)

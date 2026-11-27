@@ -154,6 +154,11 @@ services:
       AI_MODERATION_BUDGET: ${AI_MODERATION_BUDGET:-4s}
       # 実験用（ステップ4）。宛先を偽の Claude に替える
       AI_BASE_URL: ${AI_BASE_URL:-}
+      # 判定せずに載せた（unchecked の）投稿を判定し直す係（day67 ステップ3）。間隔・1周の件数・借りる期限・あきらめる回数
+      RECHECK_EVERY: ${RECHECK_EVERY:-30s}
+      RECHECK_BATCH: ${RECHECK_BATCH:-10}
+      RECHECK_LEASE: ${RECHECK_LEASE:-1m}
+      RECHECK_MAX: ${RECHECK_MAX:-5}
       # 実験用（day67 ステップ1）。off でプロンプトキャッシュの印を付けない
       LAB_AI_CACHE: ${LAB_AI_CACHE:-}
       # Google でのログイン（day29）。Go が持つのはクライアント ID だけ（ID トークンの aud を確かめる）。値は products/sns/.env に書く

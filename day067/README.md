@@ -20,6 +20,12 @@ node day067/step1.mjs run off   # 判定 10 回・要約 5 回（MOD_RUNS・SUM_
 # ステップ2: web も起動し（docker compose --profile web up -d --build）、Playwright を入れる（cd day067 && npm install）
 node day067/step2.mjs q          # まとめて（json）・流す Go 直（go）・流す edge → BFF（edge）を RUNS 回ずつ交互に。QUESTION= で問いなし、ONLY=go,edge で絞る
 node day067/step2-ui.mjs         # 画面のフォームで問い、要約の文字が増える時刻を記録
+# ステップ3: 偽の Claude（529）に向けて 20 件を投稿し、本物の 2 台で判定し直すのを見る（DB が古ければ db/migrations/021_recheck.sql を流す）
+MODE=status STATUS=529 node day028/fake-claude.mjs &
+AI_BASE_URL=http://host.docker.internal:8199 RECHECK_EVERY=1h docker compose up -d --build api   # products/sns で
+node day067/step3.mjs outage
+docker compose --profile lb up -d --build api api2                                              # 偽の Claude を止めてから
+node day067/step3.mjs watch lb2
 ```
 
 ## ステップ1: プロンプトキャッシュ
@@ -73,3 +79,34 @@ Claude ─SSE─▶ Go POST /timeline/summary/stream ─SSE（delta・done・err
 - 画面（Chromium）では、文字が 3.44 秒から 20ms ごとに増え、3.95 秒で文が書き終わり、4.32 秒に `done` で「元にした投稿 3 件」が付いた（[out/step2-ui.png](out/step2-ui.png)）
 
 このステップの料金は、要約 約 70 回で約 $0.03。
+
+## ステップ3: `unchecked` の判定し直し
+
+```
+係（各台の Go。RECHECK_EVERY ごと、既定 30 秒。起動の直後にも 1 周）
+ 1. Claim: unchecked・試した回数 < RECHECK_MAX（5）・借りていない行を RECHECK_BATCH（10）件まで
+           UPDATE … SET lease_until = now()+RECHECK_LEASE（1 分）, attempts+1 … FOR UPDATE SKIP LOCKED → すぐコミット
+ 2. 本文を書いた人の鍵で開いて、1 件ずつ判定（DB の接続もロックも持たない）
+ 3. Save: まだ unchecked の時だけ書く。block なら posts.hidden_at を入れ、書いた人のページの作り置きを捨てさせる
+ 4. 呼べなかった行は書かない。期限が切れたら、どの台の次の周でも拾い直す。5 回でやめ、人の確認（ステップ5）に残る
+```
+
+- [021_recheck.sql](https://github.com/mtkhash/poc-sandbox/blob/day67/products/sns/db/migrations/021_recheck.sql): `verdict` に `block` を足し、`attempts`・`lease_until`・`checked_at` と `posts.hidden_at`
+- 隠すのは、投稿を読む全部の口（投稿 1 つ・タイムライン・その人の投稿・いいね・部品・AI の検索）に `shownSQL`（`hidden_at IS NULL OR 書いた本人`）を足して行う。鍵アカウントの `canSeeSQL` は人の単位なので、投稿の単位の決まりを別に並べた。本物の DB のテストで、フォロワー・ログインなし・AI の検索から消え、本人には出ることを確かめた
+- 借りる期限は 1 分にした。1 件の判定の持ち時間（4 秒）× 1 周の件数（10）より短いと、判定の途中で期限が切れて、ほかの台が同じ行を取る
+
+[step3.mjs](step3.mjs) で、偽の Claude（529）に向けて day28 の posts.json から 20 件（ok 14・ok/review 1・review 1・block 2・review/block 2）を投稿し、偽を止めて本物の Go を 2 台（profile lb）で起こした:
+
+| | 予想 | 結果 |
+|---|---|---|
+| 落ちている間の投稿 | 20 件とも 201・unchecked | 20 件とも 201・unchecked（1 件 中央値 1.3 秒。529 を 3 回） |
+| 全部が判定されるまで | 1 台で 1 件 1.5 秒 × 20 = 約 30 秒 | **16 秒**（2 台が 10 件ずつ同時に。1 周 13.7 秒・14.8 秒） |
+| 結果 | ok・review 17、block 3 | ok 15・review 1・**block 4**。期待（day28 の答え）どおり 20/20。block の 4 件（脅し・住所の晒し・名指しの罵倒・県の人への差別）は隠れた |
+| Claude の判定の呼び出し | ちょうど 20 回 | api 10 回・api2 10 回（重なりなし。試した回数は全部 1） |
+| 隠した後 | 本人以外から見えない | alice（bob・dave のフォロワー）のタイムラインは 20 件中 16 件、隠した投稿は alice に 404・本人に 200 |
+
+- **荒らしが見えていた時間** = 落ちていた間 ＋ 次の周まで（最大 30 秒）＋ 判定の時間。fail open の代償で、係では縮められない
+- 係は起動の直後に 1 周する。偽に向けて起動した時、種の unchecked（AI を止めて入れた 41 件）のうち 10 件を借りて 3 回ずつ呼び、偽が受けたのは投稿の 60 回と合わせて 90 回だった。AI のキーがない間（`ErrDisabled`）に載せた投稿も unchecked なので、後からキーを入れると、溜まった分を全部判定し直す
+- 落ちている間も、係は周ごとに 10 件 × 3 回を呼びに行く（ステップ4のブレーカーで止める）
+
+このステップの料金は判定 20 回で約 $0.001。

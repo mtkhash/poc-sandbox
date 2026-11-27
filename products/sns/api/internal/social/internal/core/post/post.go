@@ -74,7 +74,7 @@ type Page[T any] struct {
 	Next  *uuid.UUID
 }
 
-// Moderation は、投稿に残す判定の記録。verdict は ok・review・unchecked
+// Moderation は、投稿に残す判定の記録。verdict は ok・review・unchecked（判定し直して block になると隠す。day67 ステップ3）
 type Moderation struct {
 	Verdict    string
 	Categories []string
@@ -127,6 +127,7 @@ type Service struct {
 	Moderator Moderator
 	Notify    Notifier
 	Events    Publisher // nil なら知らせない
+	Rechecks  Rechecks  // 判定し直す係（day67 ステップ3）。nil なら回さない
 }
 
 // Create は、判定してから載せる（day28 ステップ2）。AI を呼べない時は、判定せずに載せて unchecked で残す（ステップ4）。block は載せない
