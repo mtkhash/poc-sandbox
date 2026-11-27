@@ -10,7 +10,7 @@ const runs = readFileSync(`${here}out/${process.env.IN ?? "step1-runs"}.jsonl`, 
 const ok = runs.filter((r) => r.status === 200);
 
 // Haiku 5.5 の単価（100 万トークンあたり。入力 $1・出力 $5）
-const PRICE = { in: 1 / 1e6, out: 5 / 1e6 };
+const PRICE = { in: 0.1 / 1e6, out: 0.5 / 1e6 }; // Haiku 5.5（100 万トークンあたり $0.10・$0.50）
 const sentences = (t) => t.split(/[。！？!?]+/).map((x) => x.trim()).filter(Boolean).length;
 const pct = (a, b) => (b ? `${a}/${b}（${Math.round((100 * a) / b)}%）` : "-");
 const q = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : NaN; };
