@@ -33,6 +33,8 @@ type Claude struct {
 	// 仕様（openapi.yaml）の Moderation を JSON Schema にしたもの。Claude はこの形でしか返せない（構造化した出力）
 	moderationSchema map[string]any
 	summarySchema    map[string]any // TimelineSummary（ステップ3）
+	// noCache は、プロンプトキャッシュの印を付けない（day67 ステップ1 の比べる用。LAB_AI_CACHE=off）
+	noCache bool
 }
 
 // Config は、環境変数から読んだ設定（main が作る）
@@ -44,6 +46,7 @@ type Config struct {
 	Retries          int
 	Timeout          time.Duration // 1回ごとの上限
 	ModerationBudget time.Duration // 判定の持ち時間（やり直しを含めた全体）
+	NoCache          bool          // プロンプトキャッシュの印を付けない（実験用。day67 ステップ1）
 }
 
 // New は、仕様（openapi.yaml）の Moderation・TimelineSummary を JSON Schema にして、Claude の答えの形を縛る
@@ -77,6 +80,7 @@ func New(cfg Config, spec *openapi3.T) (*Claude, error) {
 		moderationBudget: cfg.ModerationBudget,
 		moderationSchema: moderation,
 		summarySchema:    summary,
+		noCache:          cfg.NoCache,
 	}, nil
 }
 
@@ -118,6 +122,8 @@ func (a *Claude) usageLog(ctx context.Context, op string, start time.Time, resp 
 	slog.InfoContext(ctx, "claude",
 		"op", op, "model", a.model, "effort", a.effort, "ms", time.Since(start).Milliseconds(),
 		"input_tokens", resp.Usage.InputTokens, "output_tokens", resp.Usage.OutputTokens,
+		// キャッシュに書いた・読んだ分（day67 ステップ1）。input_tokens は、そのどちらでもない残り
+		"cache_write", resp.Usage.CacheCreationInputTokens, "cache_read", resp.Usage.CacheReadInputTokens,
 		"stop_reason", resp.StopReason)
 }
 
@@ -144,7 +150,7 @@ func (a *Claude) Moderate(ctx context.Context, body string) (ai.Moderation, erro
 		Model: a.model,
 		// 考える分（thinking）も max_tokens に入る。判定の答えは 100 トークンほどだが、余裕を持たせる
 		MaxTokens: 2048,
-		System:    []anthropic.TextBlockParam{{Text: moderationPrompt}},
+		System:    a.system(moderationPrompt),
 		Messages: []anthropic.MessageParam{
 			anthropic.NewUserMessage(anthropic.NewTextBlock("<post>\n" + body + "\n</post>")),
 		},
@@ -166,6 +172,20 @@ func (a *Claude) Moderate(ctx context.Context, body string) (ai.Moderation, erro
 		return ai.Moderation{}, fmt.Errorf("%w: %w", ai.ErrUnavailable, err)
 	}
 	return ai.Moderation{Verdict: m.Verdict, Categories: m.Categories, Reason: m.Reason, Model: a.model}, nil
+}
+
+// system は、決まりの文に印を付ける（day67 ステップ1）。並びは tools → system → messages なので、
+// 道具の定義と決まりの文までが、利用者をまたいで同じ先頭になる
+func (a *Claude) system(prompt string) []anthropic.TextBlockParam {
+	return []anthropic.TextBlockParam{{Text: prompt, CacheControl: a.cacheControl()}}
+}
+
+// cacheControl は、5分のキャッシュの印。noCache なら付けない（空の値は送られない）
+func (a *Claude) cacheControl() anthropic.CacheControlEphemeralParam {
+	if a.noCache {
+		return anthropic.CacheControlEphemeralParam{}
+	}
+	return anthropic.NewCacheControlEphemeralParam()
 }
 
 // textOf は、答えの文をつなぐ。Haiku 5.5 は考える処理（thinking）が既定で入り、先頭が thinking のことがあるので、種類で選ぶ
@@ -243,9 +263,11 @@ func (a *Claude) Summarize(ctx context.Context, timeline []ai.Post, question str
 		resp, err := a.client.Messages.New(ctx, anthropic.MessageNewParams{
 			Model:     a.model,
 			MaxTokens: 8192,
-			System:    []anthropic.TextBlockParam{{Text: summaryPrompt}},
+			System:    a.system(summaryPrompt),
 			Messages:  messages,
-			Tools:     []anthropic.ToolUnionParam{{OfTool: &searchPostsTool}},
+			// 往復の2回目は、1回目の全部（投稿の30件・道具の呼び出し）を先頭にもう一度送る。最後の塊に印を付け、次の往復で読む（day67 ステップ1）
+			CacheControl: a.cacheControl(),
+			Tools:        []anthropic.ToolUnionParam{{OfTool: &searchPostsTool}},
 			OutputConfig: anthropic.OutputConfigParam{
 				Effort: a.effort,
 				Format: anthropic.JSONOutputFormatParam{Schema: a.summarySchema},

@@ -1,0 +1,426 @@
+{
+ "client": [
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 2655
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1530
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1927
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1351
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1394
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1473
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1329
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1229
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1944
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1202
+  },
+  {
+   "op": "summarize",
+   "status": 200,
+   "ms": 4224
+  },
+  {
+   "op": "summarize",
+   "status": 200,
+   "ms": 4607
+  },
+  {
+   "op": "summarize",
+   "status": 200,
+   "ms": 4097
+  },
+  {
+   "op": "summarize",
+   "status": 200,
+   "ms": 3689
+  },
+  {
+   "op": "summarize",
+   "status": 200,
+   "ms": 4278
+  }
+ ],
+ "calls": [
+  {
+   "time": "2026-11-27T23:01:01.916204458Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 2648,
+   "input_tokens": 1080,
+   "output_tokens": 55,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:03.448586042Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1519,
+   "input_tokens": 1079,
+   "output_tokens": 52,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:05.374677168Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1917,
+   "input_tokens": 1071,
+   "output_tokens": 54,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:06.725907502Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1341,
+   "input_tokens": 1077,
+   "output_tokens": 65,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:08.120125586Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1384,
+   "input_tokens": 1079,
+   "output_tokens": 68,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:09.593665337Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1463,
+   "input_tokens": 1080,
+   "output_tokens": 51,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:10.923315712Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1320,
+   "input_tokens": 1069,
+   "output_tokens": 71,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:12.152088796Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1219,
+   "input_tokens": 1078,
+   "output_tokens": 71,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:14.097989756Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1934,
+   "input_tokens": 1077,
+   "output_tokens": 57,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:15.30067984Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1193,
+   "input_tokens": 1074,
+   "output_tokens": 54,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:17.080814757Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "summarize",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1740,
+   "input_tokens": 3882,
+   "output_tokens": 145,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "tool_use"
+  },
+  {
+   "time": "2026-11-27T23:01:19.523918008Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "summarize",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 4183,
+   "input_tokens": 4338,
+   "output_tokens": 346,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:19.5243333Z",
+   "level": "INFO",
+   "msg": "summary done",
+   "turns": 2,
+   "tool_calls": 1,
+   "input_tokens": 8220,
+   "output_tokens": 491,
+   "ms": 4183,
+   "post_ids": 3,
+   "dropped_ids": 0,
+   "retried": false
+  },
+  {
+   "time": "2026-11-27T23:01:20.898778176Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "summarize",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1356,
+   "input_tokens": 3882,
+   "output_tokens": 140,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "tool_use"
+  },
+  {
+   "time": "2026-11-27T23:01:24.131776594Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "summarize",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 4589,
+   "input_tokens": 4338,
+   "output_tokens": 426,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:24.132088302Z",
+   "level": "INFO",
+   "msg": "summary done",
+   "turns": 2,
+   "tool_calls": 1,
+   "input_tokens": 8220,
+   "output_tokens": 566,
+   "ms": 4589,
+   "post_ids": 3,
+   "dropped_ids": 0,
+   "retried": false
+  },
+  {
+   "time": "2026-11-27T23:01:25.670013553Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "summarize",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1524,
+   "input_tokens": 3882,
+   "output_tokens": 140,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "tool_use"
+  },
+  {
+   "time": "2026-11-27T23:01:28.228316596Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "summarize",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 4083,
+   "input_tokens": 4338,
+   "output_tokens": 361,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:28.228626012Z",
+   "level": "INFO",
+   "msg": "summary done",
+   "turns": 2,
+   "tool_calls": 1,
+   "input_tokens": 8220,
+   "output_tokens": 501,
+   "ms": 4083,
+   "post_ids": 3,
+   "dropped_ids": 0,
+   "retried": false
+  },
+  {
+   "time": "2026-11-27T23:01:29.76658868Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "summarize",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1523,
+   "input_tokens": 3882,
+   "output_tokens": 140,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "tool_use"
+  },
+  {
+   "time": "2026-11-27T23:01:31.917866666Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "summarize",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 3675,
+   "input_tokens": 4338,
+   "output_tokens": 321,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:31.91816775Z",
+   "level": "INFO",
+   "msg": "summary done",
+   "turns": 2,
+   "tool_calls": 1,
+   "input_tokens": 8220,
+   "output_tokens": 461,
+   "ms": 3676,
+   "post_ids": 3,
+   "dropped_ids": 0,
+   "retried": false
+  },
+  {
+   "time": "2026-11-27T23:01:33.629254376Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "summarize",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1697,
+   "input_tokens": 3882,
+   "output_tokens": 144,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "tool_use"
+  },
+  {
+   "time": "2026-11-27T23:01:36.196517669Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "summarize",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 4264,
+   "input_tokens": 4337,
+   "output_tokens": 355,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:01:36.19677896Z",
+   "level": "INFO",
+   "msg": "summary done",
+   "turns": 2,
+   "tool_calls": 1,
+   "input_tokens": 8219,
+   "output_tokens": 499,
+   "ms": 4264,
+   "post_ids": 3,
+   "dropped_ids": 0,
+   "retried": false
+  }
+ ]
+}
