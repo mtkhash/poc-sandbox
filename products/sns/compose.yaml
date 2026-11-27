@@ -154,6 +154,8 @@ services:
       AI_MODERATION_BUDGET: ${AI_MODERATION_BUDGET:-4s}
       # 実験用（ステップ4）。宛先を偽の Claude に替える
       AI_BASE_URL: ${AI_BASE_URL:-}
+      # 要約のプロンプトの A/B（day66 ステップ5）。v2 で新しい版
+      LAB_SUMMARY_PROMPT: ${LAB_SUMMARY_PROMPT:-}
       # Google でのログイン（day29）。Go が持つのはクライアント ID だけ（ID トークンの aud を確かめる）。値は products/sns/.env に書く
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       # ID トークンの発行元。ディスカバリーで公開鍵（JWKS）の場所を知る

@@ -98,7 +98,8 @@ func main() {
 	aiCfg := social.AIConfig{
 		APIKey: os.Getenv("ANTHROPIC_API_KEY"), BaseURL: os.Getenv("AI_BASE_URL"),
 		Model: cmp.Or(os.Getenv("AI_MODEL"), "claude-haiku-5-5"), Effort: cmp.Or(os.Getenv("AI_EFFORT"), "low"), Retries: retries,
-		Timeout: durationEnv("AI_TIMEOUT", 20*time.Second), ModerationBudget: durationEnv("AI_MODERATION_BUDGET", 4*time.Second),
+		SummaryPrompt: os.Getenv("LAB_SUMMARY_PROMPT"), // day66 ステップ5 の A/B。既定は閉じている（v1）
+		Timeout:       durationEnv("AI_TIMEOUT", 20*time.Second), ModerationBudget: durationEnv("AI_MODERATION_BUDGET", 4*time.Second),
 	}
 	// 画像の置き場所（day55）。STORAGE_ENDPOINT が空なら画像は使わない
 	storage := social.StorageConfig{
