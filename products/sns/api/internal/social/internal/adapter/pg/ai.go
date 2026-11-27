@@ -34,11 +34,28 @@ func (a *AIPosts) Timeline(ctx context.Context, viewer uuid.UUID, n int) ([]ai.P
 	return toAI((&Post{Pool: a.Pool, Keys: a.Keys}).Timeline(ctx, viewer, n-1, nil))
 }
 
-// Search は、見ている人に見える投稿を、本文に含まれる語で探す（要約の道具）
+// searchScan は、検索で開いて確かめる投稿の上限（day66 ステップ2）。新しい方からこの件数までに当たらなければ、見つからない扱い
+const searchScan = 500
+
+// Search は、見ている人に見える投稿を、本文に含まれる語で探す（要約の道具）。
+// 本文は day60 ステップ3 から暗号の列にあり、DB の ILIKE では当たらない（day66 ステップ1 の eval で、問いの場面が毎回「見つからない」になって分かった）。
+// 見える投稿を新しい方から searchScan 件まで取り、Go で開いてから語で絞る（day66 ステップ2）
 func (a *AIPosts) Search(ctx context.Context, viewer uuid.UUID, query, author string, n int) ([]ai.Post, error) {
-	like := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query)
-	// 暗号化した本文（day60 ステップ3）は、DB の中では探せない（ILIKE は平文の列にしか当たらない）
-	return toAI(collectPosts(ctx, a.Keys)(a.Pool.Query(ctx, postSelect+`
-		WHERE `+canSeeSQL+` AND p.body ILIKE '%' || $2 || '%' AND ($3 = '' OR u.name = $3)
-		ORDER BY p.id DESC LIMIT $4`, viewer, like, author, n)))
+	posts, err := collectPosts(ctx, a.Keys)(a.Pool.Query(ctx, postSelect+`
+		WHERE `+canSeeSQL+` AND ($2 = '' OR u.name = $2)
+		ORDER BY p.id DESC LIMIT $3`, viewer, author, searchScan))
+	if err != nil {
+		return nil, err
+	}
+	q := strings.ToLower(query)
+	hits := posts[:0]
+	for _, p := range posts {
+		if strings.Contains(strings.ToLower(p.Body), q) {
+			hits = append(hits, p)
+			if len(hits) == n {
+				break
+			}
+		}
+	}
+	return toAI(hits, nil)
 }

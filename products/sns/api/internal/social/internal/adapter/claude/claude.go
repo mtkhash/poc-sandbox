@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"sns-api/internal/social/internal/core/ai"
 
@@ -211,6 +212,9 @@ func postLine(p ai.Post) string {
 
 const maxToolTurns = 5
 
+// minSummaryRunes より短い要約は、中身のない答えとみなす（day66 ステップ2）
+const minSummaryRunes = 15
+
 // userNamePattern は、仕様の UserName と同じ形
 var userNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,30}$`)
 
@@ -231,6 +235,7 @@ func (a *Claude) Summarize(ctx context.Context, timeline []ai.Post, question str
 	start := time.Now()
 	var inTokens, outTokens int64
 	toolCalls := 0
+	retried := false
 	for turn := 0; ; turn++ {
 		if turn == maxToolTurns {
 			return ai.Summary{}, fmt.Errorf("%w: 道具を %d 回呼んでも終わらない", ai.ErrUnavailable, toolCalls)
@@ -260,6 +265,16 @@ func (a *Claude) Summarize(ctx context.Context, timeline []ai.Post, question str
 			if err := json.Unmarshal([]byte(textOf(resp)), &sum); err != nil {
 				return ai.Summary{}, fmt.Errorf("%w: %w", ai.ErrUnavailable, err)
 			}
+			// 中身のない答え（"x"・"placeholder"・空文字）は、同じ履歴で1回だけ呼び直す（day66 ステップ2。ステップ1 の 100 回で 13 回出た）。
+			// スキーマが縛るのは「文字列であること」まで。2回続いたら、今までどおり要約できない扱い
+			if utf8.RuneCountInString(strings.TrimSpace(sum.Summary)) < minSummaryRunes {
+				slog.WarnContext(ctx, "summary empty", "summary", sum.Summary, "retried", retried)
+				if retried {
+					return ai.Summary{}, fmt.Errorf("%w: 中身のない答え %q", ai.ErrUnavailable, sum.Summary)
+				}
+				retried = true
+				continue
+			}
 			// 見せていない id（作り話・見えない投稿の id）を落とす。形は JSON Schema が守るが、中身の正しさは守らない
 			ids := sum.PostIds[:0]
 			for _, id := range sum.PostIds {
@@ -269,7 +284,7 @@ func (a *Claude) Summarize(ctx context.Context, timeline []ai.Post, question str
 			}
 			slog.InfoContext(ctx, "summary done", "turns", turn+1, "tool_calls", toolCalls,
 				"input_tokens", inTokens, "output_tokens", outTokens, "ms", time.Since(start).Milliseconds(),
-				"post_ids", len(sum.PostIds), "dropped_ids", len(sum.PostIds)-len(ids))
+				"post_ids", len(sum.PostIds), "dropped_ids", len(sum.PostIds)-len(ids), "retried", retried)
 			return ai.Summary{Text: sum.Summary, PostIDs: ids}, nil
 		}
 		// 考えた分（thinking）も含めて、答えをそのまま履歴に足す
