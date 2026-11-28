@@ -12,3 +12,7 @@ f6dd76b59c3517190e5628e18bd1f4f381858d4b:day024/scripts/seed-local.sh:generic-ap
 # DB の接続の中身を覗く実験（day62 ステップ2・3）。password= は使い捨てのコンテナに作った実験用のユーザーの値で、秘密ではない
 245c98cd2d4abbf920cba7ef4bdefb6045a8b440:day062/step2.sh:generic-api-key:9
 7c8309beb86dd9373e397a97a6d6fff70d1bf70d:day062/step3.sh:generic-api-key:4
+# day68 ステップ3。手元だけの値で、秘密ではない: step3-sign.py の KEY は compose の OAUTH_SIGNING_KEY の既定値（手元の署名の鍵）、
+# exchange_test.go の secret はテストの偽物の表に置く交換の秘密
+e4c0497f0a1bb8f7e78e65228ea59b1cc8c9b223:day068/step3-sign.py:generic-api-key:9
+e4c0497f0a1bb8f7e78e65228ea59b1cc8c9b223:products/sns/api/internal/account/internal/core/oauth/exchange_test.go:generic-api-key:24

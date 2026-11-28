@@ -51,6 +51,8 @@ echo; echo "== MCP の入口"
 echo "-- トークンなし:";       rpc "" tools/list | show
 echo "-- 署名を壊す:";         rpc "${READ%?????}AAAAA" tools/list | show
 SUB=$(claims "$READ" | jq -r .sub); NOW=$(date +%s)
+# 署名の鍵は compose の既定値を読む（ファイルに書かない）
+export OAUTH_SIGNING_KEY="${OAUTH_SIGNING_KEY:-$(docker compose -f "$here/../products/sns/compose.yaml" config --format json | jq -r .services.api.environment.OAUTH_SIGNING_KEY)}"
 EXP=$(python3 "$here/step3-sign.py" "{\"iss\":\"$AS\",\"sub\":\"$SUB\",\"aud\":[\"$RES\"],\"scope\":\"read\",\"client_id\":\"$CID\",\"iat\":$((NOW-700)),\"exp\":$((NOW-100)),\"jti\":\"expired-1\"}")
 echo "-- 期限切れ（100 秒前）:"; rpc "$EXP" tools/list | show
 X=$(curl -s -XPOST $AS/oauth/token -u "sns-mcp:$SECRET" --data-urlencode grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
