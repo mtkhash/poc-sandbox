@@ -1420,6 +1420,65 @@ paths:
         '503':
           $ref: '#/components/responses/AIUnavailable'
 
+  # 人の確認（day67 ステップ5）。内部（BFF）だけ。確かめる人（moderators の表）でなければ 403
+  /moderation/queue:
+    get:
+      tags: [ai]
+      operationId: getModerationQueue
+      security:
+        - bearerJWT: []
+      summary: 人が確かめる投稿（AI の review・判定し直しをあきらめた unchecked・隠した block）
+      description: |
+        人がまだ決めていないものを、古い順に最大 50 件。鍵アカウントの投稿も含む（見える範囲の決まりを通らない）
+      responses:
+        '200':
+          description: 確かめる投稿
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ModerationItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /moderation/posts/{postId}:
+    post:
+      tags: [ai]
+      operationId: decideModeration
+      security:
+        - bearerJWT: []
+      summary: 投稿を残す・隠すと決める
+      description: |
+        `keep` は載せたまま（隠していれば戻す）、`hide` は隠す（書いた本人にだけ出る）。決めた人・時刻・メモを記録に足す。
+        同じ投稿に2人が決めたら、両方を記録に残し、後の方が効く
+      parameters:
+        - name: postId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModerationDecision'
+      responses:
+        '204':
+          description: 決めた
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /parts/timeline:
     get:
       tags: [parts]
@@ -2421,6 +2480,52 @@ components:
           maxLength: 200
           description: 問い（なければ最近のタイムラインの要約）
     # 要約（day28）。Moderation と同じく、Claude にこの形で返させる
+    ModerationItem:
+      type: object
+      additionalProperties: false
+      required: [postId, author, body, createdAt, verdict, categories, reason, attempts, hidden]
+      properties:
+        postId:
+          type: string
+          format: uuid
+        author:
+          $ref: '#/components/schemas/UserName'
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        verdict:
+          type: string
+          enum: [review, unchecked, block]
+          description: AI の判定。unchecked は、判定し直しを上限まで試してもできなかったもの
+        categories:
+          type: array
+          items:
+            type: string
+        reason:
+          type: string
+          description: AI の理由（unchecked なら空）
+        attempts:
+          type: integer
+          description: 判定し直しを試した回数
+        hidden:
+          type: boolean
+          description: いま隠しているか
+
+    ModerationDecision:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [keep, hide]
+        note:
+          type: string
+          maxLength: 500
+          description: 決めた理由（記録に残す）
+
     TimelineSummary:
       type: object
       additionalProperties: false

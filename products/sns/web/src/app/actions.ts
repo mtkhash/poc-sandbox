@@ -314,6 +314,17 @@ export async function revokeApiKey(keyId: string) {
   refresh();
 }
 
+// ---- 人の確認（day67 ステップ5） ----
+
+// 残す・隠すを Go に渡す。確かめる人かどうかは Go が見る（403 なら何もしない）。書いた人のページの作り置きは、Go が捨てさせる
+export async function decideModeration(postId: string, f: FormData) {
+  const { go } = await requireLogin();
+  const action = str(f, "action") === "hide" ? "hide" : "keep";
+  const note = str(f, "note").trim();
+  await go.POST("/moderation/posts/{postId}", { params: { path: { postId } }, body: note ? { action, note } : { action } });
+  refresh(); // 待ち行列を描き直す（作り置きしないページ）
+}
+
 // ---- パスキー（day38 ステップ5） ----
 // ブラウザの navigator.credentials は Client Component が呼ぶ。ここは、その前後の Go とのやり取り。
 // 資格情報（credential）は PublicKeyCredential.toJSON() の結果をそのまま Go に渡す（Go が署名・オリジン・チャレンジを確かめる）

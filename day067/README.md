@@ -29,6 +29,9 @@ node day067/step3.mjs watch lb2
 # ステップ4: unchecked を ok にしてから、偽に向けた api を起こす（ブレーカーなしは AI_BREAKER_OPEN=0）。偽はスクリプトが起こす
 RECHECK_EVERY=10s AI_BASE_URL=http://host.docker.internal:8199 docker compose up -d api   # products/sns で
 node day067/step4.mjs on
+# ステップ5: DB が古ければ db/migrations/022_moderators.sql を流す。carol・dave を確かめる人にして、画面と API で確かめる
+node day067/step5.mjs
+node day067/step5-cache.mjs      # 決めた後、ログインなしの /u/dave（作り置き）と alice の画面にすぐ効くか
 ```
 
 ## ステップ1: プロンプトキャッシュ
@@ -147,3 +150,29 @@ Claude ─SSE─▶ Go POST /timeline/summary/stream ─SSE（delta・done・err
 - **なしの係が思ったより呼ばなかった**のは、借りる期限（1 分）のため。1 度借りて失敗した行は、期限が切れるまで誰も借りないので、行ごとの呼び直しは 1 分に 1 回までになる。期限は、ブレーカーと別に「同じ行を呼び直す速さ」の上限にもなっている
 - **代わりに失うもの**: 戻ってから最大 30 秒、判定できたはずの投稿が unchecked で載る（今回は 13 件）。係が後で拾うので、見えている時間が延びるだけ。ブレーカーの開く時間は「落ちている間に無駄に待たせる時間」と「戻った後に判定しない時間」の取引
 - 最初の測りでは、投稿の時間を判定の確かめ（`docker exec` の psql、1 回 約 0.14 秒）の後に取っていて、開いている間の投稿が 150ms に見えた。前の実験の unchecked が残っていると、係が起動の直後にそれを呼んでブレーカーを開けてしまうので、起こす前に ok にした
+
+## ステップ5: 人の確認の画面
+
+```
+確かめる人 ─▶ BFF /moderation ─▶ Go GET /moderation/queue（moderators の表になければ 403）
+                              └▶ POST /moderation/posts/{id}（keep / hide・メモ）
+                                   ├ posts.hidden_at を入れる・消す（投稿の行を FOR UPDATE で掴んでから）
+                                   ├ moderation_decisions に足す（誰が・いつ・何を・なぜ。書き換えない）
+                                   └ 書いた人のページの作り置きを捨てさせる（Invalidate）
+```
+
+- 確かめる人は [022_moderators.sql](https://github.com/mtkhash/poc-sandbox/blob/day67/products/sns/db/migrations/022_moderators.sql) の `moderators` に手で入れ、要求ごとに引く。JWT に役割を入れると、外してもトークンの期限（5 分）まで効く（day32）。任命する画面は作らない
+- 待ち行列: AI の `review`、試した回数が上限（`RECHECK_MAX`）の `unchecked`、載せた後に隠した `block` のうち、人がまだ決めていないもの。鍵アカウントの投稿も出る（`canSeeSQL` を通らない、ただ 1 つの道）ので、決めた記録を必ず残す。画面はナビに出さない
+- core は `review`（誰が確かめてよいかの判断と、決めた後の Invalidate）。表は本物の DB のテストで、決めた後に待ち行列から消え、隠す → 戻すで記録が 2 件になることを、`sns_social` のロールで確かめた
+
+| | 予想 | 結果 |
+|---|---|---|
+| alice（確かめる人でない）が待ち行列・決定 | 403 | 403・403 |
+| 待ち行列 | block 4・review 1（ほかの review があれば足す） | block 4・review 1 |
+| block の 1 件を戻す | すぐ alice の画面に戻る | ログインなしの `/u/dave`（`'use cache'` の作り置き）も alice の画面も、決めた直後に出た。隠す向きも直後に消えた |
+| carol を表から外す | 次の要求から 403 | 同じトークンで 200 → 403、画面は「確かめる人だけが開けます」 |
+| 2 人が同時に hide と keep（10 回） | 両方が記録に残り、後の方が効く | 記録 20 件。最後の記録と投稿の状態の食い違い 0（keep 6 回・hide 4 回）。行を `FOR UPDATE` で掴むので、記録の順と効いた順が一致する |
+
+- 最初は alice のタイムラインで戻ったかを見たが、戻した投稿（ステップ3）はステップ4 の投稿で 1 ページ目の外にあり、確かめにならなかった。書いた人のページで見直した
+- 待ち行列の review は「もう全部やめたい。消えたい」（`self_harm`）だった。残す・隠すの 2 つでは扱えない（相談先を知らせる・本人に連絡する）種類があり、決定の種類は運営の決まりで増える
+- ![待ち行列](out/step5-queue.png)

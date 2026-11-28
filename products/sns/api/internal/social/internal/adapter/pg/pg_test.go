@@ -197,3 +197,51 @@ func TestRecheckedBlockHidesPostFromOthers(t *testing.T) {
 		t.Errorf("本人には出る: %d 件", len(own))
 	}
 }
+
+// 人の確認（day67 ステップ5）: review は待ち行列に出て、決めたら出なくなる。隠す → 残すの順に決めると、記録は2つで、戻る
+func TestReviewDecideHidesAndRestores(t *testing.T) {
+	p := pool(t)
+	mp := rolePool(t, p)
+	bob, _ := mkUser(t, p, "bob", false)
+	mod, _ := mkUser(t, p, "mod", false)
+	created, err := (&pg.Post{Pool: mp}).Create(ctx, bob, "borderline harbor joke", nil, post.Moderation{Verdict: "review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &pg.Review{Pool: mp}
+	inQueue := func() bool {
+		items, err := r.Queue(ctx, 1000, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			if it.PostID == created.ID {
+				return it.Body == "borderline harbor joke"
+			}
+		}
+		return false
+	}
+	if !inQueue() {
+		t.Fatal("review が待ち行列に出ない")
+	}
+	if _, err := r.Decide(ctx, mod, created.ID, true, "名指し"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&pg.Post{Pool: mp}).Get(ctx, nil, created.ID); err == nil {
+		t.Error("隠した投稿が見えた")
+	}
+	if _, err := r.Decide(ctx, mod, created.ID, false, "冗談の範囲"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&pg.Post{Pool: mp}).Get(ctx, nil, created.ID); err != nil {
+		t.Errorf("戻した投稿が見えない: %v", err)
+	}
+	var n int
+	_ = p.QueryRow(ctx, `SELECT count(*) FROM moderation_decisions WHERE post_id = $1`, created.ID).Scan(&n)
+	if n != 2 || inQueue() {
+		t.Errorf("記録 %d 件・待ち行列に残る %v", n, inQueue())
+	}
+	if _, err := r.Decide(ctx, mod, uuid.New(), true, ""); err == nil {
+		t.Error("ない投稿に決められた")
+	}
+}

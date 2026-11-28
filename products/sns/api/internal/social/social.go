@@ -20,6 +20,7 @@ import (
 	"sns-api/internal/social/internal/core/follow"
 	"sns-api/internal/social/internal/core/media"
 	"sns-api/internal/social/internal/core/post"
+	"sns-api/internal/social/internal/core/review"
 	"sns-api/internal/social/internal/core/user"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -91,6 +92,7 @@ type Module struct {
 	*httpapi.UserAPI   // 自分・プロフィール・部品としての利用者
 	*httpapi.PostAPI   // 投稿・いいね・タイムライン・部品としての投稿
 	*httpapi.AIAPI     // 判定・要約
+	*httpapi.ReviewAPI // 人の確認（day67 ステップ5）
 	*httpapi.MediaAPI  // 画像を置く（day55）
 	*httpapi.EventsAPI // 自分宛ての知らせ（day56）
 	AIEnabled          bool
@@ -166,6 +168,7 @@ func New(d Deps) (*Module, error) {
 		UserAPI:      &httpapi.UserAPI{Core: userSvc, Env: d.Env},
 		PostAPI:      postAPI,
 		AIAPI:        &httpapi.AIAPI{Core: aiSvc, Env: d.Env},
+		ReviewAPI:    &httpapi.ReviewAPI{Core: &review.Service{Store: &pg.Review{Pool: pool, Keys: d.Keys}, Notify: d.Notify, MaxAttempts: d.Recheck.Max}, Env: d.Env},
 		MediaAPI:     mediaAPI,
 		EventsAPI:    &httpapi.EventsAPI{Hub: hub, Backlog: notices, Env: d.Env, Ping: d.Events.Ping},
 		AIEnabled:    cl != nil,

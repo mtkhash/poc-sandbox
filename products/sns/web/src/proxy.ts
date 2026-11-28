@@ -14,7 +14,7 @@ import { COOKIE_OPTIONS, REFRESH_MARGIN_MS } from "~/lib/session-shared";
 //    新しい Cookie を、応答（ブラウザへ）とリクエスト（この後の Server Component へ）の両方に書く
 const COOKIE = "bff";
 const GO = process.env.GO_API_URL ?? "http://127.0.0.1:8101";
-const NEEDS_LOGIN = ["/", "/requests", "/settings"];
+const NEEDS_LOGIN = ["/", "/requests", "/settings", "/moderation"];
 
 // CSP（day59 ステップ5）。要求ごとに使い捨ての nonce を作り、script-src に入れる。Next.js は、要求の
 // Content-Security-Policy（か -Report-Only）の見出しから nonce を読み、自分の <script> に付ける（parse-request-headers.js）。
