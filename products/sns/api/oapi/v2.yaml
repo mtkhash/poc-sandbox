@@ -417,6 +417,10 @@ components:
         `POST /me/api-keys` で発行した API キー（`sns_` で始まる）。本人の代わりに呼べる。範囲（scope）は次のとおり。
         - `read`: 読む操作
         - `write`: 書き込む操作（`read` は含まない。両方要るなら両方を付けて発行する）
+
+        `/v2` では、OAuth のアクセストークン（JWT、`typ: at+jwt`）も同じ Bearer で受ける。範囲は同じ `read`・`write`。
+        宛先（`aud`）が `/v2` のものだけで、MCP サーバーなどが `POST /oauth/token` のトークンの交換（RFC 8693）で受け取る。
+        利用者がクライアントに渡したトークン（宛先が MCP サーバー）は受けない（day68 ステップ3）
   parameters:
     UserNameParam:
       name: name

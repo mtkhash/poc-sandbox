@@ -52,8 +52,9 @@ func register(s *mcp.Server, api *apiClient, write bool) {
 		raw, err := api.do(ctx, method, path, q, body)
 		if err != nil {
 			var ae *apiError
-			if errors.As(err, &ae) {
-				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: ae.Error()}}}, nil, nil
+			var xe *exchangeError // 交換を断られた（day68 ステップ3）。モデルに理由を読ませる
+			if errors.As(err, &ae) || errors.As(err, &xe) {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil, nil
 			}
 			return nil, nil, err
 		}
@@ -65,7 +66,7 @@ func register(s *mcp.Server, api *apiClient, write bool) {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_me", Title: "自分のプロフィール", Annotations: readOnly,
-		Description: "API キーの持ち主（自分）のプロフィールを返す。名前・自己紹介・鍵アカウントか。",
+		Description: "自分（API キー・トークンの持ち主）のプロフィールを返す。名前・自己紹介・鍵アカウントか。",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
 		return run(ctx, "/me", nil)
 	})
@@ -90,6 +91,8 @@ func register(s *mcp.Server, api *apiClient, write bool) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_timeline", Title: "タイムライン", Annotations: readOnly,
 		Description: "自分と、フォロー（承認済み）している人の投稿を新しい順に返す。続きは nextCursor を cursor に渡す。",
+		// MCP Apps（day68 ステップ5）: 描けるホストは、この画面に結果を渡して描く。描けないホストは無視して本文（JSON）だけ使う
+		Meta: mcp.Meta{"ui": map[string]any{"resourceUri": appURI}},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in pageInput) (*mcp.CallToolResult, any, error) {
 		return run(ctx, "/timeline", in.query())
 	})
@@ -100,6 +103,7 @@ func register(s *mcp.Server, api *apiClient, write bool) {
 		return run(ctx, "/me/follow-requests", nil)
 	})
 
+	registerResources(s, api) // day68 ステップ5
 	if !write {
 		return
 	}

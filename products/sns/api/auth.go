@@ -45,8 +45,11 @@ type principal struct {
 	viaKey bool      // API キーで来たか（false なら JWT）
 	keyID  uuid.UUID // API キーの id（回数の制限で数える単位。ステップ3）
 	scopes []string  // API キーの範囲。JWT の時は空
-	gen    int       // JWT の世代（day32 ステップ4。DB の token_generation と比べる）
-	exp    time.Time // JWT の期限（day56 ステップ2。開いたままの接続をここで閉じる）。API キーの時は空
+	// OAuth のトークン（交換したもの、aud=/v2）で来た時（day68 ステップ3）。viaKey も true にし、範囲・回数の制限を API キーと同じ道で効かせる
+	viaOAuth           bool
+	oauthClient, actor string
+	gen                int       // JWT の世代（day32 ステップ4。DB の token_generation と比べる）
+	exp                time.Time // JWT の期限（day56 ステップ2。開いたままの接続をここで閉じる）。API キーの時は空
 }
 
 type ctxKey int
@@ -97,9 +100,16 @@ func identify(cfg authConfig, st *store, keyEntry bool, next http.Handler) http.
 			var p principal
 			var err error
 			isKey := strings.HasPrefix(raw, account.APIKeyPrefix)
+			// /v2 は、API キーに加えて、OAuth のトークン（MCP サーバーが交換で受け取った aud=/v2 のもの）も受ける（day68 ステップ3）。
+			// /v1 は凍結したので受けない（受ける印を増やさない）
+			if keyEntry && surfaceFrom(ctx) == "/v2" && account.IsOAuthToken(raw) {
+				isKey = true
+			}
 			switch {
 			case isKey != keyEntry:
 				err = errWrongEntry
+			case isKey && account.IsOAuthToken(raw):
+				p, err = st.oauthPrincipal(ctx, raw)
 			case isKey:
 				p, err = st.apiKeyPrincipal(ctx, raw)
 			default:

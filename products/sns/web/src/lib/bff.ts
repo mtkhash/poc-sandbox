@@ -65,3 +65,16 @@ function authedClient(s: Session) {
   });
   return go;
 }
+
+// ---- OAuth の同意の画面へ戻す（day68 ステップ2） ----
+// 未ログインで /oauth/authorize に来た人は、proxy が戻り先を Cookie に預けてログインへ回す。ログインの後はそこへ戻す。
+// 戻すのは /oauth/authorize? で始まる時だけ（任意の URL に戻すと、ログインの画面が開いたリダイレクトの踏み台になる）
+export const OAUTH_RETURN_COOKIE = "oauth_return";
+
+export async function afterLogin(): Promise<string> {
+  const jar = await cookies();
+  const v = jar.get(OAUTH_RETURN_COOKIE)?.value;
+  if (!v) return "/";
+  jar.delete(OAUTH_RETURN_COOKIE);
+  return v.startsWith("/oauth/authorize?") ? v : "/";
+}

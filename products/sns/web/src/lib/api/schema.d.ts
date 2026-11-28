@@ -411,6 +411,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/oauth/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * authorize の頼みを確かめる（同意の画面を出す前）
+         * @description client_id（CIMD の URL か DCR の ID）と redirect_uri が確かめられなければ 400（戻り先に戻さない）。
+         *     戻り先は確かだが頼みがおかしい（PKCE・resource・scope）時は 200 で `errorRedirect` を返す（BFF はそこへ戻す）
+         */
+        post: operations["checkOAuthRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 同意の結果を渡し、戻り先を受け取る
+         * @description `approve: true` なら code を作り、`redirect_uri?code&state&iss`。false なら `error=access_denied`。頼みはもう一度確かめる。
+         *     同意は覚えない（毎回聞く）
+         */
+        post: operations["grantOAuth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backchannel-logout": {
         parameters: {
             query?: never;
@@ -1386,6 +1428,41 @@ export interface components {
             /** @description いま隠しているか */
             hidden: boolean;
         };
+        /** @description authorize のクエリをそのまま（day68 ステップ2）。確かめは Go がする */
+        OAuthAuthorizeRequest: {
+            clientId?: string;
+            redirectUri?: string;
+            responseType?: string;
+            codeChallenge?: string;
+            codeChallengeMethod?: string;
+            resource?: string;
+            scope?: string;
+            state?: string;
+        };
+        /** @description OAuthAuthorizeRequest に、許可したか（approve）を足したもの */
+        OAuthGrant: {
+            approve: boolean;
+            clientId?: string;
+            redirectUri?: string;
+            responseType?: string;
+            codeChallenge?: string;
+            codeChallengeMethod?: string;
+            resource?: string;
+            scope?: string;
+            state?: string;
+        };
+        OAuthConsent: {
+            clientId: string;
+            clientName: string;
+            redirectUri: string;
+            scopes: ("read" | "write")[];
+            resource: string;
+            /** @description 頼みがおかしい時の戻り先（error・state・iss 付き）。あれば同意の画面を出さずにここへ */
+            errorRedirect?: string;
+        };
+        OAuthRedirect: {
+            redirect: string;
+        };
         ModerationDecision: {
             /** @enum {string} */
             action: "keep" | "hide";
@@ -2160,6 +2237,60 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["BadRequest"];
+        };
+    };
+    checkOAuthRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthAuthorizeRequest"];
+            };
+        };
+        responses: {
+            /** @description 同意の画面に出すもの */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthConsent"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    grantOAuth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthGrant"];
+            };
+        };
+        responses: {
+            /** @description 戻り先 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthRedirect"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     backchannelLogout: {

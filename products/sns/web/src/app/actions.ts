@@ -7,7 +7,7 @@ import { cookies } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import QRCode from "qrcode";
 import { goClient, type Schemas } from "~/lib/api/client";
-import { clientIPHeaders, deviceToken, rememberDevice, requireLogin, toFormState, type FormState } from "~/lib/bff";
+import { afterLogin, clientIPHeaders, deviceToken, rememberDevice, requireLogin, toFormState, type FormState } from "~/lib/bff";
 import { UNAVAILABLE } from "~/lib/errors";
 import { MFA_COOKIE, MFA_PATH, SIGNUP_COOKIE, SIGNUP_PATH, type Signup } from "~/lib/oidc";
 import { unsealValue } from "~/lib/seal";
@@ -57,7 +57,7 @@ export async function login(_: FormState, f: FormData): Promise<FormState> {
     const r = await passwordLogin(f);
     if ("error" in r) return r.error;
     if ("mfa" in r) return { mfa: r.mfa };
-    redirect("/");
+    redirect(await afterLogin()); // 同意の画面から来た人は、そこへ戻す（day68 ステップ2）
   });
 }
 
@@ -77,7 +77,7 @@ export async function loginMfa(_: FormState, f: FormData): Promise<FormState> {
     await rememberDevice(r.data.deviceToken);
     await startSession(me.data.name, r.data);
     (await cookies()).delete({ name: MFA_COOKIE, path: MFA_PATH }); // Google から来た時に預けた切符
-    redirect("/");
+    redirect(await afterLogin());
   });
 }
 
@@ -381,6 +381,19 @@ export async function passkeyLoginFinish(challengeId: string, credential: Record
     if (!me.data) return { message: UNAVAILABLE };
     await rememberDevice(r.data.deviceToken);
     await startSession(me.data.name, r.data);
-    redirect("/");
+    redirect(await afterLogin());
   });
+}
+
+// ---- OAuth の同意（day68 ステップ2） ----
+
+export type OAuthParams = Schemas["OAuthAuthorizeRequest"];
+
+// 許可・拒否を Go に渡し、戻り先（クライアントの redirect_uri に code か error）へ送る。頼みは Go がもう一度確かめる。
+// Server Action は fetch で届き、外の URL への redirect はブラウザの location の書き換えになる（CSP の form-action 'self' に当たらない）
+export async function decideOAuth(params: OAuthParams, f: FormData) {
+  const { go } = await requireLogin();
+  const r = await go.POST("/oauth/grants", { body: { ...params, approve: str(f, "decision") === "approve" } });
+  if (!r.data) redirect("/oauth/authorize/error");
+  redirect(r.data.redirect);
 }

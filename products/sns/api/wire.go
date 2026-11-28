@@ -155,6 +155,7 @@ func newFeatures(d deps) (*features, error) {
 		// 退会（day60 ステップ2）。account と social は互いを import しないので、ここで social の Erase を渡す
 		EraseOthers: eraseOthers(soc, keys), EraseEvery: durationEnv("ERASE_EVERY", 10*time.Second),
 		Keys: keys, Ledger: d.ledgerPool,
+		OAuth: oauthConfig(),
 	})
 	if err != nil {
 		return nil, err
@@ -174,4 +175,42 @@ func eraseOthers(soc *social.Module, keys *datakey.Keyring) func(context.Context
 		}
 		return keys.Shred(ctx, id)
 	}
+}
+
+// oauthConfig は、OAuth の認可サーバーの設定（day68 ステップ2）。OAUTH_SIGNING_KEY がなければ nil（窓口は 404）
+func oauthConfig() *account.OAuth {
+	key := os.Getenv("OAUTH_SIGNING_KEY")
+	if key == "" {
+		slog.Info("oauth", "enabled", false)
+		return nil
+	}
+	o := &account.OAuth{Issuer: cmp.Or(os.Getenv("OAUTH_ISSUER"), "http://localhost:8100"), SigningKey: key,
+		Resources:  strings.Split(cmp.Or(os.Getenv("OAUTH_RESOURCES"), "http://127.0.0.1:8104"), ","),
+		RefreshTTL: durationEnv("OAUTH_REFRESH_TTL", 30*24*time.Hour),
+		V2Audience: cmp.Or(os.Getenv("OAUTH_V2_AUDIENCE"), "http://localhost:8101/v2"), Exchangers: exchangers(os.Getenv("OAUTH_EXCHANGE_CLIENTS"))}
+	ids := make([]string, 0, len(o.Exchangers))
+	for _, e := range o.Exchangers {
+		ids = append(ids, e.ID)
+	}
+	slog.Info("oauth", "enabled", true, "issuer", o.Issuer, "resources", o.Resources,
+		"exchangers", ids, "v2Audience", o.V2Audience)
+	return o
+}
+
+// exchangers は、OAUTH_EXCHANGE_CLIENTS（`ID=秘密@替えてよい宛先`、カンマ区切り）を読む（day68 ステップ3）。
+// 例: sns-mcp=<秘密>@http://127.0.0.1:8104。宛先は、そのクライアント自身（MCP サーバー）の URL
+func exchangers(v string) []account.Exchanger {
+	var out []account.Exchanger
+	for _, item := range strings.Split(v, ",") {
+		id, rest, ok1 := strings.Cut(strings.TrimSpace(item), "=")
+		secret, res, ok2 := strings.Cut(rest, "@")
+		if !ok1 || !ok2 || id == "" || len(secret) < 32 || res == "" {
+			if item != "" {
+				slog.Error("OAUTH_EXCHANGE_CLIENTS の形が違います（ID=32 文字以上の秘密@宛先）。この項目は使いません", "id", id)
+			}
+			continue
+		}
+		out = append(out, account.Exchanger{ID: id, Secret: secret, Resources: []string{strings.TrimSuffix(res, "/")}})
+	}
+	return out
 }

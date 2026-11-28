@@ -50,6 +50,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 - 外向けの回数の制限・応答の確かめ・v1 の終わりの日は、Compose の `V1_*`・`CHECK_RESPONSES`
 - Google でのログイン（day29）: Google Cloud で OAuth のクライアント（ウェブ アプリケーション、戻り先 `http://localhost:8100/auth/google/callback`）を作り、`products/sns/.env` に `GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET` を置く（コミットしない）。なければ「Google でログイン」は使えない。DB のボリュームが day28 以前のものなら、`db/migrations/005_identities.sql` を手で流すか `down -v` で作り直す
 - Claude API（day28）: キーを `products/sns/.env` に `ANTHROPIC_API_KEY=...` で置く（コミットしない）。なければ AI の機能は 503、投稿は判定せずに載せる。モデル・持ち時間は Compose の `AI_*`
+- OAuth の認可サーバー（day68）: SNS が MCP のクライアントにトークンを出す。窓口は `/.well-known/oauth-authorization-server`・`/oauth/jwks`・`/oauth/token`・`/oauth/register`（Go。edge が完全一致で回す）と、同意の画面 `/oauth/authorize`（BFF。毎回聞く）。PKCE（S256）・`resource` は必須。登録は CIMD（client_id が https の URL。取りに行く時は内側のアドレス・リダイレクトを断る）と DCR。アクセストークンは ES256（`OAUTH_SIGNING_KEY`。`JWT_SECRET` とは別）で 10 分、refresh は使うたびに替え、2 回目が来たら系列ごと止める（`OAUTH_REFRESH_TTL`）。トークンを出してよい宛先は `OAUTH_RESOURCES`。MCP サーバーは `OAUTH_EXCHANGE_CLIENTS`（`ID=秘密@宛先`）の秘密で RFC 8693 の交換をして、aud=`OAUTH_V2_AUDIENCE` の 5 分のトークン（`act` 付き）で `/v2` を呼ぶ。`/v2` は API キーと、この交換したトークンを受ける。DB のボリュームが day67 以前のものなら、`db/migrations/023_oauth.sql` を手で流す
 - AI の残り（day67）: 判定・要約の決まりの文とスキーマはプロンプトキャッシュ（5 分）に置く（ログの `cache_write`・`cache_read`）。要約は `POST /timeline/summary/stream`（SSE）で少しずつ返し、BFF の `/api/summary` が写す。届かない失敗が `AI_BREAKER_FAILURES`（3）回続くと `AI_BREAKER_OPEN`（30s、0 で使わない）の間は呼ばない。判定せずに載せた（unchecked の）投稿は、各台の係が `RECHECK_EVERY`（30s）ごとに `RECHECK_BATCH` 件ずつ借りて判定し直し、block なら隠す（`RECHECK_LEASE`・`RECHECK_MAX`）。人の確認は `/moderation`（確かめる人は `INSERT INTO moderators (user_id) SELECT id FROM users WHERE name = '…'` で手で入れる）。DB のボリュームが day66 以前のものなら、`db/migrations/021_recheck.sql`・`022_moderators.sql` を手で流す
 - [tools/trace.mjs](tools/trace.mjs): Tempo のトレースを木の形で出す（`node tools/trace.mjs '{name="GET /timeline"}'`）
 
@@ -61,7 +62,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 | [api/](api/) | Go の API。モジュールに分かれる（day36）: `internal/account`（誰か: 登録・ログイン・Google・API キー・リセット・メールの確認）と `internal/social`（何を見せるか: プロフィール・フォロー・投稿・AI）。それぞれの中身は `<module>/internal/{core,adapter}` にあり、別のモジュールと package main からはコンパイラが止める。core は決まり・口〔インターフェース〕・偽物の表のテスト（HTTP・SQL・SMTP・oapi を import しない）、adapter は口を満たす外側（`httpapi`・`pg`・`google`・`password`・`claude`・`s3`・`imaging`）。共有は `internal/shared`（caller・httpenv・fake）と、モジュールに属さない外の相手の `internal/adapter`（`smtp`・`hibp`・`nextjs`）。`main.go`・`wire.go` が組み立て、認証のミドルウェア（`auth.go`）・回数の制限・計装・外向けの入口と版・ドキュメントは package main に残る。依存の向きは `internal/archtest` が検査する |
 | [edge/](edge/) | いちばん外側の nginx の設定（day31） |
 | [api/oapi/v1.yaml](api/oapi/v1.yaml)・[v2.yaml](api/oapi/v2.yaml) | 外向けの仕様。v1 は凍結（手でも形を変えない）、v2 は openapi.yaml の `x-public` の操作から [redocly/public.js](redocly/public.js) で作る |
-| [mcp/](mcp/) | MCP サーバー（Go、別モジュール。day37）。`/v2` を API キーで呼ぶだけの読み取りの道具6つ。stdio（`SNS_API_KEY=sns_… go run ./mcp`）か、`-http 127.0.0.1:8104` で Streamable HTTP（キーは Bearer で毎回受ける）。`-write` で書く道具（`create_post`・`approve_follow_request`。day37 ステップ6の実験用）も出す |
+| [mcp/](mcp/) | MCP サーバー（Go、別モジュール。day37）。`/v2` を呼ぶだけの読み取りの道具6つと、リソース（`sns://me`・`sns://users/{name}/profile`・`sns://posts/{id}`）・プロンプト（`summarize_timeline`・`explain_visibility`）・`get_timeline` の画面（MCP Apps の `ui://sns/timeline.html`。day68）。stdio は API キー（`SNS_API_KEY=sns_… go run ./mcp`）。`-http 127.0.0.1:8104` は OAuth のリソースサーバー（`SNS_MCP_CLIENT_SECRET=… go run ./mcp -http 127.0.0.1:8104`。day68）: PRM を出し、SNS の AS が出した aud=自分のトークンだけを受け、`/v2` へは交換したトークンで呼ぶ。Claude Code からは `claude mcp add --transport http sns http://127.0.0.1:8104` → `claude mcp login sns`。`-write` で書く道具（`create_post`・`approve_follow_request`。write の範囲がなければ 403 `insufficient_scope`）も出す |
 | [web/](web/) | Next.js の BFF。画面・ログインの状態（BFF の表）・作り置き・エラーの言葉・Google との往復（`lib/oidc.ts`・`app/auth/google/`）。画像はブラウザがストレージへ直に PUT し、BFF は署名を頼むだけ（`components/forms.tsx` の `PostForm`） |
 | [db/migrations/](db/migrations/) | 表と、モジュールごとのロール（009）。初回の起動で番号順に流れる（作り直す時は `down -v`） |
 
@@ -74,6 +75,9 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 - **外部の IdP の残り**（day29・day60）: Google の口座の削除・乗っ取りを知る（Google は Back-Channel Logout を出さず、RISC を出す）。Back-Channel Logout の sid だけの token（IdP の sid を覚えていないので、今は 200 で何もしない）、ほかの IdP（Apple・Microsoft。Apple はメールを隠す中継のアドレスを出す）
 - **2段階の認証の残り**（day38）: パスワードのない人の再確認（Google をもう一度通す）、パスキーを2段目としても使う、認証アプリもメールも失った人の取り戻し。パスワードのリセットの後に、登録済みのパスキーを一覧で見せて確かめさせる。NIST SP 800-63B-4 の「MFA の一部なら8文字」は、登録の時点では MFA を持たないので、そのまま使えない
 - **BFF からの呼び出しだと証明する**: Go は、利用者のトークンさえあれば誰が呼んでも答える。ネットワークの中だからと信じず、サービス用のトークンや mTLS で BFF からだと証明させる。day31 で `X-Client-IP` だけは合言葉（`PROXY_SECRET`）付きの時に信じるようにした（Docker のネットワークの範囲で信じると、ホストからの直の接続も同じ範囲に見えた）。全部の呼び出しへの証明は残り
+
+- **OAuth の認可サーバーの残り**（day68）: 同意を覚えて2回目から聞かない（同意の一覧と取り消しの画面も要る）。token・register の窓口の回数の制限、ブラウザで動くクライアント向けの CORS。使われない DCR のクライアントの掃除（Go SDK は範囲を足すたびに登録し直す）。OAuth を仕様の `securitySchemes` に書く（今は `apiKey` の説明に足しただけ）。アクセストークンの取り消し（今は 10 分・交換したものは 5 分で切れるのを待つだけ）
+- **MCP サーバーの残り**（day68）: go-sdk の 401・403 に `error="invalid_token"`・`error="insufficient_scope"` が付かない（道具ごとの 403 だけ自前で付けた）。`list_user_posts` の説明の「鍵アカウントは 403」を仕様の summary にも写す（OpenAPI から作る道具では落ちた）。リソースの失敗は -32602 だけで理由を渡せない
 
 ### 退会とデータの削除
 
