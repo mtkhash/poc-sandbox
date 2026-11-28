@@ -155,6 +155,7 @@ func newFeatures(d deps) (*features, error) {
 		// 退会（day60 ステップ2）。account と social は互いを import しないので、ここで social の Erase を渡す
 		EraseOthers: eraseOthers(soc, keys), EraseEvery: durationEnv("ERASE_EVERY", 10*time.Second),
 		Keys: keys, Ledger: d.ledgerPool,
+		OAuth: oauthConfig(),
 	})
 	if err != nil {
 		return nil, err
@@ -174,4 +175,18 @@ func eraseOthers(soc *social.Module, keys *datakey.Keyring) func(context.Context
 		}
 		return keys.Shred(ctx, id)
 	}
+}
+
+// oauthConfig は、OAuth の認可サーバーの設定（day68 ステップ2）。OAUTH_SIGNING_KEY がなければ nil（窓口は 404）
+func oauthConfig() *account.OAuth {
+	key := os.Getenv("OAUTH_SIGNING_KEY")
+	if key == "" {
+		slog.Info("oauth", "enabled", false)
+		return nil
+	}
+	o := &account.OAuth{Issuer: cmp.Or(os.Getenv("OAUTH_ISSUER"), "http://localhost:8100"), SigningKey: key,
+		Resources:  strings.Split(cmp.Or(os.Getenv("OAUTH_RESOURCES"), "http://127.0.0.1:8104"), ","),
+		RefreshTTL: durationEnv("OAUTH_REFRESH_TTL", 30*24*time.Hour), LocalDocuments: os.Getenv("LAB_OAUTH_CIMD_LOCAL") == "1"}
+	slog.Info("oauth", "enabled", true, "issuer", o.Issuer, "resources", o.Resources, "labLocalDocuments", o.LocalDocuments)
+	return o
 }

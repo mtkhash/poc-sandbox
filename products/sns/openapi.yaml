@@ -660,6 +660,67 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
 
+  # OAuth の認可サーバー（day68 ステップ2）。BFF の同意の画面だけが呼ぶ（ログインの JWT）。
+  # 外から呼ぶ窓口（メタデータ・JWKS・token・register）は RFC 6749 の形（problem+json ではない）なので、この仕様に載せず手書きにする
+  /oauth/requests:
+    post:
+      tags: [auth]
+      operationId: checkOAuthRequest
+      security:
+        - bearerJWT: []
+      summary: authorize の頼みを確かめる（同意の画面を出す前）
+      description: |
+        client_id（CIMD の URL か DCR の ID）と redirect_uri が確かめられなければ 400（戻り先に戻さない）。
+        戻り先は確かだが頼みがおかしい（PKCE・resource・scope）時は 200 で `errorRedirect` を返す（BFF はそこへ戻す）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OAuthAuthorizeRequest'
+      responses:
+        '200':
+          description: 同意の画面に出すもの
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthConsent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /oauth/grants:
+    post:
+      tags: [auth]
+      operationId: grantOAuth
+      security:
+        - bearerJWT: []
+      summary: 同意の結果を渡し、戻り先を受け取る
+      description: |
+        `approve: true` なら code を作り、`redirect_uri?code&state&iss`。false なら `error=access_denied`。頼みはもう一度確かめる。
+        同意は覚えない（毎回聞く）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OAuthGrant'
+      responses:
+        '200':
+          description: 戻り先
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthRedirect'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /backchannel-logout:
     post:
       tags: [auth]
@@ -2513,6 +2574,53 @@ components:
           type: boolean
           description: いま隠しているか
 
+    OAuthAuthorizeRequest:
+      type: object
+      additionalProperties: false
+      description: authorize のクエリをそのまま（day68 ステップ2）。確かめは Go がする
+      properties:
+        clientId: { type: string, maxLength: 2000 }
+        redirectUri: { type: string, maxLength: 2000 }
+        responseType: { type: string, maxLength: 50 }
+        codeChallenge: { type: string, maxLength: 200 }
+        codeChallengeMethod: { type: string, maxLength: 20 }
+        resource: { type: string, maxLength: 2000 }
+        scope: { type: string, maxLength: 200 }
+        state: { type: string, maxLength: 1000 }
+    OAuthGrant:
+      type: object
+      additionalProperties: false
+      description: OAuthAuthorizeRequest に、許可したか（approve）を足したもの
+      required: [approve]
+      properties:
+        approve: { type: boolean }
+        clientId: { type: string, maxLength: 2000 }
+        redirectUri: { type: string, maxLength: 2000 }
+        responseType: { type: string, maxLength: 50 }
+        codeChallenge: { type: string, maxLength: 200 }
+        codeChallengeMethod: { type: string, maxLength: 20 }
+        resource: { type: string, maxLength: 2000 }
+        scope: { type: string, maxLength: 200 }
+        state: { type: string, maxLength: 1000 }
+    OAuthConsent:
+      type: object
+      required: [clientId, clientName, redirectUri, scopes, resource]
+      properties:
+        clientId: { type: string }
+        clientName: { type: string }
+        redirectUri: { type: string }
+        scopes:
+          type: array
+          items: { type: string, enum: [read, write] }
+        resource: { type: string }
+        errorRedirect:
+          type: string
+          description: 頼みがおかしい時の戻り先（error・state・iss 付き）。あれば同意の画面を出さずにここへ
+    OAuthRedirect:
+      type: object
+      required: [redirect]
+      properties:
+        redirect: { type: string }
     ModerationDecision:
       type: object
       additionalProperties: false

@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { goClient } from "~/lib/api/client";
-import { requireLogin } from "~/lib/bff";
+import { afterLogin, requireLogin } from "~/lib/bff";
 import { exchangeCode, FLOW_COOKIE, MFA_COOKIE, MFA_PATH, SIGNUP_COOKIE, SIGNUP_PATH, type Flow } from "~/lib/oidc";
 import { sealValue, unsealValue } from "~/lib/seal";
 import { startSession } from "~/lib/session";
@@ -62,7 +62,7 @@ export async function GET(req: Request) {
   const me = await goClient(r.data.accessToken).GET("/me");
   if (!me.data) redirect(`${fail}failed`);
   await startSession(me.data.name, r.data);
-  redirect("/");
+  redirect(await afterLogin()); // 同意の画面から来た人は、そこへ戻す（day68 ステップ2）
 }
 
 function same(a: string, b: string) {

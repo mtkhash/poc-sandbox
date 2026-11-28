@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"time"
 
+	"sns-api/internal/account/internal/adapter/cimd"
 	"sns-api/internal/account/internal/adapter/google"
 	"sns-api/internal/account/internal/adapter/httpapi"
+	"sns-api/internal/account/internal/adapter/oauthjwt"
 	"sns-api/internal/account/internal/adapter/password"
 	"sns-api/internal/account/internal/adapter/pg"
 	"sns-api/internal/account/internal/adapter/secretbox"
@@ -21,6 +23,7 @@ import (
 	"sns-api/internal/account/internal/core/erasure"
 	"sns-api/internal/account/internal/core/identity"
 	"sns-api/internal/account/internal/core/mfa"
+	"sns-api/internal/account/internal/core/oauth"
 	"sns-api/internal/account/internal/core/passkey"
 	"sns-api/internal/account/internal/core/reset"
 	"sns-api/internal/account/internal/core/verify"
@@ -57,6 +60,16 @@ type Google struct {
 	HTTP             *http.Client
 }
 
+// OAuth は、認可サーバーの設定（day68 ステップ2）。Deps.OAuth が nil なら使わない（窓口は 404）
+type OAuth struct {
+	Issuer     string   // 外から見える URL（http://localhost:8100）
+	Resources  []string // トークンを出してよい宛先（MCP サーバーの URL）
+	SigningKey string   // ES256（P-256）の秘密鍵。PEM か DER の base64
+	RefreshTTL time.Duration
+	// LocalDocuments は LAB_OAUTH_CIMD_LOCAL。CIMD の文書を http・内側のアドレスからも取る（手元の試しだけ）
+	LocalDocuments bool
+}
+
 // WebAuthn は、パスキーの設定。RPID はドメイン（localhost）、Origins は画面のオリジン（http://localhost:8100）
 type WebAuthn struct {
 	RPID    string
@@ -75,6 +88,7 @@ type Deps struct {
 	AppURL     string
 	RefreshTTL time.Duration
 	WebAuthn   *WebAuthn // nil ならパスキーは使わない（day38）
+	OAuth      *OAuth    // nil なら OAuth の認可サーバーは使わない（day68）
 	TOTPKey    []byte    // 32 バイト。TOTP の秘密を暗号化する鍵（day38）。nil なら 2 段階認証は使わない
 	// HashConcurrency は、同時にパスワードのハッシュを回す本数、HashWait は札を待つ上限（day57 ステップ6）。超えたら ErrHashBusy（503）
 	HashConcurrency int
@@ -99,7 +113,11 @@ type Module struct {
 	*httpapi.APIKeyAPI   // API キー
 	*httpapi.MFAAPI      // 2 段階認証（day38）
 	*httpapi.PasskeyAPI  // パスキー（day38）
+	*httpapi.OAuthAPI    // OAuth の認可サーバー（day68）
 }
+
+// OAuthRoutes は、外のクライアントが呼ぶ OAuth の窓口（メタデータ・JWKS・token・register）を足す（day68 ステップ2）
+func (m *Module) OAuthRoutes(mux *http.ServeMux) { m.OAuthAPI.Routes(mux) }
 
 type systemClock struct{}
 
@@ -240,8 +258,19 @@ func New(d Deps) (*Module, error) {
 		c, err := d.Env.Caller(ctx)
 		return passkey.User{ID: c.ID, Name: c.Name}, err
 	}
+	oauthAPI := &httpapi.OAuthAPI{Env: d.Env}
+	if o := d.OAuth; o != nil {
+		sg, err := oauthjwt.ParseKey(o.SigningKey)
+		if err != nil {
+			return nil, err
+		}
+		st := &pg.OAuth{Pool: pool}
+		oauthAPI.Core = &oauth.Service{Issuer: o.Issuer, Resources: o.Resources, Documents: cimd.New(o.LocalDocuments), Registry: st, Store: st,
+			Signer: sg, Clock: systemClock{}, AllowHTTPDocuments: o.LocalDocuments, RefreshTTL: cmp.Or(o.RefreshTTL, 30*24*time.Hour)}
+		oauthAPI.JWKS = sg.JWKS()
+	}
 	return &Module{
-		keys: keys, acct: acct,
+		keys: keys, acct: acct, OAuthAPI: oauthAPI,
 		PasskeyAPI:  &httpapi.PasskeyAPI{Core: passkeySvc, Caller: passkeyCaller, ClientIP: d.Env.ClientIP},
 		MFAAPI:      &httpapi.MFAAPI{Core: mfaSvc, Login: accountSvc, Caller: mfaCaller, ClientIP: d.Env.ClientIP},
 		ResetAPI:    &httpapi.ResetAPI{Core: resetSvc, ClientIP: d.Env.ClientIP},

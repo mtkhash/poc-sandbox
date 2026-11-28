@@ -115,6 +115,12 @@ async function session(req: NextRequest): Promise<Inner> {
   if (req.method === "GET" && NEEDS_LOGIN.includes(req.nextUrl.pathname) && !req.cookies.has(cookieName)) {
     return { kind: "redirect", res: NextResponse.redirect(new URL("/login", req.url), 307) };
   }
+  // OAuth の同意の画面（day68 ステップ2）。未ログインなら、戻り先を 10 分だけ預けてログインへ。ログインの後に afterLogin が戻す
+  if (req.method === "GET" && req.nextUrl.pathname === "/oauth/authorize" && !req.cookies.has(cookieName)) {
+    const res = NextResponse.redirect(new URL("/login", req.url), 307);
+    res.cookies.set("oauth_return", req.nextUrl.pathname + req.nextUrl.search, { ...COOKIE_OPTIONS, maxAge: 600 });
+    return { kind: "redirect", res };
+  }
   if (process.env.BFF_SESSION_STORE !== "cookie") return none;
   const raw = req.cookies.get(COOKIE)?.value;
   const s = raw ? unseal(raw) : null;

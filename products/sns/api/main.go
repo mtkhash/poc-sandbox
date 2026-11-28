@@ -295,6 +295,8 @@ func newHandler(s *server) (http.Handler, error) {
 	root.Handle("/v1/", external("/v1", v1, v1h))
 	root.Handle("/v2/", external("/v2", v2, v2h))
 	docsHandler(root) // 外向けのドキュメントと仕様（印なし。ステップ5）
+	// OAuth の外の窓口（day68 ステップ2）。仕様の検証・identify を通さない（JWT も API キーも付かない。RFC の形で答える）
+	s.accountModule.OAuthRoutes(root)
 	return withOTel(limitBody(root)), nil
 }
 
