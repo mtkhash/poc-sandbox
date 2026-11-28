@@ -52,8 +52,9 @@ func register(s *mcp.Server, api *apiClient, write bool) {
 		raw, err := api.do(ctx, method, path, q, body)
 		if err != nil {
 			var ae *apiError
-			if errors.As(err, &ae) {
-				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: ae.Error()}}}, nil, nil
+			var xe *exchangeError // 交換を断られた（day68 ステップ3）。モデルに理由を読ませる
+			if errors.As(err, &ae) || errors.As(err, &xe) {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil, nil
 			}
 			return nil, nil, err
 		}
@@ -65,7 +66,7 @@ func register(s *mcp.Server, api *apiClient, write bool) {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_me", Title: "自分のプロフィール", Annotations: readOnly,
-		Description: "API キーの持ち主（自分）のプロフィールを返す。名前・自己紹介・鍵アカウントか。",
+		Description: "自分（API キー・トークンの持ち主）のプロフィールを返す。名前・自己紹介・鍵アカウントか。",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, any, error) {
 		return run(ctx, "/me", nil)
 	})

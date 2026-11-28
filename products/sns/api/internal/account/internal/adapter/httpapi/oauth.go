@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 
 	"sns-api/internal/account/internal/core/oauth"
 	"sns-api/internal/shared/httpenv"
@@ -130,9 +131,9 @@ func (h *OAuthAPI) metadata(w http.ResponseWriter, _ *http.Request) {
 		"jwks_uri":                                       iss + "/oauth/jwks",
 		"scopes_supported":                               oauth.Scopes,
 		"response_types_supported":                       []string{"code"},
-		"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
+		"grant_types_supported":                          []string{"authorization_code", "refresh_token", oauth.GrantTokenExchange},
 		"code_challenge_methods_supported":               []string{"S256"},
-		"token_endpoint_auth_methods_supported":          []string{"none"},
+		"token_endpoint_auth_methods_supported":          []string{"none", "client_secret_basic", "client_secret_post"}, // 秘密は交換のクライアントだけ（day68 ステップ3）
 		"client_id_metadata_document_supported":          true,
 		"authorization_response_iss_parameter_supported": true,
 	})
@@ -144,9 +145,23 @@ func (h *OAuthAPI) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
+	// クライアントの秘密は Basic（RFC 6749 2.3.1。ID と秘密は URL エンコードしてから Basic にする）か本文（client_secret_post）。day68 ステップ3
+	clientID, secret := f.Get("client_id"), f.Get("client_secret")
+	if u, p, ok := r.BasicAuth(); ok {
+		clientID, _ = url.QueryUnescape(u)
+		secret, _ = url.QueryUnescape(p)
+	}
 	t, err := h.Core.Token(r.Context(), oauth.TokenRequest{GrantType: f.Get("grant_type"), Code: f.Get("code"), Verifier: f.Get("code_verifier"),
-		RedirectURI: f.Get("redirect_uri"), ClientID: f.Get("client_id"), Resource: f.Get("resource"), RefreshToken: f.Get("refresh_token"), Scope: f.Get("scope")})
+		RedirectURI: f.Get("redirect_uri"), ClientID: clientID, Resource: f.Get("resource"), RefreshToken: f.Get("refresh_token"), Scope: f.Get("scope"),
+		ClientSecret: secret, SubjectToken: f.Get("subject_token"), SubjectTokenType: f.Get("subject_token_type"), Audience: f.Get("audience")})
 	var te *oauth.TokenError
+	var ce *oauth.ClientAuthError
+	if errors.As(err, &ce) {
+		slog.WarnContext(r.Context(), "oauth token refused", "grant", f.Get("grant_type"), "client", clientID, "error", "invalid_client")
+		w.Header().Set("WWW-Authenticate", `Basic realm="sns-oauth"`) // RFC 6749 5.2: 身元の失敗は 401
+		oauthError(w, http.StatusUnauthorized, "invalid_client", ce.Description)
+		return
+	}
 	if errors.As(err, &te) {
 		slog.WarnContext(r.Context(), "oauth token refused", "grant", f.Get("grant_type"), "client", f.Get("client_id"), "error", te.Code, "desc", te.Description)
 		oauthError(w, http.StatusBadRequest, te.Code, te.Description)
@@ -155,6 +170,11 @@ func (h *OAuthAPI) token(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.ErrorContext(r.Context(), "oauth token", "err", err)
 		oauthError(w, http.StatusInternalServerError, "server_error", "")
+		return
+	}
+	if t.IssuedTokenType != "" { // 交換（RFC 8693 2.2.1）。refresh は出さない
+		slog.InfoContext(r.Context(), "oauth token exchanged", "actor", clientID, "scope", t.Scope)
+		writeJSON(w, http.StatusOK, map[string]any{"access_token": t.Access, "issued_token_type": t.IssuedTokenType, "token_type": "Bearer", "expires_in": t.ExpiresIn, "scope": t.Scope})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"access_token": t.Access, "token_type": "Bearer", "expires_in": t.ExpiresIn, "refresh_token": t.Refresh, "scope": t.Scope})

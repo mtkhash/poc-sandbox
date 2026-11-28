@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"sns-api/internal/account/internal/core/account"
 	"sns-api/internal/account/internal/core/oauth"
 
 	"github.com/google/uuid"
@@ -92,4 +93,14 @@ func (o *OAuth) UseRefresh(ctx context.Context, hash []byte) (oauth.Refresh, boo
 func (o *OAuth) RevokeFamily(ctx context.Context, family uuid.UUID) error {
 	_, err := o.Pool.Exec(ctx, `UPDATE oauth_refresh_tokens SET revoked_at = COALESCE(revoked_at, now()) WHERE family_id = $1`, family)
 	return err
+}
+
+// UserName は、/v2 に OAuth のトークンで来た人の名前（day68 ステップ3）。消された人は ErrNotFound（account の ErrUserGone）
+func (o *OAuth) UserName(ctx context.Context, id uuid.UUID) (string, error) {
+	var name string
+	err := o.Pool.QueryRow(ctx, `SELECT name FROM users WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", account.ErrNotFound
+	}
+	return name, err
 }

@@ -6,6 +6,7 @@ package account
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"net/http"
 	"time"
@@ -68,6 +69,15 @@ type OAuth struct {
 	RefreshTTL time.Duration
 	// LocalDocuments は LAB_OAUTH_CIMD_LOCAL。CIMD の文書を http・内側のアドレスからも取る（手元の試しだけ）
 	LocalDocuments bool
+	// トークンの交換（day68 ステップ3）。Exchangers が空なら交換を受けず、/v2 も OAuth のトークンを受けない
+	Exchangers []Exchanger
+	V2Audience string // /v2 が名乗る宛先（交換で出すトークンの aud）
+}
+
+// Exchanger は、交換を頼めるクライアント。Secret は平文で受け、ここで SHA-256 にして持つ
+type Exchanger struct {
+	ID, Secret string
+	Resources  []string
 }
 
 // WebAuthn は、パスキーの設定。RPID はドメイン（localhost）、Origins は画面のオリジン（http://localhost:8100）
@@ -106,14 +116,15 @@ type Deps struct {
 type Module struct {
 	keys                 *apikey.Service
 	acct                 *pg.Account
-	*httpapi.ResetAPI    // パスワードのリセット
-	*httpapi.VerifyAPI   // メールの確認と変更
-	*httpapi.AccountAPI  // 登録・ログイン・リフレッシュトークン
-	*httpapi.IdentityAPI // Google でのログインとひも付け
-	*httpapi.APIKeyAPI   // API キー
-	*httpapi.MFAAPI      // 2 段階認証（day38）
-	*httpapi.PasskeyAPI  // パスキー（day38）
-	*httpapi.OAuthAPI    // OAuth の認可サーバー（day68）
+	v2                   *v2Tokens // /v2 で OAuth のトークン（交換したもの）を確かめる（day68 ステップ3）。nil なら受けない
+	*httpapi.ResetAPI              // パスワードのリセット
+	*httpapi.VerifyAPI             // メールの確認と変更
+	*httpapi.AccountAPI            // 登録・ログイン・リフレッシュトークン
+	*httpapi.IdentityAPI           // Google でのログインとひも付け
+	*httpapi.APIKeyAPI             // API キー
+	*httpapi.MFAAPI                // 2 段階認証（day38）
+	*httpapi.PasskeyAPI            // パスキー（day38）
+	*httpapi.OAuthAPI              // OAuth の認可サーバー（day68）
 }
 
 // OAuthRoutes は、外のクライアントが呼ぶ OAuth の窓口（メタデータ・JWKS・token・register）を足す（day68 ステップ2）
@@ -259,18 +270,28 @@ func New(d Deps) (*Module, error) {
 		return passkey.User{ID: c.ID, Name: c.Name}, err
 	}
 	oauthAPI := &httpapi.OAuthAPI{Env: d.Env}
+	var v2 *v2Tokens
 	if o := d.OAuth; o != nil {
 		sg, err := oauthjwt.ParseKey(o.SigningKey)
 		if err != nil {
 			return nil, err
 		}
 		st := &pg.OAuth{Pool: pool}
+		ex := make([]oauth.Exchanger, 0, len(o.Exchangers))
+		for _, e := range o.Exchangers {
+			ex = append(ex, oauth.Exchanger{ID: e.ID, SecretHash: sha256.Sum256([]byte(e.Secret)), Resources: e.Resources})
+		}
+		bound := oauthjwt.Bound{Signer: sg, Issuer: o.Issuer}
 		oauthAPI.Core = &oauth.Service{Issuer: o.Issuer, Resources: o.Resources, Documents: cimd.New(o.LocalDocuments), Registry: st, Store: st,
-			Signer: sg, Clock: systemClock{}, AllowHTTPDocuments: o.LocalDocuments, RefreshTTL: cmp.Or(o.RefreshTTL, 30*24*time.Hour)}
+			Signer: sg, Clock: systemClock{}, AllowHTTPDocuments: o.LocalDocuments, RefreshTTL: cmp.Or(o.RefreshTTL, 30*24*time.Hour),
+			Exchangers: ex, V2Audience: o.V2Audience, Verifier: bound}
 		oauthAPI.JWKS = sg.JWKS()
+		if len(ex) > 0 {
+			v2 = &v2Tokens{verifier: bound, audience: o.V2Audience, users: st}
+		}
 	}
 	return &Module{
-		keys: keys, acct: acct, OAuthAPI: oauthAPI,
+		keys: keys, acct: acct, OAuthAPI: oauthAPI, v2: v2,
 		PasskeyAPI:  &httpapi.PasskeyAPI{Core: passkeySvc, Caller: passkeyCaller, ClientIP: d.Env.ClientIP},
 		MFAAPI:      &httpapi.MFAAPI{Core: mfaSvc, Login: accountSvc, Caller: mfaCaller, ClientIP: d.Env.ClientIP},
 		ResetAPI:    &httpapi.ResetAPI{Core: resetSvc, ClientIP: d.Env.ClientIP},

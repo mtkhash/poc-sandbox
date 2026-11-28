@@ -61,11 +61,53 @@ CIMD（[step2-cimd.sh](step2-cimd.sh)、文書はホストの Python で出し�
 
 **行数は予想の約3倍**: Go の手書きは約 1015 行（core 469・httpapi 191・CIMD 111・署名 101・pg 95・組み立て 48）で、予想は 350 行。テストは別に 302 行。BFF は約 96 行、SQL は 45 行で予想どおり。予想では「正しい流れ」しか数えていなかった。行の多くは、失敗をどの形で返すかの枝分かれと、CIMD の取得の守りが占めた。失敗の返し方は3通りある。戻り先へ返す、戻さずに画面に出す、token の窓口の JSON で返す。
 
+## ステップ3: MCP サーバーをリソースサーバーに
+
+**MCP サーバー**（[mcp/oauth.go](https://github.com/mtkhash/poc-sandbox/blob/day68/products/sns/mcp/oauth.go)）: HTTP の時は既定で RS になる。stdio は API キーのまま。
+- go-sdk の `RequireBearerToken` と `ProtectedResourceMetadataHandler` を使う。PRM は `{"resource":"http://127.0.0.1:8104","authorization_servers":["http://localhost:8100"],"scopes_supported":["read","write"],"bearer_methods_supported":["header"]}` で、パス付きの well-known でも出す
+- トークンの確かめ: AS のメタデータから `jwks_uri` を引く。JWKS は知らない `kid` が来た時だけ取り直す（30 秒に1回まで）。そのうえで署名・`typ`・`iss`・`aud`＝自分・`exp` を見る
+- **道具ごとの範囲は自前**（約 35 行）。SDK はすべての要求に同じ範囲を求めるので、JSON-RPC の本文を覗いて書く道具を判断し、403 を返す
+
+**AS のトークン交換**（RFC 8693。`core/oauth/exchange.go`）:
+- 交換できるのは、`OAUTH_EXCHANGE_CLIENTS`（`ID=秘密@自分の resource`）で事前に登録した秘密を持つクライアントだけ
+- 交換できるトークンは、宛先が「頼んだクライアント自身の resource」のものだけ
+- 出すトークンは aud=`http://localhost:8101/v2`・5分・scope は元以下・`act: {"sub":"sns-mcp"}` で、refresh は出さない
+- `act` の付いたトークンは、もう一度は替えられない
+
+**`/v2`**: API キーに加えて、`typ: at+jwt` の ES256 トークンで aud=/v2 のものを受け付ける。仕様は既存の `apiKey`（http bearer）の説明を足しただけで、v2 の互換は壊していない（`check-compat.sh`）。新しい scheme を足すと、`x-public` の15の操作すべての `security` を書き換えることになるため。回数の制限のバケツは client_id × 利用者（API キーの「1つの用途に発行した1本」に当たるのは grant）。ログには `{"msg":"v2 oauth","user":"alice","client":"dcr_…","act":"sns-mcp","scope":"read write"}` が出る。
+
+[step3.sh](step3.sh) の結果:
+
+| 試したこと | 結果 |
+|---|---|
+| MCP にトークンなし | 401 `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource", scope="read"` |
+| 署名が壊れている・期限切れ・aud=/v2 のトークン | 401（`verification error`・`token is expired`・`invalid audience`） |
+| **aud=MCP のトークンをそのまま `/v2/me` へ** | **401**「このトークンの宛先は http://127.0.0.1:8104 です（/v2 は http://localhost:8101/v2 宛てだけ受けます）」 |
+| 交換したトークン → `/v2/me`・`/v1/me`・内側の `/me` | 200・401・401 |
+| 交換: 秘密なし・違う／DCR の公開クライアント | 401 `invalid_client`／400 `unauthorized_client` |
+| 交換: scope を広げる／交換済みをもう一度／宛先が /v2 以外／期限切れの subject | 400 `invalid_scope`／`invalid_grant`／`invalid_target`／`invalid_grant` |
+| read のトークンで `create_post`（`-write`） | 403 `Bearer error="insufficient_scope", scope="read write", resource_metadata=…, error_description="create_post には write の範囲が要ります"` |
+| `get_me` を25回（[step3-rate.sh](step3-rate.sh)） | 21回成功・4回 429。別のクライアントで同じ alice → 別のバケツで、また21回 |
+
+SDK の 401・403 には `error="invalid_token"`・`error="insufficient_scope"` が付かない（`resource_metadata` と `scope` だけ）。
+
+**1回の `get_me` の時間**（[step3-time.sh](step3-time.sh)、20回×3、2〜20回目の中央値）:
+
+| 方式 | 1回目（ms） | 2回目から（ms） |
+|---|---|---|
+| OAuth、交換したトークンを覚える | 3.9〜6.8 | 2.4 |
+| OAuth、毎回交換する | 3.7〜6.1 | 3.3 |
+| day37 の API キーの素通し | 5.1〜17.6 | 3.5〜3.6 |
+
+交換1回の分は約 0.9 ms。AS は同じプロセスの Go で、鍵の確かめは ES256 の署名と検証だけで DB を引かない。そのため予想（3〜5 ms）より小さかった。API キーの方が遅いのは、`/v2` が毎回キーを DB で JOIN して引くため。JWT は署名を確かめるだけで済む（名前を引く SELECT は1本ある）。
+
+行数は AS の交換 約 263・`/v2` の受け付け 約 111・MCP 約 302（予想は 100・50・120）。ステップ2と同じく、断る枝分かれ（秘密・公開クライアント・宛先・範囲・二重の交換）と、JWKS の取り直し・交換したトークンを覚える仕組みが増えた。
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 予想 | 結果 |
 |---|---|---|
 | 仕様 2026-07-28 の認可の変化 | 2025-11-25 から小さい | 小さい。DCR が非推奨、`iss` の照合、DCR の `application_type` 必須、クライアントの情報を AS ごとに持つ（ステップ1） |
 | SDK でまかなえる範囲 | RS 側だけ。AS は Go 300〜400 行＋同意の画面 100 行 | RS 側とクライアント側はある。AS はない（ステップ1）。AS は Go 約 1015 行（失敗の返し方と CIMD の守り）＋BFF 約 96 行（ステップ2） |
-| `/v2` の呼び方 | トークン交換 | 仕様は渡すのを禁じるだけで、取り方は決めていない（ステップ1）。RFC 8693 で作る |
+| `/v2` の呼び方 | トークン交換 | 仕様は渡すのを禁じるだけで、取り方は決めていない（ステップ1）。RFC 8693 で作り、aud=MCP のトークンを `/v2` が 401 で断ること、交換は1回 約 0.9 ms で、覚えれば API キーの素通しより速いことを確かめた（ステップ3） |
 | Claude Code の登録の方式 | DCR | ステップ4 |

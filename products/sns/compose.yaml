@@ -216,6 +216,10 @@ services:
       OAUTH_RESOURCES: ${OAUTH_RESOURCES:-http://127.0.0.1:8104}
       OAUTH_REFRESH_TTL: ${OAUTH_REFRESH_TTL:-720h}
       LAB_OAUTH_CIMD_LOCAL: ${LAB_OAUTH_CIMD_LOCAL:-}
+      # トークンの交換（day68 ステップ3）。`ID=秘密@そのクライアントの宛先`（カンマ区切り。秘密は 32 文字以上、手元だけの値）。
+      # 空にすると交換を受けず、/v2 も OAuth のトークンを受けない。V2_AUDIENCE は /v2 が名乗る宛先（交換で出すトークンの aud）
+      OAUTH_EXCHANGE_CLIENTS: ${OAUTH_EXCHANGE_CLIENTS-sns-mcp=c88013153c30c99a9ac77bed680f6a2a432a0e44b00a8b8d@http://127.0.0.1:8104}
+      OAUTH_V2_AUDIENCE: ${OAUTH_V2_AUDIENCE:-http://localhost:8101/v2}
       PASSWORD_HASH_CONCURRENCY: ${PASSWORD_HASH_CONCURRENCY:-}
       PASSWORD_HASH_WAIT: ${PASSWORD_HASH_WAIT:-1s}
       # 実験用（day57 ステップ6）。Go の GC の目安。空なら付けない

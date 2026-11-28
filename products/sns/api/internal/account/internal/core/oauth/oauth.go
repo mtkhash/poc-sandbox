@@ -98,11 +98,18 @@ var ErrNotFound = errors.New("not found")
 // Claims は、アクセストークンに焼く中身。署名（ES256）は口の向こう
 type Claims struct {
 	Issuer, Subject, Audience, Scope, ClientID, ID string
-	IssuedAt, ExpiresAt                            time.Time
+	// Actor は、交換したトークンの act.sub（誰の代わりに、誰が呼ぶか。RFC 8693 4.1。day68 ステップ3）。利用者が直に受け取ったものは空
+	Actor               string
+	IssuedAt, ExpiresAt time.Time
 }
 
 type Signer interface {
 	Sign(c Claims) (string, error)
+}
+
+// Verifier は、自分が署名したアクセストークンを確かめる（署名・typ・iss・exp。宛先は呼ぶ側が見る。day68 ステップ3）
+type Verifier interface {
+	Verify(raw string) (Claims, error)
 }
 
 type Clock interface{ Now() time.Time }
@@ -118,6 +125,10 @@ type Service struct {
 	// AllowHTTPDocuments は、CIMD の client_id に http の URL を許す（LAB_OAUTH_CIMD_LOCAL。手元の試しだけ）
 	AllowHTTPDocuments bool
 	RefreshTTL         time.Duration
+	// トークンの交換（day68 ステップ3）。Exchangers が空なら交換を受けない
+	Exchangers []Exchanger
+	V2Audience string // 交換で出す宛先（/v2）
+	Verifier   Verifier
 }
 
 // Request は、authorize のクエリ
@@ -301,11 +312,14 @@ func validPKCE(c string) bool {
 
 type TokenRequest struct {
 	GrantType, Code, Verifier, RedirectURI, ClientID, Resource, RefreshToken, Scope string
+	// トークンの交換（day68 ステップ3）。ClientSecret は Basic か本文から
+	ClientSecret, SubjectToken, SubjectTokenType, Audience string
 }
 
 type Tokens struct {
 	Access, Refresh, Scope string
 	ExpiresIn              int
+	IssuedTokenType        string // 交換の時だけ（RFC 8693 2.2.1）
 }
 
 // TokenError は、token の窓口の失敗（RFC 6749 5.2 の error）
@@ -321,8 +335,10 @@ func (s *Service) Token(ctx context.Context, r TokenRequest) (Tokens, error) {
 		return s.exchangeCode(ctx, r)
 	case "refresh_token":
 		return s.refresh(ctx, r)
+	case GrantTokenExchange:
+		return s.exchange(r)
 	default:
-		return Tokens{}, tokenErr("unsupported_grant_type", "grant_type は authorization_code・refresh_token です")
+		return Tokens{}, tokenErr("unsupported_grant_type", "grant_type は authorization_code・refresh_token・token-exchange です")
 	}
 }
 
