@@ -167,7 +167,6 @@ func requireScopeForTools(need map[string]string, prmURL string, next http.Handl
 type exchanger struct {
 	endpoint, audience, clientID, secret string
 	http                                 *http.Client
-	cache                                bool // -lab-no-exchange-cache で false（計測用）
 	mu                                   sync.Mutex
 	got                                  map[string]exchanged
 }
@@ -191,13 +190,11 @@ func (x *exchanger) token(ctx context.Context) (string, error) {
 	}
 	raw, _ := ti.Extra["raw"].(string)
 	jti, _ := ti.Extra["jti"].(string)
-	if x.cache {
-		x.mu.Lock()
-		e, ok := x.got[jti]
-		x.mu.Unlock()
-		if ok && time.Now().Before(e.until) {
-			return e.token, nil
-		}
+	x.mu.Lock()
+	e, ok := x.got[jti]
+	x.mu.Unlock()
+	if ok && time.Now().Before(e.until) {
+		return e.token, nil
 	}
 	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "subject_token": {raw},
 		"subject_token_type": {"urn:ietf:params:oauth:token-type:access_token"}, "resource": {x.audience}}
@@ -224,16 +221,14 @@ func (x *exchanger) token(ctx context.Context) (string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return "", &exchangeError{out.Error, out.ErrorDescription}
 	}
-	if x.cache {
-		x.mu.Lock()
-		now := time.Now()
-		for k, e := range x.got { // 期限の過ぎたものを捨てる
-			if now.After(e.until) {
-				delete(x.got, k)
-			}
+	x.mu.Lock()
+	now := time.Now()
+	for k, e := range x.got { // 期限の過ぎたものを捨てる
+		if now.After(e.until) {
+			delete(x.got, k)
 		}
-		x.got[jti] = exchanged{out.AccessToken, now.Add(time.Duration(out.ExpiresIn)*time.Second - 30*time.Second)}
-		x.mu.Unlock()
 	}
+	x.got[jti] = exchanged{out.AccessToken, now.Add(time.Duration(out.ExpiresIn)*time.Second - 30*time.Second)}
+	x.mu.Unlock()
 	return out.AccessToken, nil
 }

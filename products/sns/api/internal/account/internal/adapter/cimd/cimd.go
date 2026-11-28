@@ -26,7 +26,7 @@ const (
 
 var errPrivate = errors.New("内側のアドレスには取りに行きません")
 
-// Fetcher は oauth.Documents を満たす。AllowPrivate は LAB_OAUTH_CIMD_LOCAL（手元の試しで host.docker.internal などを許す）
+// Fetcher は oauth.Documents を満たす（day68 ステップ2）
 type Fetcher struct {
 	client *http.Client
 	mu     sync.Mutex
@@ -38,17 +38,15 @@ type cached struct {
 	at  time.Time
 }
 
-func New(allowPrivate bool) *Fetcher {
+func New() *Fetcher {
 	d := &net.Dialer{Timeout: timeout}
-	if !allowPrivate {
-		// 名前を引いた後、つなぐ直前の IP で見る（引いた時と別の IP に変える DNS rebinding も、ここで止まる）
-		d.Control = func(_, address string, _ syscall.RawConn) error {
-			ap, err := netip.ParseAddrPort(address)
-			if err != nil || !public(ap.Addr()) {
-				return errPrivate
-			}
-			return nil
+	// 名前を引いた後、つなぐ直前の IP で見る（引いた時と別の IP に変える DNS rebinding も、ここで止まる）
+	d.Control = func(_, address string, _ syscall.RawConn) error {
+		ap, err := netip.ParseAddrPort(address)
+		if err != nil || !public(ap.Addr()) {
+			return errPrivate
 		}
+		return nil
 	}
 	tr := &http.Transport{DialContext: d.DialContext, Proxy: nil, TLSHandshakeTimeout: timeout, ResponseHeaderTimeout: timeout}
 	return &Fetcher{

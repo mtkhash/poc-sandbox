@@ -63,13 +63,10 @@ type Google struct {
 
 // OAuth は、認可サーバーの設定（day68 ステップ2）。Deps.OAuth が nil なら使わない（窓口は 404）
 type OAuth struct {
-	Issuer       string   // 外から見える URL（http://localhost:8100）
-	Resources    []string // トークンを出してよい宛先（MCP サーバーの URL）
-	SigningKey   string   // ES256（P-256）の秘密鍵。PEM か DER の base64
-	RefreshTTL   time.Duration
-	LabAccessTTL time.Duration // 実験用（LAB_OAUTH_ACCESS_TTL。day68 ステップ4）。0 なら 10 分
-	// LocalDocuments は LAB_OAUTH_CIMD_LOCAL。CIMD の文書を http・内側のアドレスからも取る（手元の試しだけ）
-	LocalDocuments bool
+	Issuer     string   // 外から見える URL（http://localhost:8100）
+	Resources  []string // トークンを出してよい宛先（MCP サーバーの URL）
+	SigningKey string   // ES256（P-256）の秘密鍵。PEM か DER の base64
+	RefreshTTL time.Duration
 	// トークンの交換（day68 ステップ3）。Exchangers が空なら交換を受けず、/v2 も OAuth のトークンを受けない
 	Exchangers []Exchanger
 	V2Audience string // /v2 が名乗る宛先（交換で出すトークンの aud）
@@ -283,8 +280,8 @@ func New(d Deps) (*Module, error) {
 			ex = append(ex, oauth.Exchanger{ID: e.ID, SecretHash: sha256.Sum256([]byte(e.Secret)), Resources: e.Resources})
 		}
 		bound := oauthjwt.Bound{Signer: sg, Issuer: o.Issuer}
-		oauthAPI.Core = &oauth.Service{Issuer: o.Issuer, Resources: o.Resources, Documents: cimd.New(o.LocalDocuments), Registry: st, Store: st,
-			Signer: sg, Clock: systemClock{}, AllowHTTPDocuments: o.LocalDocuments, RefreshTTL: cmp.Or(o.RefreshTTL, 30*24*time.Hour), LabAccessTTL: o.LabAccessTTL,
+		oauthAPI.Core = &oauth.Service{Issuer: o.Issuer, Resources: o.Resources, Documents: cimd.New(), Registry: st, Store: st,
+			Signer: sg, Clock: systemClock{}, RefreshTTL: cmp.Or(o.RefreshTTL, 30*24*time.Hour),
 			Exchangers: ex, V2Audience: o.V2Audience, Verifier: bound}
 		oauthAPI.JWKS = sg.JWKS()
 		if len(ex) > 0 {

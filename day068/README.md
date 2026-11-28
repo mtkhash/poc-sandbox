@@ -2,7 +2,7 @@
 
 ## ステータス
 
-進行中
+完了
 
 day37 の MCP サーバー（HTTP）は、利用者が貼った API キー（`sns_…`）を `/v2` にそのまま渡していた。SNS を OAuth の認可サーバー（AS）にし、MCP サーバーを「自分宛てのトークンだけ受け取るリソースサーバー（RS）」にする。あわせてリソース・プロンプト・MCP Apps と、OpenAPI から道具を自動で作る試しをする。
 
@@ -183,6 +183,26 @@ Claude Code（`claude -p`、day37 と同じ頼み）は、手書きでも自動�
 
 **`/v2` の仕様が「外の人に読ませる文」として書いてあったので、自動でもほぼ足りた**（day27 で `x-public` の説明を書いた分）。落ちたのは 403 の一文だけで、これは仕様の `responses` の 403 の説明にはあるが、道具の説明（summary・description）には写していなかった。逆に、仕様にある内側の事情（day55・v2 にない操作）は、そのままモデルに届く。
 
+## まとめ
+
+| | day37 | day68 |
+|---|---|---|
+| 利用者がすること | 画面でキーを発行し、設定に貼る | `claude mcp login` → 同意の画面で「許可する」 |
+| MCP サーバーが受けるもの | `sns_…`（形だけ見る・期限なし・何にでも使える） | aud=自分・10 分・範囲付きの ES256 の JWT（署名・iss・aud・exp・scope を確かめる） |
+| `/v2` へ送るもの | 受けたキーをそのまま | 交換した aud=/v2・5 分・`act` 付きのトークン（受けたトークンは渡さない） |
+| `/v2` のログ | alice のキー | alice・Claude Code（client_id）・sns-mcp（act） |
+| 1 回の `get_me` | 3.5 ms | 2.4 ms（交換を覚える。毎回交換で 3.3 ms） |
+
+足したもの（Go のテストは別）:
+
+| 場所 | 中身 | 行数 |
+|---|---|---|
+| Go の account モジュール | AS（メタデータ・JWKS・authorize の確かめ・token・DCR・CIMD・交換）と `/v2` の受け付け | 約 1400 |
+| BFF | 同意の画面・ログインの後に戻す | 約 100 |
+| SQL | `023_oauth.sql`（code・refresh・DCR のクライアント） | 45 |
+| MCP（`products/sns/mcp/`） | RS（PRM・JWKS・道具ごとの範囲・交換）、リソース・プロンプト、Apps の HTML | 約 300＋134＋91 |
+| `day068/` だけ | Go SDK のクライアント、Apps の手元のホスト、OpenAPI から作る汎用のサーバー | 241・84・275 |
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 予想 | 結果 |
@@ -191,3 +211,12 @@ Claude Code（`claude -p`、day37 と同じ頼み）は、手書きでも自動�
 | SDK でまかなえる範囲 | RS 側だけ。AS は Go 300〜400 行＋同意の画面 100 行 | RS 側とクライアント側はある。AS はない（ステップ1）。AS は Go 約 1015 行（失敗の返し方と CIMD の守り）＋BFF 約 96 行（ステップ2） |
 | `/v2` の呼び方 | トークン交換 | 仕様は渡すのを禁じるだけで、取り方は決めていない（ステップ1）。RFC 8693 で作り、aud=MCP のトークンを `/v2` が 401 で断ること、交換は1回 約 0.9 ms で、覚えれば API キーの素通しより速いことを確かめた（ステップ3） |
 | Claude Code の登録の方式 | DCR | **CIMD**（`https://claude.ai/oauth/claude-code-client-metadata`）。戻り先は `localhost` の空いたポートで、AS の照合を直した（ステップ4） |
+| リソース・プロンプト | `@` で選べる・スラッシュコマンドで引数を聞く | `-p` では `@` は添えられず、`ReadMcpResourceTool` を許すとモデルが読む。プロンプトは動き、引数が足りなければ止まる。埋め込んだリソースで `get_profile` が1回減った（ステップ5） |
+| MCP Apps | Claude Code は描かない・手元のホストは描きトークンは渡らない | そのとおり。iframe（`allow-scripts` だけ）は Cookie・親・localStorage に触れない（ステップ5） |
+| OpenAPI から道具を作る | 15 全部出る・説明が落ちる・長くなる | `security` で絞ると手書きと同じ6つで、定義は小さい。落ちた一文は1つ（403）。上限は手元で断る（ステップ6） |
+
+## 後片付け
+
+実験の口（MCP の `-lab-apikey-passthrough`・`-lab-no-exchange-cache`、AS の `LAB_OAUTH_ACCESS_TTL`・`LAB_OAUTH_CIMD_LOCAL`）は外した。外した後も、Go のテスト（本物の DB のテストを含む）・`check-generated.sh`・`check-compat.sh` が通ること、Claude Code から refresh したトークンで道具を呼べることを確かめた。そのため [step2-cimd.sh](step2-cimd.sh)（手元の CIMD）と [step3-time.sh](step3-time.sh)（素通し・毎回交換の比べ）は、記録として残すだけで、今のコードではそのまま動かない。day37 の「HTTP で API キーを素通しする」形も消した（stdio の API キーは残る）。
+
+Claude Code の `sns-day68` はログアウトして登録を消した。試しで作った OAuth の行（クライアント 17・code 24・refresh 26）を消し、試しの API キーは取り消した。day14 のコンテナは消し、SNS のコンテナは止めた。スクリーンショットとログ（`day068/out/`）はコミットしない。

@@ -8,7 +8,6 @@
 package oauth
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -116,18 +115,14 @@ type Verifier interface {
 type Clock interface{ Now() time.Time }
 
 type Service struct {
-	Issuer    string   // 外から見える URL（http://localhost:8100）。認可の応答の iss（RFC 9207）とトークンの iss
-	Resources []string // トークンを出してよい宛先（MCP サーバーの URL）
-	Documents Documents
-	Registry  Registry
-	Store     Store
-	Signer    Signer
-	Clock     Clock
-	// AllowHTTPDocuments は、CIMD の client_id に http の URL を許す（LAB_OAUTH_CIMD_LOCAL。手元の試しだけ）
-	AllowHTTPDocuments bool
-	RefreshTTL         time.Duration
-	// LabAccessTTL は、アクセストークンの期限を縮める実験用の口（LAB_OAUTH_ACCESS_TTL。day68 ステップ4 で refresh を確かめる）。0 なら AccessTTL
-	LabAccessTTL time.Duration
+	Issuer     string   // 外から見える URL（http://localhost:8100）。認可の応答の iss（RFC 9207）とトークンの iss
+	Resources  []string // トークンを出してよい宛先（MCP サーバーの URL）
+	Documents  Documents
+	Registry   Registry
+	Store      Store
+	Signer     Signer
+	Clock      Clock
+	RefreshTTL time.Duration
 	// トークンの交換（day68 ステップ3）。Exchangers が空なら交換を受けない
 	Exchangers []Exchanger
 	V2Audience string // 交換で出す宛先（/v2）
@@ -248,7 +243,7 @@ func (s *Service) client(ctx context.Context, id string) (Client, error) {
 	if err != nil || u.Host == "" || u.Fragment != "" || u.User != nil || u.Path == "" || u.Path == "/" {
 		return Client{}, &NoRedirectError{"client_id の URL は、パスのある https の URL にしてください"}
 	}
-	if u.Scheme != "https" && !s.AllowHTTPDocuments {
+	if u.Scheme != "https" {
 		return Client{}, &NoRedirectError{"client_id の URL は https だけです"}
 	}
 	d, err := s.Documents.Fetch(ctx, id)
@@ -421,9 +416,8 @@ func (s *Service) refresh(ctx context.Context, r TokenRequest) (Tokens, error) {
 func (s *Service) issue(ctx context.Context, family uuid.UUID, clientID, resource string, scopes []string, user uuid.UUID) (Tokens, error) {
 	now := s.Clock.Now()
 	scope := strings.Join(scopes, " ")
-	ttl := cmp.Or(s.LabAccessTTL, AccessTTL)
 	access, err := s.Signer.Sign(Claims{Issuer: s.Issuer, Subject: user.String(), Audience: resource, Scope: scope, ClientID: clientID,
-		ID: uuid.Must(uuid.NewV7()).String(), IssuedAt: now, ExpiresAt: now.Add(ttl)})
+		ID: uuid.Must(uuid.NewV7()).String(), IssuedAt: now, ExpiresAt: now.Add(AccessTTL)})
 	if err != nil {
 		return Tokens{}, err
 	}
@@ -432,7 +426,7 @@ func (s *Service) issue(ctx context.Context, family uuid.UUID, clientID, resourc
 		ExpiresAt: now.Add(s.RefreshTTL)}); err != nil {
 		return Tokens{}, err
 	}
-	return Tokens{Access: access, Refresh: raw, Scope: scope, ExpiresIn: int(ttl.Seconds())}, nil
+	return Tokens{Access: access, Refresh: raw, Scope: scope, ExpiresIn: int(AccessTTL.Seconds())}, nil
 }
 
 // ---- 動的なクライアント登録（RFC 7591） ----
