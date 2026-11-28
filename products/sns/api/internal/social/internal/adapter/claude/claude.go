@@ -33,8 +33,6 @@ type Claude struct {
 	// 仕様（openapi.yaml）の Moderation を JSON Schema にしたもの。Claude はこの形でしか返せない（構造化した出力）
 	moderationSchema map[string]any
 	summarySchema    map[string]any // TimelineSummary（ステップ3）
-	// noCache は、プロンプトキャッシュの印を付けない（day67 ステップ1 の比べる用。LAB_AI_CACHE=off）
-	noCache bool
 }
 
 // Config は、環境変数から読んだ設定（main が作る）
@@ -46,7 +44,6 @@ type Config struct {
 	Retries          int
 	Timeout          time.Duration // 1回ごとの上限
 	ModerationBudget time.Duration // 判定の持ち時間（やり直しを含めた全体）
-	NoCache          bool          // プロンプトキャッシュの印を付けない（実験用。day67 ステップ1）
 }
 
 // New は、仕様（openapi.yaml）の Moderation・TimelineSummary を JSON Schema にして、Claude の答えの形を縛る
@@ -85,7 +82,6 @@ func New(cfg Config, spec *openapi3.T) (*Claude, error) {
 		moderationBudget: cfg.ModerationBudget,
 		moderationSchema: moderation,
 		summarySchema:    summary,
-		noCache:          cfg.NoCache,
 	}, nil
 }
 
@@ -338,11 +334,8 @@ func (a *Claude) system(prompt string) []anthropic.TextBlockParam {
 	return []anthropic.TextBlockParam{{Text: prompt, CacheControl: a.cacheControl()}}
 }
 
-// cacheControl は、5分のキャッシュの印。noCache なら付けない（空の値は送られない）
+// cacheControl は、5分のキャッシュの印（day67 ステップ1。判定は 1 回 $0.00014 → 約 $0.00004、時間は変わらない）
 func (a *Claude) cacheControl() anthropic.CacheControlEphemeralParam {
-	if a.noCache {
-		return anthropic.CacheControlEphemeralParam{}
-	}
 	return anthropic.NewCacheControlEphemeralParam()
 }
 

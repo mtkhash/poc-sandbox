@@ -91,3 +91,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day64](day064/README.md) | SNS: SPOF と冗長化（部品を1つずつ落とす・LB のつなぐ待ち・HAProxy の能動的なヘルスチェック・トークンの世代の覚え置きと読むだけの縮退・往復の遅れ・ポストモーテム） |
 | [day65](day065/README.md) | 社内検索のチャットボット（PDF の抽出と康熙部首の字・ES の BM25＋kNN＋RRF と num_candidates・閲覧権限の filter・search_result で出典つきの答え・ハッシュでの差分の更新・Haiku と Opus・問いのログからの評価） |
 | [day66](day066/README.md) | eval（SNS の要約を 20 場面で流す・コードの規則・Opus と Haiku の審判の点と二択・位置と長さの偏り・プロンプトの A/B と A/A の揺れ・モデルを呼ばない CI と promptfoo） |
+| [day67](day067/README.md) | SNS: AI の API の残り（プロンプトキャッシュ・要約のストリーミングとスキーマの順番・unchecked の判定し直し・サーキットブレーカー・人の確認の画面） |

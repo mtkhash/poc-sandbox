@@ -17,8 +17,12 @@ type fakeStore struct {
 	decided int
 }
 
-func (f *fakeStore) IsModerator(_ context.Context, id uuid.UUID) (bool, error) { return f.mods[id], nil }
-func (f *fakeStore) Queue(context.Context, int, int) ([]review.Item, error)    { return []review.Item{{}}, nil }
+func (f *fakeStore) IsModerator(_ context.Context, id uuid.UUID) (bool, error) {
+	return f.mods[id], nil
+}
+func (f *fakeStore) Queue(context.Context, int, int) ([]review.Item, error) {
+	return []review.Item{{}}, nil
+}
 func (f *fakeStore) Decide(_ context.Context, _, post uuid.UUID, hide bool, _ string) (string, error) {
 	f.decided++
 	f.hidden[post] = hide
