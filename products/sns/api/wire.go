@@ -186,7 +186,7 @@ func oauthConfig() *account.OAuth {
 	}
 	o := &account.OAuth{Issuer: cmp.Or(os.Getenv("OAUTH_ISSUER"), "http://localhost:8100"), SigningKey: key,
 		Resources:  strings.Split(cmp.Or(os.Getenv("OAUTH_RESOURCES"), "http://127.0.0.1:8104"), ","),
-		RefreshTTL: durationEnv("OAUTH_REFRESH_TTL", 30*24*time.Hour), LocalDocuments: os.Getenv("LAB_OAUTH_CIMD_LOCAL") == "1",
+		RefreshTTL: durationEnv("OAUTH_REFRESH_TTL", 30*24*time.Hour), LabAccessTTL: durationEnv("LAB_OAUTH_ACCESS_TTL", 0), LocalDocuments: os.Getenv("LAB_OAUTH_CIMD_LOCAL") == "1",
 		V2Audience: cmp.Or(os.Getenv("OAUTH_V2_AUDIENCE"), "http://localhost:8101/v2"), Exchangers: exchangers(os.Getenv("OAUTH_EXCHANGE_CLIENTS"))}
 	ids := make([]string, 0, len(o.Exchangers))
 	for _, e := range o.Exchangers {

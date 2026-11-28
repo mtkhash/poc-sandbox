@@ -8,6 +8,7 @@
 package oauth
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -125,6 +126,8 @@ type Service struct {
 	// AllowHTTPDocuments は、CIMD の client_id に http の URL を許す（LAB_OAUTH_CIMD_LOCAL。手元の試しだけ）
 	AllowHTTPDocuments bool
 	RefreshTTL         time.Duration
+	// LabAccessTTL は、アクセストークンの期限を縮める実験用の口（LAB_OAUTH_ACCESS_TTL。day68 ステップ4 で refresh を確かめる）。0 なら AccessTTL
+	LabAccessTTL time.Duration
 	// トークンの交換（day68 ステップ3）。Exchangers が空なら交換を受けない
 	Exchangers []Exchanger
 	V2Audience string // 交換で出す宛先（/v2）
@@ -262,13 +265,14 @@ func (s *Service) client(ctx context.Context, id string) (Client, error) {
 	return Client{ID: id, Name: d.ClientName, RedirectURIs: d.RedirectURIs}, nil
 }
 
-// redirectAllowed は、戻り先が登録と完全に同じか。ただし 127.0.0.1・[::1] は、ポートだけ違ってよい（RFC 8252 7.3。手元のアプリは空いたポートで待つ）
+// redirectAllowed は、戻り先が登録と完全に同じか。ただし 127.0.0.1・[::1]・localhost は、ポートだけ違ってよい（RFC 8252 7.3。手元のアプリは空いたポートで待つ）。
+// localhost は RFC 8252 では勧めていないが、Claude Code の CIMD の文書が http://localhost/callback を載せ、localhost:<空いたポート> で来るので許す（day68 ステップ4）
 func redirectAllowed(registered []string, got string) bool {
 	if slices.Contains(registered, got) {
 		return true
 	}
 	g, err := url.Parse(got)
-	if err != nil || g.Scheme != "http" || (g.Hostname() != "127.0.0.1" && g.Hostname() != "::1") {
+	if err != nil || g.Scheme != "http" || !slices.Contains([]string{"127.0.0.1", "::1", "localhost"}, g.Hostname()) {
 		return false
 	}
 	for _, r := range registered {
@@ -417,8 +421,9 @@ func (s *Service) refresh(ctx context.Context, r TokenRequest) (Tokens, error) {
 func (s *Service) issue(ctx context.Context, family uuid.UUID, clientID, resource string, scopes []string, user uuid.UUID) (Tokens, error) {
 	now := s.Clock.Now()
 	scope := strings.Join(scopes, " ")
+	ttl := cmp.Or(s.LabAccessTTL, AccessTTL)
 	access, err := s.Signer.Sign(Claims{Issuer: s.Issuer, Subject: user.String(), Audience: resource, Scope: scope, ClientID: clientID,
-		ID: uuid.Must(uuid.NewV7()).String(), IssuedAt: now, ExpiresAt: now.Add(AccessTTL)})
+		ID: uuid.Must(uuid.NewV7()).String(), IssuedAt: now, ExpiresAt: now.Add(ttl)})
 	if err != nil {
 		return Tokens{}, err
 	}
@@ -427,7 +432,7 @@ func (s *Service) issue(ctx context.Context, family uuid.UUID, clientID, resourc
 		ExpiresAt: now.Add(s.RefreshTTL)}); err != nil {
 		return Tokens{}, err
 	}
-	return Tokens{Access: access, Refresh: raw, Scope: scope, ExpiresIn: int(AccessTTL.Seconds())}, nil
+	return Tokens{Access: access, Refresh: raw, Scope: scope, ExpiresIn: int(ttl.Seconds())}, nil
 }
 
 // ---- 動的なクライアント登録（RFC 7591） ----

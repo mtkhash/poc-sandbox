@@ -300,3 +300,22 @@ func TestRegister(t *testing.T) {
 		t.Fatal("http の外の戻り先が通った")
 	}
 }
+
+// 手元のアプリの戻り先は、ループバックならポートだけ違ってよい。Claude Code の CIMD は http://localhost/callback を載せ、空いたポートで来る（day68 ステップ4）
+func TestRedirectAllowedLoopbackPort(t *testing.T) {
+	cases := []struct {
+		registered, got string
+		want            bool
+	}{
+		{"http://localhost/callback", "http://localhost:56297/callback", true},
+		{"http://127.0.0.1/callback", "http://127.0.0.1:33418/callback", true},
+		{"http://localhost/callback", "http://localhost:56297/other", false},
+		{"http://localhost/callback", "http://evil.example:56297/callback", false},
+		{"https://app.example/cb", "https://app.example:8443/cb", false},
+	}
+	for _, c := range cases {
+		if got := redirectAllowed([]string{c.registered}, c.got); got != c.want {
+			t.Errorf("redirectAllowed(%q, %q) = %v, want %v", c.registered, c.got, got, c.want)
+		}
+	}
+}

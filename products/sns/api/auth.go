@@ -46,10 +46,10 @@ type principal struct {
 	keyID  uuid.UUID // API キーの id（回数の制限で数える単位。ステップ3）
 	scopes []string  // API キーの範囲。JWT の時は空
 	// OAuth のトークン（交換したもの、aud=/v2）で来た時（day68 ステップ3）。viaKey も true にし、範囲・回数の制限を API キーと同じ道で効かせる
-	viaOAuth          bool
+	viaOAuth           bool
 	oauthClient, actor string
-	gen    int       // JWT の世代（day32 ステップ4。DB の token_generation と比べる）
-	exp    time.Time // JWT の期限（day56 ステップ2。開いたままの接続をここで閉じる）。API キーの時は空
+	gen                int       // JWT の世代（day32 ステップ4。DB の token_generation と比べる）
+	exp                time.Time // JWT の期限（day56 ステップ2。開いたままの接続をここで閉じる）。API キーの時は空
 }
 
 type ctxKey int

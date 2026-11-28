@@ -103,6 +103,32 @@ SDK の 401・403 には `error="invalid_token"`・`error="insufficient_scope"` 
 
 行数は AS の交換 約 263・`/v2` の受け付け 約 111・MCP 約 302（予想は 100・50・120）。ステップ2と同じく、断る枝分かれ（秘密・公開クライアント・宛先・範囲・二重の交換）と、JWKS の取り直し・交換したトークンを覚える仕組みが増えた。
 
+## ステップ4: クライアントから通す
+
+**Go SDK**（[step4-client/](step4-client/)。`auth.AuthorizationCodeHandler`。同意のボタンは [step4-consent.mjs](step4-consent.mjs) の Playwright が押す）。何も知らない状態から `get_me` が通るまでの往復は7回:
+
+| # | 往復 | 状態 |
+|---|---|---|
+| 1 | `POST :8104`（`server/discover`） | 401 `resource_metadata=…, scope="read"` |
+| 2・3 | PRM → AS のメタデータ | 200・200 |
+| 4 | `POST /oauth/register`（DCR） | 201 |
+| — | ブラウザで同意。戻り先に `code`・`state`・`iss` | — |
+| 5 | `POST /oauth/token`（`resource=http://127.0.0.1:8104`） | 200 |
+| 6・7 | `server/discover`・`tools/call get_me`（Bearer） | 200・200 |
+
+- **登録**: CIMD の URL を渡さなければ DCR。https の CIMD の URL を渡すと、AS が対応しているので SDK は CIMD を先に選ぶ。手元の URL は AS が内側のアドレスとして断り、SDK は **DCR に戻らずに失敗した**。CIMD の失敗は同意の画面で起き、クライアントに返らないため。http の URL は、handler を作る時点で断られる
+- **`iss` と `state` の照合**: SDK がしている（`auth/authorization_code.go` の `validateIssuerResponse`）
+- **期限切れ**（`LAB_OAUTH_ACCESS_TTL=20s` で25秒待つ）: `grant_type=refresh_token` → `get_me` の2往復で済み、ブラウザは開かず、401 も出ない。x/oauth2 が期限の10秒前から切れた扱いにして、先に替える
+- **範囲を足す**（`-write` の MCP で、read のトークンのまま `create_post`）: 403 `insufficient_scope` → PRM → メタデータ → **DCR をもう一度**（別の client_id） → `scope=read+write` で同意 → token → `create_post` 200。SDK は登録の結果を覚えないので、同じ人の同じアプリが AS の表に2つできた
+- **覚えているか**: 同じプロセスなら、接続し直しても2往復で済む。プロセスを起こし直すとトークンは残らない（SDK は保存しない。`InitialTokenSource` に自分で渡す）
+
+**Claude Code 2.1.312**（`claude mcp add --transport http sns-day68 http://127.0.0.1:8104` → `claude mcp login sns-day68`）:
+- 登録の直後は `! Needs authentication`（401 を見ている）
+- **CIMD で来た**。`client_id=https://claude.ai/oauth/claude-code-client-metadata`、戻り先 `http://localhost:56297/callback`、`scope=read write`、`resource=http://127.0.0.1:8104/`（末尾に `/`）。`register` は呼ばない
+- 1回目は同意の画面で「redirect_uri がクライアントの登録にありません」になった。文書の戻り先は `http://localhost/callback`・`http://127.0.0.1/callback`（ポートなし）なのに、AS が「ポートだけ違ってよい」としていたのは RFC 8252 に従って 127.0.0.1・[::1] だけで、`localhost` は外していたため。`localhost` も許すように直した（[core/oauth/oauth.go](https://github.com/mtkhash/poc-sandbox/blob/day68/products/sns/api/internal/account/internal/core/oauth/oauth.go) の `redirectAllowed`）。末尾の `/` は、ステップ2で正規の形に直していたので問題なかった
+- 401 で示したのは `scope="read"` だけだったが、Claude Code は PRM の `scopes_supported` 全部（read write）を求めた
+- 許可の後は `✔ Connected`。day37 ステップ3と同じ頼み（`claude -p`）で、`ToolSearch` → `get_timeline` → `list_user_posts{bob}` → `get_profile{bob}` と呼び、12.8 秒で答えた。`/v2` のログは `{"msg":"v2 oauth","user":"alice","client":"https://claude.ai/oauth/claude-code-client-metadata","act":"sns-mcp","scope":"read write"}` で、**「alice の代わりに、Claude Code が、MCP サーバーを通して」が1行で分かる**
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 予想 | 結果 |
@@ -110,4 +136,4 @@ SDK の 401・403 には `error="invalid_token"`・`error="insufficient_scope"` 
 | 仕様 2026-07-28 の認可の変化 | 2025-11-25 から小さい | 小さい。DCR が非推奨、`iss` の照合、DCR の `application_type` 必須、クライアントの情報を AS ごとに持つ（ステップ1） |
 | SDK でまかなえる範囲 | RS 側だけ。AS は Go 300〜400 行＋同意の画面 100 行 | RS 側とクライアント側はある。AS はない（ステップ1）。AS は Go 約 1015 行（失敗の返し方と CIMD の守り）＋BFF 約 96 行（ステップ2） |
 | `/v2` の呼び方 | トークン交換 | 仕様は渡すのを禁じるだけで、取り方は決めていない（ステップ1）。RFC 8693 で作り、aud=MCP のトークンを `/v2` が 401 で断ること、交換は1回 約 0.9 ms で、覚えれば API キーの素通しより速いことを確かめた（ステップ3） |
-| Claude Code の登録の方式 | DCR | ステップ4 |
+| Claude Code の登録の方式 | DCR | **CIMD**（`https://claude.ai/oauth/claude-code-client-metadata`）。戻り先は `localhost` の空いたポートで、AS の照合を直した（ステップ4） |
