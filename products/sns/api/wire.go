@@ -141,7 +141,8 @@ func newFeatures(d deps) (*features, error) {
 		Keys: keys,
 		// 判定し直す係（day67 ステップ3）。借りる期限は、1件の判定の持ち時間（AI_MODERATION_BUDGET）× 1周の件数より長くする
 		Recheck: social.RecheckConfig{Every: durationEnv("RECHECK_EVERY", 30*time.Second), Lease: durationEnv("RECHECK_LEASE", time.Minute),
-			Batch: intEnv("RECHECK_BATCH", 10), Max: intEnv("RECHECK_MAX", 5)}})
+			Batch: intEnv("RECHECK_BATCH", 10), Max: intEnv("RECHECK_MAX", 5)},
+		BreakerFailures: intEnv("AI_BREAKER_FAILURES", 3), BreakerOpen: durationEnv("AI_BREAKER_OPEN", 30*time.Second)})
 	if err != nil {
 		return nil, err
 	}

@@ -43,6 +43,11 @@ type RecheckResult struct {
 // 判定できなかった行は、借りた期限が切れたら次の周（どの台でも）がもう一度拾う。Max 回でやめ、人の確認に残る
 func (s *Service) RecheckOnce(ctx context.Context, r Recheck) (RecheckResult, error) {
 	var res RecheckResult
+	// ブレーカーが開いている間は借りに行かない（day67 ステップ4）。借りると、すぐ失敗して試した回数だけが増え、
+	// 相手が戻る前に上限に届いて、人の確認に回ってしまう
+	if o, ok := s.Moderator.(interface{ Open() bool }); ok && o.Open() {
+		return res, nil
+	}
 	ps, err := s.Rechecks.Claim(ctx, r.Batch, r.Lease, r.Max)
 	if err != nil {
 		return res, err
@@ -51,6 +56,11 @@ func (s *Service) RecheckOnce(ctx context.Context, r Recheck) (RecheckResult, er
 	for _, p := range ps {
 		m, err := s.Moderator.Moderate(ctx, p.Body)
 		if errors.Is(err, ai.ErrDisabled) {
+			return res, nil
+		}
+		if errors.Is(err, ai.ErrOpen) {
+			// 周の途中で開いた。残りは借りたまま（期限が切れたら拾い直す）。試した回数は 1 ずつ増えている
+			res.Failed += len(ps) - res.OK - res.Review - res.Blocked - res.Failed
 			return res, nil
 		}
 		if err != nil {

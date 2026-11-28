@@ -80,6 +80,9 @@ type Deps struct {
 	// Keys は、投稿の本文・表示名・自己紹介を、利用者ごとの鍵で暗号化する（day60 ステップ3）。nil なら平文
 	Keys    *datakey.Keyring
 	Recheck RecheckConfig
+	// AI のブレーカー（day67 ステップ4）。届かない失敗が BreakerFailures 回続いたら、BreakerOpen の間は呼ばない。BreakerOpen が 0 なら使わない
+	BreakerFailures int
+	BreakerOpen     time.Duration
 }
 
 // Module は、この機能の HTTP の口。AIEnabled は AI を使うか
@@ -111,6 +114,9 @@ func New(d Deps) (*Module, error) {
 	userSvc := &user.Service{Users: &pg.User{Pool: pool, Keys: d.Keys}, Notify: d.Notify}
 	// cl が nil の時は口を nil のままにする（nil の *Claude を入れると、nil でない口になる）
 	aiSvc := &ai.Service{Posts: &pg.AIPosts{Pool: pool, Keys: d.Keys}}
+	if d.BreakerFailures > 0 && d.BreakerOpen > 0 {
+		aiSvc.Breaker = &ai.Breaker{Failures: d.BreakerFailures, Open: d.BreakerOpen, Now: time.Now}
+	}
 	if cl != nil {
 		aiSvc.Moderator, aiSvc.Summarizer = cl, cl
 	}

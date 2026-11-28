@@ -196,7 +196,7 @@ func (a *Claude) Moderate(ctx context.Context, body string) (ai.Moderation, erro
 	})
 	a.usageLog(ctx, "moderate", start, resp, err)
 	if err != nil {
-		return ai.Moderation{}, fmt.Errorf("%w: %w", ai.ErrUnavailable, err)
+		return ai.Moderation{}, fmt.Errorf("%w: %w", ai.ErrDown, err) // 届かない失敗（ブレーカーが数える。day67 ステップ4）
 	}
 	// 断られた（refusal）・途中で切れた（max_tokens）時は、形が仕様どおりとは限らない
 	if resp.StopReason != anthropic.StopReasonEndTurn {
@@ -438,7 +438,7 @@ func (a *Claude) Summarize(ctx context.Context, timeline []ai.Post, question str
 		}, out)
 		a.usageLog(ctx, "summarize", start, resp, err)
 		if err != nil {
-			return ai.Summary{}, fmt.Errorf("%w: %w", ai.ErrUnavailable, err)
+			return ai.Summary{}, fmt.Errorf("%w: %w", ai.ErrDown, err)
 		}
 		inTokens += resp.Usage.InputTokens
 		outTokens += resp.Usage.OutputTokens

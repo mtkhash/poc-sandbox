@@ -154,6 +154,9 @@ services:
       AI_MODERATION_BUDGET: ${AI_MODERATION_BUDGET:-4s}
       # 実験用（ステップ4）。宛先を偽の Claude に替える
       AI_BASE_URL: ${AI_BASE_URL:-}
+      # AI のブレーカー（day67 ステップ4）。届かない失敗がこの回数続いたら、この間は呼ばずに判定せずに載せる。AI_BREAKER_OPEN=0 で使わない
+      AI_BREAKER_FAILURES: ${AI_BREAKER_FAILURES:-3}
+      AI_BREAKER_OPEN: ${AI_BREAKER_OPEN:-30s}
       # 判定せずに載せた（unchecked の）投稿を判定し直す係（day67 ステップ3）。間隔・1周の件数・借りる期限・あきらめる回数
       RECHECK_EVERY: ${RECHECK_EVERY:-30s}
       RECHECK_BATCH: ${RECHECK_BATCH:-10}

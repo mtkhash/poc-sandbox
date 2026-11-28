@@ -68,13 +68,22 @@ type Service struct {
 	Moderator  Moderator  // nil なら判定しない
 	Summarizer Summarizer // nil なら要約しない
 	Posts      Posts
+	Breaker    *Breaker // nil なら使わない（day67 ステップ4）
 }
+
+// Open は、ブレーカーが開いているか。判定し直す係が、行を借りる前に見る（開いている間に借りると、試した回数だけが増える）
+func (s *Service) Open() bool { return s.Breaker.IsOpen() }
 
 func (s *Service) Moderate(ctx context.Context, body string) (Moderation, error) {
 	if s.Moderator == nil {
 		return Moderation{}, ErrDisabled
 	}
-	return s.Moderator.Moderate(ctx, body)
+	if !s.Breaker.Allow() {
+		return Moderation{}, ErrOpen
+	}
+	m, err := s.Moderator.Moderate(ctx, body)
+	s.Breaker.Done(err)
+	return m, err
 }
 
 // Enabled は、AI の要約が使える設定か。少しずつ返す時に、流し始める前（状態コードを決める前）に確かめる
@@ -93,8 +102,13 @@ func (s *Service) SummarizeStream(ctx context.Context, viewer uuid.UUID, questio
 	if err != nil {
 		return Summary{}, err
 	}
+	if !s.Breaker.Allow() {
+		return Summary{}, ErrOpen
+	}
 	search := func(ctx context.Context, query, author string) ([]Post, error) {
 		return s.Posts.Search(ctx, viewer, query, author, searchHits)
 	}
-	return s.Summarizer.Summarize(ctx, timeline, question, search, onText)
+	sum, err := s.Summarizer.Summarize(ctx, timeline, question, search, onText)
+	s.Breaker.Done(err)
+	return sum, err
 }
