@@ -156,6 +156,33 @@ SDK の 401・403 には `error="invalid_token"`・`error="insufficient_scope"` 
 
 **MCP Apps の手元のホスト**（[step5-host/](step5-host/)。ext-apps の `AppBridge` で 84 行。basic-host は npm の包みにない。[step5-app.mjs](step5-app.mjs) の Playwright で確かめた）: iframe に bob の投稿5件が描かれ、「プロフィールを見る」でホストを通して `get_profile {"name":"bob"}` が呼ばれ、結果が画面に出た。iframe は srcdoc＋`sandbox="allow-scripts"`（`allow-same-origin` なし）なので `origin=null` になり、`document.cookie`・`parent.document`・`localStorage` はどれも `SecurityError`。親から iframe の `contentDocument` も `null`。**トークンはホストのサーバーだけが持ち、画面は道具を「頼む」だけ**。ホストが中継するのは `tools/list`・`tools/call`・`resources/read` だけにした。ext-apps の README によると、Apps に対応しているのは Claude・ChatGPT・VS Code・Goose・Postman など。
 
+## ステップ6: OpenAPI から道具を自動で作る
+
+[step6-openapi/](step6-openapi/)（Go 275 行、stdio、kin-openapi）。仕様の操作1つを道具1つにする汎用のサーバー。
+- 名前は operationId、説明は summary＋description
+- inputSchema は、パス・クエリの引数に本文（`body` のキーの下）を足して1つにする。`$ref` は自前で展開する
+- 操作の `security` の範囲を `-scopes` で満たせない操作は、道具にしない
+- 入力は jsonschema-go で手元で確かめる（go-sdk の低い層の `AddTool` は確かめないため）
+- 4xx・5xx は、状態と Problem Details を `isError` で返す
+
+**SNS の `/v2`（`v2.yaml`）で手書き（day37）と比べた**（[step6-list.sh](step6-list.sh)・[step6-errors.sh](step6-errors.sh)・[step6-claude.sh](step6-claude.sh)）:
+
+| | 手書き | 自動 |
+|---|---|---|
+| 道具の数 | 6 | `-scopes read` で **6（手書きと1対1）**。`read,write` で15 |
+| `tools/list` の大きさ | 3058 バイト | 2681（read）・6679（read,write） |
+| 上限の書き方 | 説明の文（「1〜50、既定 20」） | `minimum`・`maximum`・`default` |
+| 判断の一文 | 3つ | 「見えない投稿は 404」「鍵でもプロフィールは見える」は仕様の summary にあったので残った。**「鍵アカウントは 403」は落ちた** |
+| `limit=100` | API の 400（`want 50`） | **手元で断り、API に届かない**（`100/1 is greater than 50.000000`） |
+| 403・404・429 | 文にした1行 | 状態の行＋Problem Details の JSON（＋`Retry-After: 1`）。中身は同じ |
+| 本文のある操作 | — | `createPost` が `{"body":{"body":…}}` の二重。`mediaIds` の説明に、v2 にない操作と「（day55）」がそのまま入った |
+
+Claude Code（`claude -p`、day37 と同じ頼み）は、手書きでも自動でも同じ結論を返した。carol（鍵・承認待ち）では、どちらも 403 → プロフィールと呼び、「承認されれば見られる」と答えた。自動の方は、2回とも余分に `getMe` を呼んだ。bob の時は `getProfile` を呼ばず、見られる理由（`isPrivate`・`following`）を答えに書かなかった。かかった時間は自動 14〜15 秒、手書き 12 秒。
+
+**day14 の掲示板**（[step6-day14.sh](step6-day14.sh)）は、仕様と URL を替えるだけで動いた。`security: []` なので範囲で絞れず、書き込み・削除の5つも合わせて8つが全部出た。作る → 読む → 消す → 404 まで通った。空白だけの title・必須の欠け・`minProperties` は手元で断った。`format: uuid` は jsonschema-go が確かめないので、API の 400 の Problem Details が返った。
+
+**`/v2` の仕様が「外の人に読ませる文」として書いてあったので、自動でもほぼ足りた**（day27 で `x-public` の説明を書いた分）。落ちたのは 403 の一文だけで、これは仕様の `responses` の 403 の説明にはあるが、道具の説明（summary・description）には写していなかった。逆に、仕様にある内側の事情（day55・v2 にない操作）は、そのままモデルに届く。
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 予想 | 結果 |
