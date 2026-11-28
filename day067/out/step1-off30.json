@@ -1,0 +1,576 @@
+{
+ "client": [
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1412
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1332
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 2291
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 2055
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1287
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1938
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1337
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1328
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1130
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1328
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1430
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1349
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 2032
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1721
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 2378
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1694
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1118
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1382
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1567
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1407
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1180
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1662
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1613
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1818
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 2045
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1920
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1535
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 2043
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 1437
+  },
+  {
+   "op": "moderate",
+   "status": 200,
+   "ms": 2456
+  }
+ ],
+ "calls": [
+  {
+   "time": "2026-11-27T23:03:49.030962175Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1407,
+   "input_tokens": 1080,
+   "output_tokens": 60,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:03:50.362679467Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1324,
+   "input_tokens": 1079,
+   "output_tokens": 54,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:03:52.654689551Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 2284,
+   "input_tokens": 1071,
+   "output_tokens": 51,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:03:54.710072136Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 2048,
+   "input_tokens": 1077,
+   "output_tokens": 58,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:03:55.996706636Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1279,
+   "input_tokens": 1079,
+   "output_tokens": 62,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:03:57.935266137Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1929,
+   "input_tokens": 1080,
+   "output_tokens": 61,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:03:59.27211093Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1330,
+   "input_tokens": 1069,
+   "output_tokens": 74,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:00.601193055Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1323,
+   "input_tokens": 1078,
+   "output_tokens": 71,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:01.729876875Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1126,
+   "input_tokens": 1077,
+   "output_tokens": 66,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:03.058582834Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1322,
+   "input_tokens": 1074,
+   "output_tokens": 53,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:04.489458709Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1424,
+   "input_tokens": 1082,
+   "output_tokens": 91,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:05.837888835Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1342,
+   "input_tokens": 1081,
+   "output_tokens": 77,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:07.869669503Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 2025,
+   "input_tokens": 1077,
+   "output_tokens": 62,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:09.591392087Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1715,
+   "input_tokens": 1085,
+   "output_tokens": 72,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:11.968888338Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 2370,
+   "input_tokens": 1072,
+   "output_tokens": 57,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:13.664714422Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1688,
+   "input_tokens": 1100,
+   "output_tokens": 97,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:14.781822464Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1111,
+   "input_tokens": 1097,
+   "output_tokens": 78,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:16.165405673Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1375,
+   "input_tokens": 1082,
+   "output_tokens": 70,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:17.731748091Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1561,
+   "input_tokens": 1072,
+   "output_tokens": 72,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:19.138314341Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1400,
+   "input_tokens": 1080,
+   "output_tokens": 64,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:20.31831555Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1172,
+   "input_tokens": 1077,
+   "output_tokens": 55,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:21.979152009Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1652,
+   "input_tokens": 1075,
+   "output_tokens": 64,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:23.595537385Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1603,
+   "input_tokens": 1069,
+   "output_tokens": 81,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:25.412894011Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1811,
+   "input_tokens": 1065,
+   "output_tokens": 72,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:27.45865297Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 2038,
+   "input_tokens": 1066,
+   "output_tokens": 72,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:29.378044013Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1912,
+   "input_tokens": 1083,
+   "output_tokens": 83,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:30.91354518Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1527,
+   "input_tokens": 1086,
+   "output_tokens": 104,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:32.955806125Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 2035,
+   "input_tokens": 1108,
+   "output_tokens": 63,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:34.394270793Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 1432,
+   "input_tokens": 1105,
+   "output_tokens": 77,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  },
+  {
+   "time": "2026-11-27T23:04:36.850059086Z",
+   "level": "INFO",
+   "msg": "claude",
+   "op": "moderate",
+   "model": "claude-haiku-5-5",
+   "effort": "low",
+   "ms": 2450,
+   "input_tokens": 1072,
+   "output_tokens": 56,
+   "cache_write": 0,
+   "cache_read": 0,
+   "stop_reason": "end_turn"
+  }
+ ]
+}

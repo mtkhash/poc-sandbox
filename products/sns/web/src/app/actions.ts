@@ -314,19 +314,15 @@ export async function revokeApiKey(keyId: string) {
   refresh();
 }
 
-// ---- AI（day28） ----
+// ---- 人の確認（day67 ステップ5） ----
 
-// タイムラインの要約。Claude を呼ぶのは Go で、BFF は問いを渡して結果を出すだけ（キーも道具も BFF は持たない）
-export type SummaryState = FormState & { summary?: string; sources?: number };
-
-export async function summarize(_: SummaryState, f: FormData): Promise<SummaryState> {
-  return guard(async () => {
-    const { go } = await requireLogin();
-    const question = str(f, "question").trim();
-    const r = await go.POST("/timeline/summary", { body: question ? { question } : {} });
-    if (!r.data) return toFormState(r);
-    return { ok: true, summary: r.data.summary, sources: r.data.postIds.length };
-  });
+// 残す・隠すを Go に渡す。確かめる人かどうかは Go が見る（403 なら何もしない）。書いた人のページの作り置きは、Go が捨てさせる
+export async function decideModeration(postId: string, f: FormData) {
+  const { go } = await requireLogin();
+  const action = str(f, "action") === "hide" ? "hide" : "keep";
+  const note = str(f, "note").trim();
+  await go.POST("/moderation/posts/{postId}", { params: { path: { postId } }, body: note ? { action, note } : { action } });
+  refresh(); // 待ち行列を描き直す（作り置きしないページ）
 }
 
 // ---- パスキー（day38 ステップ5） ----

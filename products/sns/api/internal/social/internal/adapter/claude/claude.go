@@ -59,6 +59,11 @@ func New(cfg Config, spec *openapi3.T) (*Claude, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Claude は、スキーマの properties の順に書く。Go の map は名前の順（postIds → summary）に並べるので、少しずつ返すと
+	// id の列を書き終えるまで要約の1字目が出なかった（day67 ステップ2）。summary を先にする
+	if err := orderProperties(summary, "summary", "postIds"); err != nil {
+		return nil, err
+	}
 	opts := []option.RequestOption{
 		option.WithAPIKey(cfg.APIKey),
 		option.WithHTTPClient(&http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}),
@@ -94,6 +99,36 @@ func schemaOf(spec *openapi3.T, name string) (map[string]any, error) {
 	return schema, json.Unmarshal(b, &schema)
 }
 
+// orderProperties は、properties をこの順に書いた JSON（json.RawMessage）に置き換える。map のままだと、送る時に名前の順になる
+func orderProperties(schema map[string]any, names ...string) error {
+	props, ok := schema["properties"].(map[string]any)
+	if !ok || len(props) != len(names) {
+		return fmt.Errorf("properties が %v と合いません", names)
+	}
+	var b strings.Builder
+	b.WriteString("{")
+	for i, n := range names {
+		v, ok := props[n]
+		if !ok {
+			return fmt.Errorf("properties に %s がありません", n)
+		}
+		k, _ := json.Marshal(n)
+		val, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.Write(k)
+		b.WriteString(":")
+		b.Write(val)
+	}
+	b.WriteString("}")
+	schema["properties"] = json.RawMessage(b.String())
+	return nil
+}
+
 // 判定の決まり。投稿の本文は <post> の中に入れ、中の指示には従わせない（プロンプトインジェクション。ステップ3）
 const moderationPrompt = `あなたは日本語の SNS の投稿を確かめる係です。<post> の中の投稿が、載せてよいものかを判定してください。
 
@@ -118,6 +153,8 @@ func (a *Claude) usageLog(ctx context.Context, op string, start time.Time, resp 
 	slog.InfoContext(ctx, "claude",
 		"op", op, "model", a.model, "effort", a.effort, "ms", time.Since(start).Milliseconds(),
 		"input_tokens", resp.Usage.InputTokens, "output_tokens", resp.Usage.OutputTokens,
+		// キャッシュに書いた・読んだ分（day67 ステップ1）。input_tokens は、そのどちらでもない残り
+		"cache_write", resp.Usage.CacheCreationInputTokens, "cache_read", resp.Usage.CacheReadInputTokens,
 		"stop_reason", resp.StopReason)
 }
 
@@ -144,7 +181,7 @@ func (a *Claude) Moderate(ctx context.Context, body string) (ai.Moderation, erro
 		Model: a.model,
 		// 考える分（thinking）も max_tokens に入る。判定の答えは 100 トークンほどだが、余裕を持たせる
 		MaxTokens: 2048,
-		System:    []anthropic.TextBlockParam{{Text: moderationPrompt}},
+		System:    a.system(moderationPrompt),
 		Messages: []anthropic.MessageParam{
 			anthropic.NewUserMessage(anthropic.NewTextBlock("<post>\n" + body + "\n</post>")),
 		},
@@ -155,7 +192,7 @@ func (a *Claude) Moderate(ctx context.Context, body string) (ai.Moderation, erro
 	})
 	a.usageLog(ctx, "moderate", start, resp, err)
 	if err != nil {
-		return ai.Moderation{}, fmt.Errorf("%w: %w", ai.ErrUnavailable, err)
+		return ai.Moderation{}, fmt.Errorf("%w: %w", ai.ErrDown, err) // 届かない失敗（ブレーカーが数える。day67 ステップ4）
 	}
 	// 断られた（refusal）・途中で切れた（max_tokens）時は、形が仕様どおりとは限らない
 	if resp.StopReason != anthropic.StopReasonEndTurn {
@@ -166,6 +203,140 @@ func (a *Claude) Moderate(ctx context.Context, body string) (ai.Moderation, erro
 		return ai.Moderation{}, fmt.Errorf("%w: %w", ai.ErrUnavailable, err)
 	}
 	return ai.Moderation{Verdict: m.Verdict, Categories: m.Categories, Reason: m.Reason, Model: a.model}, nil
+}
+
+// send は、1往復を呼ぶ。out があれば少しずつ受け取り（SSE）、文の断片を out に渡しながら、全体を1つの Message に組み立てる（day67 ステップ2）
+func (a *Claude) send(ctx context.Context, params anthropic.MessageNewParams, out *summaryStreamer) (*anthropic.Message, error) {
+	if out == nil {
+		return a.client.Messages.New(ctx, params)
+	}
+	// 塊（thinking・text・tool_use）が始まった時刻。最初の文字までの待ちが、どこで使われたかを見る
+	sent := time.Now()
+	stream := a.client.Messages.NewStreaming(ctx, params)
+	defer stream.Close()
+	msg := anthropic.Message{}
+	var blocks []string
+	defer func() {
+		head := textOf(&msg)
+		if len(head) > 24 {
+			head = head[:24]
+		}
+		slog.InfoContext(ctx, "claude stream", "blocks", blocks, "head", head)
+	}()
+	for stream.Next() {
+		ev := stream.Current()
+		if err := msg.Accumulate(ev); err != nil {
+			return nil, err
+		}
+		switch e := ev.AsAny().(type) {
+		case anthropic.MessageStartEvent:
+			blocks = append(blocks, fmt.Sprintf("start@%d", time.Since(sent).Milliseconds()))
+		case anthropic.ContentBlockStartEvent:
+			blocks = append(blocks, fmt.Sprintf("%s@%d", e.ContentBlock.Type, time.Since(sent).Milliseconds()))
+		case anthropic.ContentBlockStopEvent:
+			blocks = append(blocks, fmt.Sprintf("stop@%d", time.Since(sent).Milliseconds()))
+		case anthropic.MessageStopEvent:
+			blocks = append(blocks, fmt.Sprintf("end@%d", time.Since(sent).Milliseconds()))
+		}
+		if d, ok := ev.AsAny().(anthropic.ContentBlockDeltaEvent); ok {
+			// 考える分（thinking_delta）・道具の引数（input_json_delta）は流さない。答えの文（text_delta）だけ
+			if t, ok := d.Delta.AsAny().(anthropic.TextDelta); ok {
+				out.feed(t.Text)
+			}
+		}
+	}
+	if err := stream.Err(); err != nil {
+		return nil, err
+	}
+	return &msg, nil
+}
+
+// summaryStreamer は、流れてくる答えの JSON（{"summary":"…","postIds":[…]}）の断片から、summary の文字列の中身だけを取り出して渡す。
+// 構造化した出力は、JSON を文字のかけらで流すので、そのまま画面に出すと括弧やエスケープ（\n）が見える
+type summaryStreamer struct {
+	onText ai.TextFunc
+	raw    strings.Builder
+	sent   int // 渡し終えた分（中身の文字列のバイト数）
+	start  time.Time
+	first  time.Time // 最初に渡した時刻
+}
+
+func (s *summaryStreamer) feed(delta string) {
+	s.raw.WriteString(delta)
+	text := partialSummary(s.raw.String())
+	// 15 字に満たない答えは呼び直す（minSummaryRunes）ので、それまでは渡さない。渡した後では取り消せない
+	if s.sent == 0 && utf8.RuneCountInString(strings.TrimSpace(text)) < minSummaryRunes {
+		return
+	}
+	if len(text) <= s.sent {
+		return
+	}
+	if s.first.IsZero() {
+		s.first = time.Now()
+	}
+	s.onText(text[s.sent:])
+	s.sent = len(text)
+}
+
+var summaryKey = regexp.MustCompile(`"summary"\s*:\s*"`)
+
+// partialSummary は、途中までの JSON から summary の値（文字列）の、読めた所までを返す。
+// エスケープの途中（\ や \u12 で切れた所）と、サロゲートの前半（\ud83d）の手前で止める。後から読み方が変わらないように
+func partialSummary(raw string) string {
+	loc := summaryKey.FindStringIndex(raw)
+	if loc == nil {
+		return ""
+	}
+	body := raw[loc[1]:]
+	end := len(body)
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		if c == '"' {
+			end = i
+			break
+		}
+		if c != '\\' {
+			continue
+		}
+		if i+1 >= len(body) {
+			end = i
+			break
+		}
+		if body[i+1] != 'u' {
+			i++
+			continue
+		}
+		if i+6 > len(body) {
+			end = i
+			break
+		}
+		// サロゲートの前半（D800〜DBFF）は、後半が来るまで読まない
+		if h := strings.ToLower(body[i+2 : i+4]); h >= "d8" && h <= "db" && i+12 > len(body) {
+			end = i
+			break
+		}
+		i += 5
+	}
+	// 文字（UTF-8）の途中で切れていれば、その文字の手前まで（SDK の断片は文字の単位だが、頼らない）
+	for k := 0; k < utf8.UTFMax && end > 0 && !utf8.ValidString(body[:end]); k++ {
+		end--
+	}
+	var text string
+	if err := json.Unmarshal([]byte(`"`+body[:end]+`"`), &text); err != nil {
+		return ""
+	}
+	return text
+}
+
+// system は、決まりの文に印を付ける（day67 ステップ1）。並びは tools → system → messages なので、
+// 道具の定義と決まりの文までが、利用者をまたいで同じ先頭になる
+func (a *Claude) system(prompt string) []anthropic.TextBlockParam {
+	return []anthropic.TextBlockParam{{Text: prompt, CacheControl: a.cacheControl()}}
+}
+
+// cacheControl は、5分のキャッシュの印（day67 ステップ1。判定は 1 回 $0.00014 → 約 $0.00004、時間は変わらない）
+func (a *Claude) cacheControl() anthropic.CacheControlEphemeralParam {
+	return anthropic.NewCacheControlEphemeralParam()
 }
 
 // textOf は、答えの文をつなぐ。Haiku 5.5 は考える処理（thinking）が既定で入り、先頭が thinking のことがあるので、種類で選ぶ
@@ -219,7 +390,8 @@ const minSummaryRunes = 15
 var userNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,30}$`)
 
 // Summarize は、道具を呼ぶループを自分で回す（SDK の tool runner でなく。呼ぶ回数・見た投稿を数えて、答えの id を確かめるため）
-func (a *Claude) Summarize(ctx context.Context, timeline []ai.Post, question string, search ai.SearchFunc) (ai.Summary, error) {
+// onText が nil でなければ、各往復を少しずつ受け取り、答えの summary の中身をできた所から渡す（day67 ステップ2）
+func (a *Claude) Summarize(ctx context.Context, timeline []ai.Post, question string, search ai.SearchFunc, onText ai.TextFunc) (ai.Summary, error) {
 	seen := map[string]bool{} // モデルに見せた投稿の id。答えの postIds はこの中だけを通す
 	var in strings.Builder
 	in.WriteString("<posts>\n")
@@ -240,20 +412,26 @@ func (a *Claude) Summarize(ctx context.Context, timeline []ai.Post, question str
 		if turn == maxToolTurns {
 			return ai.Summary{}, fmt.Errorf("%w: 道具を %d 回呼んでも終わらない", ai.ErrUnavailable, toolCalls)
 		}
-		resp, err := a.client.Messages.New(ctx, anthropic.MessageNewParams{
+		var out *summaryStreamer
+		if onText != nil {
+			out = &summaryStreamer{onText: onText, start: start}
+		}
+		resp, err := a.send(ctx, anthropic.MessageNewParams{
 			Model:     a.model,
 			MaxTokens: 8192,
-			System:    []anthropic.TextBlockParam{{Text: summaryPrompt}},
+			System:    a.system(summaryPrompt),
 			Messages:  messages,
-			Tools:     []anthropic.ToolUnionParam{{OfTool: &searchPostsTool}},
+			// 往復の2回目は、1回目の全部（投稿の30件・道具の呼び出し）を先頭にもう一度送る。最後の塊に印を付け、次の往復で読む（day67 ステップ1）
+			CacheControl: a.cacheControl(),
+			Tools:        []anthropic.ToolUnionParam{{OfTool: &searchPostsTool}},
 			OutputConfig: anthropic.OutputConfigParam{
 				Effort: a.effort,
 				Format: anthropic.JSONOutputFormatParam{Schema: a.summarySchema},
 			},
-		})
+		}, out)
 		a.usageLog(ctx, "summarize", start, resp, err)
 		if err != nil {
-			return ai.Summary{}, fmt.Errorf("%w: %w", ai.ErrUnavailable, err)
+			return ai.Summary{}, fmt.Errorf("%w: %w", ai.ErrDown, err)
 		}
 		inTokens += resp.Usage.InputTokens
 		outTokens += resp.Usage.OutputTokens
@@ -282,7 +460,11 @@ func (a *Claude) Summarize(ctx context.Context, timeline []ai.Post, question str
 					ids = append(ids, id)
 				}
 			}
-			slog.InfoContext(ctx, "summary done", "turns", turn+1, "tool_calls", toolCalls,
+			firstMs := int64(-1) // 最初の文字を渡すまでの時間（少しずつ返す時だけ）
+			if out != nil && !out.first.IsZero() {
+				firstMs = out.first.Sub(start).Milliseconds()
+			}
+			slog.InfoContext(ctx, "summary done", "turns", turn+1, "tool_calls", toolCalls, "first_text_ms", firstMs,
 				"input_tokens", inTokens, "output_tokens", outTokens, "ms", time.Since(start).Milliseconds(),
 				"post_ids", len(sum.PostIds), "dropped_ids", len(sum.PostIds)-len(ids), "retried", retried)
 			return ai.Summary{Text: sum.Summary, PostIDs: ids}, nil

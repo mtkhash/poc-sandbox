@@ -50,6 +50,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 - 外向けの回数の制限・応答の確かめ・v1 の終わりの日は、Compose の `V1_*`・`CHECK_RESPONSES`
 - Google でのログイン（day29）: Google Cloud で OAuth のクライアント（ウェブ アプリケーション、戻り先 `http://localhost:8100/auth/google/callback`）を作り、`products/sns/.env` に `GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET` を置く（コミットしない）。なければ「Google でログイン」は使えない。DB のボリュームが day28 以前のものなら、`db/migrations/005_identities.sql` を手で流すか `down -v` で作り直す
 - Claude API（day28）: キーを `products/sns/.env` に `ANTHROPIC_API_KEY=...` で置く（コミットしない）。なければ AI の機能は 503、投稿は判定せずに載せる。モデル・持ち時間は Compose の `AI_*`
+- AI の残り（day67）: 判定・要約の決まりの文とスキーマはプロンプトキャッシュ（5 分）に置く（ログの `cache_write`・`cache_read`）。要約は `POST /timeline/summary/stream`（SSE）で少しずつ返し、BFF の `/api/summary` が写す。届かない失敗が `AI_BREAKER_FAILURES`（3）回続くと `AI_BREAKER_OPEN`（30s、0 で使わない）の間は呼ばない。判定せずに載せた（unchecked の）投稿は、各台の係が `RECHECK_EVERY`（30s）ごとに `RECHECK_BATCH` 件ずつ借りて判定し直し、block なら隠す（`RECHECK_LEASE`・`RECHECK_MAX`）。人の確認は `/moderation`（確かめる人は `INSERT INTO moderators (user_id) SELECT id FROM users WHERE name = '…'` で手で入れる）。DB のボリュームが day66 以前のものなら、`db/migrations/021_recheck.sql`・`022_moderators.sql` を手で流す
 - [tools/trace.mjs](tools/trace.mjs): Tempo のトレースを木の形で出す（`node tools/trace.mjs '{name="GET /timeline"}'`）
 
 ## 中身
@@ -110,6 +111,13 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 - **何も頭打ちでないのに 3,200 回/秒で止まる**: 索引の後、db 355%・api 160%・k6 約 100% で、どれも使い切らずに止まった（day57 ステップ3）。ホストから Docker のポートの中継を通る分を、VM の中から k6 を流して比べる
 - **すぐ断る**: 札の待ちの上限（1 秒）を待ち切ってから 503 を返すので、断るのも 1 秒かかる（day57 ステップ6）。待っている数が多い時は、待たずに断る
 - **ログインの SQL の回数**: 1 回のログインで account の DB を 4 回以上引き、混んだ時は接続 8 本の待ちが、ハッシュの待ちより多かった（day57 ステップ6）
+
+### AI（day28・day67 の続き）
+
+- **判定のスキーマの順番**（day67 ステップ2）: Go の map が `properties` を名前の順に並べるので、判定は `categories` → `reason` → `verdict`（理由を書いてから判定）で動いてきた。`verdict` を先にすると判定が変わるかを、day66 の eval で比べる
+- **2 往復の要約の待ち**（day67 ステップ2）: 流しても最初の字は全体の 8 割の所（約 3.2 秒）。道具を呼んでいる間に「検索しています」を送る、考える塊を `display: "summarized"` で見せる、など待ちの見せ方
+- **ブレーカーは台ごと**（day67 ステップ4）: Go が 2 台なら、それぞれが 3 回失敗して開く。Redis で共有するか
+- **決定の種類**（day67 ステップ5）: 残す・隠すの 2 つでは、自傷の心配（`self_harm`）のような投稿を扱えない（相談先を知らせる・本人に連絡する）。確かめる人が鍵アカウントの投稿を開いたこと自体は記録していない（決めた時だけ）
 
 ### Go の API の構造（day35・day36 の続き）
 

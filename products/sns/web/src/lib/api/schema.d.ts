@@ -824,6 +824,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/timeline/summary/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * タイムラインの要約を、できた所から少しずつ返す（Server-Sent Events）
+         * @description `text/event-stream` で返す。`event:` が種類、`data:` が JSON。
+         *
+         *     - `delta`: 要約の続きの文字。`data` は `{"text": "…"}`。つなげると要約になる
+         *     - `done`: 終わり。`data` は `TimelineSummary`（`summary` は全文、`postIds` は元にした投稿）
+         *     - `error`: 途中で要約できなくなった。`data` は `{"detail": "…"}`。それまでの `delta` は捨てる
+         *
+         *     道具を呼ぶ往復の間は何も流れない。15 字に満たない答えは呼び直すので、15 字たまるまでは流さない
+         */
+        post: operations["streamTimelineSummary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderation/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 人が確かめる投稿（AI の review・判定し直しをあきらめた unchecked・隠した block）
+         * @description 人がまだ決めていないものを、古い順に最大 50 件。鍵アカウントの投稿も含む（見える範囲の決まりを通らない）
+         */
+        get: operations["getModerationQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderation/posts/{postId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 投稿を残す・隠すと決める
+         * @description `keep` は載せたまま（隠していれば戻す）、`hide` は隠す（書いた本人にだけ出る）。決めた人・時刻・メモを記録に足す。
+         *     同じ投稿に2人が決めたら、両方を記録に残し、後の方が効く
+         */
+        post: operations["decideModeration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/parts/timeline": {
         parameters: {
             query?: never;
@@ -1298,6 +1365,32 @@ export interface components {
         SummaryRequest: {
             /** @description 問い（なければ最近のタイムラインの要約） */
             question?: string;
+        };
+        ModerationItem: {
+            /** Format: uuid */
+            postId: string;
+            author: components["schemas"]["UserName"];
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * @description AI の判定。unchecked は、判定し直しを上限まで試してもできなかったもの
+             * @enum {string}
+             */
+            verdict: "review" | "unchecked" | "block";
+            categories: string[];
+            /** @description AI の理由（unchecked なら空） */
+            reason: string;
+            /** @description 判定し直しを試した回数 */
+            attempts: number;
+            /** @description いま隠しているか */
+            hidden: boolean;
+        };
+        ModerationDecision: {
+            /** @enum {string} */
+            action: "keep" | "hide";
+            /** @description 決めた理由（記録に残す） */
+            note?: string;
         };
         TimelineSummary: {
             /** @description 要約・答え（日本語。3〜5文） */
@@ -2833,6 +2926,83 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             503: components["responses"]["AIUnavailable"];
+        };
+    };
+    streamTimelineSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SummaryRequest"];
+            };
+        };
+        responses: {
+            /** @description 要約の流れ（done か error で閉じる） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            503: components["responses"]["AIUnavailable"];
+        };
+    };
+    getModerationQueue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 確かめる投稿 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModerationItem"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    decideModeration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModerationDecision"];
+            };
+        };
+        responses: {
+            /** @description 決めた */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getTimelineEntries: {

@@ -45,8 +45,11 @@ type Moderator interface {
 	Moderate(ctx context.Context, body string) (Moderation, error)
 }
 
+// TextFunc は、要約の続きの文字を受け取る（少しずつ返す時。day67 ステップ2）。nil なら全部できてから返す
+type TextFunc func(text string)
+
 type Summarizer interface {
-	Summarize(ctx context.Context, timeline []Post, question string, search SearchFunc) (Summary, error)
+	Summarize(ctx context.Context, timeline []Post, question string, search SearchFunc, onText TextFunc) (Summary, error)
 }
 
 // Posts は、AI に見せる投稿を表から引く口。見える範囲の決まりは実装（adapter/pg）の SQL が持つ。
@@ -65,16 +68,33 @@ type Service struct {
 	Moderator  Moderator  // nil なら判定しない
 	Summarizer Summarizer // nil なら要約しない
 	Posts      Posts
+	Breaker    *Breaker // nil なら使わない（day67 ステップ4）
 }
+
+// Open は、ブレーカーが開いているか。判定し直す係が、行を借りる前に見る（開いている間に借りると、試した回数だけが増える）
+func (s *Service) Open() bool { return s.Breaker.IsOpen() }
 
 func (s *Service) Moderate(ctx context.Context, body string) (Moderation, error) {
 	if s.Moderator == nil {
 		return Moderation{}, ErrDisabled
 	}
-	return s.Moderator.Moderate(ctx, body)
+	if !s.Breaker.Allow() {
+		return Moderation{}, ErrOpen
+	}
+	m, err := s.Moderator.Moderate(ctx, body)
+	s.Breaker.Done(err)
+	return m, err
 }
 
+// Enabled は、AI の要約が使える設定か。少しずつ返す時に、流し始める前（状態コードを決める前）に確かめる
+func (s *Service) Enabled() bool { return s.Summarizer != nil }
+
 func (s *Service) Summarize(ctx context.Context, viewer uuid.UUID, question string) (Summary, error) {
+	return s.SummarizeStream(ctx, viewer, question, nil)
+}
+
+// SummarizeStream は、Summarize と同じことをし、できた所から onText に渡す（day67 ステップ2）
+func (s *Service) SummarizeStream(ctx context.Context, viewer uuid.UUID, question string, onText TextFunc) (Summary, error) {
 	if s.Summarizer == nil {
 		return Summary{}, ErrDisabled
 	}
@@ -82,8 +102,13 @@ func (s *Service) Summarize(ctx context.Context, viewer uuid.UUID, question stri
 	if err != nil {
 		return Summary{}, err
 	}
+	if !s.Breaker.Allow() {
+		return Summary{}, ErrOpen
+	}
 	search := func(ctx context.Context, query, author string) ([]Post, error) {
 		return s.Posts.Search(ctx, viewer, query, author, searchHits)
 	}
-	return s.Summarizer.Summarize(ctx, timeline, question, search)
+	sum, err := s.Summarizer.Summarize(ctx, timeline, question, search, onText)
+	s.Breaker.Done(err)
+	return sum, err
 }

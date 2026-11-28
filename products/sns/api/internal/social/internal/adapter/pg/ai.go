@@ -42,7 +42,7 @@ const searchScan = 500
 // 見える投稿を新しい方から searchScan 件まで取り、Go で開いてから語で絞る（day66 ステップ2）
 func (a *AIPosts) Search(ctx context.Context, viewer uuid.UUID, query, author string, n int) ([]ai.Post, error) {
 	posts, err := collectPosts(ctx, a.Keys)(a.Pool.Query(ctx, postSelect+`
-		WHERE `+canSeeSQL+` AND ($2 = '' OR u.name = $2)
+		WHERE `+canSeeSQL+` AND `+shownSQL+` AND ($2 = '' OR u.name = $2)
 		ORDER BY p.id DESC LIMIT $3`, viewer, author, searchScan))
 	if err != nil {
 		return nil, err

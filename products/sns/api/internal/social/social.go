@@ -20,6 +20,7 @@ import (
 	"sns-api/internal/social/internal/core/follow"
 	"sns-api/internal/social/internal/core/media"
 	"sns-api/internal/social/internal/core/post"
+	"sns-api/internal/social/internal/core/review"
 	"sns-api/internal/social/internal/core/user"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -30,6 +31,9 @@ import (
 
 // AIConfig は、Claude の設定。APIKey が空なら AI は使わない
 type AIConfig = claude.Config
+
+// RecheckConfig は、判定せずに載せた投稿を判定し直す係の設定（day67 ステップ3）。Every が 0 なら回さない
+type RecheckConfig = post.Recheck
 
 // StorageConn は、ストレージへのつなぎ方（宛先・鍵・バケツ）
 type StorageConn = s3.Config
@@ -75,7 +79,11 @@ type Deps struct {
 	Storage                            StorageConfig
 	Events                             EventsConfig
 	// Keys は、投稿の本文・表示名・自己紹介を、利用者ごとの鍵で暗号化する（day60 ステップ3）。nil なら平文
-	Keys *datakey.Keyring
+	Keys    *datakey.Keyring
+	Recheck RecheckConfig
+	// AI のブレーカー（day67 ステップ4）。届かない失敗が BreakerFailures 回続いたら、BreakerOpen の間は呼ばない。BreakerOpen が 0 なら使わない
+	BreakerFailures int
+	BreakerOpen     time.Duration
 }
 
 // Module は、この機能の HTTP の口。AIEnabled は AI を使うか
@@ -84,6 +92,7 @@ type Module struct {
 	*httpapi.UserAPI   // 自分・プロフィール・部品としての利用者
 	*httpapi.PostAPI   // 投稿・いいね・タイムライン・部品としての投稿
 	*httpapi.AIAPI     // 判定・要約
+	*httpapi.ReviewAPI // 人の確認（day67 ステップ5）
 	*httpapi.MediaAPI  // 画像を置く（day55）
 	*httpapi.EventsAPI // 自分宛ての知らせ（day56）
 	AIEnabled          bool
@@ -107,6 +116,9 @@ func New(d Deps) (*Module, error) {
 	userSvc := &user.Service{Users: &pg.User{Pool: pool, Keys: d.Keys}, Notify: d.Notify}
 	// cl が nil の時は口を nil のままにする（nil の *Claude を入れると、nil でない口になる）
 	aiSvc := &ai.Service{Posts: &pg.AIPosts{Pool: pool, Keys: d.Keys}}
+	if d.BreakerFailures > 0 && d.BreakerOpen > 0 {
+		aiSvc.Breaker = &ai.Breaker{Failures: d.BreakerFailures, Open: d.BreakerOpen, Now: time.Now}
+	}
 	if cl != nil {
 		aiSvc.Moderator, aiSvc.Summarizer = cl, cl
 	}
@@ -122,7 +134,12 @@ func New(d Deps) (*Module, error) {
 	reads := &pg.Reads{Primary: pool, Replica: d.ReadPool, Mode: d.ReadAfterWrite, StickyFor: d.StickyFor,
 		Timeout: d.ReadTimeout, Break: d.ReadBreak, MaxLag: d.ReadMaxLag}
 	go reads.Watch(context.Background())
-	postSvc := &post.Service{Posts: &pg.Post{Pool: pool, Reads: reads, Keys: d.Keys}, Moderator: aiSvc, Notify: d.Notify, Events: rec}
+	posts := &pg.Post{Pool: pool, Reads: reads, Keys: d.Keys}
+	postSvc := &post.Service{Posts: posts, Moderator: aiSvc, Notify: d.Notify, Events: rec, Rechecks: posts}
+	if cl != nil && d.Recheck.Every > 0 {
+		// api を何台並べても、行を SKIP LOCKED で借り合うので、同じ投稿を2台で判定しない（day67 ステップ3）
+		go postSvc.RunRecheck(context.Background(), d.Recheck)
+	}
 	mediaAPI := &httpapi.MediaAPI{Env: d.Env}
 	if sc := d.Storage; sc.Endpoint != "" {
 		store := s3.New(sc.Config)
@@ -151,6 +168,7 @@ func New(d Deps) (*Module, error) {
 		UserAPI:      &httpapi.UserAPI{Core: userSvc, Env: d.Env},
 		PostAPI:      postAPI,
 		AIAPI:        &httpapi.AIAPI{Core: aiSvc, Env: d.Env},
+		ReviewAPI:    &httpapi.ReviewAPI{Core: &review.Service{Store: &pg.Review{Pool: pool, Keys: d.Keys}, Notify: d.Notify, MaxAttempts: d.Recheck.Max}, Env: d.Env},
 		MediaAPI:     mediaAPI,
 		EventsAPI:    &httpapi.EventsAPI{Hub: hub, Backlog: notices, Env: d.Env, Ping: d.Events.Ping},
 		AIEnabled:    cl != nil,

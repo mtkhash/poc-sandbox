@@ -161,3 +161,87 @@ var _ ai.Posts = (*pg.AIPosts)(nil)
 func callerOf(id uuid.UUID, name string) caller.Caller { return caller.Caller{ID: id, Name: name} }
 
 func (nopNotify) Invalidate(context.Context, []string, []string) {}
+
+// 判定し直して block になった投稿は隠れ、書いた本人にだけ出る（day67 ステップ3）。2回目の Save は書かない（先に書いた台だけ）
+func TestRecheckedBlockHidesPostFromOthers(t *testing.T) {
+	p := pool(t)
+	mp := rolePool(t, p)
+	alice, aliceName := mkUser(t, p, "ali", false)
+	fol, _ := mkUser(t, p, "fol", false)
+	follow(t, p, fol, alice, "accepted")
+	posts := &pg.Post{Pool: mp}
+	created, err := posts.Create(ctx, alice, "unchecked harbor rant", nil, post.Moderation{Verdict: "unchecked"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tl, _ := posts.Timeline(ctx, fol, 20, nil); len(tl) != 1 {
+		t.Fatalf("判定の前は見える: %d 件", len(tl))
+	}
+	saved, err := posts.Save(ctx, created.ID, post.Moderation{Verdict: "block", Reason: "攻撃です"})
+	if err != nil || !saved {
+		t.Fatalf("Save: %v %v", saved, err)
+	}
+	if again, _ := posts.Save(ctx, created.ID, post.Moderation{Verdict: "ok"}); again {
+		t.Fatal("unchecked でなくなった行を書き換えた")
+	}
+	if tl, _ := posts.Timeline(ctx, fol, 20, nil); len(tl) != 0 {
+		t.Errorf("フォロワーのタイムライン: %d 件", len(tl))
+	}
+	if _, err := posts.Get(ctx, nil, created.ID); err == nil {
+		t.Error("ログインなしで見えた")
+	}
+	if found, _ := (&pg.AIPosts{Pool: mp}).Search(ctx, fol, "harbor", aliceName, 20); len(found) != 0 {
+		t.Errorf("AI の検索に出た: %d 件", len(found))
+	}
+	if own, _ := posts.UserPosts(ctx, &alice, alice, 20, nil); len(own) != 1 {
+		t.Errorf("本人には出る: %d 件", len(own))
+	}
+}
+
+// 人の確認（day67 ステップ5）: review は待ち行列に出て、決めたら出なくなる。隠す → 残すの順に決めると、記録は2つで、戻る
+func TestReviewDecideHidesAndRestores(t *testing.T) {
+	p := pool(t)
+	mp := rolePool(t, p)
+	bob, _ := mkUser(t, p, "bob", false)
+	mod, _ := mkUser(t, p, "mod", false)
+	created, err := (&pg.Post{Pool: mp}).Create(ctx, bob, "borderline harbor joke", nil, post.Moderation{Verdict: "review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &pg.Review{Pool: mp}
+	inQueue := func() bool {
+		items, err := r.Queue(ctx, 1000, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			if it.PostID == created.ID {
+				return it.Body == "borderline harbor joke"
+			}
+		}
+		return false
+	}
+	if !inQueue() {
+		t.Fatal("review が待ち行列に出ない")
+	}
+	if _, err := r.Decide(ctx, mod, created.ID, true, "名指し"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&pg.Post{Pool: mp}).Get(ctx, nil, created.ID); err == nil {
+		t.Error("隠した投稿が見えた")
+	}
+	if _, err := r.Decide(ctx, mod, created.ID, false, "冗談の範囲"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&pg.Post{Pool: mp}).Get(ctx, nil, created.ID); err != nil {
+		t.Errorf("戻した投稿が見えない: %v", err)
+	}
+	var n int
+	_ = p.QueryRow(ctx, `SELECT count(*) FROM moderation_decisions WHERE post_id = $1`, created.ID).Scan(&n)
+	if n != 2 || inQueue() {
+		t.Errorf("記録 %d 件・待ち行列に残る %v", n, inQueue())
+	}
+	if _, err := r.Decide(ctx, mod, uuid.New(), true, ""); err == nil {
+		t.Error("ない投稿に決められた")
+	}
+}
