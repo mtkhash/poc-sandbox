@@ -180,7 +180,9 @@ type exchanged struct {
 // exchangeError は、AS が交換を断った時（モデルに読ませる文にする）
 type exchangeError struct{ code, desc string }
 
-func (e *exchangeError) Error() string { return "トークンを /v2 宛てに替えられません: " + e.code + " " + e.desc }
+func (e *exchangeError) Error() string {
+	return "トークンを /v2 宛てに替えられません: " + e.code + " " + e.desc
+}
 
 func (x *exchanger) token(ctx context.Context) (string, error) {
 	ti := auth.TokenInfoFromContext(ctx)

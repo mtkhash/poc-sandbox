@@ -91,6 +91,8 @@ func register(s *mcp.Server, api *apiClient, write bool) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "get_timeline", Title: "タイムライン", Annotations: readOnly,
 		Description: "自分と、フォロー（承認済み）している人の投稿を新しい順に返す。続きは nextCursor を cursor に渡す。",
+		// MCP Apps（day68 ステップ5）: 描けるホストは、この画面に結果を渡して描く。描けないホストは無視して本文（JSON）だけ使う
+		Meta: mcp.Meta{"ui": map[string]any{"resourceUri": appURI}},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in pageInput) (*mcp.CallToolResult, any, error) {
 		return run(ctx, "/timeline", in.query())
 	})
@@ -101,6 +103,7 @@ func register(s *mcp.Server, api *apiClient, write bool) {
 		return run(ctx, "/me/follow-requests", nil)
 	})
 
+	registerResources(s, api) // day68 ステップ5
 	if !write {
 		return
 	}

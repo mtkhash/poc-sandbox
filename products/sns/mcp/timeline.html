@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<!-- タイムラインの画面（day68 ステップ5。MCP Apps、io.modelcontextprotocol/ui 2026-01-26）。
+     外のスクリプトは読まない。ホストとは postMessage の JSON-RPC だけで話す（ext-apps の App を埋め込むと 540KB になるので、要る5つの通信だけ手で書く）。
+     投稿の本文は他人の文字列なので、innerHTML に入れず textContent で描く -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 0; padding: 8px; color: #222; }
+  .post { border-bottom: 1px solid #ddd; padding: 6px 0; }
+  .who { font-weight: 600; } .at { color: #888; font-size: 12px; margin-left: 6px; }
+  button { font-size: 12px; margin-top: 2px; }
+  .profile { background: #f4f6fa; padding: 4px 6px; font-size: 12px; white-space: pre-wrap; }
+  #probe { color: #888; font-size: 11px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div id="status">ホストを待っています…</div>
+<div id="list"></div>
+<div id="probe"></div>
+<script>
+  // JSON-RPC（postMessage）。宛先は親（ホスト）だけ。受け取るのも親からだけ
+  let nextId = 1;
+  const pending = new Map();
+  const send = (msg) => window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    send({ id, method, params });
+  });
+  window.addEventListener("message", (e) => {
+    if (e.source !== window.parent) return;
+    const m = e.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+    if (m.id !== undefined && pending.has(m.id)) {          // こちらの頼みへの答え
+      const p = pending.get(m.id); pending.delete(m.id);
+      m.error ? p.reject(new Error(m.error.message)) : p.resolve(m.result);
+    } else if (m.method === "ui/notifications/tool-result") { // 道具の結果をホストが渡してくる
+      draw(m.params);
+    } else if (m.id !== undefined) {                          // 知らない頼みには「ない」と答える
+      send({ id: m.id, error: { code: -32601, message: "method not found" } });
+    }
+  });
+
+  const text = (r) => (r.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+  function draw(result) {
+    const list = document.getElementById("list");
+    list.textContent = "";
+    if (result.isError) { document.getElementById("status").textContent = "エラー: " + text(result); return; }
+    const data = JSON.parse(text(result));
+    document.getElementById("status").textContent = `タイムライン（${data.items.length} 件）`;
+    for (const p of data.items) {
+      const div = document.createElement("div"); div.className = "post";
+      const who = document.createElement("span"); who.className = "who"; who.textContent = `${p.author.displayName} @${p.author.name}`;
+      const at = document.createElement("span"); at.className = "at"; at.textContent = new Date(p.createdAt).toLocaleString("ja-JP");
+      const body = document.createElement("div"); body.textContent = p.body;
+      const btn = document.createElement("button"); btn.textContent = "プロフィールを見る";
+      const prof = document.createElement("div");
+      btn.onclick = async () => {  // 画面の中から道具を呼ぶ。ホストが MCP サーバーへ中継する（トークンはホストが持つ）
+        try {
+          const r = await request("tools/call", { name: "get_profile", arguments: { name: p.author.name } });
+          const u = JSON.parse(text(r));
+          prof.className = "profile";
+          prof.textContent = r.isError ? text(r) : `${u.displayName}：投稿 ${u.postCount}・フォロワー ${u.followerCount}・鍵 ${u.isPrivate ? "あり" : "なし"}・見える ${u.canSeePosts}`;
+        } catch (err) { prof.textContent = "呼べません: " + err.message; }
+      };
+      div.append(who, at, body, btn, prof);
+      list.append(div);
+    }
+  }
+
+  // 閉じ込めの確かめ（day68 ステップ5の計測用）: 親の Cookie・DOM に触れるか
+  const probe = [];
+  try { probe.push("cookie=" + JSON.stringify(document.cookie)); } catch (e) { probe.push("cookie: " + e.name); }
+  try { probe.push("parent.document=" + typeof window.parent.document.title); } catch (e) { probe.push("parent.document: " + e.name); }
+  try { probe.push("localStorage=" + typeof localStorage.length); } catch (e) { probe.push("localStorage: " + e.name); }
+  probe.push("origin=" + location.origin);
+  document.getElementById("probe").textContent = probe.join(" / ");
+
+  (async () => {
+    const r = await request("ui/initialize", {
+      protocolVersion: "2026-01-26",
+      appInfo: { name: "sns-timeline", version: "0.1.0" },
+      appCapabilities: {},
+    });
+    document.getElementById("status").textContent = `ホスト ${r.hostInfo?.name} とつながりました。結果を待っています…`;
+    send({ method: "ui/notifications/initialized", params: {} });
+  })();
+</script>
+</body>
+</html>
