@@ -93,3 +93,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day66](day066/README.md) | eval（SNS の要約を 20 場面で流す・コードの規則・Opus と Haiku の審判の点と二択・位置と長さの偏り・プロンプトの A/B と A/A の揺れ・モデルを呼ばない CI と promptfoo） |
 | [day67](day067/README.md) | SNS: AI の API の残り（プロンプトキャッシュ・要約のストリーミングとスキーマの順番・unchecked の判定し直し・サーキットブレーカー・人の確認の画面） |
 | [day68](day068/README.md) | SNS: MCP の認可（SNS を OAuth の認可サーバーに・PRM・CIMD と DCR・トークンの交換）・リソース・プロンプト・MCP Apps・OpenAPI から道具を自動で作る |
+| [day69](day069/README.md) | プロンプトインジェクション（罠が効く条件・区切りとエスケープ・datamark と base64 の refusal・表示名の経由・道具の結果と二段目・ignoredPostIds の欄・判定に足す1行の副作用） |
