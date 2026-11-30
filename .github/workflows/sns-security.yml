@@ -77,7 +77,7 @@ jobs:
           persist-credentials: false
       # go.mod の `go 1.27.1` は最低の版。go-version-file にすると 1.27.1 が入り、標準ライブラリの直った脆弱性まで出る。
       # イメージ（golang:1.27-alpine）と同じく、1.27 の最新を使う
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
           check-latest: true
