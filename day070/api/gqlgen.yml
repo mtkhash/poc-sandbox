@@ -1,0 +1,31 @@
+schema:
+  - graph/*.graphqls
+exec:
+  package: graph
+  layout: single-file
+  filename: graph/generated.go
+model:
+  filename: graph/model/models_gen.go
+  package: model
+resolver:
+  package: graph
+  layout: follow-schema
+  dir: graph
+  filename_template: "{name}.resolvers.go"
+models:
+  ID:
+    model: [github.com/99designs/gqlgen/graphql.ID]
+  # gqlgen の組み込み（中身は google/uuid の uuid.Parse）。設定だけでコードは書かない
+  UUID:
+    model: [github.com/99designs/gqlgen/graphql.UUID]
+  Time:
+    model: [github.com/99designs/gqlgen/graphql.Time]
+  Int:
+    model: [github.com/99designs/gqlgen/graphql.Int32]
+  # Post.comments・Comment.post は resolver で埋める（ステップ2で N+1 を見る所）
+  Post:
+    fields:
+      comments: { resolver: true }
+  Comment:
+    fields:
+      post: { resolver: true }

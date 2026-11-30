@@ -1,0 +1,82 @@
+# day14 の掲示板（openapi.yaml）を GraphQL で書いたもの（day70 ステップ1）。
+# スキーマが先: ここから gqlgen が Go の型と resolver の枠を作る（day14 の oapi-codegen と同じ立場）。
+
+scalar Time
+"UUID（day14 と同じく uuidv7()）。ID の代わりに使い、形を検証の段階で確かめる"
+scalar UUID
+
+type Query {
+  "投稿の一覧（新しい順）。day14 の GET /posts?limit=&cursor= に当たる"
+  posts(first: Int = 20, after: String): PostConnection!
+  "投稿を1件。なければ null（day14 では 404）"
+  post(id: UUID!): Post
+}
+
+type Mutation {
+  createPost(input: CreatePostInput!): Post!
+  "送った欄だけ変える（day14 の PATCH）。なければ null"
+  updatePost(id: UUID!, input: UpdatePostInput!): Post
+  "消せたら true（コメントも消える）"
+  deletePost(id: UUID!): Boolean!
+  createComment(postId: UUID!, input: CreateCommentInput!): Comment
+  deleteComment(postId: UUID!, commentId: UUID!): Boolean!
+}
+
+type Post {
+  id: UUID!
+  title: String!
+  body: String!
+  authorName: String!
+  createdAt: Time!
+  updatedAt: Time!
+  "コメント（古い順）。day14 の GET /posts/{postId}/comments に当たる"
+  comments(first: Int = 20, after: String): CommentConnection!
+}
+
+type Comment {
+  id: UUID!
+  "コメントから投稿へ戻る（ステップ5で入れ子を深くするのに使う）"
+  post: Post!
+  body: String!
+  authorName: String!
+  createdAt: Time!
+}
+
+# ページングは Relay のコネクションの形。day14 の { items, nextCursor } と同じ考え
+type PostConnection {
+  edges: [PostEdge!]!
+  pageInfo: PageInfo!
+}
+type PostEdge {
+  cursor: String!
+  node: Post!
+}
+type CommentConnection {
+  edges: [CommentEdge!]!
+  pageInfo: PageInfo!
+}
+type CommentEdge {
+  cursor: String!
+  node: Comment!
+}
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
+}
+
+input CreatePostInput {
+  title: String!
+  body: String!
+  authorName: String!
+}
+
+"PATCH に当たる。欄はどれも省略できる"
+input UpdatePostInput {
+  title: String
+  body: String
+}
+
+input CreateCommentInput {
+  body: String!
+  authorName: String!
+}
