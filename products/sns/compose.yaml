@@ -341,7 +341,7 @@ services:
   # メールを受けるだけの SMTP（day31 ステップ4）。外には送らない。受けたメールは http://127.0.0.1:8025 か、その API（/api/v1/messages）で見る
   mailpit:
     logging: *logging
-    image: axllent/mailpit:v1.33.1
+    image: axllent/mailpit:v1.34.0
     # 受けたメールの持ち方（day60 ステップ4）。既定は 500 通までで、期限はない。メールには宛先・名前・リンクが入るので、7 日で消す
     environment:
       MP_MAX_AGE: ${MAILPIT_MAX_AGE:-7d}
