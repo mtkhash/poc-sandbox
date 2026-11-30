@@ -7,63 +7,88 @@ package graph
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/mtkhash/poc-sandbox/day070/api/graph/model"
 )
 
 // Post is the resolver for the post field.
+// 素朴な形: 自分のコメントの post_id で投稿を1件引く（ステップ2。コメントの数だけ SQL が出る）
 func (r *commentResolver) Post(ctx context.Context, obj *model.Comment) (*model.Post, error) {
-	panic(fmt.Errorf("not implemented: Post - post"))
+	return r.Store.GetPost(ctx, obj.PostID)
 }
 
 // CreatePost is the resolver for the createPost field.
 func (r *mutationResolver) CreatePost(ctx context.Context, input model.CreatePostInput) (*model.Post, error) {
-	// ステップ1の仮の resolver: 届いた値をそのまま返す（ここまで届いた = スキーマの検証を通った）
-	return &model.Post{ID: uuid.MustParse("00000000-0000-7000-8000-000000000000"), Title: input.Title, Body: input.Body, AuthorName: input.AuthorName}, nil
+	if r.Store == nil { // ステップ1の仮の resolver: 届いた値をそのまま返す（ここまで届いた = スキーマの検証を通った）
+		return &model.Post{ID: uuid.MustParse("00000000-0000-7000-8000-000000000000"), Title: input.Title, Body: input.Body, AuthorName: input.AuthorName}, nil
+	}
+	return r.Store.CreatePost(ctx, input)
 }
 
 // UpdatePost is the resolver for the updatePost field.
 func (r *mutationResolver) UpdatePost(ctx context.Context, id uuid.UUID, input model.UpdatePostInput) (*model.Post, error) {
-	p := &model.Post{ID: id, Title: "<省略>", Body: "<省略>"}
-	if input.Title != nil {
-		p.Title = *input.Title
+	if r.Store == nil {
+		p := &model.Post{ID: id, Title: "<省略>", Body: "<省略>"}
+		if input.Title != nil {
+			p.Title = *input.Title
+		}
+		if input.Body != nil {
+			p.Body = *input.Body
+		}
+		return p, nil
 	}
-	if input.Body != nil {
-		p.Body = *input.Body
-	}
-	return p, nil
+	return r.Store.UpdatePost(ctx, id, input)
 }
 
 // DeletePost is the resolver for the deletePost field.
 func (r *mutationResolver) DeletePost(ctx context.Context, id uuid.UUID) (bool, error) {
-	panic(fmt.Errorf("not implemented: DeletePost - deletePost"))
+	return r.Store.DeletePost(ctx, id)
 }
 
 // CreateComment is the resolver for the createComment field.
 func (r *mutationResolver) CreateComment(ctx context.Context, postID uuid.UUID, input model.CreateCommentInput) (*model.Comment, error) {
-	panic(fmt.Errorf("not implemented: CreateComment - createComment"))
+	return r.Store.CreateComment(ctx, postID, input)
 }
 
 // DeleteComment is the resolver for the deleteComment field.
 func (r *mutationResolver) DeleteComment(ctx context.Context, postID uuid.UUID, commentID uuid.UUID) (bool, error) {
-	panic(fmt.Errorf("not implemented: DeleteComment - deleteComment"))
+	return r.Store.DeleteComment(ctx, postID, commentID)
 }
 
 // Comments is the resolver for the comments field.
+// 素朴な形: この投稿（obj）のコメントだけを引く。隣の投稿でも同じ関数が呼ばれることを知らない（ステップ2の N+1）
 func (r *postResolver) Comments(ctx context.Context, obj *model.Post, first *int32, after *string) (*model.CommentConnection, error) {
-	panic(fmt.Errorf("not implemented: Comments - comments"))
+	n, cur, err := pageArgs(first, after)
+	if err != nil {
+		return nil, err
+	}
+	cs, more, err := r.Store.ListComments(ctx, obj.ID, n, cur)
+	if err != nil {
+		return nil, err
+	}
+	return commentConnection(cs, more), nil
 }
 
 // Posts is the resolver for the posts field.
 func (r *queryResolver) Posts(ctx context.Context, first *int32, after *string) (*model.PostConnection, error) {
-	panic(fmt.Errorf("not implemented: Posts - posts"))
+	n, cur, err := pageArgs(first, after)
+	if err != nil {
+		return nil, err
+	}
+	ps, more, err := r.Store.ListPosts(ctx, n, cur)
+	if err != nil {
+		return nil, err
+	}
+	return postConnection(ps, more), nil
 }
 
 // Post is the resolver for the post field.
 func (r *queryResolver) Post(ctx context.Context, id uuid.UUID) (*model.Post, error) {
-	return &model.Post{ID: id}, nil
+	if r.Store == nil {
+		return &model.Post{ID: id}, nil
+	}
+	return r.Store.GetPost(ctx, id)
 }
 
 // Comment returns CommentResolver implementation.

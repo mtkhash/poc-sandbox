@@ -27,5 +27,6 @@ models:
     fields:
       comments: { resolver: true }
   Comment:
+    model: [github.com/mtkhash/poc-sandbox/day070/api/graph/model.Comment]
     fields:
       post: { resolver: true }

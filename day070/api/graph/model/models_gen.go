@@ -8,15 +8,6 @@ import (
 	"github.com/google/uuid"
 )
 
-type Comment struct {
-	ID uuid.UUID `json:"id"`
-	// コメントから投稿へ戻る（ステップ5で入れ子を深くするのに使う）
-	Post       *Post     `json:"post"`
-	Body       string    `json:"body"`
-	AuthorName string    `json:"authorName"`
-	CreatedAt  time.Time `json:"createdAt"`
-}
-
 type CommentConnection struct {
 	Edges    []*CommentEdge `json:"edges"`
 	PageInfo *PageInfo      `json:"pageInfo"`

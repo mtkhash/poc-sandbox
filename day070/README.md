@@ -9,9 +9,12 @@ day14 の掲示板（投稿とコメントの CRUD、OpenAPI が先）を、Grap
 1=スキーマと生成、2=N+1、3=DataLoader、4=REST と比較、5=重いクエリの守り、6=まとめ。
 
 ```sh
-cd day070/api
-go tool gqlgen generate            # graph/schema.graphqls から graph/generated.go・model を作る
-go test ./graph/ -run TestSchemaOnlyValidation -v
+cd day070 && docker compose up -d --wait                       # DB（127.0.0.1:5470）。テーブルは day014/db/migrations
+docker compose exec -T db psql -U app board < seed/seed.sql     # 投稿 200 件・各コメント 5 件
+cd api && go tool gqlgen generate                               # graph/schema.graphqls から graph/generated.go・model を作る
+go test ./graph/ -run TestSchemaOnlyValidation -v               # ステップ1（DB なし）
+go run .                                                        # http://localhost:8070/graphql（GET / は playground）
+cd .. && node bench.mjs step2                                   # SQL の本数（応答の extensions.sql）と時間
 ```
 
 ## ステップ1: スキーマを書いて生成する
@@ -37,3 +40,27 @@ go test ./graph/ -run TestSchemaOnlyValidation -v
 - **「GraphQL は常に 200」ではない**: gqlgen は、検証の段階（解析・型・必須）の失敗を **422**、実行の段階（引数の変換・resolver）の失敗を **200 + `errors`** で返した。UUID スカラーの失敗は実行の段階なので、変数で送っても 200 で、`data.post` が null になる
 - **組み込みの UUID スカラーは緩い**: 中身は `uuid.Parse` で、v7 は通る（day14 の kin-openapi は版の桁が `[1-5]` で v7 を弾いた）。ただし `{…}`・`urn:uuid:…`・ハイフンなし32桁も通り、正しい形に直して返す
 - スカラーを `ID` から `UUID` に変えると、生成し直した resolver の型が変わり、仮の値がコンパイルで止まった（day14 の「名前の変更はコンパイルで分かる」と同じ）
+
+## ステップ2: N+1 を数える
+
+DB につないだ素朴な resolver にした。`Post.comments` は自分の投稿のコメントを、`Comment.post` は自分のコメントの `post_id` で投稿を、それぞれ1本ずつ引く（[schema.resolvers.go](api/graph/schema.resolvers.go)）。pgx のトレーサーで、1リクエストの SQL の本数を数えて応答の `extensions.sql` に載せた（[store/count.go](api/store/count.go)）。データは投稿 200 件・各コメント5件（[seed/seed.sql](seed/seed.sql)）、各50回の中央値（[bench.mjs](bench.mjs)）。プールは pgxpool の既定（8本 = CPU の数）。
+
+- A: `posts(first: N) { … comments(first: 3) { … body } }`
+- B: A のコメントに `post { title }`（自分の投稿へ戻る）を足す
+
+| クエリ | N | SQL の本数 | 応答 | 中央値 ms | p95 ms |
+|---|---|---|---|---|---|
+| A | 10 | 11 | 1.7 KB | 2.8 | 4.6 |
+| A | 20 | **21** | 3.3 KB | 4.4 | 14.1 |
+| A | 100 | 101 | 16.3 KB | 12.7 | 21.9 |
+| B | 10 | 41 | 2.7 KB | 4.7 | 8.0 |
+| B | 20 | **81** | 5.4 KB | 8.8 | 17.2 |
+| B | 100 | 401 | 26.8 KB | 41.9 | 60.2 |
+
+予想は A=21本（ユーザー・Claude）、B=21本（ユーザー）・81本（Claude）。結果は A=21本、B=81本。
+
+- **resolver は自分の親しか知らない**。A は 1+N、B は 1+N+3N で、同じ20件の投稿を、取った後にもう60回引き直した。gqlgen は、すでに取った値を覚えて使い回さない。覚えるのは DataLoader の役（ステップ3）
+- **本数ほどは遅くならない**。gqlgen は同じ階層の欄を並行に解決するので、20本は同時に DB へ飛ぶ（上限はプールの8本）。それでも B の N=100 は 401本・42ms で、A の N=10 の15倍。DB が同じマシンにあってこの時間で、別のマシンなら、往復の時間が本数の分（8本ずつ並行）だけ足される
+- REST（day14）では、この N 回は**クライアントからの HTTP の往復**だった。GraphQL では往復は1回になり、その N 回が**サーバーの中の SQL**に移った
+- **DB のエラーが外に出た**: 101字のタイトルは、スキーマを通って DB の CHECK 制約で止まり、`ERROR: new row for relation "posts" violates check constraint "posts_title_check" (SQLSTATE 23514)` が 200 でそのまま返った。gqlgen の既定のエラーの出し方は `err.Error()` をそのまま使う。day14 は `problem.go` で中身を隠していた。error presenter（[graph/errors.go](api/graph/errors.go)）で、DB のエラーは「内部のエラー」にしてログに残し、23514 だけを `BAD_USER_INPUT` で返すようにした
+- `first` の上限（100）もスキーマに書けないので、resolver で確かめる（[graph/paging.go](api/graph/paging.go)）
