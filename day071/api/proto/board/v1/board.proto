@@ -1,0 +1,129 @@
+syntax = "proto3";
+
+// day14 の掲示板（投稿とコメントの CRUD）を protobuf で書いたもの（day71）。
+// 決まり（文字数・空白だけ不可・UUID）は protovalidate の注釈で書く。
+// 注釈は型ではなく、サーバーの検証インターセプターが実行時に確かめる（付けなければ何もしない）。
+package board.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mtkhash/poc-sandbox/day071/api/gen/board/v1;boardv1";
+
+service BoardService {
+  // 一覧（新しい順）。副作用がないので、Connect では GET でも呼べる
+  rpc ListPosts(ListPostsRequest) returns (ListPostsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetPost(GetPostRequest) returns (GetPostResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc CreatePost(CreatePostRequest) returns (CreatePostResponse);
+  // 送った欄だけ変える（day14 の PATCH）
+  rpc UpdatePost(UpdatePostRequest) returns (UpdatePostResponse);
+  rpc DeletePost(DeletePostRequest) returns (DeletePostResponse);
+  rpc ListComments(ListCommentsRequest) returns (ListCommentsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc CreateComment(CreateCommentRequest) returns (CreateCommentResponse);
+  rpc DeleteComment(DeleteCommentRequest) returns (DeleteCommentResponse);
+}
+
+message Post {
+  string id = 1;
+  string title = 2;
+  string body = 3;
+  string author_name = 4;
+  int32 comment_count = 5;
+  google.protobuf.Timestamp create_time = 6;
+  google.protobuf.Timestamp update_time = 7;
+}
+
+message Comment {
+  string id = 1;
+  string post_id = 2;
+  string body = 3;
+  string author_name = 4;
+  google.protobuf.Timestamp create_time = 5;
+}
+
+message ListPostsRequest {
+  int32 page_size = 1 [(buf.validate.field).int32 = {gte: 0, lte: 100}];
+  string page_token = 2;
+}
+
+message ListPostsResponse {
+  repeated Post posts = 1;
+  // 空なら最後のページ（day14 の nextCursor: null）
+  string next_page_token = 2;
+}
+
+message GetPostRequest {
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetPostResponse {
+  Post post = 1;
+}
+
+message CreatePostRequest {
+  // day14 と同じ: 必須・1〜100字・空白だけ不可（\S が1つ以上）
+  string title = 1 [(buf.validate.field).required = true, (buf.validate.field).string = {min_len: 1, max_len: 100, pattern: "\\S"}];
+  string body = 2 [(buf.validate.field).required = true, (buf.validate.field).string = {min_len: 1, max_len: 2000, pattern: "\\S"}];
+  string author_name = 3 [(buf.validate.field).required = true, (buf.validate.field).string = {min_len: 1, max_len: 30, pattern: "\\S"}];
+}
+
+message CreatePostResponse {
+  Post post = 1;
+}
+
+message UpdatePostRequest {
+  // day14 の PATCH は「1つ以上」。欄をまたぐ決まりは、メッセージに CEL で書く
+  option (buf.validate.message).cel = {
+    id: "update_post.at_least_one"
+    message: "title か body のどちらかを送る"
+    expression: "has(this.title) || has(this.body)"
+  };
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  // optional を付けると「送ったか」（has）が分かる。付けないと "" と区別できない
+  optional string title = 2 [(buf.validate.field).string = {min_len: 1, max_len: 100, pattern: "\\S"}];
+  optional string body = 3 [(buf.validate.field).string = {min_len: 1, max_len: 2000, pattern: "\\S"}];
+}
+
+message UpdatePostResponse {
+  Post post = 1;
+}
+
+message DeletePostRequest {
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message DeletePostResponse {}
+
+message ListCommentsRequest {
+  string post_id = 1 [(buf.validate.field).string.uuid = true];
+  int32 page_size = 2 [(buf.validate.field).int32 = {gte: 0, lte: 100}];
+  string page_token = 3;
+}
+
+message ListCommentsResponse {
+  repeated Comment comments = 1;
+  string next_page_token = 2;
+}
+
+message CreateCommentRequest {
+  string post_id = 1 [(buf.validate.field).string.uuid = true];
+  string body = 2 [(buf.validate.field).required = true, (buf.validate.field).string = {min_len: 1, max_len: 500, pattern: "\\S"}];
+  string author_name = 3 [(buf.validate.field).required = true, (buf.validate.field).string = {min_len: 1, max_len: 30, pattern: "\\S"}];
+}
+
+message CreateCommentResponse {
+  Comment comment = 1;
+}
+
+message DeleteCommentRequest {
+  string post_id = 1 [(buf.validate.field).string.uuid = true];
+  string id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+message DeleteCommentResponse {}
