@@ -16,6 +16,8 @@ go test ./graph/ -run TestSchemaOnlyValidation -v               # ステップ1�
 go run .                                                        # http://localhost:8070/graphql（GET / は playground）
 cd .. && node bench.mjs step2                                   # SQL の本数（応答の extensions.sql）と時間
 LOADER=on node bench.mjs step2                                  # ステップ3: DataLoader（LOADER=1ms で wait を変える）
+# ステップ4: day14 の API を同じ DB で（cd ../day014/api && DATABASE_URL=postgres://app:app@127.0.0.1:5470/board PORT=8014 go run .）
+node step4.mjs                                                  # 50ms 遅らせる中継を挟んで、画面のデータを揃える（DELAY=0 で中継の遅れなし）
 ```
 
 ## ステップ1: スキーマを書いて生成する
@@ -88,3 +90,20 @@ SQL の本数（N=20）と中央値（ms、各50回）:
 - **wait 1ms で、本数も時間も両方得た**: 同じ階層の resolver は 1ms の間にすべて `Load` を呼んでいて、本数は 16ms の時と同じ 2本・3本になった。B の N=100 は 37.2 → 7.7ms
 - **wait 0 は、まとまり方が当てにならない**: A の N=20 で 17本、B の N=100 で 43本。最初の `Load` の直後にバッチを閉じるので、その時までに並んだ分だけがまとまる
 - wait は「同じ階層の resolver が全部 `Load` を呼び終えるまでの時間」より長ければよい。既定の 16ms は、DB が遠く SQL 1本の往復が長い環境向けの値で、手元の構成では大きすぎた
+
+## ステップ4: REST（day14）と並べる
+
+掲示板のトップ画面（投稿20件の題・作者＋各投稿のコメント最新3件）のデータを、day14 の REST API（同じ DB、`:8014`）と GraphQL（DataLoader・wait 1ms）で揃えた。間に「1リクエストごとに 50ms 遅らせる中継」を置き、回線の往復の代わりにした（[step4.mjs](step4.mjs)）。REST は一覧の後にコメントを20本。同時に6本（HTTP/1.1 のブラウザの上限）と20本（HTTP/2 の多重化の代わり）で測った。揃った画面の中身は3つとも同じ。各30回の中央値。
+
+| 方式 | リクエスト | 応答の合計 | 50ms の中継 | 中継の遅れなし |
+|---|---|---|---|---|
+| REST（同時6本） | 21 | 27.6 KB | 299 ms | 19 ms |
+| REST（同時20本） | 21 | 27.6 KB | 128 ms | 11 ms |
+| GraphQL | 1 | **4.9 KB** | **61 ms** | 5 ms |
+
+予想は、時間が「同じくらい」（ユーザー）・「GraphQL が数倍速い」（Claude）、バイトが「GraphQL の方が大きい」（ユーザー）・「GraphQL が半分以下」（Claude）。結果は、GraphQL が 4.9倍速く（6本の時）、バイトは 1/5.6。
+
+- **時間は往復の段の数で決まった**: REST（6本）は 1+⌈20/6⌉ = 5段で 299ms ≒ 5×50ms＋処理。同時20本にしても一覧の後でないとコメントを頼めないので、2段の 128ms が下限。GraphQL は1段で 61ms。往復の遅れがない手元でも、21本の HTTP の処理の分だけ REST が遅い（19 対 5ms）
+- **取りすぎが、包みの分より大きかった**: REST の一覧だけで 16.2 KB で、うち約 12 KB は一覧に出さない `body`（200字×20件）。コメントの口も `id`・`createdAt`・`nextCursor` を毎回返す。GraphQL の `edges { node { … } }` と欄名の繰り返しは、それに比べて小さい
+- **エラー**: 存在しない投稿は、REST が 404（`application/problem+json`）、GraphQL が 200 で `{"data":{"post":null}}`。GraphQL では「無い」は状態コードでなく、null の欄で表す
+- **HTTP キャッシュ**: day14 も day70 も `Cache-Control`・`ETag` を付けていない。付ければ REST の GET は URL ごとにブラウザ・CDN で効く。GraphQL は POST の1つの URL なので、そのままでは効かない（GET で受ける `transport.GET` も足していない）
