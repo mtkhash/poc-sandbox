@@ -1,0 +1,25 @@
+# day70 の DB。テーブルは day14 のマイグレーションをそのまま流す（同じ DB を GraphQL と REST の両方から叩く）
+# docker compose up -d で起動。API は手元で go run（ステップ4で day14 の REST も足す）
+name: day70
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      # ローカル学習用の固定値
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: board
+    volumes:
+      - db-data:/var/lib/postgresql
+      - ../day014/db/migrations:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5470:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "board"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  db-data:
