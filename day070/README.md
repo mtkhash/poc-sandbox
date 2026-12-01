@@ -42,7 +42,7 @@ node step5.mjs screen a b c                                     # 重いクエ�
 - **スキーマに書けるのは「形」だけ**: 型・必須・input の欄までは、実行の前に弾く。文字数・pattern は書く場所がない（ディレクティブを自作しても、中身は Go のコード）。day14 の OpenAPI は JSON Schema で「中身」まで書けた
 - **PATCH の「省略」と「null」が区別できない**: 生成した型は `Title *string` で、省略も `title: null` も `nil` になる。OpenAPI は「省略してよいが null は不可」を書けたが、GraphQL の型は「必須（`!`）か null 可か」の2つしかない。区別するには、gqlgen の `nullable_input_omittable`（`graphql.Omittable`）を使う
 - **エラーは1つだけ返る**: 必須なしと知らない欄を同時に送ると、`unknown field` だけが返った。day14（kin-openapi）は悪い所をまとめて返した
-- **「GraphQL は常に 200」ではない**: gqlgen は、検証の段階（解析・型・必須）の失敗を **422**、実行の段階（引数の変換・resolver）の失敗を **200 + `errors`** で返した。UUID スカラーの失敗は実行の段階なので、変数で送っても 200 で、`data.post` が null になる
+- **「GraphQL は常に 200」ではない**: gqlgen は、解析・型・必須の失敗（コード `GRAPHQL_VALIDATION_FAILED`）を **422**、それ以外を **200 + `errors`** で返した。状態コードは段階ではなくエラーのコードの種類で決まる（`transport` の `statusFor`）。UUID スカラーの失敗は実行の段階なので、変数で送っても 200 で、`data.post` が null になる。実行の前に断る複雑さの上限（ステップ5）も 200
 - **組み込みの UUID スカラーは緩い**: 中身は `uuid.Parse` で、v7 は通る（day14 の kin-openapi は版の桁が `[1-5]` で v7 を弾いた）。ただし `{…}`・`urn:uuid:…`・ハイフンなし32桁も通り、正しい形に直して返す
 - スカラーを `ID` から `UUID` に変えると、生成し直した resolver の型が変わり、仮の値がコンパイルで止まった（day14 の「名前の変更はコンパイルで分かる」と同じ）
 
