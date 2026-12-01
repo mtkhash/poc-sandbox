@@ -94,3 +94,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day67](day067/README.md) | SNS: AI の API の残り（プロンプトキャッシュ・要約のストリーミングとスキーマの順番・unchecked の判定し直し・サーキットブレーカー・人の確認の画面） |
 | [day68](day068/README.md) | SNS: MCP の認可（SNS を OAuth の認可サーバーに・PRM・CIMD と DCR・トークンの交換）・リソース・プロンプト・MCP Apps・OpenAPI から道具を自動で作る |
 | [day69](day069/README.md) | プロンプトインジェクション（罠が効く条件・区切りとエスケープ・datamark と base64 の refusal・表示名の経由・道具の結果と二段目・ignoredPostIds の欄・判定に足す1行の副作用） |
+| [day70](day070/README.md) | GraphQL（day14 の掲示板を gqlgen で・スキーマで守れる決まり・N+1 と DataLoader の wait・REST との往復とバイト・重いクエリと複雑さの点数） |
