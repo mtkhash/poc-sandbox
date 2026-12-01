@@ -27,6 +27,14 @@ service BoardService {
   }
   rpc CreateComment(CreateCommentRequest) returns (CreateCommentResponse);
   rpc DeleteComment(DeleteCommentRequest) returns (DeleteCommentResponse);
+
+  // ストリーム（day71 ステップ3）
+  // サーバーストリーム: after_id より後の投稿と、それから作られる投稿を流し続ける（day56 の SSE にあたる）
+  rpc WatchPosts(WatchPostsRequest) returns (stream WatchPostsResponse);
+  // クライアントストリーム: 投稿を流し込み、終わったら作った件数を1回返す
+  rpc ImportPosts(stream ImportPostsRequest) returns (ImportPostsResponse);
+  // 双方向: コメントを送りながら、保存した分を1件ずつ受け取る（day56 の WebSocket にあたる）
+  rpc CommentStream(stream CommentStreamRequest) returns (stream CommentStreamResponse);
 }
 
 message Post {
@@ -127,3 +135,28 @@ message DeleteCommentRequest {
 }
 
 message DeleteCommentResponse {}
+
+message WatchPostsRequest {
+  // 最後に受けた投稿の id。空なら、これから作られる分だけ（day56 の Last-Event-ID にあたるが、送るのはクライアントの仕事）
+  string after_id = 1 [(buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE, (buf.validate.field).string.uuid = true];
+}
+
+message WatchPostsResponse {
+  Post post = 1;
+}
+
+message ImportPostsRequest {
+  CreatePostRequest post = 1;
+}
+
+message ImportPostsResponse {
+  int32 created = 1;
+}
+
+message CommentStreamRequest {
+  CreateCommentRequest comment = 1;
+}
+
+message CommentStreamResponse {
+  Comment comment = 1;
+}

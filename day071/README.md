@@ -16,6 +16,8 @@ cd .. && docker compose up -d --wait               # DB（127.0.0.1:5471）。�
 docker compose exec -T db psql -U app board < seed/seed.sql   # 投稿 200 件・各コメント 5 件（day70 と同じ）
 go run ./api                                       # :8071 で Connect・gRPC（h2c）・gRPC-Web を受ける
 ./step2.sh                                         # ステップ2: 話し方ごとのバイト数と、無い投稿の状態コード
+cd api && go run ./cmd/streamcheck                 # ステップ3: 3つの形 × HTTP/1.1・h2c × 3つの話し方
+go build -o /tmp/day71api . && go run ./cmd/resume /tmp/day71api   # ステップ3: 途中で止めて張り直す（:8072 で子プロセス）
 ```
 
 ## ステップ1: proto を書いて、スキーマで守れる決まりを数える
@@ -60,3 +62,28 @@ DB につないだハンドラー（[server/board.go](api/server/board.go)・[st
 - **gzip で差はほぼ消える**: JSON + gzip（700 B）は、圧縮しない protobuf の 1/20。種のデータは同じ文の繰り返しで、圧縮が効きすぎてはいる。protobuf の大きさの利点が効くのは、数・列挙が多いデータ
 - **gRPC の失敗は HTTP では 200**: ストリームの途中で失敗することもあるので、結果は本文の後ろ（trailer）に置く。アクセスログ・ロードバランサーの 5xx の割合からは成功に見え、`grpc-status` を読む道具が要る。Connect の単発は day14 と同じ 404
 - **人が叩く道具**: Connect の JSON はただの curl で呼べた（`idempotency_level = NO_SIDE_EFFECTS` のメソッドは GET でも可）。`buf curl` は3つとも話せるが、`.proto`（`--schema`）かリフレクションがないと `failed to find service named "board.v1.BoardService"` で止まる
+
+## ステップ3: ストリーミング
+
+[board.proto](api/proto/board/v1/board.proto) に、`WatchPosts`（サーバー。after_id より後と、これから作られる投稿）・`ImportPosts`（クライアント）・`CommentStream`（双方向）を足した（[server/stream.go](api/server/stream.go)）。`WatchPosts` は day56 と同じく、先に Hub の受け口を作ってから DB の after_id より後を出し直し、重なった分（送った最大の id 以下）を捨てる。Go のクライアントで組み合わせを試した（[cmd/streamcheck](api/cmd/streamcheck/main.go)、双方向は「1通送って、閉じる前に1通受ける」を2回）。
+
+| 接続 | 話し方 | 単発 | サーバー | クライアント | 双方向 |
+|---|---|---|---|---|---|
+| HTTP/1.1 | Connect・gRPC・gRPC-Web | 動いた | 動いた | 動いた | **505** |
+| h2c | Connect・gRPC・gRPC-Web | 動いた | 動いた | 動いた | 動いた |
+
+次に、`WatchPosts` の途中でサーバーを止め、止まっている間に DB へ B・C を入れて起こし直した（[cmd/resume](api/cmd/resume/main.go)）。
+
+| | 届いたもの |
+|---|---|
+| 止めた直後の Receive | なし。`internal: protocol error: incomplete envelope`（5ms） |
+| 起こし直した後、前のストリーム | なし。同じエラーのまま |
+| after_id なしで張り直す | なし（B・C を取りこぼす） |
+| after_id = A で張り直す | B・C・D（D は張り直した後に作った分） |
+
+予想は、HTTP/1.1 で動くのが「サーバーとクライアント」、切れた時は「張り直しは自分で」（ユーザー・Claude とも）。どちらも当たり。
+
+- **半二重は HTTP/1.1 で動き、全二重だけ止まる**: 双方向は、connect-go のサーバーが HTTP/1.x のリクエストを読む前に 505 で断り、接続を閉じる（ソースのコメントは「全二重を期待するクライアントが固まらないように」）
+- **gRPC も HTTP/1.1 で動いた**: connect-go 同士なら、chunked の後ろの trailer で `grpc-status` を運べた。gRPC の仕様は HTTP/2 で、ほかの実装とでは当てにできない
+- **切れた時のコードは `internal`**: gRPC で「やり直してよい」を表す `unavailable` ではないので、コードで自動のやり直しを決めると、この切れ方はやり直されない
+- **張り直しと after_id はアプリが書く**: day56 の EventSource は、自分で張り直して `Last-Event-ID` を送った。サーバー側の出し直しの作りは day56 と同じで済んだ

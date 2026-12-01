@@ -17,6 +17,7 @@ import (
 type Board struct {
 	boardv1connect.UnimplementedBoardServiceHandler
 	Store *store.Store
+	Hub   *Hub
 }
 
 var _ boardv1connect.BoardServiceHandler = (*Board)(nil)
@@ -62,6 +63,7 @@ func (b *Board) CreatePost(ctx context.Context, req *boardv1.CreatePostRequest) 
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
+	b.Hub.Publish(p)
 	return &boardv1.CreatePostResponse{Post: p}, nil
 }
 

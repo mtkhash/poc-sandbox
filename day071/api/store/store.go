@@ -158,3 +158,13 @@ func (s *Store) DeleteComment(ctx context.Context, postID, id string) error {
 	}
 	return nil
 }
+
+// PostsAfter は afterID より後に作られた投稿を古い順に（WatchPosts の出し直し用。day71 ステップ3）
+func (s *Store) PostsAfter(ctx context.Context, afterID string, limit int) ([]*boardv1.Post, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.id > $1::uuid ORDER BY p.id LIMIT $2`, afterID, limit)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	ps, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*boardv1.Post, error) { return scanPost(r) })
+	return ps, mapErr(err)
+}

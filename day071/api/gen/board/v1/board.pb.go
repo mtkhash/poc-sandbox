@@ -982,6 +982,271 @@ func (*DeleteCommentResponse) Descriptor() ([]byte, []int) {
 	return file_board_v1_board_proto_rawDescGZIP(), []int{17}
 }
 
+type WatchPostsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 最後に受けた投稿の id。空なら、これから作られる分だけ（day56 の Last-Event-ID にあたるが、送るのはクライアントの仕事）
+	AfterId       string `protobuf:"bytes,1,opt,name=after_id,json=afterId,proto3" json:"after_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchPostsRequest) Reset() {
+	*x = WatchPostsRequest{}
+	mi := &file_board_v1_board_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchPostsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchPostsRequest) ProtoMessage() {}
+
+func (x *WatchPostsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_board_v1_board_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchPostsRequest.ProtoReflect.Descriptor instead.
+func (*WatchPostsRequest) Descriptor() ([]byte, []int) {
+	return file_board_v1_board_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *WatchPostsRequest) GetAfterId() string {
+	if x != nil {
+		return x.AfterId
+	}
+	return ""
+}
+
+type WatchPostsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Post          *Post                  `protobuf:"bytes,1,opt,name=post,proto3" json:"post,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchPostsResponse) Reset() {
+	*x = WatchPostsResponse{}
+	mi := &file_board_v1_board_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchPostsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchPostsResponse) ProtoMessage() {}
+
+func (x *WatchPostsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_board_v1_board_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchPostsResponse.ProtoReflect.Descriptor instead.
+func (*WatchPostsResponse) Descriptor() ([]byte, []int) {
+	return file_board_v1_board_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *WatchPostsResponse) GetPost() *Post {
+	if x != nil {
+		return x.Post
+	}
+	return nil
+}
+
+type ImportPostsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Post          *CreatePostRequest     `protobuf:"bytes,1,opt,name=post,proto3" json:"post,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportPostsRequest) Reset() {
+	*x = ImportPostsRequest{}
+	mi := &file_board_v1_board_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportPostsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportPostsRequest) ProtoMessage() {}
+
+func (x *ImportPostsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_board_v1_board_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportPostsRequest.ProtoReflect.Descriptor instead.
+func (*ImportPostsRequest) Descriptor() ([]byte, []int) {
+	return file_board_v1_board_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ImportPostsRequest) GetPost() *CreatePostRequest {
+	if x != nil {
+		return x.Post
+	}
+	return nil
+}
+
+type ImportPostsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Created       int32                  `protobuf:"varint,1,opt,name=created,proto3" json:"created,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportPostsResponse) Reset() {
+	*x = ImportPostsResponse{}
+	mi := &file_board_v1_board_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportPostsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportPostsResponse) ProtoMessage() {}
+
+func (x *ImportPostsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_board_v1_board_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportPostsResponse.ProtoReflect.Descriptor instead.
+func (*ImportPostsResponse) Descriptor() ([]byte, []int) {
+	return file_board_v1_board_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ImportPostsResponse) GetCreated() int32 {
+	if x != nil {
+		return x.Created
+	}
+	return 0
+}
+
+type CommentStreamRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Comment       *CreateCommentRequest  `protobuf:"bytes,1,opt,name=comment,proto3" json:"comment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CommentStreamRequest) Reset() {
+	*x = CommentStreamRequest{}
+	mi := &file_board_v1_board_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommentStreamRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommentStreamRequest) ProtoMessage() {}
+
+func (x *CommentStreamRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_board_v1_board_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommentStreamRequest.ProtoReflect.Descriptor instead.
+func (*CommentStreamRequest) Descriptor() ([]byte, []int) {
+	return file_board_v1_board_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *CommentStreamRequest) GetComment() *CreateCommentRequest {
+	if x != nil {
+		return x.Comment
+	}
+	return nil
+}
+
+type CommentStreamResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Comment       *Comment               `protobuf:"bytes,1,opt,name=comment,proto3" json:"comment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CommentStreamResponse) Reset() {
+	*x = CommentStreamResponse{}
+	mi := &file_board_v1_board_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommentStreamResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommentStreamResponse) ProtoMessage() {}
+
+func (x *CommentStreamResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_board_v1_board_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommentStreamResponse.ProtoReflect.Descriptor instead.
+func (*CommentStreamResponse) Descriptor() ([]byte, []int) {
+	return file_board_v1_board_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *CommentStreamResponse) GetComment() *Comment {
+	if x != nil {
+		return x.Comment
+	}
+	return nil
+}
+
 var File_board_v1_board_proto protoreflect.FileDescriptor
 
 const file_board_v1_board_proto_rawDesc = "" +
@@ -1055,7 +1320,19 @@ const file_board_v1_board_proto_rawDesc = "" +
 	"\x14DeleteCommentRequest\x12!\n" +
 	"\apost_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06postId\x12\x18\n" +
 	"\x02id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\"\x17\n" +
-	"\x15DeleteCommentResponse2\xf1\x04\n" +
+	"\x15DeleteCommentResponse\";\n" +
+	"\x11WatchPostsRequest\x12&\n" +
+	"\bafter_id\x18\x01 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\aafterId\"8\n" +
+	"\x12WatchPostsResponse\x12\"\n" +
+	"\x04post\x18\x01 \x01(\v2\x0e.board.v1.PostR\x04post\"E\n" +
+	"\x12ImportPostsRequest\x12/\n" +
+	"\x04post\x18\x01 \x01(\v2\x1b.board.v1.CreatePostRequestR\x04post\"/\n" +
+	"\x13ImportPostsResponse\x12\x18\n" +
+	"\acreated\x18\x01 \x01(\x05R\acreated\"P\n" +
+	"\x14CommentStreamRequest\x128\n" +
+	"\acomment\x18\x01 \x01(\v2\x1e.board.v1.CreateCommentRequestR\acomment\"D\n" +
+	"\x15CommentStreamResponse\x12+\n" +
+	"\acomment\x18\x01 \x01(\v2\x11.board.v1.CommentR\acomment2\xe0\x06\n" +
 	"\fBoardService\x12I\n" +
 	"\tListPosts\x12\x1a.board.v1.ListPostsRequest\x1a\x1b.board.v1.ListPostsResponse\"\x03\x90\x02\x01\x12C\n" +
 	"\aGetPost\x12\x18.board.v1.GetPostRequest\x1a\x19.board.v1.GetPostResponse\"\x03\x90\x02\x01\x12G\n" +
@@ -1067,7 +1344,11 @@ const file_board_v1_board_proto_rawDesc = "" +
 	"DeletePost\x12\x1b.board.v1.DeletePostRequest\x1a\x1c.board.v1.DeletePostResponse\x12R\n" +
 	"\fListComments\x12\x1d.board.v1.ListCommentsRequest\x1a\x1e.board.v1.ListCommentsResponse\"\x03\x90\x02\x01\x12P\n" +
 	"\rCreateComment\x12\x1e.board.v1.CreateCommentRequest\x1a\x1f.board.v1.CreateCommentResponse\x12P\n" +
-	"\rDeleteComment\x12\x1e.board.v1.DeleteCommentRequest\x1a\x1f.board.v1.DeleteCommentResponseB@Z>github.com/mtkhash/poc-sandbox/day071/api/gen/board/v1;boardv1b\x06proto3"
+	"\rDeleteComment\x12\x1e.board.v1.DeleteCommentRequest\x1a\x1f.board.v1.DeleteCommentResponse\x12I\n" +
+	"\n" +
+	"WatchPosts\x12\x1b.board.v1.WatchPostsRequest\x1a\x1c.board.v1.WatchPostsResponse0\x01\x12L\n" +
+	"\vImportPosts\x12\x1c.board.v1.ImportPostsRequest\x1a\x1d.board.v1.ImportPostsResponse(\x01\x12T\n" +
+	"\rCommentStream\x12\x1e.board.v1.CommentStreamRequest\x1a\x1f.board.v1.CommentStreamResponse(\x010\x01B@Z>github.com/mtkhash/poc-sandbox/day071/api/gen/board/v1;boardv1b\x06proto3"
 
 var (
 	file_board_v1_board_proto_rawDescOnce sync.Once
@@ -1081,7 +1362,7 @@ func file_board_v1_board_proto_rawDescGZIP() []byte {
 	return file_board_v1_board_proto_rawDescData
 }
 
-var file_board_v1_board_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_board_v1_board_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_board_v1_board_proto_goTypes = []any{
 	(*Post)(nil),                  // 0: board.v1.Post
 	(*Comment)(nil),               // 1: board.v1.Comment
@@ -1101,39 +1382,55 @@ var file_board_v1_board_proto_goTypes = []any{
 	(*CreateCommentResponse)(nil), // 15: board.v1.CreateCommentResponse
 	(*DeleteCommentRequest)(nil),  // 16: board.v1.DeleteCommentRequest
 	(*DeleteCommentResponse)(nil), // 17: board.v1.DeleteCommentResponse
-	(*timestamppb.Timestamp)(nil), // 18: google.protobuf.Timestamp
+	(*WatchPostsRequest)(nil),     // 18: board.v1.WatchPostsRequest
+	(*WatchPostsResponse)(nil),    // 19: board.v1.WatchPostsResponse
+	(*ImportPostsRequest)(nil),    // 20: board.v1.ImportPostsRequest
+	(*ImportPostsResponse)(nil),   // 21: board.v1.ImportPostsResponse
+	(*CommentStreamRequest)(nil),  // 22: board.v1.CommentStreamRequest
+	(*CommentStreamResponse)(nil), // 23: board.v1.CommentStreamResponse
+	(*timestamppb.Timestamp)(nil), // 24: google.protobuf.Timestamp
 }
 var file_board_v1_board_proto_depIdxs = []int32{
-	18, // 0: board.v1.Post.create_time:type_name -> google.protobuf.Timestamp
-	18, // 1: board.v1.Post.update_time:type_name -> google.protobuf.Timestamp
-	18, // 2: board.v1.Comment.create_time:type_name -> google.protobuf.Timestamp
+	24, // 0: board.v1.Post.create_time:type_name -> google.protobuf.Timestamp
+	24, // 1: board.v1.Post.update_time:type_name -> google.protobuf.Timestamp
+	24, // 2: board.v1.Comment.create_time:type_name -> google.protobuf.Timestamp
 	0,  // 3: board.v1.ListPostsResponse.posts:type_name -> board.v1.Post
 	0,  // 4: board.v1.GetPostResponse.post:type_name -> board.v1.Post
 	0,  // 5: board.v1.CreatePostResponse.post:type_name -> board.v1.Post
 	0,  // 6: board.v1.UpdatePostResponse.post:type_name -> board.v1.Post
 	1,  // 7: board.v1.ListCommentsResponse.comments:type_name -> board.v1.Comment
 	1,  // 8: board.v1.CreateCommentResponse.comment:type_name -> board.v1.Comment
-	2,  // 9: board.v1.BoardService.ListPosts:input_type -> board.v1.ListPostsRequest
-	4,  // 10: board.v1.BoardService.GetPost:input_type -> board.v1.GetPostRequest
-	6,  // 11: board.v1.BoardService.CreatePost:input_type -> board.v1.CreatePostRequest
-	8,  // 12: board.v1.BoardService.UpdatePost:input_type -> board.v1.UpdatePostRequest
-	10, // 13: board.v1.BoardService.DeletePost:input_type -> board.v1.DeletePostRequest
-	12, // 14: board.v1.BoardService.ListComments:input_type -> board.v1.ListCommentsRequest
-	14, // 15: board.v1.BoardService.CreateComment:input_type -> board.v1.CreateCommentRequest
-	16, // 16: board.v1.BoardService.DeleteComment:input_type -> board.v1.DeleteCommentRequest
-	3,  // 17: board.v1.BoardService.ListPosts:output_type -> board.v1.ListPostsResponse
-	5,  // 18: board.v1.BoardService.GetPost:output_type -> board.v1.GetPostResponse
-	7,  // 19: board.v1.BoardService.CreatePost:output_type -> board.v1.CreatePostResponse
-	9,  // 20: board.v1.BoardService.UpdatePost:output_type -> board.v1.UpdatePostResponse
-	11, // 21: board.v1.BoardService.DeletePost:output_type -> board.v1.DeletePostResponse
-	13, // 22: board.v1.BoardService.ListComments:output_type -> board.v1.ListCommentsResponse
-	15, // 23: board.v1.BoardService.CreateComment:output_type -> board.v1.CreateCommentResponse
-	17, // 24: board.v1.BoardService.DeleteComment:output_type -> board.v1.DeleteCommentResponse
-	17, // [17:25] is the sub-list for method output_type
-	9,  // [9:17] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	0,  // 9: board.v1.WatchPostsResponse.post:type_name -> board.v1.Post
+	6,  // 10: board.v1.ImportPostsRequest.post:type_name -> board.v1.CreatePostRequest
+	14, // 11: board.v1.CommentStreamRequest.comment:type_name -> board.v1.CreateCommentRequest
+	1,  // 12: board.v1.CommentStreamResponse.comment:type_name -> board.v1.Comment
+	2,  // 13: board.v1.BoardService.ListPosts:input_type -> board.v1.ListPostsRequest
+	4,  // 14: board.v1.BoardService.GetPost:input_type -> board.v1.GetPostRequest
+	6,  // 15: board.v1.BoardService.CreatePost:input_type -> board.v1.CreatePostRequest
+	8,  // 16: board.v1.BoardService.UpdatePost:input_type -> board.v1.UpdatePostRequest
+	10, // 17: board.v1.BoardService.DeletePost:input_type -> board.v1.DeletePostRequest
+	12, // 18: board.v1.BoardService.ListComments:input_type -> board.v1.ListCommentsRequest
+	14, // 19: board.v1.BoardService.CreateComment:input_type -> board.v1.CreateCommentRequest
+	16, // 20: board.v1.BoardService.DeleteComment:input_type -> board.v1.DeleteCommentRequest
+	18, // 21: board.v1.BoardService.WatchPosts:input_type -> board.v1.WatchPostsRequest
+	20, // 22: board.v1.BoardService.ImportPosts:input_type -> board.v1.ImportPostsRequest
+	22, // 23: board.v1.BoardService.CommentStream:input_type -> board.v1.CommentStreamRequest
+	3,  // 24: board.v1.BoardService.ListPosts:output_type -> board.v1.ListPostsResponse
+	5,  // 25: board.v1.BoardService.GetPost:output_type -> board.v1.GetPostResponse
+	7,  // 26: board.v1.BoardService.CreatePost:output_type -> board.v1.CreatePostResponse
+	9,  // 27: board.v1.BoardService.UpdatePost:output_type -> board.v1.UpdatePostResponse
+	11, // 28: board.v1.BoardService.DeletePost:output_type -> board.v1.DeletePostResponse
+	13, // 29: board.v1.BoardService.ListComments:output_type -> board.v1.ListCommentsResponse
+	15, // 30: board.v1.BoardService.CreateComment:output_type -> board.v1.CreateCommentResponse
+	17, // 31: board.v1.BoardService.DeleteComment:output_type -> board.v1.DeleteCommentResponse
+	19, // 32: board.v1.BoardService.WatchPosts:output_type -> board.v1.WatchPostsResponse
+	21, // 33: board.v1.BoardService.ImportPosts:output_type -> board.v1.ImportPostsResponse
+	23, // 34: board.v1.BoardService.CommentStream:output_type -> board.v1.CommentStreamResponse
+	24, // [24:35] is the sub-list for method output_type
+	13, // [13:24] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_board_v1_board_proto_init() }
@@ -1148,7 +1445,7 @@ func file_board_v1_board_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_board_v1_board_proto_rawDesc), len(file_board_v1_board_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

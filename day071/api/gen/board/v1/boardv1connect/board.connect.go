@@ -43,6 +43,12 @@ const (
 	BoardServiceCreateCommentProcedure = "/board.v1.BoardService/CreateComment"
 	// BoardServiceDeleteCommentProcedure is the procedure name of the BoardService's DeleteComment RPC.
 	BoardServiceDeleteCommentProcedure = "/board.v1.BoardService/DeleteComment"
+	// BoardServiceWatchPostsProcedure is the procedure name of the BoardService's WatchPosts RPC.
+	BoardServiceWatchPostsProcedure = "/board.v1.BoardService/WatchPosts"
+	// BoardServiceImportPostsProcedure is the procedure name of the BoardService's ImportPosts RPC.
+	BoardServiceImportPostsProcedure = "/board.v1.BoardService/ImportPosts"
+	// BoardServiceCommentStreamProcedure is the procedure name of the BoardService's CommentStream RPC.
+	BoardServiceCommentStreamProcedure = "/board.v1.BoardService/CommentStream"
 )
 
 var (
@@ -105,6 +111,27 @@ var (
 			Procedure:  BoardServiceDeleteCommentProcedure,
 		}
 	})
+	boardServiceWatchPostsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_board_v1_board_proto.Services().ByName("BoardService").Methods().ByName("WatchPosts"),
+			Procedure:  BoardServiceWatchPostsProcedure,
+		}
+	})
+	boardServiceImportPostsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeClient,
+			Schema:     v1.File_board_v1_board_proto.Services().ByName("BoardService").Methods().ByName("ImportPosts"),
+			Procedure:  BoardServiceImportPostsProcedure,
+		}
+	})
+	boardServiceCommentStreamSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeBidi,
+			Schema:     v1.File_board_v1_board_proto.Services().ByName("BoardService").Methods().ByName("CommentStream"),
+			Procedure:  BoardServiceCommentStreamProcedure,
+		}
+	})
 )
 
 // BoardServiceClient is a client for the board.v1.BoardService service.
@@ -119,12 +146,105 @@ type BoardServiceClient interface {
 	ListComments(context.Context, *v1.ListCommentsRequest) (*v1.ListCommentsResponse, error)
 	CreateComment(context.Context, *v1.CreateCommentRequest) (*v1.CreateCommentResponse, error)
 	DeleteComment(context.Context, *v1.DeleteCommentRequest) (*v1.DeleteCommentResponse, error)
+	// ストリーム（day71 ステップ3）
+	// サーバーストリーム: after_id より後の投稿と、それから作られる投稿を流し続ける（day56 の SSE にあたる）
+	WatchPosts(context.Context, *v1.WatchPostsRequest) (BoardServiceWatchPostsClientStream, error)
+	// クライアントストリーム: 投稿を流し込み、終わったら作った件数を1回返す
+	ImportPosts(context.Context) (BoardServiceImportPostsClientStream, error)
+	// 双方向: コメントを送りながら、保存した分を1件ずつ受け取る（day56 の WebSocket にあたる）
+	CommentStream(context.Context) (BoardServiceCommentStreamClientStream, error)
 }
 
 // NewBoardServiceClient constructs a client for the board.v1.BoardService service. Multiple service
 // clients may share a single connect.Client.
 func NewBoardServiceClient(client *connect.Client) BoardServiceClient {
 	return &boardServiceClient{client: client}
+}
+
+// BoardServiceWatchPostsClientStream is the client stream for the BoardService's WatchPosts RPC.
+type BoardServiceWatchPostsClientStream struct {
+	stream connect.ClientStream
+}
+
+// Receive returns the next response message from the server.
+func (s BoardServiceWatchPostsClientStream) Receive() (*v1.WatchPostsResponse, error) {
+	var res v1.WatchPostsResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s BoardServiceWatchPostsClientStream) Close() error {
+	return s.stream.Close()
+}
+
+// BoardServiceImportPostsClientStream is the client stream for the BoardService's ImportPosts RPC.
+type BoardServiceImportPostsClientStream struct {
+	stream connect.ClientStream
+}
+
+// SendHeaders opens the stream and flushes the request headers without a message. The first Send or
+// Receive does this implicitly.
+func (s BoardServiceImportPostsClientStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a request message to the server.
+func (s BoardServiceImportPostsClientStream) Send(req *v1.ImportPostsRequest) error {
+	return s.stream.Send(req)
+}
+
+// CloseAndReceive closes the request side of the stream and returns the single response message. It
+// reads the stream to completion to release its resources.
+func (s BoardServiceImportPostsClientStream) CloseAndReceive() (*v1.ImportPostsResponse, error) {
+	if err := s.stream.CloseSend(); err != nil {
+		return nil, err
+	}
+	var res v1.ImportPostsResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// BoardServiceCommentStreamClientStream is the client stream for the BoardService's CommentStream
+// RPC.
+type BoardServiceCommentStreamClientStream struct {
+	stream connect.ClientStream
+}
+
+// SendHeaders opens the stream and flushes the request headers without a message. The first Send or
+// Receive does this implicitly.
+func (s BoardServiceCommentStreamClientStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a request message to the server.
+func (s BoardServiceCommentStreamClientStream) Send(req *v1.CommentStreamRequest) error {
+	return s.stream.Send(req)
+}
+
+// CloseSend closes the request side of the stream.
+func (s BoardServiceCommentStreamClientStream) CloseSend() error {
+	return s.stream.CloseSend()
+}
+
+// Receive returns the next response message from the server.
+func (s BoardServiceCommentStreamClientStream) Receive() (*v1.CommentStreamResponse, error) {
+	var res v1.CommentStreamResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s BoardServiceCommentStreamClientStream) Close() error {
+	return s.stream.Close()
 }
 
 // BoardServiceHandler is an implementation of the board.v1.BoardService service.
@@ -139,6 +259,13 @@ type BoardServiceHandler interface {
 	ListComments(context.Context, *v1.ListCommentsRequest) (*v1.ListCommentsResponse, error)
 	CreateComment(context.Context, *v1.CreateCommentRequest) (*v1.CreateCommentResponse, error)
 	DeleteComment(context.Context, *v1.DeleteCommentRequest) (*v1.DeleteCommentResponse, error)
+	// ストリーム（day71 ステップ3）
+	// サーバーストリーム: after_id より後の投稿と、それから作られる投稿を流し続ける（day56 の SSE にあたる）
+	WatchPosts(context.Context, *v1.WatchPostsRequest, BoardServiceWatchPostsServerStream) error
+	// クライアントストリーム: 投稿を流し込み、終わったら作った件数を1回返す
+	ImportPosts(context.Context, BoardServiceImportPostsServerStream) (*v1.ImportPostsResponse, error)
+	// 双方向: コメントを送りながら、保存した分を1件ずつ受け取る（day56 の WebSocket にあたる）
+	CommentStream(context.Context, BoardServiceCommentStreamServerStream) error
 }
 
 // RegisterBoardServiceHandler registers svc as the board.v1.BoardService implementation on server.
@@ -153,7 +280,64 @@ func RegisterBoardServiceHandler(server *connect.Server, svc BoardServiceHandler
 		connect.Method{Spec: boardServiceListCommentsSpec(), Handler: adapter.listComments},
 		connect.Method{Spec: boardServiceCreateCommentSpec(), Handler: adapter.createComment},
 		connect.Method{Spec: boardServiceDeleteCommentSpec(), Handler: adapter.deleteComment},
+		connect.Method{Spec: boardServiceWatchPostsSpec(), Handler: adapter.watchPosts},
+		connect.Method{Spec: boardServiceImportPostsSpec(), Handler: adapter.importPosts},
+		connect.Method{Spec: boardServiceCommentStreamSpec(), Handler: adapter.commentStream},
 	)
+}
+
+// BoardServiceWatchPostsServerStream is the server stream for the BoardService's WatchPosts RPC.
+type BoardServiceWatchPostsServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s BoardServiceWatchPostsServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s BoardServiceWatchPostsServerStream) Send(res *v1.WatchPostsResponse) error {
+	return s.stream.Send(res)
+}
+
+// BoardServiceImportPostsServerStream is the server stream for the BoardService's ImportPosts RPC.
+type BoardServiceImportPostsServerStream struct {
+	stream connect.ServerStream
+}
+
+// Receive returns the next request message from the client.
+func (s BoardServiceImportPostsServerStream) Receive() (*v1.ImportPostsRequest, error) {
+	var req v1.ImportPostsRequest
+	if err := s.stream.Receive(&req); err != nil {
+		return nil, err
+	}
+	return &req, nil
+}
+
+// BoardServiceCommentStreamServerStream is the server stream for the BoardService's CommentStream
+// RPC.
+type BoardServiceCommentStreamServerStream struct {
+	stream connect.ServerStream
+}
+
+// Receive returns the next request message from the client.
+func (s BoardServiceCommentStreamServerStream) Receive() (*v1.CommentStreamRequest, error) {
+	var req v1.CommentStreamRequest
+	if err := s.stream.Receive(&req); err != nil {
+		return nil, err
+	}
+	return &req, nil
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s BoardServiceCommentStreamServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s BoardServiceCommentStreamServerStream) Send(res *v1.CommentStreamResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedBoardServiceHandler returns CodeUnimplemented from all methods.
@@ -189,6 +373,18 @@ func (UnimplementedBoardServiceHandler) CreateComment(context.Context, *v1.Creat
 
 func (UnimplementedBoardServiceHandler) DeleteComment(context.Context, *v1.DeleteCommentRequest) (*v1.DeleteCommentResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "board.v1.BoardService.DeleteComment is not implemented")
+}
+
+func (UnimplementedBoardServiceHandler) WatchPosts(context.Context, *v1.WatchPostsRequest, BoardServiceWatchPostsServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "board.v1.BoardService.WatchPosts is not implemented")
+}
+
+func (UnimplementedBoardServiceHandler) ImportPosts(context.Context, BoardServiceImportPostsServerStream) (*v1.ImportPostsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "board.v1.BoardService.ImportPosts is not implemented")
+}
+
+func (UnimplementedBoardServiceHandler) CommentStream(context.Context, BoardServiceCommentStreamServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "board.v1.BoardService.CommentStream is not implemented")
 }
 
 type boardServiceClient struct {
@@ -257,6 +453,30 @@ func (c *boardServiceClient) DeleteComment(ctx context.Context, req *v1.DeleteCo
 		return nil, err
 	}
 	return &res, nil
+}
+
+func (c *boardServiceClient) WatchPosts(ctx context.Context, req *v1.WatchPostsRequest) (BoardServiceWatchPostsClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, boardServiceWatchPostsSpec(), req)
+	if err != nil {
+		return BoardServiceWatchPostsClientStream{}, err
+	}
+	return BoardServiceWatchPostsClientStream{stream: stream}, nil
+}
+
+func (c *boardServiceClient) ImportPosts(ctx context.Context) (BoardServiceImportPostsClientStream, error) {
+	stream, err := c.client.CallClientStream(ctx, boardServiceImportPostsSpec())
+	if err != nil {
+		return BoardServiceImportPostsClientStream{}, err
+	}
+	return BoardServiceImportPostsClientStream{stream: stream}, nil
+}
+
+func (c *boardServiceClient) CommentStream(ctx context.Context) (BoardServiceCommentStreamClientStream, error) {
+	stream, err := c.client.CallClientStream(ctx, boardServiceCommentStreamSpec())
+	if err != nil {
+		return BoardServiceCommentStreamClientStream{}, err
+	}
+	return BoardServiceCommentStreamClientStream{stream: stream}, nil
 }
 
 type boardServiceHandler struct{ svc BoardServiceHandler }
@@ -355,4 +575,24 @@ func (h boardServiceHandler) deleteComment(ctx context.Context, _ connect.Spec, 
 		return err
 	}
 	return stream.Send(res)
+}
+
+func (h boardServiceHandler) watchPosts(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.WatchPostsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.WatchPosts(ctx, &req, BoardServiceWatchPostsServerStream{stream: stream})
+}
+
+func (h boardServiceHandler) importPosts(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	res, err := h.svc.ImportPosts(ctx, BoardServiceImportPostsServerStream{stream: stream})
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h boardServiceHandler) commentStream(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	return h.svc.CommentStream(ctx, BoardServiceCommentStreamServerStream{stream: stream})
 }

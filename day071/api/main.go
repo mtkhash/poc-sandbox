@@ -30,7 +30,7 @@ func main() {
 		log.Fatal(err)
 	}
 	srv := connect.NewServer(server.ValidateInterceptor())
-	boardv1connect.RegisterBoardServiceHandler(srv, &server.Board{Store: &store.Store{Pool: pool}})
+	boardv1connect.RegisterBoardServiceHandler(srv, &server.Board{Store: &store.Store{Pool: pool}, Hub: &server.Hub{}})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, srv)
 
