@@ -18,6 +18,8 @@ cd .. && node bench.mjs step2                                   # SQL の本数�
 LOADER=on node bench.mjs step2                                  # ステップ3: DataLoader（LOADER=1ms で wait を変える）
 # ステップ4: day14 の API を同じ DB で（cd ../day014/api && DATABASE_URL=postgres://app:app@127.0.0.1:5470/board PORT=8014 go run .）
 node step4.mjs                                                  # 50ms 遅らせる中継を挟んで、画面のデータを揃える（DELAY=0 で中継の遅れなし）
+GQL_COMPLEXITY_LIST=1 GQL_COMPLEXITY=1000 go run ./api          # ステップ5: 件数を掛ける点数で上限 1000（GQL_COMPLEXITY だけなら gqlgen の既定の点数）
+node step5.mjs screen a b c                                     # 重いクエリを送る（DEPTH=6 で a の深さ）
 ```
 
 ## ステップ1: スキーマを書いて生成する
@@ -107,3 +109,38 @@ SQL の本数（N=20）と中央値（ms、各50回）:
 - **取りすぎが、包みの分より大きかった**: REST の一覧だけで 16.2 KB で、うち約 12 KB は一覧に出さない `body`（200字×20件）。コメントの口も `id`・`createdAt`・`nextCursor` を毎回返す。GraphQL の `edges { node { … } }` と欄名の繰り返しは、それに比べて小さい
 - **エラー**: 存在しない投稿は、REST が 404（`application/problem+json`）、GraphQL が 200 で `{"data":{"post":null}}`。GraphQL では「無い」は状態コードでなく、null の欄で表す
 - **HTTP キャッシュ**: day14 も day70 も `Cache-Control`・`ETag` を付けていない。付ければ REST の GET は URL ごとにブラウザ・CDN で効く。GraphQL は POST の1つの URL なので、そのままでは効かない（GET で受ける `transport.GET` も足していない）
+
+## ステップ5: 重いクエリへの守り
+
+守りが `first` の上限（100）だけの状態で、次のクエリを1回ずつ送った（[step5.mjs](step5.mjs)、DataLoader・wait 1ms）。
+
+- screen: 掲示板の画面（ステップ4）
+- a: 投稿20件 → コメント5件 → 投稿 → コメント5件 … を深さ分辿る（`Comment.post` があるので循環できる）
+- b: 別名で `posts(first: 100) { … title }` を100個
+- c: screen と同じ形で `posts(first: 100)`・`comments(first: 100)`
+
+| クエリ | クエリの長さ | 応答 | 時間 | SQL | サーバーの RSS |
+|---|---|---|---|---|---|
+| a（深さ2） | 220 B | 142 KB | 0.12 s | 3 | 39 MB |
+| a（深さ4） | 344 B | 3.5 MB | 0.45 s | 3 | 252 MB |
+| a（深さ6） | **468 B** | **87.2 MB** | **32 s** | **3** | **940 MB** |
+| b | 5.2 KB | 373 KB | 0.26 s | 100 | — |
+| c | 121 B | 35 KB | 0.03 s | 3 | — |
+
+次に、gqlgen の複雑さの上限（`extension.FixedComplexityLimit`）を入れた。点数は gqlgen の既定（欄1つ1点、子を足すだけ）と、リストの欄に件数を掛ける関数（[graph/complexity.go](api/graph/complexity.go)）の2通り。
+
+| クエリ | 既定の点数 | 上限 10（画面ぎりぎり） | 件数を掛けた点数 | 上限 1000 |
+|---|---|---|---|---|
+| screen | 10 | 通る | 341 | 通る |
+| a（深さ6） | 44 | 止まる | 7,031,181 | 止まる |
+| b | 400 | 止まる | 30,100 | 止まる |
+| c | **10** | **通る** | 40,501 | 止まる |
+
+予想は、a の応答が「数十 MB」（ユーザー・Claude）、上限で「a・b は止まり c は通る」（ユーザー・Claude）。どちらも当たり。
+
+- **468バイトのクエリで、87 MB・32秒・メモリ 940 MB**。DataLoader がどの深さでも同じ id をまとめ、覚えた値を返すので、SQL は3本のまま。DB は無傷で、Go のサーバーが応答を組む所で膨らむ。深さが1増えるごとに約5倍（コメント5件）
+- **既定の点数は深さに比例するだけで、量は深さの指数で増える**: 深さ6の a は 44点で、画面（10点）の4.4倍しかない。上限を 50 に緩めると、a が通って 87 MB・97秒かかった。正当なクエリのために上限を少し上げるだけで、穴が開く
+- **既定の点数では c が素通り**: `first: 100` も `first: 3` も同じ10点。今のデータは各投稿にコメント5件なので 35 KB で済んだが、コメントが増えれば 100×100 件まで返す
+- **件数を掛けると、3つとも画面との差がはっきりした**（a は画面の2万倍）。代わりに、点数の関数をリストの欄ごとに書き、スキーマに欄を足すたびに直す
+- 上限で断る時の状態コードは **200**（ステップ1の検証の失敗は 422）。断った時の SQL は 0本で、実行の前に止まる
+- `handler.New` ではイントロスペクション（`__schema`）が既定で閉じていた（`introspection disabled`）。`handler.NewDefaultServer` は開けるが、Deprecated になっている。Postman や playground で補完を使うには、`extension.Introspection{}` を足す

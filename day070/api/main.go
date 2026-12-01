@@ -6,9 +6,11 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/99designs/gqlgen/graphql/handler"
+	"github.com/99designs/gqlgen/graphql/handler/extension"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
 	"github.com/99designs/gqlgen/graphql/playground"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -33,9 +35,21 @@ func main() {
 	defer pool.Close()
 
 	st := &store.Store{Pool: pool}
-	srv := handler.New(graph.NewExecutableSchema(graph.Config{Resolvers: &graph.Resolver{Store: st}}))
+	gcfg := graph.Config{Resolvers: &graph.Resolver{Store: st}}
+	if os.Getenv("GQL_COMPLEXITY_LIST") != "" { // リストの欄は件数を掛ける（ステップ5）
+		graph.UseListSizeComplexity(&gcfg)
+	}
+	srv := handler.New(graph.NewExecutableSchema(gcfg))
 	srv.AddTransport(transport.POST{})
 	srv.SetErrorPresenter(graph.PresentError)
+	// 複雑さの上限（day70 ステップ5）。GQL_COMPLEXITY を付けた時だけ
+	if v := os.Getenv("GQL_COMPLEXITY"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			log.Fatal(err)
+		}
+		srv.Use(extension.FixedComplexityLimit(n))
+	}
 	// 1リクエストの SQL の本数を、応答の extensions.sql に載せる（ステップ2の計測用）
 	srv.AroundResponses(func(ctx context.Context, next graphql.ResponseHandler) *graphql.Response {
 		resp := next(ctx)
