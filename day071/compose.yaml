@@ -1,0 +1,25 @@
+# day71 の DB。テーブルは day14 のマイグレーションをそのまま流す（day70 と同じ形・同じ種のデータ）
+# docker compose up -d --wait で起動。API は手元で go run
+name: day71
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      # ローカル学習用の固定値
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: board
+    volumes:
+      - db-data:/var/lib/postgresql
+      - ../day014/db/migrations:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5471:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "board"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  db-data:

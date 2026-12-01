@@ -12,6 +12,10 @@ day14 の掲示板（投稿とコメントの CRUD、OpenAPI が先）を、prot
 cd day071/api
 go tool buf lint && go tool buf generate          # proto/board/v1/board.proto から gen/ を作る（生成器は go.mod の tool）
 go test ./server/ -run TestSchemaOnlyValidation -v # ステップ1（DB なし）
+cd .. && docker compose up -d --wait               # DB（127.0.0.1:5471）。テーブルは day014/db/migrations
+docker compose exec -T db psql -U app board < seed/seed.sql   # 投稿 200 件・各コメント 5 件（day70 と同じ）
+go run ./api                                       # :8071 で Connect・gRPC（h2c）・gRPC-Web を受ける
+./step2.sh                                         # ステップ2: 話し方ごとのバイト数と、無い投稿の状態コード
 ```
 
 ## ステップ1: proto を書いて、スキーマで守れる決まりを数える
@@ -36,3 +40,23 @@ go test ./server/ -run TestSchemaOnlyValidation -v # ステップ1（DB なし�
 - **b と g は protovalidate でも無理**: 検証は読んだ後のメッセージを見るので、捨てた欄は残っていない。protojson は `null` を省略として読み、`optional` でも「送ったか」しか分からない
 - **状態コードは 400**（Connect の話し方の `invalid_argument`）。day70 は検証 422・実行 200 だった。悪い所は3つとも返ったが、`message` の文字列の中に並ぶだけで、day14 の欄ごとの `errors` の配列ではない
 - **検証は付け忘れられる部品**: 注釈を書いても、インターセプターがなければ素の proto3 と同じ
+
+## ステップ2: 1つのハンドラーを3つの話し方で呼ぶ
+
+DB につないだハンドラー（[server/board.go](api/server/board.go)・[store/store.go](api/store/store.go)）を、1つのポートで HTTP/1.1 と h2c（TLS なしの HTTP/2）で開けた（[main.go](api/main.go)）。`ListPosts`（20件、本文200字の日本語）と、無い投稿の `GetPost` を、curl で話し方ごとに送った（[step2.sh](step2.sh)。gRPC 系の本文は protobuf のバイトと5バイトの包みを `printf` で組む）。
+
+| 話し方 | ListPosts の本文 | 無い投稿の HTTP | 結果の置き場所 |
+|---|---|---|---|
+| Connect JSON | 16,346 B | **404** | 本文 `{"code":"not_found"}` |
+| Connect protobuf | 14,018 B（**85.8%**） | 404 | 同 |
+| gRPC（h2c） | 14,023 B（包み5） | 200 | trailer の `grpc-status: 5` |
+| gRPC-Web | 14,044 B（包み5＋末尾の trailer の包み21） | 200 | ヘッダーの `Grpc-Status: 5`（本文なしの時） |
+| Connect JSON + gzip | 700 B | | |
+| Connect protobuf + gzip | 600 B | | |
+
+予想は、大きさが「半分くらい」（ユーザー）・「8割以上」（Claude）、状態コードは「Connect だけ 404」（ユーザー・Claude）。結果は 85.8% と、Connect だけ 404。
+
+- **protobuf が削るのは包みだけ**: 14,018 B のうち 12,000 B は本文の UTF-8（200字×3B×20件）。1件あたりの差は約116 B で、欄の名前（約50 B）と時刻（JSON の29字 → `Timestamp` の約12 B）×2。day70 の 1/5.6 は送らない欄（取りすぎ）の差で、包み方の差ではなかった
+- **gzip で差はほぼ消える**: JSON + gzip（700 B）は、圧縮しない protobuf の 1/20。種のデータは同じ文の繰り返しで、圧縮が効きすぎてはいる。protobuf の大きさの利点が効くのは、数・列挙が多いデータ
+- **gRPC の失敗は HTTP では 200**: ストリームの途中で失敗することもあるので、結果は本文の後ろ（trailer）に置く。アクセスログ・ロードバランサーの 5xx の割合からは成功に見え、`grpc-status` を読む道具が要る。Connect の単発は day14 と同じ 404
+- **人が叩く道具**: Connect の JSON はただの curl で呼べた（`idempotency_level = NO_SIDE_EFFECTS` のメソッドは GET でも可）。`buf curl` は3つとも話せるが、`.proto`（`--schema`）かリフレクションがないと `failed to find service named "board.v1.BoardService"` で止まる
