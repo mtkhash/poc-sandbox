@@ -15,6 +15,7 @@ cd api && go tool gqlgen generate                               # graph/schema.g
 go test ./graph/ -run TestSchemaOnlyValidation -v               # ステップ1（DB なし）
 go run .                                                        # http://localhost:8070/graphql（GET / は playground）
 cd .. && node bench.mjs step2                                   # SQL の本数（応答の extensions.sql）と時間
+LOADER=on node bench.mjs step2                                  # ステップ3: DataLoader（LOADER=1ms で wait を変える）
 ```
 
 ## ステップ1: スキーマを書いて生成する
@@ -64,3 +65,26 @@ DB につないだ素朴な resolver にした。`Post.comments` は自分の投
 - REST（day14）では、この N 回は**クライアントからの HTTP の往復**だった。GraphQL では往復は1回になり、その N 回が**サーバーの中の SQL**に移った
 - **DB のエラーが外に出た**: 101字のタイトルは、スキーマを通って DB の CHECK 制約で止まり、`ERROR: new row for relation "posts" violates check constraint "posts_title_check" (SQLSTATE 23514)` が 200 でそのまま返った。gqlgen の既定のエラーの出し方は `err.Error()` をそのまま使う。day14 は `problem.go` で中身を隠していた。error presenter（[graph/errors.go](api/graph/errors.go)）で、DB のエラーは「内部のエラー」にしてログに残し、23514 だけを `BAD_USER_INPUT` で返すようにした
 - `first` の上限（100）もスキーマに書けないので、resolver で確かめる（[graph/paging.go](api/graph/paging.go)）
+
+## ステップ3: DataLoader
+
+dataloadgen v0.0.10 で、`Post.comments` と `Comment.post` を、溜めて1本で取るようにした（[graph/loaders.go](api/graph/loaders.go)・[store/batch.go](api/store/batch.go)）。Loader はリクエストごとに作り、ヘッダー `x-loader` がある時だけ使う（値で wait を変える）。投稿ごとの3件は `ROW_NUMBER() OVER (PARTITION BY post_id ORDER BY id)` で絞る（まとめた SQL の `LIMIT` は全体に効くため）。`first` は Loader のキーに入れた。素朴な時と同じ data が返ることを確かめた。
+
+SQL の本数（N=20）と中央値（ms、各50回）:
+
+| クエリ | N | 素朴 | wait 16ms（既定） | wait 1ms | wait 0 |
+|---|---|---|---|---|---|
+| A | 10 | 11本・4.2 | 2本・**23.3** | 2本・4.2 | 11本・2.5 |
+| A | 20 | 21本・4.1 | 2本・23.2 | 2本・4.7 | 17本・3.2 |
+| A | 100 | 101本・11.9 | 2本・27.5 | 2本・6.3 | 30本・6.1 |
+| B | 10 | 41本・4.9 | 3本・41.7 | 3本・5.3 | 18本・3.3 |
+| B | 20 | 81本・8.7 | **3本**・42.7 | 3本・6.0 | 38本・4.8 |
+| B | 100 | 401本・37.2 | 3本・45.9 | 3本・**7.7** | 43本・9.8 |
+
+予想は B=3本（ユーザー・Claude）、A の N=10 は遅くなる（ユーザー・Claude）。結果は B=3本、A の N=10 は 4.2 → 23.3ms。
+
+- **B は 81 → 3本**: 投稿・コメント・戻る先の投稿が1本ずつ。戻る先の投稿は `Query.posts` で取ったものだが、id で取る Loader には入っていないので、もう1本出る（`Prime` で入れれば2本）。60件のコメントが指す20件の投稿は、1本の `WHERE id = ANY($1)` で20件だけ取った
+- **既定の wait 16ms は、待つ段の数だけ足される**: A（待つのはコメントの1段）は +19ms、B（コメントと戻る先の投稿の2段）は +34ms。手元の DB では SQL 1本が速いので、本数を減らした得より待ちの損が大きく、N=100 の B 以外は素朴より遅くなった
+- **wait 1ms で、本数も時間も両方得た**: 同じ階層の resolver は 1ms の間にすべて `Load` を呼んでいて、本数は 16ms の時と同じ 2本・3本になった。B の N=100 は 37.2 → 7.7ms
+- **wait 0 は、まとまり方が当てにならない**: A の N=20 で 17本、B の N=100 で 43本。最初の `Load` の直後にバッチを閉じるので、その時までに並んだ分だけがまとまる
+- wait は「同じ階層の resolver が全部 `Load` を呼び終えるまでの時間」より長ければよい。既定の 16ms は、DB が遠く SQL 1本の往復が長い環境向けの値で、手元の構成では大きすぎた

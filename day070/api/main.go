@@ -32,7 +32,8 @@ func main() {
 	}
 	defer pool.Close()
 
-	srv := handler.New(graph.NewExecutableSchema(graph.Config{Resolvers: &graph.Resolver{Store: &store.Store{Pool: pool}}}))
+	st := &store.Store{Pool: pool}
+	srv := handler.New(graph.NewExecutableSchema(graph.Config{Resolvers: &graph.Resolver{Store: st}}))
 	srv.AddTransport(transport.POST{})
 	srv.SetErrorPresenter(graph.PresentError)
 	// 1リクエストの SQL の本数を、応答の extensions.sql に載せる（ステップ2の計測用）
@@ -48,7 +49,7 @@ func main() {
 	})
 
 	mux := http.NewServeMux()
-	mux.Handle("POST /graphql", withCounter(srv))
+	mux.Handle("POST /graphql", withCounter(graph.LoaderMiddleware(st, srv)))
 	mux.Handle("GET /", playground.Handler("day70", "/graphql"))
 	log.Println("listening on 127.0.0.1:8070")
 	log.Fatal(http.ListenAndServe("127.0.0.1:8070", mux))

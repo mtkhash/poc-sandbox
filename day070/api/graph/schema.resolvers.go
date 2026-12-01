@@ -7,6 +7,9 @@ package graph
 
 import (
 	"context"
+	"errors"
+
+	"github.com/vikstrous/dataloadgen"
 
 	"github.com/google/uuid"
 	"github.com/mtkhash/poc-sandbox/day070/api/graph/model"
@@ -14,7 +17,15 @@ import (
 
 // Post is the resolver for the post field.
 // 素朴な形: 自分のコメントの post_id で投稿を1件引く（ステップ2。コメントの数だけ SQL が出る）
+// x-loader の時は DataLoader で溜めて1本にする（ステップ3）
 func (r *commentResolver) Post(ctx context.Context, obj *model.Comment) (*model.Post, error) {
+	if l := loadersFrom(ctx); l != nil {
+		p, err := l.PostByID.Load(ctx, obj.PostID)
+		if errors.Is(err, dataloadgen.ErrNotFound) {
+			return nil, nil
+		}
+		return p, err
+	}
 	return r.Store.GetPost(ctx, obj.PostID)
 }
 
@@ -62,6 +73,16 @@ func (r *postResolver) Comments(ctx context.Context, obj *model.Post, first *int
 	n, cur, err := pageArgs(first, after)
 	if err != nil {
 		return nil, err
+	}
+	if l := loadersFrom(ctx); l != nil && cur == nil { // 続きのページ（after あり）はまとめず、素朴に引く
+		page, err := l.CommentsByPost.Load(ctx, commentsKey{PostID: obj.ID, First: n})
+		if errors.Is(err, dataloadgen.ErrNotFound) {
+			return commentConnection(nil, false), nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return commentConnection(page.Items, page.More), nil
 	}
 	cs, more, err := r.Store.ListComments(ctx, obj.ID, n, cur)
 	if err != nil {

@@ -1,5 +1,6 @@
 // day70: クエリを繰り返し投げ、SQL の本数（extensions.sql）・応答の大きさ・時間（中央値・p95）を表にする
 // node bench.mjs step2   （API は http://localhost:8070 で動かしておく）
+// LOADER=on node bench.mjs step2   （ステップ3: DataLoader を使う。LOADER=1ms で wait を変える）
 const URL = process.env.GQL_URL ?? "http://localhost:8070/graphql";
 const RUNS = Number(process.env.RUNS ?? 50);
 
