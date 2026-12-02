@@ -1,0 +1,9 @@
+version: v2
+# 生成器は go tool で動かす（go.mod の tool に入れたもの）。protovalidate の型は Go の依存（buf.build/gen/go/...）から取るので生成しない
+plugins:
+  - local: [go, tool, protoc-gen-go]
+    out: gen
+    opt: paths=source_relative
+  - local: [go, tool, connectrpc.com/connect/v2/cmd/protoc-gen-connect-go]
+    out: gen
+    opt: paths=source_relative

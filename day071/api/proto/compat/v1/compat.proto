@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+// day71 ステップ5: board.v1.Post の「新しい版」を5通り。今の board.v1.Post（古いクライアント）で読ませて、何が起きるかを見る。
+// パッケージ名は違うが、線の上には番号と種類しか乗らないので、バイナリの読み書きには関係しない
+package compat.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mtkhash/poc-sandbox/day071/api/gen/compat/v1;compatv1";
+
+// A: 名前の変更（author_name → display_name、番号 4 は同じ）
+message PostRenamed {
+  string id = 1;
+  string title = 2;
+  string body = 3;
+  string display_name = 4;
+  int32 comment_count = 5;
+  google.protobuf.Timestamp create_time = 6;
+  google.protobuf.Timestamp update_time = 7;
+}
+
+// B: 番号の変更（title 2 → 8）
+message PostRenumbered {
+  string id = 1;
+  string body = 3;
+  string author_name = 4;
+  int32 comment_count = 5;
+  google.protobuf.Timestamp create_time = 6;
+  google.protobuf.Timestamp update_time = 7;
+  string title = 8;
+}
+
+// C: body（3）を消し、同じ番号 3 を summary（要約。別の意味）に使い直す
+message PostReused {
+  string id = 1;
+  string title = 2;
+  string summary = 3;
+  string author_name = 4;
+  int32 comment_count = 5;
+  google.protobuf.Timestamp create_time = 6;
+  google.protobuf.Timestamp update_time = 7;
+}
+
+// D: 型を広げる（comment_count int32 → int64）
+message PostWidened {
+  string id = 1;
+  string title = 2;
+  string body = 3;
+  string author_name = 4;
+  int64 comment_count = 5;
+  google.protobuf.Timestamp create_time = 6;
+  google.protobuf.Timestamp update_time = 7;
+}
+
+// E: 欄を足す（pinned = 8）
+message PostAdded {
+  string id = 1;
+  string title = 2;
+  string body = 3;
+  string author_name = 4;
+  int32 comment_count = 5;
+  google.protobuf.Timestamp create_time = 6;
+  google.protobuf.Timestamp update_time = 7;
+  bool pinned = 8;
+}
