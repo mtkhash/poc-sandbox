@@ -2,7 +2,7 @@
 
 ## ステータス
 
-進行中
+完了
 
 day14 の掲示板（投稿とコメントの CRUD、OpenAPI が先）を、protobuf のスキーマが先（Go + connect-go v2.0.2、buf v1.75.0）で作り直す。gRPC は「型の約束を全言語に配ること」と「送る量・CPU」を得る代わりに、「線の上が読めない・ブラウザからの制限・HTTP の文化（状態コード・キャッシュ）から外れる」を払う。Connect はその払う分を、1つのハンドラーが gRPC・gRPC-Web・Connect（ただの HTTP POST + JSON）を話すことで減らす。day70 の GraphQL とも並べる。
 
@@ -144,3 +144,36 @@ connect-es v2.3.0（[web/src/main.ts](web/src/main.ts)。TypeScript は protoc-g
 - **壊れてもエラーにならない**: エラーは D' の JSON だけ。ステップ1の「知らない欄を捨てる・必須がない」が、壊れたことを隠す側に働く
 - **WIRE は「番号と種類が読めるか」しか見ない**: C は番号3が同じ種類で残り、D は int32 と int64 が同じ varint なので通した。実際には C は別の意味の値を出し、D' は符号まで変わった。JSON も話すなら WIRE_JSON 以上
 - **消す時は `reserved`**: R は WIRE・WIRE_JSON を通り、`reserved 3` の後に `summary = 3` を足すと `use of reserved field number 3` でビルドが止まった。day14 の OpenAPI と oasdiff（JSON の名前と型を見る。WIRE_JSON に近い）には、「この名前・番号を二度と使わない」を書く場所がない
+
+## まとめ
+
+| | REST + OpenAPI（day14） | GraphQL（day70） | gRPC / Connect（day71） |
+|---|---|---|---|
+| スキーマだけで守れる day14 の決まり | 7つ | 2つ（必須・知らない欄） | 0（素の proto3）。protovalidate で5つ（知らない欄と null は無理） |
+| 線の上 | JSON | JSON | protobuf は JSON の 85.8%（本文が日本語の時）。gzip で差はほぼ消える |
+| 失敗の HTTP の状態コード | 400・404 | 検証 422、実行 200 | Connect の単発は 400・404。gRPC・gRPC-Web とストリームは 200（結果は trailer か最後の包み） |
+| 画面（50ms の中継・ブラウザの同時6本） | 21本・299 ms | 1本・61 ms | GET 21本・289 ms。POST は全部にプリフライトで 42本・506 ms |
+| ストリーム | なし（SSE・WebSocket を別に作る） | Subscription | `.proto` に書ける。HTTP/1.1 は半二重まで、ブラウザで双方向は不可。張り直しと after_id はアプリが書く |
+| 人が叩く | curl | playground | Connect の JSON は curl。gRPC は `buf curl` ＋ `.proto` かリフレクション |
+| 互換性 | 名前が約束。oasdiff | 名前が約束 | バイナリは番号・JSON は名前。壊れても黙って空か別の値。`reserved` と buf breaking（WIRE_JSON 以上） |
+
+**gRPC は「型の約束を全言語に配ること」と「ストリームを仕様に持つこと」を得て、「人とブラウザと HTTP の道具から遠くなること」を払う**。バイトの節約は、文字の多いデータでは1〜2割で、主な得ではなかった。Connect は、払う分のうち「curl で叩けない・ブラウザに中継が要る・失敗が 200」を、単発の呼び出しについて REST に近づける。ただしブラウザからの POST はプリフライトが毎回付き、双方向は HTTP/2 のサーバー同士でしか使えない。
+
+- **向く**: サービス同士の内部の呼び出し（day79–80 のマイクロサービス）、多くの言語に同じ型を配る時、サーバー同士の双方向のストリーム
+- **向かない**: 公開 API・CDN のキャッシュを効かせたい読み物（GET にはできるが、URL が中身の符号化になる）、入力の中身まで仕様で約束したい時（protovalidate は付け忘れられる部品）、ブラウザから別オリジンで多くの呼び出しを並べる画面（GET か同じオリジンにする）
+- **Connect を使う時の決まり**: 読むメソッドに `idempotency_level = NO_SIDE_EFFECTS` を付けてブラウザから GET で呼ぶ、検証のインターセプターを必ず付ける、`buf breaking` は WIRE_JSON 以上、消した欄は `reserved`
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| day14 の決まりのうち、スキーマだけで守れるのは | 素の proto3 で0、protovalidate で5（知らない欄は読む時に捨て、null は省略と同じ） |
+| 3つの話し方で、バイトと失敗の出し方はどう違うか | protobuf は 85.8%。無い投稿は Connect だけ 404、gRPC・gRPC-Web は 200 と `grpc-status: 5` |
+| HTTP/1.1 で使えるストリームと、切れた時 | サーバー・クライアントは動き、双方向は 505。切れると `internal` で終わり、after_id を渡して張り直せば取りこぼさない |
+| ブラウザから同じ画面を取ると | POST は21本すべてにプリフライトで 506 ms、GET なら REST と同じ 289 ms。双方向は fetch で作れない |
+| 互換性の壊れ方と buf breaking | バイナリは番号・JSON は名前が約束。番号の使い直しは黙って別の値。WIRE は使い直しと桁あふれを通す |
+
+## 後片付け
+
+- `day071` の Compose は `docker compose down -v` で消した（データは `seed/seed.sql` で作り直せる）
+- 手元で動かした API・中継・Vite は止めた

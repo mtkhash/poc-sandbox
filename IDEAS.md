@@ -10,7 +10,6 @@
 
 | day | 題材 | 中身 |
 |---|---|---|
-| 71 | gRPC / Connect | protobuf と OpenAPI、ストリーミング、ブラウザからの呼び方 |
 | 72 | 決済 | Stripe のテストモード、webhook の署名と冪等（day42）。合わせて使う: Postman の webhook のテスト |
 | 73 | エッジ | Cloudflare Workers ＋ D1/KV を Cloud Run と比べる（冷えた起動・置き場所・制限） |
 | 74 | フィーチャーフラグとカナリア | 一部の人だけに出す・戻す・フラグの片付け |
