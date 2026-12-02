@@ -22,6 +22,7 @@ go run ./cmd/relay                                 # ステップ4: 50ms 遅ら�
 cd ../web && npm ci && npx playwright install chromium && npm run gen   # gen は src/gen に TypeScript を作る
 npm run dev                                        # 画面 :5173（API とは別のオリジン。CORS_MAX_AGE=600 go run . で Max-Age を付ける）
 node step4.mjs && node step4b.mjs                  # ステップ4: 画面のデータを A・B・C で、同じページで続けて、ブラウザからのストリーム
+cd ../api && go test ./compat/ -v && ../step5.sh   # ステップ5: 新しい版を古い型で読む・buf breaking の3つの物差し
 ```
 
 ## ステップ1: proto を書いて、スキーマで守れる決まりを数える
@@ -112,3 +113,34 @@ connect-es v2.3.0（[web/src/main.ts](web/src/main.ts)。TypeScript は protoc-g
 - **時間は往復の段の数で決まる**: B は 1+⌈20/6⌉ = 5段で、day14 の REST と同じ 289ms。A はプリフライトで 2+⌈40/6⌉ = 9段の 506ms。プリフライトは往復を倍にし、同時6本の枠も食う。protobuf のバイトの差（ステップ2で14%）はほとんど効かない
 - **避け方**: 読むメソッドを GET にする（プリフライトなし、HTTP のキャッシュも効く）、同じオリジンから呼ぶ（day23 の BFF の後ろ）、画面用のメソッドで1本にする（day70 の GraphQL にあたるが、画面ごとに口が増える）
 - **ブラウザで双方向は作れない**: fetch はリクエストの本文を少しずつ送れない（HTTP/1.1 では）。サーバーストリームは HTTP/1.1 の同時6本の枠を1本使い続ける（day56 の SSE と同じ）
+
+## ステップ5: 互換性
+
+`Post` の新しい版を5通り書き（[compat.proto](api/proto/compat/v1/compat.proto)）、今の `board.v1.Post`（古いクライアント）でバイナリと JSON から読んだ（[compat/compat_test.go](api/compat/compat_test.go)。JSON は connect-go と同じ `DiscardUnknown: true`）。
+
+| # | 変更 | バイナリ | JSON |
+|---|---|---|---|
+| A | 名前の変更（`author_name` → `display_name`、番号4は同じ） | 読めた | **黙って空** |
+| B | 番号の変更（`title` 2 → 8） | **黙って空**（番号8は知らない欄として取っておく） | 読めた |
+| C | 消した番号3を `summary` に使い直す | **黙って別の値**（`body="要約です"`） | 黙って空 |
+| D | `comment_count` int32 → int64（5） | 読めた | 読めた（int64 は JSON で `"5"`） |
+| D' | 同（2147483657） | **黙って負の数**（-2147483639） | エラー（`invalid value for int32 field`） |
+| E | 欄を足す | 読めた | 読めた |
+
+`board.proto` を同じように書き換えた写しを、今の版と `buf breaking` で比べた（[step5.sh](step5.sh)）。R は `body` を `reserved 3; reserved "body";` にして消したもの。
+
+| # | WIRE | WIRE_JSON | FILE |
+|---|---|---|---|
+| A 名前 | 通す | 止める | 止める |
+| B 番号 | **止める**（`reserved` せずに消した） | 止める | 止める |
+| C 使い直し | **通す** | 止める（名前の変更として） | 止める |
+| D 型を広げる | **通す** | 止める | 止める |
+| E 足す | 通す | 通す | 通す |
+| R `reserved` で消す | 通す | 通す | 止める（生成したコードから欄が消える） |
+
+予想は、A が「バイナリだけ読める」（ユーザー・Claude）、C が「body が空」（ユーザー）・「body に要約」（Claude）、WIRE が止めるのは「1個」（ユーザー・Claude）。結果は、A はバイナリだけ、C は要約が body に入り、WIRE は B の1個。
+
+- **バイナリは番号、JSON は名前が約束**: A と B で壊れる方が入れ替わった。Connect は1つのサーバーが両方を話すので、両方を守る。C も、バイナリでは「黙って別の値」、JSON では「黙って空」と壊れ方が逆
+- **壊れてもエラーにならない**: エラーは D' の JSON だけ。ステップ1の「知らない欄を捨てる・必須がない」が、壊れたことを隠す側に働く
+- **WIRE は「番号と種類が読めるか」しか見ない**: C は番号3が同じ種類で残り、D は int32 と int64 が同じ varint なので通した。実際には C は別の意味の値を出し、D' は符号まで変わった。JSON も話すなら WIRE_JSON 以上
+- **消す時は `reserved`**: R は WIRE・WIRE_JSON を通り、`reserved 3` の後に `summary = 3` を足すと `use of reserved field number 3` でビルドが止まった。day14 の OpenAPI と oasdiff（JSON の名前と型を見る。WIRE_JSON に近い）には、「この名前・番号を二度と使わない」を書く場所がない
