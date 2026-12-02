@@ -18,6 +18,10 @@ go run ./api                                       # :8071 で Connect・gRPC（
 ./step2.sh                                         # ステップ2: 話し方ごとのバイト数と、無い投稿の状態コード
 cd api && go run ./cmd/streamcheck                 # ステップ3: 3つの形 × HTTP/1.1・h2c × 3つの話し方
 go build -o /tmp/day71api . && go run ./cmd/resume /tmp/day71api   # ステップ3: 途中で止めて張り直す（:8072 で子プロセス）
+go run ./cmd/relay                                 # ステップ4: 50ms 遅らせる中継 :8171（DELAY で変える。GET /__count でメソッドごとの数）
+cd ../web && npm ci && npx playwright install chromium && npm run gen   # gen は src/gen に TypeScript を作る
+npm run dev                                        # 画面 :5173（API とは別のオリジン。CORS_MAX_AGE=600 go run . で Max-Age を付ける）
+node step4.mjs && node step4b.mjs                  # ステップ4: 画面のデータを A・B・C で、同じページで続けて、ブラウザからのストリーム
 ```
 
 ## ステップ1: proto を書いて、スキーマで守れる決まりを数える
@@ -87,3 +91,24 @@ DB につないだハンドラー（[server/board.go](api/server/board.go)・[st
 - **gRPC も HTTP/1.1 で動いた**: connect-go 同士なら、chunked の後ろの trailer で `grpc-status` を運べた。gRPC の仕様は HTTP/2 で、ほかの実装とでは当てにできない
 - **切れた時のコードは `internal`**: gRPC で「やり直してよい」を表す `unavailable` ではないので、コードで自動のやり直しを決めると、この切れ方はやり直されない
 - **張り直しと after_id はアプリが書く**: day56 の EventSource は、自分で張り直して `Last-Event-ID` を送った。サーバー側の出し直しの作りは day56 と同じで済んだ
+
+## ステップ4: ブラウザから呼ぶ
+
+connect-es v2.3.0（[web/src/main.ts](web/src/main.ts)。TypeScript は protoc-gen-es v2.17.0 で [buf.gen.web.yaml](api/buf.gen.web.yaml) から作る）で、day70 のステップ4と同じ画面（投稿20件＋各コメント3件 = 21本）を Chromium（Playwright）で取った（[web/step4.mjs](web/step4.mjs)）。画面（`localhost:5173`）と API は別のオリジンで、サーバーに CORS を足した（[server/cors.go](api/server/cors.go)）。間に 50ms 遅らせる中継を置き（[cmd/relay](api/cmd/relay/main.go)）、プリフライトは Playwright の `request` のイベントに出ないので、中継で数えた。各回新しいコンテキスト、10回の中央値。画面の中身は3つとも同じ。
+
+| 方式 | 時間 | リクエスト | うちプリフライト |
+|---|---|---|---|
+| A: Connect POST + JSON（既定） | **506 ms** | 42 | **21** |
+| B: Connect GET（`useHttpGet`） | 289 ms | 21 | 0 |
+| C: gRPC-Web（protobuf） | 504 ms | 42 | 21 |
+| （day70）day14 の REST、同時6本 | 299 ms | 21 | — |
+| （day70）GraphQL | 61 ms | 1 | — |
+
+同じページで A を続けて取ると（[web/step4b.mjs](web/step4b.mjs)）、プリフライトは1回目 21・直後の2回目 0・6秒後の3回目 21（`Access-Control-Max-Age: 600` を付けると 21・0・0）。ブラウザからのストリームは、`WatchPosts` は Connect・gRPC-Web とも動き、`CommentStream`（双方向）は `The fetch API does not support streaming request bodies` で、ネットワークに出る前に止まった。
+
+予想は、プリフライトが「3〜10本」（ユーザー・Claude）、時間が「REST より速い」（ユーザー）・「REST より遅い」（Claude）。結果は 21本と、REST の 1.7倍。
+
+- **同時に出したリクエストは、全部がプリフライトを送る**: 覚えは答えが返った後に始まるリクエストにしか効かない。20本の `ListComments` は `Promise.all` で同時に始まり、20本とも覚えが空だった。`ListPosts` の分は URL が違う（Connect の URL はメソッドごと）。Max-Age は1回目には効かず、5秒より後の再読み込みにだけ効いた
+- **時間は往復の段の数で決まる**: B は 1+⌈20/6⌉ = 5段で、day14 の REST と同じ 289ms。A はプリフライトで 2+⌈40/6⌉ = 9段の 506ms。プリフライトは往復を倍にし、同時6本の枠も食う。protobuf のバイトの差（ステップ2で14%）はほとんど効かない
+- **避け方**: 読むメソッドを GET にする（プリフライトなし、HTTP のキャッシュも効く）、同じオリジンから呼ぶ（day23 の BFF の後ろ）、画面用のメソッドで1本にする（day70 の GraphQL にあたるが、画面ごとに口が増える）
+- **ブラウザで双方向は作れない**: fetch はリクエストの本文を少しずつ送れない（HTTP/1.1 では）。サーバーストリームは HTTP/1.1 の同時6本の枠を1本使い続ける（day56 の SSE と同じ）

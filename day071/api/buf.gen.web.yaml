@@ -1,0 +1,7 @@
+version: v2
+# ブラウザ用の TypeScript（day71 ステップ4）。protoc-gen-es v2 は型とサービスの記述を1つのファイルに出し、connect-es はそれを読む
+plugins:
+  - local: ../web/node_modules/.bin/protoc-gen-es
+    out: ../web/src/gen
+    opt: target=ts
+    include_imports: true

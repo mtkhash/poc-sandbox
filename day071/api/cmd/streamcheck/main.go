@@ -142,7 +142,10 @@ func main() {
 				defer cancel()
 				return short(f(ctx))
 			}
-			u := run(func(ctx context.Context) error { _, err := c.GetPost(ctx, &boardv1.GetPostRequest{Id: postID}); return err })
+			u := run(func(ctx context.Context) error {
+				_, err := c.GetPost(ctx, &boardv1.GetPostRequest{Id: postID})
+				return err
+			})
 			ss := run(func(ctx context.Context) error { return serverStream(ctx, c, tag) })
 			cs := run(func(ctx context.Context) error { return clientStream(ctx, c, tag) })
 			bd := run(func(ctx context.Context) error { return bidi(ctx, c, postID) })

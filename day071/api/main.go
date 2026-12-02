@@ -39,5 +39,6 @@ func main() {
 	p.SetUnencryptedHTTP2(true)
 	addr := "127.0.0.1:" + getenv("PORT", "8071")
 	log.Printf("listening on %s", addr)
-	log.Fatal((&http.Server{Addr: addr, Handler: mux, Protocols: p}).ListenAndServe())
+	h := server.CORS(getenv("CORS_ORIGIN", "http://localhost:5173"), os.Getenv("CORS_MAX_AGE"), mux)
+	log.Fatal((&http.Server{Addr: addr, Handler: h, Protocols: p}).ListenAndServe())
 }
