@@ -1,0 +1,24 @@
+# day72 の店の DB。docker compose up -d --wait で起動。店は手元で go run
+name: day72
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      # ローカル学習用の固定値
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: shop
+    volumes:
+      - db-data:/var/lib/postgresql
+      - ./db:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5472:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "shop"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  db-data:

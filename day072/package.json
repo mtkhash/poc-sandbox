@@ -1,0 +1,8 @@
+{
+  "name": "day072",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
