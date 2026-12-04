@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"io"
@@ -113,6 +114,9 @@ func (a *app) webhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "read", 400)
 		return
 	}
+	if os.Getenv("LAB_CAPTURE") != "" { // day72 ステップ2: 本物の配信を1通ずつ記録する（既定では閉じている）
+		capture(r.Header.Get("Stripe-Signature"), body)
+	}
 	// アカウントのイベントの版（2026-11-18.endive）と stripe-go v85.2.0 の版（2026-05-27.dahlia）が違うと、
 	// ConstructEvent は署名が正しくても断る（day72 ステップ1）。署名と時刻は確かめ、版の違いだけを許す。
 	// 読む欄は id・payment_status・payment_intent だけで、版で形が変わる欄には頼らない
@@ -145,6 +149,11 @@ func (a *app) markPaid(ctx context.Context, s *stripe.CheckoutSession) {
 		pi = s.PaymentIntent.ID
 	}
 	a.db.Exec(ctx, `update orders set status='paid', paid_at=now(), payment_intent=$2, shipped=shipped+1 where session_id=$1`, s.ID, pi)
+}
+
+func capture(sig string, body []byte) {
+	b, _ := json.Marshal(map[string]string{"sig": sig, "body": string(body)})
+	os.WriteFile("../logs/captured.json", b, 0o600)
 }
 
 func env(k, d string) string {
