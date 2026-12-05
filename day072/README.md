@@ -19,6 +19,7 @@ npm ci && npx playwright install chromium && node step1.mjs 5      # ステッ�
 stripe trigger checkout.session.completed                          # 店を LAB_CAPTURE=1 で起動しておくと、最後の配信を logs/captured.json に残す
 cd shop && (set -a; . ../.env; set +a; go run ./cmd/step2)        # ステップ2: 署名を崩した10通りを送る
 ./step3.sh                                                         # ステップ3: 方式 A〜D で同じ checkout.session.completed を10通
+cd shop && (set -a; . ../.env; set +a; go run ./cmd/step4)        # ステップ4: Idempotency-Key（素の HTTP で PaymentIntent を作って確定）
 ```
 
 ## ステップ1: success_url と webhook のどちらが先に来るか
@@ -75,3 +76,25 @@ Stripe の送り直しは `evt_` と本文が同じで、署名（`t`）だけ�
 - **C は1文で守れる**: 同じ行の `update` は先の確定を待ち、`where` を新しい値で確かめ直す（READ COMMITTED）
 - **D はイベントの重複しか止めない**: 同じ注文の別のイベント（`checkout.session.async_payment_succeeded`、success ページから API を見に行く道）は止めない。注文は C で、知らせは D で守る
 - **CLI の転送は送り直さない**: ログインが切れて `stripe listen` が止まった間の注文は pending のまま残り、`stripe events resend` で同じ `evt_` を届け直せた。ログインし直すと CLI の `whsec` が変わり、古い秘密では本物が 400 になった
+
+## ステップ4: 送り手の冪等（Idempotency-Key）
+
+店 → Stripe の向き。PaymentIntent の作成と確定（`pm_card_visa`、拒否は `pm_card_chargeDeclined`）を素の HTTP で送り、作られた数を `metadata[run]` で数えた（[shop/cmd/step4/main.go](shop/cmd/step4/main.go)）。
+
+| # | 試したこと | 応答 | 作られた数 |
+|---|---|---|---|
+| a | キーなしで2回 | 200・200（別の ID） | 2 |
+| b | 同じキーで2回 | 2回目は `Idempotent-Replayed: true` で同じ ID | 1 |
+| c | 同じキーで金額を変える | 400 `idempotency_error` | 1 |
+| d | 300ms で切り、同じキーで送り直す | 通信の失敗 → 200 replayed | 1 |
+| d2 | 300ms で切り、キーなしで送り直す | 通信の失敗 → 200 | **2（二重請求）** |
+| e | 同じキーで10通同時 | 200 が1通、**409 `idempotency_key_in_use`** が9通 | 1 |
+| f | 拒否のカード → 同じキーで送り直す | 402 → **402 replayed**（同じ PI） | 1 |
+| f' | 同じキーでカードだけ変える | 400 `idempotency_error` | — |
+
+予想は「e は1通だけ成功・f はやり直される」（ユーザー）・「e は1通だけ成功・f は同じ拒否」（Claude）。
+
+- **応答が切れても Stripe では済んでいる**: キーなしの送り直しは二重請求。キーは注文と試みごとに店が決めて DB に持つ（stripe-go の自動のキーは SDK の中の送り直ししか守らない）
+- **同時は待たずに 409**: 少し待って同じキーで送り直すと、1回目の応答の再生がもらえる
+- **失敗も覚える**: 処理を始めた依頼の結果は 402 も24時間再生され、カード会社に問い合わせ直さない。別のカードは別の試み（新しいキー）か、`requires_payment_method` で残った同じ PI を確定し直す
+- **API の版で引数が違う**: 素の HTTP（アカウントの既定 `2026-11-18.endive`）では `payment_method_types` が廃止で 400。stripe-go は自分の版を送るので、ステップ1の Checkout では通った。引数の誤りの 400 も `replayed=true` で再生された
