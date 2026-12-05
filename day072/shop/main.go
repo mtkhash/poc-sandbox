@@ -21,11 +21,11 @@ import (
 )
 
 type app struct {
-	db     *pgxpool.Pool
-	sc     *stripe.Client
-	secret string // whsec_
-	base   string
-	mode   string // ステップ3の書き方 A〜D
+	db      *pgxpool.Pool
+	sc      *stripe.Client
+	secrets []string // whsec_。送り先ごとに違う（CLI の転送・公開の送り先。day72 ステップ5）
+	base    string
+	mode    string // ステップ3の書き方 A〜D
 }
 
 func main() {
@@ -35,11 +35,11 @@ func main() {
 		log.Fatal(err)
 	}
 	a := &app{
-		db:     db,
-		sc:     stripe.NewClient(mustEnv("STRIPE_SECRET_KEY")),
-		secret: mustEnv("STRIPE_WEBHOOK_SECRET"),
-		base:   env("BASE_URL", "http://localhost:8072"),
-		mode:   env("WEBHOOK_MODE", "D"),
+		db:      db,
+		sc:      stripe.NewClient(mustEnv("STRIPE_SECRET_KEY")),
+		secrets: []string{mustEnv("STRIPE_WEBHOOK_SECRET"), os.Getenv("STRIPE_ENDPOINT_SECRET")},
+		base:    env("BASE_URL", "http://localhost:8072"),
+		mode:    env("WEBHOOK_MODE", "D"),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", a.index)
@@ -123,14 +123,28 @@ func (a *app) webhook(w http.ResponseWriter, r *http.Request) {
 	// アカウントのイベントの版（2026-11-18.endive）と stripe-go v85.2.0 の版（2026-05-27.dahlia）が違うと、
 	// ConstructEvent は署名が正しくても断る（day72 ステップ1）。署名と時刻は確かめ、版の違いだけを許す。
 	// 読む欄は id・payment_status・payment_intent だけで、版で形が変わる欄には頼らない
-	ev, err := webhook.ConstructEventWithOptions(body, r.Header.Get("Stripe-Signature"), a.secret,
-		webhook.ConstructEventOptions{IgnoreAPIVersionMismatch: true})
+	var ev stripe.Event
+	for _, sec := range a.secrets {
+		if sec == "" {
+			continue
+		}
+		ev, err = webhook.ConstructEventWithOptions(body, r.Header.Get("Stripe-Signature"), sec,
+			webhook.ConstructEventOptions{IgnoreAPIVersionMismatch: true})
+		if err == nil {
+			break
+		}
+	}
 	if err != nil {
 		a.db.Exec(ctx, `insert into arrivals(kind, sig_ok, note) values('webhook', false, $1)`, err.Error())
 		http.Error(w, "signature", 400)
 		return
 	}
 	var sid string
+	if ev.Type == "checkout.session.completed" && failing() { // day72 ステップ5: 店の失敗を作り、Stripe の送り直しを見る
+		a.db.Exec(ctx, `insert into arrivals(kind, event_id, event_type, sig_ok, note) values('webhook', $1, $2, true, 'LAB_FAIL で 500')`, ev.ID, string(ev.Type))
+		http.Error(w, "lab fail", 500)
+		return
+	}
 	if ev.Type == "checkout.session.completed" {
 		var s stripe.CheckoutSession
 		if err := s.UnmarshalJSON(ev.Data.Raw); err == nil {
@@ -189,7 +203,7 @@ func (a *app) fulfill(ctx context.Context, evID string, s *stripe.CheckoutSessio
 			return err
 		}
 		return ship(a.db)
-	default: // D 処理済みの表: evt_ を同じトランザクションで書く（day42 と同じ）
+	default: // D 処理済みの表: evt_ を同じトランザクションで書く（day42 と同じ）。注文は C と同じ条件付きの更新で守る
 		tx, err := a.db.Begin(ctx)
 		if err != nil {
 			return err
@@ -202,8 +216,14 @@ func (a *app) fulfill(ctx context.Context, evID string, s *stripe.CheckoutSessio
 		if tag.RowsAffected() == 0 {
 			return nil // 処理済み
 		}
-		if _, err := tx.Exec(ctx, markPaid, s.ID, pi); err != nil {
+		// 注文の状態も条件にする（C+D）。突き合わせなど evt_ を通らない道で paid になった注文を、
+		// 遅れて届いた webhook が二重に発送しないため（day72 ステップ5）
+		tag, err = tx.Exec(ctx, markPaid+` and status='pending'`, s.ID, pi)
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return tx.Commit(ctx) // 知らせは見たと記録し、発送はしない
 		}
 		if err := ship(tx); err != nil {
 			return err
@@ -219,6 +239,15 @@ func capture(sig string, body []byte) {
 	if json.Unmarshal(body, &t) == nil { // 種類ごとにも残す（ステップ3は checkout.session.completed を使う）
 		os.WriteFile("../logs/captured-"+t.Type+".json", b, 0o600)
 	}
+}
+
+// LAB_FAIL を付けて起動し、../logs/fail があれば失敗する（既定では閉じている）
+func failing() bool {
+	if os.Getenv("LAB_FAIL") == "" {
+		return false
+	}
+	_, err := os.Stat("../logs/fail")
+	return err == nil
 }
 
 func env(k, d string) string {

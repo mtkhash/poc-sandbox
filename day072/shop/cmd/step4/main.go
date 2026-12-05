@@ -72,7 +72,7 @@ func create(c string, idem string, amount int, pm string, timeout time.Duration)
 	var body struct {
 		ID    string
 		Error struct {
-			Code, Type string
+			Code, Type    string
 			PaymentIntent struct{ ID string } `json:"payment_intent"`
 		}
 	}

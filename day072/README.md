@@ -20,6 +20,9 @@ stripe trigger checkout.session.completed                          # 店を LAB_
 cd shop && (set -a; . ../.env; set +a; go run ./cmd/step2)        # ステップ2: 署名を崩した10通りを送る
 ./step3.sh                                                         # ステップ3: 方式 A〜D で同じ checkout.session.completed を10通
 cd shop && (set -a; . ../.env; set +a; go run ./cmd/step4)        # ステップ4: Idempotency-Key（素の HTTP で PaymentIntent を作って確定）
+cloudflared tunnel --url http://localhost:8072                     # ステップ5: 公開の URL。Stripe の送り先に API で登録し、送り先の whsec を STRIPE_ENDPOINT_SECRET に
+./step5-shop.sh                                                    # 店を LAB_FAIL=1 で起動（logs/fail があれば checkout.session.completed に 500）
+cd shop && (set -a; . ../.env; set +a; go run ./cmd/reconcile -fix)  # 突き合わせ: Stripe で paid の Checkout と注文を比べる
 ```
 
 ## ステップ1: success_url と webhook のどちらが先に来るか
@@ -98,3 +101,23 @@ Stripe の送り直しは `evt_` と本文が同じで、署名（`t`）だけ�
 - **同時は待たずに 409**: 少し待って同じキーで送り直すと、1回目の応答の再生がもらえる
 - **失敗も覚える**: 処理を始めた依頼の結果は 402 も24時間再生され、カード会社に問い合わせ直さない。別のカードは別の試み（新しいキー）か、`requires_payment_method` で残った同じ PI を確定し直す
 - **API の版で引数が違う**: 素の HTTP（アカウントの既定 `2026-11-18.endive`）では `payment_method_types` が廃止で 400。stripe-go は自分の版を送るので、ステップ1の Checkout では通った。引数の誤りの 400 も `replayed=true` で再生された
+
+## ステップ5: 届かない時（公開の送り先と Stripe の送り直し）
+
+`stripe listen` を止め、公開の URL を Stripe の送り先（webhook endpoint）に API で登録した。Postman の webhook（公開 URL で記録・転送）は今のプランでは `suggestedAction: UPGRADE` で使えなかったので、cloudflared の quick tunnel にした。送り先ごとに `whsec` が違うので、店は CLI と送り先の2つの秘密で確かめる。
+
+| | 試したこと | 結果 |
+|---|---|---|
+| a | 送り先経由で払う | paid（webhook は success_url の1秒前） |
+| b | 店を止めて `stripe trigger` | トンネルが **502**、`pending_webhooks 1`。約1時間後に送り直した |
+| c | 店が 500 を返す時に払う | 送り直しは **59分34秒後**。後でトンネルが消え（`Tunnel not found`）、約5時間後に未配送が0になった（打ち切り） |
+| d | 30分前の本物の配信を送り直す | 400（許容の300秒を超えた） |
+| e | 突き合わせ（[shop/cmd/reconcile/main.go](shop/cmd/reconcile/main.go)） | Stripe で paid・店で pending の注文8を見つけ、`-fix` で paid |
+| e' | その後 c を `stripe events resend` で遅れて届ける | 方式 D では **発送2回**。C+D で1回 |
+
+予想は「b は送り直す・c は数分〜1時間」（ユーザー）・「b は送り直さない（Postman 前提）→ 送り直す（cloudflared）・c は数分〜1時間」（Claude）。
+
+- **送り直すかは Stripe が見た応答で決まる**: cloudflared は店に届かないと 502 を返すので送り直した。記録して 2xx を返すもの（Postman の webhook の想定）を挟むと、Stripe は届いたとみなす
+- **テストモードの送り直しは約1時間おきで、約5時間で打ち切る**（本番は最長3日）。障害を直しても届き直すまで pending が残り、URL が死ねば知らせは消える
+- **最後の網は突き合わせ**: 古い配信の再送は署名の時刻で弾かれる。Stripe に今の状態を聞き直して直す
+- **2つの道が重なると D だけでは二重に発送する**: 突き合わせは `evt_` を通らない。D に C の条件を足した C+D（[shop/main.go](shop/main.go) の既定）で、遅れた webhook は「見た」とだけ記録して発送せず、ステップ3の違う `evt_` の10通も1回になった
