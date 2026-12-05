@@ -18,6 +18,7 @@ stripe listen --all-snapshot --forward-to localhost:8072/webhook   # 新しい C
 npm ci && npx playwright install chromium && node step1.mjs 5      # ステップ1
 stripe trigger checkout.session.completed                          # 店を LAB_CAPTURE=1 で起動しておくと、最後の配信を logs/captured.json に残す
 cd shop && (set -a; . ../.env; set +a; go run ./cmd/step2)        # ステップ2: 署名を崩した10通りを送る
+./step3.sh                                                         # ステップ3: 方式 A〜D で同じ checkout.session.completed を10通
 ```
 
 ## ステップ1: success_url と webhook のどちらが先に来るか
@@ -56,3 +57,21 @@ cd shop && (set -a; . ../.env; set +a; go run ./cmd/step2)        # ステップ
 - **未来の `t` は見ていない**: stripe-go は `time.Since(t) > tolerance` だけを見る。未来の `t` の署名も `whsec` がないと作れないので、穴ではなく時計のずれの許し
 - **生のバイト列が要る**: Stripe の本文は字下げ付きで、読んで書き直すと別のバイト列になり弾かれる（`express.json()` などで先に読まれる構成で起きる）
 - `v1=` が複数でも1つ合えば通るのは、秘密の入れ替え（古い秘密も最長24時間有効）のため
+
+## ステップ3: 受け手の冪等
+
+Stripe の送り直しは `evt_` と本文が同じで、署名（`t`）だけが新しい。店に4つの書き方を足し（[shop/main.go](shop/main.go) の `fulfill`、`WEBHOOK_MODE`。発送は 50ms の外の仕事とみなす）、本物の `checkout.session.completed` を注文を pending に戻してから10通送った（[shop/cmd/step3/main.go](shop/cmd/step3/main.go)・[step3.sh](step3.sh)）。値は発送した回数（1 が正しい）。
+
+| 方式 | 同じ evt_ 同時10 | 同じ evt_ 順に10 | 違う evt_ 同時10 |
+|---|---|---|---|
+| A 来るたびに発送 | 10 | 10 | — |
+| B `select` で pending なら発送 | **10** | 1 | — |
+| C `update ... where status='pending'` が1行なら発送 | 1 | 1 | **1** |
+| D `processed_events` に `on conflict do nothing` で入れ、同じトランザクションで発送 | 1 | 1 | **10** |
+
+予想は「B は 2〜5・D だけ 1」（ユーザー）・「B は 6〜10・どちらも 1」（Claude）。
+
+- **B は全部すり抜ける**: `select` は1ms もかからず、最初の発送（50ms）が終わる前に10通とも pending を見る。順に送れば1回なので、1通ずつの手元の試しでは見つからない
+- **C は1文で守れる**: 同じ行の `update` は先の確定を待ち、`where` を新しい値で確かめ直す（READ COMMITTED）
+- **D はイベントの重複しか止めない**: 同じ注文の別のイベント（`checkout.session.async_payment_succeeded`、success ページから API を見に行く道）は止めない。注文は C で、知らせは D で守る
+- **CLI の転送は送り直さない**: ログインが切れて `stripe listen` が止まった間の注文は pending のまま残り、`stripe events resend` で同じ `evt_` を届け直せた。ログインし直すと CLI の `whsec` が変わり、古い秘密では本物が 400 になった

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stripe/stripe-go/v85"
 	"github.com/stripe/stripe-go/v85/webhook"
@@ -24,6 +25,7 @@ type app struct {
 	sc     *stripe.Client
 	secret string // whsec_
 	base   string
+	mode   string // ステップ3の書き方 A〜D
 }
 
 func main() {
@@ -37,6 +39,7 @@ func main() {
 		sc:     stripe.NewClient(mustEnv("STRIPE_SECRET_KEY")),
 		secret: mustEnv("STRIPE_WEBHOOK_SECRET"),
 		base:   env("BASE_URL", "http://localhost:8072"),
+		mode:   env("WEBHOOK_MODE", "D"),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", a.index)
@@ -44,7 +47,7 @@ func main() {
 	mux.HandleFunc("GET /success", a.success)
 	mux.HandleFunc("POST /webhook", a.webhook)
 	addr := env("ADDR", "127.0.0.1:8072")
-	log.Printf("listen %s (stripe API %s)", addr, stripe.APIVersion)
+	log.Printf("listen %s (stripe API %s, mode %s, pool %d)", addr, stripe.APIVersion, a.mode, db.Config().MaxConns)
 	log.Fatal(http.ListenAndServe(addr, mux))
 }
 
@@ -132,7 +135,10 @@ func (a *app) webhook(w http.ResponseWriter, r *http.Request) {
 		var s stripe.CheckoutSession
 		if err := s.UnmarshalJSON(ev.Data.Raw); err == nil {
 			sid = s.ID
-			a.markPaid(ctx, &s)
+			if err := a.fulfill(ctx, ev.ID, &s); err != nil {
+				http.Error(w, err.Error(), 500) // Stripe は送り直す
+				return
+			}
 		}
 	}
 	a.db.Exec(ctx, `insert into arrivals(kind, session_id, event_id, event_type, sig_ok, note) values('webhook', nullif($1,''), $2, $3, true, $4)`,
@@ -140,20 +146,79 @@ func (a *app) webhook(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(200)
 }
 
-func (a *app) markPaid(ctx context.Context, s *stripe.CheckoutSession) {
+// day72 ステップ3: 同じイベントが何度も・同時に届いた時の4つの書き方。WEBHOOK_MODE で選ぶ（既定 D）
+// 発送（shipped+1）は 50ms かかる外の仕事とみなす
+func (a *app) fulfill(ctx context.Context, evID string, s *stripe.CheckoutSession) error {
 	if s.PaymentStatus != "paid" {
-		return
+		return nil
 	}
 	pi := ""
 	if s.PaymentIntent != nil {
 		pi = s.PaymentIntent.ID
 	}
-	a.db.Exec(ctx, `update orders set status='paid', paid_at=now(), payment_intent=$2, shipped=shipped+1 where session_id=$1`, s.ID, pi)
+	ship := func(q interface {
+		Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	}) error {
+		time.Sleep(50 * time.Millisecond)
+		_, err := q.Exec(ctx, `update orders set shipped=shipped+1 where session_id=$1`, s.ID)
+		return err
+	}
+	markPaid := `update orders set status='paid', paid_at=now(), payment_intent=$2 where session_id=$1`
+	switch a.mode {
+	case "A": // そのまま: 来るたびに発送
+		if _, err := a.db.Exec(ctx, markPaid, s.ID, pi); err != nil {
+			return err
+		}
+		return ship(a.db)
+	case "B": // 確かめてから: 読んでから書くまでに隙間がある
+		var st string
+		if err := a.db.QueryRow(ctx, `select status from orders where session_id=$1`, s.ID).Scan(&st); err != nil {
+			return err
+		}
+		if st != "pending" {
+			return nil
+		}
+		if err := ship(a.db); err != nil {
+			return err
+		}
+		_, err := a.db.Exec(ctx, markPaid, s.ID, pi)
+		return err
+	case "C": // 条件付きの更新: pending → paid を1文で。変えた1つだけが発送する
+		tag, err := a.db.Exec(ctx, markPaid+` and status='pending'`, s.ID, pi)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return ship(a.db)
+	default: // D 処理済みの表: evt_ を同じトランザクションで書く（day42 と同じ）
+		tx, err := a.db.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(ctx)
+		tag, err := tx.Exec(ctx, `insert into processed_events(event_id) values($1) on conflict do nothing`, evID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil // 処理済み
+		}
+		if _, err := tx.Exec(ctx, markPaid, s.ID, pi); err != nil {
+			return err
+		}
+		if err := ship(tx); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
 }
 
 func capture(sig string, body []byte) {
 	b, _ := json.Marshal(map[string]string{"sig": sig, "body": string(body)})
 	os.WriteFile("../logs/captured.json", b, 0o600)
+	var t struct{ Type string }
+	if json.Unmarshal(body, &t) == nil { // 種類ごとにも残す（ステップ3は checkout.session.completed を使う）
+		os.WriteFile("../logs/captured-"+t.Type+".json", b, 0o600)
+	}
 }
 
 func env(k, d string) string {
