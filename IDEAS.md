@@ -10,7 +10,6 @@
 
 | day | 題材 | 中身 |
 |---|---|---|
-| 72 | 決済 | Stripe のテストモード、webhook の署名と冪等（day42）。合わせて使う: Postman の webhook のテスト |
 | 73 | エッジ | Cloudflare Workers ＋ D1/KV を Cloud Run と比べる（冷えた起動・置き場所・制限） |
 | 74 | フィーチャーフラグとカナリア | 一部の人だけに出す・戻す・フラグの片付け |
 | 75 | GitHub Actions 以外の CI | GitLab・CircleCI・Cloud Build など、Postman CLI（下の「CI」）。Dev Containers で手元と CI を同じ環境にする（下の「開発環境の取り決め」） |
