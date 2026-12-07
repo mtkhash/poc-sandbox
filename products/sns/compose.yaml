@@ -367,7 +367,7 @@ services:
   # データのボリュームは付けないので、作り直すと消える
   lgtm:
     logging: *logging
-    image: grafana/otel-lgtm:0.41.1
+    image: grafana/otel-lgtm:0.41.2
     # 要る時だけ起動する（約 714 MiB。day26 ステップ6）
     profiles: [trace]
     # Loki の保持期間（day60 ステップ4）。このイメージの Loki は retention_enabled: false で、期限なしに持つ（Tempo は既定で 336h）。
