@@ -29,7 +29,22 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
+// spin はステップ5の計算（worker/src/index.ts の spin と同じ式）
+func spin(n int) uint32 {
+	x := uint32(2166136261)
+	for i := 0; i < n; i++ {
+		x = (x ^ uint32(i&0xff)) * 16777619
+	}
+	return x
+}
+
 func main() {
+	http.HandleFunc("GET /cpu", func(w http.ResponseWriter, r *http.Request) {
+		n, _ := strconv.Atoi(r.URL.Query().Get("n"))
+		t := time.Now()
+		x := spin(n)
+		json.NewEncoder(w).Encode(map[string]any{"n": n, "x": x, "ms": time.Since(t).Milliseconds()})
+	})
 	http.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		n := hits.Add(1)
 		// ?hold=ms だけ待ってから返す（ステップ2: concurrency 1 で同時に送り、新しい台を起こさせるため）

@@ -9,6 +9,13 @@ export interface Env {
   LAB_TOKEN: string; // 書き込みの口の鍵（wrangler secret put LAB_TOKEN）
 }
 
+// ステップ5: 純粋な計算を n 回（CPU 時間の上限を見る）。run/main.go の spin と同じ式
+export function spin(n: number): number {
+  let x = 2166136261;
+  for (let i = 0; i < n; i++) x = Math.imul(x ^ (i & 0xff), 16777619) >>> 0;
+  return x;
+}
+
 // グローバルの変数は isolate が生きている間だけ残る。
 // グローバルの場所では乱数を作れないので、最初のリクエストで決める。
 let isolateId = "";
@@ -48,6 +55,10 @@ export default {
       }
       const cf = req.cf as { colo?: string } | undefined;
       return Response.json({ entry: cf?.colo, ran, each });
+    }
+    if (url.pathname === "/cpu") {
+      const n = Number(url.searchParams.get("n") ?? 0);
+      return Response.json({ n, x: spin(n), instance: isolateId, hits });
     }
     // ステップ4: D1 と KV を1回ずつ読む。Worker の中で測った時間（ms）も返す
     if (url.pathname === "/d1") {
