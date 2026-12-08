@@ -10,7 +10,6 @@
 
 | day | 題材 | 中身 |
 |---|---|---|
-| 73 | エッジ | Cloudflare Workers ＋ D1/KV を Cloud Run と比べる（冷えた起動・置き場所・制限） |
 | 74 | フィーチャーフラグとカナリア | 一部の人だけに出す・戻す・フラグの片付け |
 | 75 | GitHub Actions 以外の CI | GitLab・CircleCI・Cloud Build など、Postman CLI（下の「CI」）。Dev Containers で手元と CI を同じ環境にする（下の「開発環境の取り決め」） |
 | 76 | 守りの残り | gitleaks を push の前に・依存の棚卸し（下の「セキュリティ・依存関係の管理」）。cosign の署名・distroless、BFF からの呼び出しだと証明する（mTLS・サービス用のトークン。SNS の改善案） |

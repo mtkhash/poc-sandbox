@@ -97,3 +97,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day70](day070/README.md) | GraphQL（day14 の掲示板を gqlgen で・スキーマで守れる決まり・N+1 と DataLoader の wait・REST との往復とバイト・重いクエリと複雑さの点数） |
 | [day71](day071/README.md) | gRPC / Connect（day14 の掲示板を connect-go v2 で・protovalidate で守れる決まり・3つの話し方のバイトと状態コード・ストリームと HTTP/1.1・ブラウザのプリフライト・番号と名前の互換性と buf breaking） |
 | [day72](day072/README.md) | 決済（Stripe の sandbox・success_url と webhook の順・SDK と API の版のずれ・署名とリプレイ・受け手の冪等と状態の条件・Idempotency-Key・送り直しの間隔と打ち切り・突き合わせ） |
+| [day73](day073/README.md) | エッジ（Cloudflare Workers ＋ D1/KV と Cloud Run・デプロイの時間・冷えた起動・置き場所と targeted・D1 の往復と KV の古い値・CPU 10ms の上限） |
