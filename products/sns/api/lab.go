@@ -4,7 +4,8 @@ package main
 
 import (
 	"log/slog"
-	"math/rand/v2"
+	// LAB_FAIL_RATE の 503 のくじだけに使う（秘密・トークンには使わない。day74 ステップ4）
+	"math/rand/v2" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used
 	"net/http"
 	"os"
 	"strings"
