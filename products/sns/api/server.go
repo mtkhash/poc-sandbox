@@ -20,6 +20,7 @@ type server struct {
 	cfg   authConfig
 	rs    *redisBuckets // 回数のバケツの置き場所（day34 ステップ3）。nil ならメモリ
 	fail  failMode
+	flags *flags // フィーチャーフラグ（day74 ステップ1）
 	// モジュール（day36）。埋め込んだ型のメソッドが、StrictServerInterface の該当の操作を満たす
 	*accountModule // 登録・ログイン・Google・API キー・リセット・メールの確認
 	*socialModule  // プロフィール・フォロー・投稿・いいね・AI
