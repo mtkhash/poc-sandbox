@@ -4,6 +4,9 @@
 export interface Env {
   VERSION: string;
   ORIGIN: string; // 東京の Cloud Run の URL（ステップ3。デプロイの時に --var で渡す）
+  DB: D1Database; // ステップ4
+  KV: KVNamespace; // ステップ4
+  LAB_TOKEN: string; // 書き込みの口の鍵（wrangler secret put LAB_TOKEN）
 }
 
 // グローバルの変数は isolate が生きている間だけ残る。
@@ -45,6 +48,24 @@ export default {
       }
       const cf = req.cf as { colo?: string } | undefined;
       return Response.json({ entry: cf?.colo, ran, each });
+    }
+    // ステップ4: D1 と KV を1回ずつ読む。Worker の中で測った時間（ms）も返す
+    if (url.pathname === "/d1") {
+      const t = performance.now();
+      const row = await env.DB.prepare("select v from kv where k = ?").bind(url.searchParams.get("key") ?? "a").first<{ v: string }>();
+      return Response.json({ val: row?.v ?? null, ms: Math.round(performance.now() - t), colo: (req.cf as { colo?: string })?.colo });
+    }
+    if (url.pathname === "/kv") {
+      const t = performance.now();
+      const val = await env.KV.get(url.searchParams.get("key") ?? "a");
+      return Response.json({ val, ms: Math.round(performance.now() - t), colo: (req.cf as { colo?: string })?.colo });
+    }
+    // 書き込みは鍵（x-lab-token）が合う時だけ（無料枠の書き込みは KV が1日1,000回）
+    if (url.pathname === "/kv/put" && req.method === "POST") {
+      if (!env.LAB_TOKEN || req.headers.get("x-lab-token") !== env.LAB_TOKEN) return new Response("forbidden", { status: 403 });
+      const t = performance.now();
+      await env.KV.put(url.searchParams.get("key") ?? "a", url.searchParams.get("val") ?? "");
+      return Response.json({ ms: Math.round(performance.now() - t), colo: (req.cf as { colo?: string })?.colo });
     }
     return new Response("not found", { status: 404 });
   },

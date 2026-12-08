@@ -4,13 +4,17 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "vars": { "VERSION": "v1" },
+  // ステップ4: D1（wrangler d1 create day73 --location apac）と KV。環境（env）には引き継がれないので、tokyo にも書く
+  "d1_databases": [{ "binding": "DB", "database_name": "day73", "database_id": "46dd9187-22c4-4ad0-b027-bf8be089f3b8" }],
+  "kv_namespaces": [{ "binding": "KV", "id": "6e2db8f26f75445584a545708c863a47" }],
   // ステップ3: 同じコードを、東京に置いた別の Worker（day73-edge-tokyo）としても出す
   "env": {
     "tokyo": {
       "workers_dev": true,
       "vars": { "VERSION": "v1" },
-      "placement": { "mode": "targeted", "region": "gcp:asia-northeast1" }
+      "placement": { "mode": "targeted", "region": "gcp:asia-northeast1" },
+      "d1_databases": [{ "binding": "DB", "database_name": "day73", "database_id": "46dd9187-22c4-4ad0-b027-bf8be089f3b8" }],
+      "kv_namespaces": [{ "binding": "KV", "id": "6e2db8f26f75445584a545708c863a47" }]
     }
   }
-  // D1・KV の binding はステップ4で足す（day73）
 }
