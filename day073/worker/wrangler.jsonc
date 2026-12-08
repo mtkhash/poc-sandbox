@@ -1,0 +1,8 @@
+{
+  "name": "day73-edge",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": { "VERSION": "v1" }
+  // D1・KV の binding はステップ4で足す（day73）
+}
