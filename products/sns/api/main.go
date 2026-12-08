@@ -150,7 +150,8 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("notices", "redis", noticeRedis != nil)
-	f, err := newFeatures(deps{accountPool: accountPool, socialRead: socialRead, ledgerPool: ledgerPool, keysPool: keysPool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, storage: storage, spec: spec, rs: rs, fail: fail, logins: logins,
+	// socialPool は day74 の片付けで渡し忘れ、起動の直後に nil のプールで落ちていた。go test は通り、API を起こして叩いて見つかった（day75 ステップ4）
+	f, err := newFeatures(deps{accountPool: accountPool, socialPool: socialPool, socialRead: socialRead, ledgerPool: ledgerPool, keysPool: keysPool, cfg: cfg, notify: notify, pwned: pwned, google: gv, ai: aiCfg, storage: storage, spec: spec, rs: rs, fail: fail, logins: logins,
 		// 知らせ（day56 ステップ2）。黙っている接続を中継に切られないよう、SSE_PING ごとに注釈を送る（0 で送らない）
 		events: social.EventsConfig{Ping: durationEnv("SSE_PING", 25*time.Second), Redis: noticeRedis}})
 	if err != nil {
