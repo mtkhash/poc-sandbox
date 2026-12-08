@@ -77,7 +77,7 @@ services:
     # 止める時に SIGTERM の後で待つ長さ（day59 ステップ2）。既定の 10 秒より、Go の SHUTDOWN_TIMEOUT（25 秒）を長くとる。
     # 待ちきれない時に Docker の SIGKILL で切られる形を見るには、API_STOP_GRACE=10s にする
     stop_grace_period: ${API_STOP_GRACE:-30s}
-    environment:
+    environment: &api-env
       DATABASE_URL: postgres://app:app@db:5432/sns
       # モジュールごとのロール（day36 ステップ3。db/migrations/009）。account は誰かの表、social は何を見せるかの表だけに権限がある。外すと DATABASE_URL（superuser）になる
       DATABASE_URL_ACCOUNT: ${DATABASE_URL_ACCOUNT-postgres://sns_account:sns_account@db:5432/sns}
@@ -111,6 +111,14 @@ services:
       LAB_SLOW: ${LAB_SLOW:-}
       LAB_FAIL_PATH: ${LAB_FAIL_PATH:-}
       LAB_LOG: ${LAB_LOG:-}
+      # 実験用（day74 ステップ4）。各リクエストをこの確率で 503 に（ふだんの 5xx の代わり）
+      LAB_FAIL_RATE: ${LAB_FAIL_RATE:-}
+      # フィーチャーフラグ（day74 ステップ1）。FLAGD_HOST=flagd（profile flags）で flagd に聞く。空なら全部のフラグがコードの既定値
+      FLAGD_HOST: ${FLAGD_HOST:-}
+      # provider が判定を覚えるか（lru 既定・mem・disabled）。disabled だと毎回 flagd に RPC で聞く
+      FLAGD_CACHE: ${FLAGD_CACHE:-}
+      # 版の名前（day74 ステップ3）。応答の X-Version に出す。空なら付けない。api2 は API2_VERSION で別の値にできる（カナリア）
+      APP_VERSION: ${APP_VERSION:-}
       # 止め方（day59 ステップ2）。SIGTERM の後、SHUTDOWN_DRAIN の間は readiness を 503 にして受け続け、SHUTDOWN_TIMEOUT まで処理中を待つ。
       SHUTDOWN_DRAIN: ${SHUTDOWN_DRAIN:-0s}
       SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-25s}
@@ -240,6 +248,10 @@ services:
     # ports は1台目の一覧を丸ごと置き換える（pprof の 6060 は1台目だけ。day57 ステップ3）
     ports:
       - "127.0.0.1:8102:8080"
+    # api2 だけ新しい版にする（day74 ステップ3。カナリア）。<<: *api は environment を丸ごと置き換えるので、錨 api-env を混ぜてから1つだけ上書きする
+    environment:
+      <<: *api-env
+      APP_VERSION: ${API2_VERSION:-${APP_VERSION:-}}
     profiles: [lb]
 
   # 回数のバケツの共有の置き場所（day34 ステップ3）。最初は BSD ライセンスの最後の版（7.2）に固定していたが、Dependabot の更新（#138）で 8.0 に上げた。8.0 は AGPLv3 / RSALv2 / SSPLv1 から選ぶ形で、手元の学習用では問題にしない。day34 ステップ3 の測定は 8.0.6 でも同じ結果だった。永続化はしない（落ちたらバケツは満タンに戻る）
@@ -252,12 +264,26 @@ services:
     # web2（day56 ステップ5）でも、作り置きの置き場所に使う
     profiles: [lb, web2]
 
+  # フィーチャーフラグのサーバー（day74 ステップ1。profile flags）。flags/flags.json を見張り、変わったら api に「変わった」をストリームで知らせる。
+  # Kubernetes の外では、見張りは fsnotify ではなく 1 秒ごとの stat（fileinfo）。ファイルを置き換える保存でも追えるよう、ディレクトリごと写す。
+  # api 側は FLAGD_HOST=flagd を付けた時だけ使う
+  flagd:
+    logging: *logging
+    image: ghcr.io/open-feature/flagd:v0.19.0
+    command: ["start", "--uri", "file:/flags/flags.json"]
+    volumes:
+      - ./flags:/flags:ro
+    ports:
+      - "127.0.0.1:8013:8013"
+    profiles: [flags]
+
   # Go の前の負荷分散（day34 ステップ1）。api と api2 に順に振る。設定は lb/default.conf。ホストの口は 8103
   lb:
     logging: *logging
     image: nginx:1.31-alpine
     volumes:
-      - ./lb/default.conf:/etc/nginx/conf.d/default.conf:ro
+      # 振り分けの設定（day74 ステップ3）。LB_CONF=canary-weight.conf（重み 9:1）・canary-split.conf（Authorization のハッシュで1割）でカナリアに
+      - ./lb/${LB_CONF:-default.conf}:/etc/nginx/conf.d/default.conf:ro
     ports:
       - "127.0.0.1:8103:8080"
     depends_on:

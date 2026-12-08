@@ -10,7 +10,6 @@
 
 | day | 題材 | 中身 |
 |---|---|---|
-| 74 | フィーチャーフラグとカナリア | 一部の人だけに出す・戻す・フラグの片付け |
 | 75 | GitHub Actions 以外の CI | GitLab・CircleCI・Cloud Build など、Postman CLI（下の「CI」）。Dev Containers で手元と CI を同じ環境にする（下の「開発環境の取り決め」） |
 | 76 | 守りの残り | gitleaks を push の前に・依存の棚卸し（下の「セキュリティ・依存関係の管理」）。cosign の署名・distroless、BFF からの呼び出しだと証明する（mTLS・サービス用のトークン。SNS の改善案） |
 | 77 | 監視ツールの比較表 | Sentry・LGTM・Elastic・クラウド標準（下の「計測・監視」） |
