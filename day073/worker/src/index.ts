@@ -17,6 +17,9 @@ export default {
     hits++;
 
     if (url.pathname === "/") {
+      // ?hold=ms だけ待ってから返す（ステップ2: Cloud Run と同じ条件にするため）
+      const hold = Number(url.searchParams.get("hold") ?? 0);
+      if (hold > 0) await new Promise((r) => setTimeout(r, hold));
       const cf = req.cf as { colo?: string; country?: string } | undefined;
       return Response.json({
         runtime: "workers",
