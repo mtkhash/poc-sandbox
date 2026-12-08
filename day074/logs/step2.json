@@ -1,0 +1,19 @@
+{
+ "p10_on": 110,
+ "flip_hash": 0,
+ "flip_random": 641,
+ "other_10_on": 110,
+ "both_on": 10,
+ "p50_on": 487,
+ "kept_on_first": 110,
+ "last_p10_on": 103,
+ "last_p50_on": 513,
+ "kept_on_last": 103,
+ "same_users_first_vs_last_10": 0,
+ "three_a_before": 82,
+ "three_b_before": 109,
+ "three_a_after": 289,
+ "three_b_after": 106,
+ "three_b_kept": 0,
+ "three_a_kept": 82
+}
