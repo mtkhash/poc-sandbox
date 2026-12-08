@@ -1,0 +1,13 @@
+# day75 ステップ3: Cloud Build から Artifact Registry へ push する。鍵も交換も書かない（ビルドに付いたサービスアカウントの権限で push する）
+#   gcloud builds submit --config day075/ci/cloudbuild-push.yaml --ignore-file day075/ci/.gcloudignore --region asia-northeast1 --substitutions SHORT_SHA=… .
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    env: [DOCKER_BUILDKIT=1]
+    args: [build, -t, "asia-northeast1-docker.pkg.dev/$PROJECT_ID/day75/sns-api:cb-$SHORT_SHA", products/sns/api]
+
+# 手順が全部通った後に、Cloud Build が push する
+images: ["asia-northeast1-docker.pkg.dev/$PROJECT_ID/day75/sns-api:cb-$SHORT_SHA"]
+
+options:
+  logging: CLOUD_LOGGING_ONLY

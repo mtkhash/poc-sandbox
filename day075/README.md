@@ -52,3 +52,23 @@ Cloud Build は定義を変えず `--machine-type` だけ変えた。GitHub Acti
 |---|---|---|---|
 | Cloud Build を 2→8 vCPU にした時の test | 半分くらい（4〜6 分） | 1/3 くらい | **1/3.7**（586→159 秒） |
 | GitHub Actions（4 vCPU・キャッシュ）と Cloud Build（8 vCPU・なし） | 同じくらい | GitHub Actions が速い | **Cloud Build が速い**（159 秒と 257〜397 秒） |
+
+## ステップ3: クラウドへの認証（鍵のファイルと OIDC）
+
+GitHub Actions は [day75-oidc.yml](../.github/workflows/day75-oidc.yml)（一時的）で、ID トークン → Google の STS → サービスアカウントの短命のトークン → `docker push` を、Actions の部品を使わず curl で書いた。provider の条件は `assertion.repository=='mtkhash/101projects' && assertion.ref=='refs/heads/day075'`。provider の名前（プロジェクト番号が入る）は、リポジトリの変数 `DAY75_WIF_PROVIDER` に置いた。
+
+| 起動 | ID トークンの `ref` | STS（交換） | 結果 |
+|---|---|---|---|
+| day075 への push（1回目） | `refs/heads/day075` | 200 | `generateAccessToken` が 403（サービスアカウントに権限を付けて約2分後。行き渡る前） |
+| 同じものを流し直し | `refs/heads/day075` | 200 | push できた |
+| 手動（workflow_dispatch、day075） | `refs/heads/day075` | 200 | push できた |
+| PR（pull_request） | `refs/pull/283/merge` | **400** `unauthorized_client`「rejected by the attribute condition」 | 交換できない |
+
+- ID トークン: `exp − iat` = **300 秒**。`sub` は `repo:<持ち主>@<番号>/<リポジトリ>@<番号>:ref:refs/heads/day075`（PR は `…:pull_request`）。STS のトークンも ID トークンの残りの期限まで（`expires_in` 297 秒）、サービスアカウントのトークンは 1 時間
+- PR の実行は、同じブランチのコードでも `ref` が `refs/pull/<番号>/merge` になる。ブランチで絞る条件は PR を通さない
+- Cloud Build（[ci/cloudbuild-push.yaml](ci/cloudbuild-push.yaml)）: 鍵も交換も書かず `images:` だけで push できた。動いたのは Compute Engine の既定のサービスアカウントで、プロジェクト全体に `roles/editor` が付いている。定義を書ける人は、ビルドの中でプロジェクトのほとんどを変えられる
+
+| 問い | 選んだ予想 | Claude の予想 | 結果 |
+|---|---|---|---|
+| GitHub の ID トークンの期限 | 1 時間くらい | 10 分以内 | **300 秒** |
+| 条件 `ref==refs/heads/day075` で、同じブランチの PR から交換できるか | できる | できない | **できない**（`refs/pull/283/merge`） |
