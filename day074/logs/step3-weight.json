@@ -1,0 +1,27 @@
+{
+ "seq": {
+  "both": 100,
+  "canary_share": 0.1,
+  "errors": 0,
+  "dist": {
+   "2": 100
+  }
+ },
+ "rr": {
+  "both": 0,
+  "canary_share": 0.1,
+  "errors": 0,
+  "dist": {
+   "0": 90,
+   "20": 10
+  }
+ },
+ "rr97": {
+  "both": 97,
+  "canary_share": 0.1,
+  "errors": 0,
+  "dist": {
+   "2": 97
+  }
+ }
+}

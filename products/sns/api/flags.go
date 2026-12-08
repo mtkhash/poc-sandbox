@@ -58,8 +58,12 @@ func (f *flags) timelineV2On(ctx context.Context, userID string) bool {
 // 中身はまだ変えない（ステップ4で v2 の道を足す）。identify の内側に置くので、ログインしている人の ID が使える
 func withTimelineFlag(f *flags, next http.Handler) http.Handler {
 	host, _ := os.Hostname()
+	version := os.Getenv("APP_VERSION") // 版の名前（day74 ステップ3。カナリアの台だけ別の値にする）。空なら付けない
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Instance", host) // どの台が答えたか
+		if version != "" {
+			w.Header().Set("X-Version", version)
+		}
 		if r.Method == http.MethodGet && r.URL.Path == "/timeline" {
 			if p, ok := principalFrom(r.Context()); ok {
 				start := time.Now()

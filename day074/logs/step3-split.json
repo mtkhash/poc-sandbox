@@ -1,0 +1,50 @@
+{
+ "seq": {
+  "both": 0,
+  "canary_share": 0.08,
+  "errors": 0,
+  "dist": {
+   "0": 92,
+   "20": 8
+  }
+ },
+ "rr": {
+  "both": 0,
+  "canary_share": 0.08,
+  "errors": 0,
+  "dist": {
+   "0": 92,
+   "20": 8
+  }
+ },
+ "remint": [
+  {
+   "round": 1,
+   "changed": 21,
+   "moves": {
+    "stable->canary": 15,
+    "canary->stable": 6
+   },
+   "canary_users": 17
+  },
+  {
+   "round": 2,
+   "changed": 27,
+   "moves": {
+    "stable->canary": 11,
+    "canary->stable": 16
+   },
+   "canary_users": 12
+  },
+  {
+   "round": 3,
+   "changed": 17,
+   "moves": {
+    "canary->stable": 10,
+    "stable->canary": 7
+   },
+   "canary_users": 9
+  }
+ ],
+ "canary_users_initial": null
+}
