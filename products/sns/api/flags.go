@@ -73,13 +73,18 @@ func newFlagSource() *flags {
 	return &flags{client: openfeature.NewDefaultClient()}
 }
 
-// timelineV2On は、その人に新しいタイムラインを出すか
-func (f *flags) timelineV2On(ctx context.Context, userID string) bool {
+// timelineV2On は、その人に新しいタイムラインを出すか。2つ目は判定の理由（day74 ステップ5）。
+// flagd が落ちた・フラグが消えた時は、エラーを返さずコードの既定値 false（v1）になるので、理由（ERROR:FLAG_NOT_FOUND など）を見ないと気づけない
+func (f *flags) timelineV2On(ctx context.Context, userID string) (bool, string) {
 	if f.client == nil {
-		return f.timelineV2
+		return f.timelineV2, "ENV"
 	}
-	on, _ := f.client.BooleanValue(ctx, "timeline_v2", false, openfeature.NewEvaluationContext(userID, nil))
-	return on
+	d, err := f.client.BooleanValueDetails(ctx, "timeline_v2", false, openfeature.NewEvaluationContext(userID, nil))
+	reason := string(d.Reason)
+	if err != nil {
+		reason += ":" + string(d.ErrorCode)
+	}
+	return d.Value, reason
 }
 
 // withTimelineFlag は、GET /timeline の時だけ判定し、結果を応答のヘッダー X-Timeline-Variant（v1・v2）に書く。
@@ -91,10 +96,12 @@ func withTimelineFlag(f *flags, next http.Handler) http.Handler {
 			if p, ok := principalFrom(r.Context()); ok {
 				start := time.Now()
 				v := "v1"
-				if f.canary || f.timelineV2On(r.Context(), p.id.String()) {
+				on, reason := f.timelineV2On(r.Context(), p.id.String())
+				if f.canary || on {
 					v = "v2"
 				}
 				w.Header().Set("X-Timeline-Variant", v)
+				w.Header().Set("X-Flag-Reason", reason) // 判定の理由（day74 ステップ5）
 				w.Header().Set("X-Flag-Eval-Us", strconv.FormatInt(time.Since(start).Microseconds(), 10)) // 判定1回の手間（計測用）
 				if v == "v2" && f.following != nil {
 					n, err := f.following(r.Context(), p.id)

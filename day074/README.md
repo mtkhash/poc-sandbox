@@ -104,3 +104,20 @@ v2 の道は、承認済みのフォローを数えて `X-Timeline-Following` �
 - **10% の中身は運**: v2 に入った 4〜11人のうちフォローなしは 1〜5人。ハッシュの偏りで、壊れる人がほとんど入らない回もある。重みのカナリアは毎周同じ10人に当たった（ステップ3）
 - **③は思ったより速かった**: api2 が止まると lb は `Connection refused` を受けて api に送り直し（nginx の既定の `proxy_next_upstream`）、api2 を10秒外す。1台だけ止めれば受け先が残るので 502 は0件。ステップ1の約440件は、送り直す先がなかったため。実際の戻しは、これにビルドと push（day73 で 10〜33秒）が乗る
 - **①はフラグの方が遅い**: flagd がファイルを見に行く1秒の周期が効く。lb の reload は新しいワーカーを立てるだけ
+
+## ステップ5: フラグが使えない時と、フラグの片付け
+
+判定の理由を `X-Flag-Reason` に出した（`BooleanValueDetails`。flagd が落ちてもフラグが消えても SDK はエラーを返さず既定値になるので、理由を見ないと気づけない）。v2 を100%にして、[step5.py](step5.py) で lb 越しに 20ms おきに叩いた（flagd を止める時間は15秒と40秒）。
+
+| 起きたこと | 応答（全部 200） |
+|---|---|
+| flagd を止めて 0〜10秒 | v2（`CACHED`）、p50 6〜13ms |
+| 止めて10秒より後 | **v1**（`ERROR:PROVIDER_NOT_READY`）、遅れは乗らない |
+| flagd を起こす | 0.4〜0.6秒後に v2 に戻る。つなぎ直しの1件だけ 509ms・1件 `ERROR:GENERAL` |
+| flags.json から timeline_v2 を消す | 約1.1秒後から **v1**（`ERROR:FLAG_NOT_FOUND`） |
+
+予想は「v1 に戻る・速い」「全員 v1 に戻る」（ユーザー・Claude とも）。どちらも当たったが、①は止めてすぐではなかった。
+
+- **10秒は provider の猶予**（`FLAGD_RETRY_GRACE_PERIOD`、既定10。provider v0.8.1 の `rpc/service.go`）: 切れてから10秒は STALE として覚えた判定を使い、過ぎると ERROR にして覚えを捨て、毎回すぐ既定値を返す（待ちは乗らない）
+- **100%に広げたフラグほど、コードの既定値が罠になる**: 定義は on・コードの既定値は false のままだと、flagd が10秒より長く落ちた時と、定義を先に消した時に、全員が古い道へ戻る。片付けは「コードから v1 の道とフラグを消してデプロイ → flags.json から消す」の順。間で落ちた時に備え、広げ終えたらまず既定値を true にする
+- [tools/flags-audit.py](https://github.com/mtkhash/poc-sandbox/blob/day74/products/sns/tools/flags-audit.py): flags.json とコードの `…Value(ctx, "key", 既定値, …)` を突き合わせ、定義にない・コードが聞いていない・全員が同じ値（と定義に入ってからの日数）・定義とコードの既定値の食い違いを出す（問題があれば終了コード1）。100% on と使っていない `old_banner` を入れると、`コードが聞いていない: old_banner` と `既定値の食い違い: 定義は true、api/flags.go の既定値は false` を出した
