@@ -1,0 +1,80 @@
+name: day75-oidc
+
+# day75 ステップ3（一時的。ステップ6で消す）: 鍵を置かずに、GitHub の ID トークンを Google の短命のトークンと交換して push する。
+# Google の provider の条件は「このリポジトリの refs/heads/day075 だけ」。どの起動のしかたで交換が通るかを見る
+on:
+  push:
+    branches: [day075]
+    paths:
+      - ".github/workflows/day75-oidc.yml"
+  pull_request:
+    paths:
+      - ".github/workflows/day75-oidc.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # ID トークンを頼むのに要る。これがないと ACTIONS_ID_TOKEN_REQUEST_URL が渡されない
+      id-token: write
+    env:
+      PROVIDER: ${{ vars.DAY75_WIF_PROVIDER }}
+      SA: day75-ci@<project>.iam.gserviceaccount.com
+      IMAGE: asia-northeast1-docker.pkg.dev/<project>/day75/sns-api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # ① GitHub に ID トークンを頼む。aud は Google の provider の名前
+      - name: ID トークンを取り、中身（署名の外の欄）を出す
+        run: |
+          set -euo pipefail
+          tok=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=//iam.googleapis.com/$PROVIDER" | jq -r .value)
+          echo "::add-mask::$tok"
+          echo "$tok" > "$RUNNER_TEMP/id.jwt"
+          # 中身は秘密ではない（身元の主張と期限）。トークンそのものは出さない
+          cut -d. -f2 "$RUNNER_TEMP/id.jwt" | tr '_-' '/+' | base64 -d 2>/dev/null \
+            | jq '{sub, repository, ref, event_name, workflow_ref, aud, iat, exp, lifetime_sec: (.exp - .iat)}' || true
+
+      # ② Google の STS で交換する。provider の条件に合わなければここで断られる
+      - name: STS で交換する
+        id: sts
+        run: |
+          set -uo pipefail
+          body=$(jq -n --arg aud "//iam.googleapis.com/$PROVIDER" --arg t "$(cat "$RUNNER_TEMP/id.jwt")" '{
+            grantType: "urn:ietf:params:oauth:grant-type:token-exchange",
+            audience: $aud, scope: "https://www.googleapis.com/auth/cloud-platform",
+            requestedTokenType: "urn:ietf:params:oauth:token-type:access_token",
+            subjectTokenType: "urn:ietf:params:oauth:token-type:jwt", subjectToken: $t}')
+          code=$(curl -sS -o "$RUNNER_TEMP/sts.json" -w '%{http_code}' -H 'Content-Type: application/json' \
+            -d "$body" https://sts.googleapis.com/v1/token)
+          echo "STS: HTTP $code"
+          if [ "$code" != 200 ]; then jq . "$RUNNER_TEMP/sts.json"; exit 1; fi
+          fed=$(jq -r .access_token "$RUNNER_TEMP/sts.json"); echo "::add-mask::$fed"
+          echo "federated expires_in=$(jq -r .expires_in "$RUNNER_TEMP/sts.json")"
+          # ③ サービスアカウントの短命のアクセストークンにする
+          code=$(curl -sS -o "$RUNNER_TEMP/sa.json" -w '%{http_code}' -H "Authorization: Bearer $fed" \
+            -H 'Content-Type: application/json' -d '{"scope":["https://www.googleapis.com/auth/cloud-platform"]}' \
+            "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/$SA:generateAccessToken")
+          echo "generateAccessToken: HTTP $code expireTime=$(jq -r .expireTime "$RUNNER_TEMP/sa.json")"
+          [ "$code" = 200 ] || exit 1
+          at=$(jq -r .accessToken "$RUNNER_TEMP/sa.json"); echo "::add-mask::$at"
+          echo "$at" > "$RUNNER_TEMP/at"
+
+      - name: イメージを作って push する
+        run: |
+          set -euo pipefail
+          docker login -u oauth2accesstoken --password-stdin https://asia-northeast1-docker.pkg.dev < "$RUNNER_TEMP/at"
+          docker build -t "$IMAGE:${GITHUB_SHA::7}" products/sns/api
+          docker push "$IMAGE:${GITHUB_SHA::7}"
+          docker logout https://asia-northeast1-docker.pkg.dev
