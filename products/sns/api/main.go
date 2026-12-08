@@ -161,7 +161,7 @@ func main() {
 	// トークンの世代を覚える長さ（day64 ステップ4）。TTL の間は DB を引かない、STALE は DB に聞けない時に読み取りだけ覚えで通す長さ。どちらも 0 で今までどおり
 	gens := newGenCache(durationEnv("TOKEN_GEN_TTL", 0), durationEnv("TOKEN_GEN_STALE", 0))
 	slog.Info("token generation cache", "enabled", gens != nil)
-	handler, err := newHandler(&server{store: &store{acc: f.account, gens: gens}, cfg: cfg, rs: rs, fail: fail, flags: newFlags(), accountModule: f.account, socialModule: f.social})
+	handler, err := newHandler(&server{store: &store{acc: f.account, gens: gens}, cfg: cfg, rs: rs, fail: fail, flags: newFlags(socialPool), accountModule: f.account, socialModule: f.social})
 	if err != nil {
 		slog.Error("起動に失敗しました", "err", err)
 		os.Exit(1)
@@ -291,7 +291,7 @@ func newHandler(s *server) (http.Handler, error) {
 		return http.StripPrefix(prefix, withSurface(prefix, identify(s.cfg, s.store, true, limiter.middleware(validator(spec, h)))))
 	}
 	root := http.NewServeMux()
-	root.Handle("/", labFaults(withClientIP(os.Getenv("PROXY_SECRET"), identify(s.cfg, s.store, false, withTimelineFlag(s.flags, validator(spec, mux))))))
+	root.Handle("/", withInstance(labFaults(withClientIP(os.Getenv("PROXY_SECRET"), identify(s.cfg, s.store, false, withTimelineFlag(s.flags, validator(spec, mux)))))))
 	root.Handle("/v1/", external("/v1", v1, v1h))
 	root.Handle("/v2/", external("/v2", v2, v2h))
 	docsHandler(root) // 外向けのドキュメントと仕様（印なし。ステップ5）

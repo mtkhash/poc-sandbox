@@ -4,6 +4,7 @@ package main
 
 import (
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"strings"
@@ -18,16 +19,18 @@ import (
 // LAB_DELAY=20ms … 全部のリクエストを待たせる（往復の遅れの代わり）
 // LAB_SLOW_PATH=/users/alice/posts LAB_SLOW=2s … そのパスで始まるものだけ、さらに待たせる
 // LAB_FAIL_PATH=/parts/likes … そのパスで始まるものを 503 にする
+// LAB_FAIL_RATE=0.005 … 各リクエストをこの確率で 503 にする（ふだんの 5xx の代わり。day74 ステップ4）
 // LAB_LOG=1 … 届いたリクエストを1行ずつログに出す（BFF が Go を何回呼んだかを数える。ステップ5）
 func labFaults(next http.Handler) http.Handler {
 	delay := durationEnv("LAB_DELAY", 0)
 	slowPath, slow := os.Getenv("LAB_SLOW_PATH"), durationEnv("LAB_SLOW", 0)
 	failPath := os.Getenv("LAB_FAIL_PATH")
 	logAll := os.Getenv("LAB_LOG") == "1"
-	if delay == 0 && slowPath == "" && failPath == "" && !logAll {
+	failRate := floatEnv("LAB_FAIL_RATE", 0)
+	if delay == 0 && slowPath == "" && failPath == "" && !logAll && failRate == 0 {
 		return next
 	}
-	slog.Warn("実験用の遅れ・失敗・ログが有効です", "delay", delay, "slowPath", slowPath, "slow", slow, "failPath", failPath, "log", logAll)
+	slog.Warn("実験用の遅れ・失敗・ログが有効です", "delay", delay, "slowPath", slowPath, "slow", slow, "failPath", failPath, "log", logAll, "failRate", failRate)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if logAll {
 			slog.Info("req", "method", r.Method, "path", r.URL.Path, "auth", r.Header.Get("Authorization") != "")
@@ -43,7 +46,7 @@ func labFaults(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if failPath != "" && strings.HasPrefix(r.URL.Path, failPath) {
+		if (failPath != "" && strings.HasPrefix(r.URL.Path, failPath)) || (failRate > 0 && rand.Float64() < failRate) {
 			writeProblem(w, http.StatusServiceUnavailable, "", nil)
 			return
 		}

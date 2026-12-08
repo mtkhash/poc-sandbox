@@ -111,6 +111,9 @@ services:
       LAB_SLOW: ${LAB_SLOW:-}
       LAB_FAIL_PATH: ${LAB_FAIL_PATH:-}
       LAB_LOG: ${LAB_LOG:-}
+      # 実験用（day74 ステップ4）。各リクエストをこの確率で 503 に（ふだんの 5xx）・v2 の道にフォロー0人で 500 になる不具合を仕込む
+      LAB_FAIL_RATE: ${LAB_FAIL_RATE:-}
+      LAB_V2_BUG: ${LAB_V2_BUG:-}
       # フィーチャーフラグ（day74 ステップ1）。FLAGD_HOST=flagd（profile flags）で flagd に聞く。空なら TIMELINE_V2=1 で全員に新しいタイムライン
       FLAGD_HOST: ${FLAGD_HOST:-}
       TIMELINE_V2: ${TIMELINE_V2:-}
