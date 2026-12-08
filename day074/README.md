@@ -50,7 +50,7 @@ flagd の `"targeting": {"fractional": [["on", 10], ["off", 90]]}` は、フラ�
 
 ## ステップ3: カナリア
 
-api2 だけ新しい版にし（`APP_VERSION`・`API2_VERSION` で応答に `X-Version`）、lb の振り分けを `LB_CONF` で選ぶ。[lb/canary-weight.conf](../products/sns/lb/canary-weight.conf) は `weight=9`・`weight=1`、[lb/canary-split.conf](../products/sns/lb/canary-split.conf) は `split_clients "$http_authorization" $go_pool { 10% canary; * stable; }`。[step3.py](step3.py) で 100人が lb 越しに20回ずつ叩いた（失敗0件。ログインの IP ごとの制限は `LOGIN_IP_BURST=10000`・`LOGIN_IP_EVERY=1ms` で緩めた）。
+api2 だけ新しい版にし（`APP_VERSION`・`API2_VERSION` で応答に `X-Version`）、lb の振り分けを `LB_CONF` で選ぶ。[lb/canary-weight.conf](https://github.com/mtkhash/poc-sandbox/blob/day74/products/sns/lb/canary-weight.conf) は `weight=9`・`weight=1`、[lb/canary-split.conf](https://github.com/mtkhash/poc-sandbox/blob/day74/products/sns/lb/canary-split.conf) は `split_clients "$http_authorization" $go_pool { 10% canary; * stable; }`。[step3.py](step3.py) で 100人が lb 越しに20回ずつ叩いた（失敗0件。ログインの IP ごとの制限は `LOGIN_IP_BURST=10000`・`LOGIN_IP_EVERY=1ms` で緩めた）。
 
 | 振り分け | 並べ方 | 両方の版を見た人 | canary の割合 |
 |---|---|---|---|
