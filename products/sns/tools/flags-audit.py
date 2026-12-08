@@ -20,8 +20,8 @@ from pathlib import Path
 SNS = Path(__file__).resolve().parent.parent
 FLAGS = SNS / "flags" / "flags.json"
 CODE_DIRS = [SNS / "api", SNS / "web" / "src", SNS / "mcp"]
-# OpenFeature の SDK の呼び方: client.BooleanValue(ctx, "key", false, …)・getBooleanValue("key", false, …)
-CALL = re.compile(r'(?:Boolean|String|Int|Float|Object)Value(?:Details)?\(\s*(?:ctx\s*,\s*)?"([\w.-]+)"\s*,\s*([^,]+),')
+# OpenFeature の SDK の呼び方: client.BooleanValue(ctx, "key", false, …)・getBooleanValue("key", false, …)、api の f.boolean(ctx, "key", false, id)
+CALL = re.compile(r'(?:(?:Boolean|String|Int|Float|Object)Value(?:Details)?|\.boolean)\(\s*(?:ctx\s*,\s*)?"([\w.-]+)"\s*,\s*([^,]+),')
 
 
 def code_uses():

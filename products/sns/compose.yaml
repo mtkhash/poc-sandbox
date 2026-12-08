@@ -111,12 +111,10 @@ services:
       LAB_SLOW: ${LAB_SLOW:-}
       LAB_FAIL_PATH: ${LAB_FAIL_PATH:-}
       LAB_LOG: ${LAB_LOG:-}
-      # 実験用（day74 ステップ4）。各リクエストをこの確率で 503 に（ふだんの 5xx）・v2 の道にフォロー0人で 500 になる不具合を仕込む
+      # 実験用（day74 ステップ4）。各リクエストをこの確率で 503 に（ふだんの 5xx の代わり）
       LAB_FAIL_RATE: ${LAB_FAIL_RATE:-}
-      LAB_V2_BUG: ${LAB_V2_BUG:-}
-      # フィーチャーフラグ（day74 ステップ1）。FLAGD_HOST=flagd（profile flags）で flagd に聞く。空なら TIMELINE_V2=1 で全員に新しいタイムライン
+      # フィーチャーフラグ（day74 ステップ1）。FLAGD_HOST=flagd（profile flags）で flagd に聞く。空なら全部のフラグがコードの既定値
       FLAGD_HOST: ${FLAGD_HOST:-}
-      TIMELINE_V2: ${TIMELINE_V2:-}
       # provider が判定を覚えるか（lru 既定・mem・disabled）。disabled だと毎回 flagd に RPC で聞く
       FLAGD_CACHE: ${FLAGD_CACHE:-}
       # 版の名前（day74 ステップ3）。応答の X-Version に出す。空なら付けない。api2 は API2_VERSION で別の値にできる（カナリア）
@@ -268,7 +266,7 @@ services:
 
   # フィーチャーフラグのサーバー（day74 ステップ1。profile flags）。flags/flags.json を見張り、変わったら api に「変わった」をストリームで知らせる。
   # Kubernetes の外では、見張りは fsnotify ではなく 1 秒ごとの stat（fileinfo）。ファイルを置き換える保存でも追えるよう、ディレクトリごと写す。
-  # api 側は FLAGD_HOST=flagd を付けた時だけ使う（空なら環境変数 TIMELINE_V2）
+  # api 側は FLAGD_HOST=flagd を付けた時だけ使う
   flagd:
     logging: *logging
     image: ghcr.io/open-feature/flagd:v0.19.0
