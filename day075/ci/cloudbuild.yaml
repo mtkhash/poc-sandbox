@@ -1,0 +1,47 @@
+# day75 ステップ1: 同じパイプラインの Cloud Build 版。リポジトリの根から
+#   gcloud builds submit --config day075/ci/cloudbuild.yaml --ignore-file day075/ci/.gcloudignore .
+# 手順ごとに別のコンテナで、/workspace（送ったソース）を共有する。全部 cloudbuild という Docker のネットワークにいる
+steps:
+  # services がないので、DB は docker で自分で立てる（ビルドの終わりに Cloud Build が VM ごと消す）
+  - id: db
+    name: gcr.io/cloud-builders/docker
+    args: [run, -d, --name, postgres, --network, cloudbuild,
+           -e, POSTGRES_USER=app, -e, POSTGRES_PASSWORD=app, -e, POSTGRES_DB=sns, postgres:18-alpine]
+
+  # $ は Cloud Build の置き換え（$PROJECT_ID など）に使われるので、シェルの変数は $$ と書く
+  - id: migrate
+    name: postgres:18-alpine
+    entrypoint: sh
+    env: [PGPASSWORD=app]
+    args:
+      - -c
+      - |
+        until pg_isready -h postgres -U app -d sns; do sleep 1; done
+        for f in $$(ls products/sns/db/migrations/*.sql | grep -v 002_bff); do
+          psql -h postgres -U app -d sns -v ON_ERROR_STOP=1 -q -f "$$f" || exit 1
+        done
+
+  - id: test
+    name: golang:1.27
+    dir: products/sns/api
+    entrypoint: bash
+    env:
+      - TEST_DATABASE_URL=postgres://app:app@postgres:5432/sns
+      - TEST_ACCOUNT_DATABASE_URL=postgres://sns_account:sns_account@postgres:5432/sns
+      - TEST_SOCIAL_DATABASE_URL=postgres://sns_social:sns_social@postgres:5432/sns
+    args:
+      - -c
+      - |
+        set -e
+        test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)
+        go vet ./...
+        go test -race -count=1 ./...
+
+  # cloud-builders/docker は既定で古いビルダー（BuildKit なし）。Dockerfile の --platform=$BUILDPLATFORM が空になって落ちる（day75 ステップ1）
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    env: [DOCKER_BUILDKIT=1]
+    args: [build, -t, "sns-api:$SHORT_SHA", products/sns/api]
+
+options:
+  logging: CLOUD_LOGGING_ONLY
