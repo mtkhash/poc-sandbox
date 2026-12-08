@@ -3,6 +3,14 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
-  "vars": { "VERSION": "v1" }
+  "vars": { "VERSION": "v1" },
+  // ステップ3: 同じコードを、東京に置いた別の Worker（day73-edge-tokyo）としても出す
+  "env": {
+    "tokyo": {
+      "workers_dev": true,
+      "vars": { "VERSION": "v1" },
+      "placement": { "mode": "targeted", "region": "gcp:asia-northeast1" }
+    }
+  }
   // D1・KV の binding はステップ4で足す（day73）
 }

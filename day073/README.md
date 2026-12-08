@@ -48,3 +48,20 @@ cd .. && ./step1.sh workers v2 && ./step1.sh cloudrun v2   # ステップ1
 - **Workers は冷えた起動がしょっちゅう起きて、見えない**: 10本で 6〜8 個の別の isolate が受けた（成田の中の別々のマシン）
 - **デプロイ直後は古い版も返る**: 2回目のデプロイ直後の10本のうち2本は1つ前の版
 - 東京から温まった時は、どちらも 50〜65ms で差がない
+
+## ステップ3: 置き場所
+
+米国東部（us-east4）に「測る係」（[prober/main.go](prober/main.go)。URL を渡すと叩く口なので `--no-allow-unauthenticated`）を置き、[step3.sh](step3.sh) で毎回新しい接続で10回ずつ叩いた（2回）。`/origin?n=3` は、Worker が東京の Cloud Run を3回続けて呼ぶ（東京の DB の代わり）。②は [worker/wrangler.jsonc](worker/wrangler.jsonc) の `env.tokyo` で `placement: { mode: "targeted", region: "gcp:asia-northeast1" }` にした別の Worker。Worker が実際に動いた拠点は、中から `cdn-cgi/trace` を呼んで出口の `colo` で見た。
+
+| | TTFB 中央値（2回） | 中身 |
+|---|---|---|
+| (a) Workers `/` | **38・47ms** | IAD で動いて返す |
+| (a) Cloud Run（東京）`/` | **182・186ms** | TLS 4ms（入口は米国）＋東京まで1往復 |
+| (b) ① 何もしない `/origin?n=3` | **604・622ms** | IAD で動き、東京へ 173〜225ms × 3 |
+| (b) ② 東京に置く `/origin?n=3` | **300・312ms** | 入口 IAD・動いたのは NRT（`cf-placement: remote-NRT`）。東京へ 13〜64ms × 3 |
+
+予想は (a)「Workers が 100〜300ms 速い」・(b)「② が少し速い（200ms 未満）」（ユーザー）、(a) 同じ・(b)「② が 200ms 以上速い」（Claude）。
+
+- **差は遠い往復の回数そのまま**: ① は東京へ約190ms を3回、② は入口から東京の Worker まで約200ms を1回。600 − 300ms ≒ 遠い往復2回ぶん
+- **① は東京の Cloud Run を直接叩くより3倍遅い**（約610ms 対 約185ms）。エッジで速いのはデータを使わない処理（リダイレクト・認証の確認・振り分け）だけで、1か所のデータを何回も読むなら DB の近くに置く（`targeted`・`smart`）= リージョンのサーバーと同じ形になる
+- (a) の差の約140ms は東京への1往復。Cloud Run も入口（GFE）は利用者の近くで、TLS はそこで済む

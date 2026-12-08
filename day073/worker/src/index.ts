@@ -3,6 +3,7 @@
 
 export interface Env {
   VERSION: string;
+  ORIGIN: string; // 東京の Cloud Run の URL（ステップ3。デプロイの時に --var で渡す）
 }
 
 // グローバルの変数は isolate が生きている間だけ残る。
@@ -29,6 +30,21 @@ export default {
         instance: isolateId,
         hits,
       });
+    }
+    // /origin?n=3: 東京の Cloud Run を n 回続けて呼ぶ（東京にある DB の代わり。ステップ3）
+    if (url.pathname === "/origin") {
+      const n = Number(url.searchParams.get("n") ?? 3);
+      // Worker が実際に動いている拠点は、外へ出るリクエストの出口で分かる（cf.colo は入口の拠点）
+      const trace = await (await fetch("https://www.cloudflare.com/cdn-cgi/trace")).text();
+      const ran = /colo=(\w+)/.exec(trace)?.[1] ?? "?";
+      const each: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const t = performance.now();
+        await (await fetch(env.ORIGIN + "/")).text();
+        each.push(Math.round(performance.now() - t));
+      }
+      const cf = req.cf as { colo?: string } | undefined;
+      return Response.json({ entry: cf?.colo, ran, each });
     }
     return new Response("not found", { status: 404 });
   },
