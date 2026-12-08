@@ -72,3 +72,23 @@ GitHub Actions は [day75-oidc.yml](../.github/workflows/day75-oidc.yml)（一�
 |---|---|---|---|
 | GitHub の ID トークンの期限 | 1 時間くらい | 10 分以内 | **300 秒** |
 | 条件 `ref==refs/heads/day075` で、同じブランチの PR から交換できるか | できる | できない | **できない**（`refs/pull/283/merge`） |
+
+## ステップ4: Postman CLI をパイプラインに入れる
+
+[postman-run.sh](postman-run.sh) が、動いている API に使い捨ての人と API キー（read・write）を作り、day27 の「SNS 使い始め」（11 本・13 の確かめ）を Postman CLI 1.97 で流す。キーは `--env-var` で渡し、ファイルに置かない。CI では一時的な [day75-postman.yml](../.github/workflows/day75-postman.yml)（compose で API と DB を立てる）。[bugs.sh](bugs.sh) が API に壊れを1つずつ入れて、`go test`（本物の DB つき）と Postman を流し、元に戻す。
+
+| 壊れ | go test | Postman |
+|---|---|---|
+| （元からあった）day74 の片付けで `main.go` が `socialPool` を渡し忘れ、起動の直後・最初の DB の読み書きで nil のプールの panic | 通る（main の sns-api-test も通っていた） | **落ちる**（GitHub Actions でも手元でも。直した） |
+| いいねの数を数え違える（SQL の `count(*)` に `AND false`） | 通る | **落ちる**: `expected { byMe: true, count: +0 } to deeply equal { count: 1, byMe: true }` |
+| v1 の `Deprecation` を `X-Deprecation` と書き違える | 通る | **落ちる**: `expected undefined to match /^@\d+$/` |
+| v2 の仕様の `limit` の上限を 50→100 に緩め、ハンドラーで 50 に丸める | 通る | **落ちる**: `expected response to have status code 400 but got 200` |
+
+- go test は SQL・HTTP のつなぎ・起動の組み立て（main の配線）を、偽物の表やハンドラー単体で試すので、この4つを通した。Postman は外から見える形だけを見るので、中のどこが壊れても形が変われば落ちる。代わりに、落ちた時にどこが悪いかは教えない（ログを見て探す）
+- 本物の GitHub Actions（4 vCPU）の手順の時間: イメージの build 178 秒・compose で立てる 13 秒・Postman CLI を入れる 8 秒・コレクション 3 秒。build を除けば 24 秒で、go test（257〜397 秒）よりずっと短い。build を入れると同じくらい
+- Postman CLI の公式の入れ方は `curl … | sh` で、版を固定できず、中身を確かめずに流す（day7 で Actions を SHA で固定したのと逆）
+
+| 問い | 選んだ予想 | Claude の予想 | 結果 |
+|---|---|---|---|
+| 3つの壊れを多く見つけるのは | go test | Postman | **Postman 3、go test 0**（元からあった起動の壊れも Postman だけ） |
+| Postman を足して増える時間（build を除く） | go test より長い | go test よりずっと短い | **24 秒**（go test は 257〜397 秒） |
