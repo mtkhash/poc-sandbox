@@ -1,0 +1,48 @@
+name: day75-postman
+
+# day75 ステップ4（一時的。ステップ6で消す）: API と DB を compose で立て、day27 の「SNS 使い始め」を Postman CLI で流す。
+# go test の後ろに足すと、どれだけ時間が増えるかを手順ごとに見る
+on:
+  push:
+    branches: [day075]
+    paths:
+      - ".github/workflows/day75-postman.yml"
+      - "day075/postman-run.sh"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postman:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: イメージを作る（compose の api）
+        working-directory: products/sns
+        run: docker compose build api
+
+      - name: API と DB を立てる
+        working-directory: products/sns
+        run: docker compose up -d api
+
+      # 公式の入れ方（版を固定できない。中身を確かめずに流すシェルの台本）
+      - name: Postman CLI を入れる
+        run: curl -fsSL https://dl-cli.pstmn.io/install/linux64.sh | sh
+
+      - name: コレクションを流す
+        run: day075/postman-run.sh
+
+      - name: 落ちた時の API のログ
+        if: failure()
+        working-directory: products/sns
+        run: docker compose logs --tail 80 api
