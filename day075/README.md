@@ -30,3 +30,25 @@ SNS の Go の API（`products/sns/api`）の同じパイプライン（gofmt �
 | 一番長い定義 | Cloud Build | Cloud Build | **GitHub Actions**（63 行。Cloud Build は 36 行で一番短い） |
 
 手元の道具は「定義の読み方」を真似るが、**ランナーのイメージ（入っている物）・ソケット・dind の証明書の共有**のような、本物のランナーの側の作りまでは真似ない。落ちた所はどれも定義の誤りではなく、ランナーの側の違い。
+
+## ステップ2: かかる時間とキャッシュ
+
+Cloud Build は定義を変えず `--machine-type` だけ変えた。GitHub Actions は sns-api-test.yml の直近6回（gofmt＋vet＋test の手順の和）。
+
+| | vCPU | キャッシュ | gofmt＋vet＋test | イメージの build | 待ち（受付→開始） |
+|---|---|---|---|---|---|
+| Cloud Build `e2-standard-2`（既定） | 2 | なし | 586 秒 | （落ちた） | 1.7 秒 |
+| Cloud Build `e2-highcpu-8` | 8 | なし | **159 秒** | 66 秒 | **49.5 秒** |
+| GitHub Actions `ubuntu-24.04` | 4 | setup-go | 257〜397 秒（6回） | — | — |
+| うち キャッシュが当たった回 / 外れた回 | 4 | 当たり / 外れ | 307 秒 / 397 秒 | — | — |
+| 手元の Mac（gitlab-ci-local） | 8 | なし | ジョブ全体で 3.3 分 | — | — |
+
+- 2→8 vCPU で test は 3.7 分の1。時間のほとんどは、`-race` 付きの約 27 個のテストの実行ファイルのコンパイルとリンクで、コアの数に比べてほぼ縮む
+- GitHub Actions のキャッシュは、Go のモジュールとコンパイル済みの包みを戻すが、`-count=1` でテストの結果は使い回さず、テストの実行ファイルのリンクも毎回する。当たっても 307 秒で、外れた時との差は 2 割ほど
+- キャッシュはブランチごと: PR のブランチで作ったキャッシュは main の push から使えず、main の push は「Cache is not found」だった（day74 の PR の後）
+- 既定でない機械は、用意に 49.5 秒かかった（既定は 1.7 秒）。8 vCPU の速さの一部を、待ちで払う
+
+| 問い | 選んだ予想 | Claude の予想 | 結果 |
+|---|---|---|---|
+| Cloud Build を 2→8 vCPU にした時の test | 半分くらい（4〜6 分） | 1/3 くらい | **1/3.7**（586→159 秒） |
+| GitHub Actions（4 vCPU・キャッシュ）と Cloud Build（8 vCPU・なし） | 同じくらい | GitHub Actions が速い | **Cloud Build が速い**（159 秒と 257〜397 秒） |
