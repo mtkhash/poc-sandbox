@@ -1,0 +1,21 @@
+// SNS の開発の環境（day75 ステップ5）。VS Code の「コンテナーで再度開く」か、devcontainer CLI で立てる:
+//   npx @devcontainers/cli up --workspace-folder products/sns
+//   npx @devcontainers/cli exec --workspace-folder products/sns bash -lc 'cd api && go test ./...'
+// db などは compose で先に立てておく（docker compose up -d db）。同じ Docker のネットワークに入り、db の名前で届く
+{
+  "name": "SNS",
+  "image": "mcr.microsoft.com/devcontainers/go:1.27",
+  "runArgs": ["--network=sns_default"],
+  "containerEnv": {
+    "TEST_DATABASE_URL": "postgres://app:app@db:5432/sns",
+    "TEST_ACCOUNT_DATABASE_URL": "postgres://sns_account:sns_account@db:5432/sns",
+    "TEST_SOCIAL_DATABASE_URL": "postgres://sns_social:sns_social@db:5432/sns"
+  },
+  // psql は表を流す時に使う
+  "postCreateCommand": "sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client >/dev/null",
+  "customizations": {
+    "vscode": {
+      "extensions": ["golang.go"]
+    }
+  }
+}

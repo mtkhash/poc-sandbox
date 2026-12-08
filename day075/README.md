@@ -92,3 +92,22 @@ GitHub Actions は [day75-oidc.yml](../.github/workflows/day75-oidc.yml)（一�
 |---|---|---|---|
 | 3つの壊れを多く見つけるのは | go test | Postman | **Postman 3、go test 0**（元からあった起動の壊れも Postman だけ） |
 | Postman を足して増える時間（build を除く） | go test より長い | go test よりずっと短い | **24 秒**（go test は 257〜397 秒） |
+
+## ステップ5: Dev Containers で手元と CI を同じ環境にする
+
+[products/sns/.devcontainer/devcontainer.json](../products/sns/.devcontainer/devcontainer.json): `mcr.microsoft.com/devcontainers/go:1.27`、compose の `sns_default` のネットワークに入って `db` の名前で DB に届く、psql を入れる、VS Code の Go の拡張。測ったのは [devcontainer-measure.sh](devcontainer-measure.sh)（@devcontainers/cli 0.92.0）。
+
+| | Mac で直接 | Dev Container |
+|---|---|---|
+| Go の版 | 1.27.1（Homebrew） | **1.27.4**（GitHub Actions の setup-go と同じ） |
+| 立てる | — | 初回 62.7 秒（イメージ 1.72 GB の pull と psql）、2回目 2.6 秒 |
+| `go test -count=1 ./...`（本物の DB、26 包み） | 6.0・6.3・4.9 秒 | 80.3・6.5・4.5 秒 |
+
+- 1回目の 80 秒は、コンテナの中の Go のモジュールとコンパイルのキャッシュが空だったから。その後は Mac と同じくらい。コンテナを作り直すとキャッシュも消えて、また 80 秒かかる
+- CLI はリポジトリの根（git の根）ごと差し込み、作業の場所は `/workspaces/101projects/products/sns`
+- イメージは版（`1.27`）で指していて、中の Go の版は、イメージを pull し直した時に変わる。CI とそろえ続けるなら、digest で固定するか、CI も同じイメージで流す
+
+| 問い | 選んだ予想 | Claude の予想 | 結果 |
+|---|---|---|---|
+| go test（キャッシュあり）は Mac で直接と Dev Container で | 同じくらい | Mac で直接が 2 倍以上速い | **同じくらい**（4.5〜6.5 秒。ただしコンテナの初回は 80 秒） |
+| 初めての `devcontainer up` | 30 秒以内 | 1〜3 分 | **62.7 秒** |
