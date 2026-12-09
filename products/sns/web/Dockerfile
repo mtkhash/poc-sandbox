@@ -7,14 +7,13 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
-FROM node:24-alpine
+# 実行の段は distroless（day76 ステップ3）。シェル・npm・apk がなく、入口は node に決まっている。nonroot は uid 65532。
+# 前は node:24-alpine で npm・yarn を rm していたが（day30）、下の層に約 24 MB（npm 18.8 MB・yarn 5.1 MB）が残っていた。
+# 払うもの: docker exec で sh が使えない。Debian の直さない CVE が Trivy に残る（LOW・MEDIUM。CI は HIGH 以上の直せる物だけで止める）
+FROM gcr.io/distroless/nodejs24-debian13:nonroot
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
-# 実行には node だけを使う。ベースイメージの npm・yarn・corepack（SBOM の npm の 234 件中 145 件、Trivy の HIGH 4 件の全部）を消す（day30 ステップ5）。
-# 下の層には残る（イメージは小さくならない）が、コンテナの中からは見えず、Trivy も SBOM も数えない
-RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
-USER node
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["server.js"]

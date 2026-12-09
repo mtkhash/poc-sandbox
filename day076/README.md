@@ -72,3 +72,25 @@ git のフックは「誰が打っても git が走らせる」ので、人と C
 | 直の依存のうち止まった数（問いでは 47 と書いたが、dev を足すと 53） | 4つ以上 | 1〜3 | **3**（Go 1・npm 2） |
 
 止まった3つのうち1つ（`server-only`）は、完成していて変える所がないだけの物だった。日付だけでは「放置」と「完成」を分けられず、最後のコミット・Issue の数・代わり（標準ライブラリ）があるかを並べて決める。
+
+## ステップ3: distroless
+
+web（Next.js）の実行の段を、`node:24-alpine`（npm・yarn を `rm`。day30）から `gcr.io/distroless/nodejs24-debian13:nonroot` に変えた（[web/Dockerfile](https://github.com/mtkhash/poc-sandbox/blob/day76/products/sns/web/Dockerfile)）。`CMD ["server.js"]` だけで、compose の中でもそのまま動いた（シェルを使うヘルスチェックはなかった）。
+
+| | 大きさ | 中身 | Trivy（全部） | HIGH | 直す版がない |
+|---|---|---|---|---|---|
+| alpine＋`rm`（手元にあった 11-11 のベース） | 210 MB | ベースの層に npm 18.8 MB・yarn 5.1 MB が残る。`sh` がある | 28 | **7**（busybox・OpenSSL） | 0 |
+| alpine＋`rm`（`--pull` で取り直し） | 211 MB | 同じ | **0** | 0 | 0 |
+| distroless | **205 MB** | node 124 MB＋Debian の部品 約 12 MB。`sh` がない（`exec: "sh": executable file not found`） | **48** | 0 | **40**（affected 38・fix_deferred 2） |
+
+- 大きさはほぼ同じ。npm・yarn の 24 MB が減った分を、glibc・libstdc++ などの Debian の部品が埋めた
+- distroless の 48 件は libc6・libstdc++6・gcc-14-base などの LOW・MEDIUM で、ほとんどは Debian が「直さない・後で」とした物。直せる 8 件（libc6 の deb13u6）は、distroless がまだ作り直していないだけ
+- alpine の HIGH 7 件は、**手元のベースが古かった**だけ。`--pull` で 0 になった。CI は毎回取り直すので起きないが、手元のキャッシュから作ったイメージは古いベースのまま出る
+- CI の Trivy は `HIGH,CRITICAL`・`ignore-unfixed` なので、distroless でも止まらない
+
+| 問い | 選んだ予想 | Claude の予想 | 結果 |
+|---|---|---|---|
+| 大きさ | distroless が小さい | 同じくらい（±10%） | **同じくらい**（205 MB と 210 MB。-2%） |
+| Trivy の数 | distroless が少ない | distroless が多い | **distroless が多い**（48 と、取り直した alpine の 0） |
+
+distroless で得たのは、件数でも大きさでもなく、**シェルと npm がイメージのどこにもない**こと（乗っ取られた時に使える道具と、検査の対象が減る）。払うのは、`docker exec sh` で調べられないことと、Trivy の LOW・MEDIUM の「直さない」の件数（数だけ見ると alpine より悪く見える）。
