@@ -1,0 +1,39 @@
+# day77 ステップ2: SNS（api・web）から OTLP を受けて、LGTM と Elasticsearch の2つに同じものを配る（fan-out）。
+# exporter の sending_queue・retry_on_failure は書かない（既定のまま）。片方が落ちた時に、もう片方へ影響するかを見るため
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch: {}
+
+exporters:
+  otlphttp/lgtm:
+    endpoint: http://lgtm:4318
+  elasticsearch:
+    endpoints: [http://elasticsearch:9200]
+    # OTel の形のまま索引に入れる（traces-generic.otel-default などの data stream）。
+    # 0.166 では mapping: {mode: otel} は書けない（'mapping' has invalid keys: mode）。既定が otel なので書かない
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/lgtm, elasticsearch]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/lgtm, elasticsearch]
+  telemetry:
+    # 中の数（送れた・送れなかったスパン、待ち行列の長さ）を :8888 の /metrics に出す
+    metrics:
+      level: detailed
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888

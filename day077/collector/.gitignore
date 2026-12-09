@@ -1,0 +1,2 @@
+# day056/lab への symlink（ディレクトリでないので、ルートの node_modules/ に当たらない）
+node_modules
