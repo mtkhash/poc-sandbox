@@ -94,3 +94,27 @@ web（Next.js）の実行の段を、`node:24-alpine`（npm・yarn を `rm`。da
 | Trivy の数 | distroless が少ない | distroless が多い | **distroless が多い**（48 と、取り直した alpine の 0） |
 
 distroless で得たのは、件数でも大きさでもなく、**シェルと npm がイメージのどこにもない**こと（乗っ取られた時に使える道具と、検査の対象が減る）。払うのは、`docker exec sh` で調べられないことと、Trivy の LOW・MEDIUM の「直さない」の件数（数だけ見ると alpine より悪く見える）。
+
+## ステップ4: cosign の署名
+
+cosign 3.1.6。手元の `registry:2`（`127.0.0.1:5076`）に api のイメージを置き、`cosign generate-key-pair` の鍵 a・b で試した（鍵はリポジトリの外。外には push していない）。
+
+**公開の台帳（Rekor）**: 鍵ありでも、`cosign sign --key` の既定は公開の Sigstore の Rekor に記録する。端末では利用規約と「消せない公開の記録になる」という説明を出し、`[y/N]` で確かめる（答えがないので断られ、何も出なかった）。`--yes` を付けると聞かずに載せる。v3 では `--tlog-upload=false` が使えず、台帳のない設定（`cosign signing-config create --out offline.json`。中身は `rekorTlogConfig:{}`）を `--signing-config` で渡した。署名はレジストリに `sha256-<ダイジェスト>` のタグの物として置かれた。
+
+| # | 確かめ方 | 結果 |
+|---|---|---|
+| 1 | 鍵 a・`:latest`・既定 | 落ちる: `not enough verified log entries from transparency log: 0 < 1`（台帳にない署名は、既定では受け付けない） |
+| 2 | 鍵 a・`--insecure-ignore-tlog=true` | 通る（WARNING 付き） |
+| 3 | 別の鍵 b | 落ちる: `accepted signatures do not match threshold, Found: 0, Expected 1` |
+| 4 | 別のイメージ（web）を同じ `:latest` で push した後 | 落ちる: `no signatures found`（`:latest` は `sha256:d5bb…` から `sha256:ef90…` に変わった） |
+| 5 | 4 の後で、前のダイジェスト（`@sha256:d5bb…`）を名指し | 通る |
+
+- 署名はダイジェストに付くので、タグの付け替えは見抜ける（4）。ただし `docker pull :latest` は何も言わずに付け替えた方（web の `server.js`）を落とした。確かめる側が `verify` しなければ止まらず、確かめた後もタグで動かすと、その間に付け替えられる。**確かめたダイジェストで動かす**
+- 台帳を使わない鍵ありの署名は、確かめる側も「台帳を見ない」と明示しないと通らない（1・2）。private の物は公開の台帳に載せたくないので、鍵ありで台帳なしにすると、`--insecure-` の付いた設定を両側で持つことになる
+
+| 問い | 選んだ予想 | Claude の予想 | 結果 |
+|---|---|---|---|
+| `:latest` を付け替えた後の verify | 通る | 落ちる | **落ちる**（`no signatures found`） |
+| 何も付けずに sign すると、公開の台帳に出るか | 出ない | 確かめてから出す | **確かめてから出す**（端末で `[y/N]`。`--yes` なら黙って出す） |
+
+鍵ありの署名で得たのは「この鍵の持ち主が、このダイジェストを出した」ことの証明で、払うのは鍵の保管と、確かめる側の手間（台帳の設定・ダイジェストで動かす）。day30 の provenance（自己申告）と違い、鍵がなければ書けない。ただし、鍵が CI の秘密に置かれていれば、CI を乗っ取った人は正しく署名できる（鍵なしの署名は、証明書にワークフローとコミットが入るので、どこで作ったかまで縛れる）。
