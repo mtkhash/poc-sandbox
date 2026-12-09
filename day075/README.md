@@ -6,7 +6,7 @@ SNS の Go の API（`products/sns/api`）の同じパイプライン（gofmt �
 
 ## ステータス
 
-進行中
+完了
 
 ## ステップ1: 同じパイプラインを4つの書き方で
 
@@ -55,7 +55,7 @@ Cloud Build は定義を変えず `--machine-type` だけ変えた。GitHub Acti
 
 ## ステップ3: クラウドへの認証（鍵のファイルと OIDC）
 
-GitHub Actions は [day75-oidc.yml](../.github/workflows/day75-oidc.yml)（一時的）で、ID トークン → Google の STS → サービスアカウントの短命のトークン → `docker push` を、Actions の部品を使わず curl で書いた。provider の条件は `assertion.repository=='mtkhash/101projects' && assertion.ref=='refs/heads/day075'`。provider の名前（プロジェクト番号が入る）は、リポジトリの変数 `DAY75_WIF_PROVIDER` に置いた。
+GitHub Actions は [day75-oidc.yml](https://github.com/mtkhash/poc-sandbox/blob/1b65873/.github/workflows/day75-oidc.yml)（一時的）で、ID トークン → Google の STS → サービスアカウントの短命のトークン → `docker push` を、Actions の部品を使わず curl で書いた。provider の条件は `assertion.repository=='mtkhash/101projects' && assertion.ref=='refs/heads/day075'`。provider の名前（プロジェクト番号が入る）は、リポジトリの変数 `DAY75_WIF_PROVIDER` に置いた。
 
 | 起動 | ID トークンの `ref` | STS（交換） | 結果 |
 |---|---|---|---|
@@ -75,7 +75,7 @@ GitHub Actions は [day75-oidc.yml](../.github/workflows/day75-oidc.yml)（一�
 
 ## ステップ4: Postman CLI をパイプラインに入れる
 
-[postman-run.sh](postman-run.sh) が、動いている API に使い捨ての人と API キー（read・write）を作り、day27 の「SNS 使い始め」（11 本・13 の確かめ）を Postman CLI 1.97 で流す。キーは `--env-var` で渡し、ファイルに置かない。CI では一時的な [day75-postman.yml](../.github/workflows/day75-postman.yml)（compose で API と DB を立てる）。[bugs.sh](bugs.sh) が API に壊れを1つずつ入れて、`go test`（本物の DB つき）と Postman を流し、元に戻す。
+[postman-run.sh](postman-run.sh) が、動いている API に使い捨ての人と API キー（read・write）を作り、day27 の「SNS 使い始め」（11 本・13 の確かめ）を Postman CLI 1.97 で流す。キーは `--env-var` で渡し、ファイルに置かない。CI では一時的な [day75-postman.yml](https://github.com/mtkhash/poc-sandbox/blob/1b65873/.github/workflows/day75-postman.yml)（compose で API と DB を立てる）。[bugs.sh](bugs.sh) が API に壊れを1つずつ入れて、`go test`（本物の DB つき）と Postman を流し、元に戻す。
 
 | 壊れ | go test | Postman |
 |---|---|---|
@@ -95,7 +95,7 @@ GitHub Actions は [day75-oidc.yml](../.github/workflows/day75-oidc.yml)（一�
 
 ## ステップ5: Dev Containers で手元と CI を同じ環境にする
 
-[products/sns/.devcontainer/devcontainer.json](../products/sns/.devcontainer/devcontainer.json): `mcr.microsoft.com/devcontainers/go:1.27`、compose の `sns_default` のネットワークに入って `db` の名前で DB に届く、psql を入れる、VS Code の Go の拡張。測ったのは [devcontainer-measure.sh](devcontainer-measure.sh)（@devcontainers/cli 0.92.0）。
+[products/sns/.devcontainer/devcontainer.json](https://github.com/mtkhash/poc-sandbox/blob/day75/products/sns/.devcontainer/devcontainer.json): `mcr.microsoft.com/devcontainers/go:1.27`、compose の `sns_default` のネットワークに入って `db` の名前で DB に届く、psql を入れる、VS Code の Go の拡張。測ったのは [devcontainer-measure.sh](devcontainer-measure.sh)（@devcontainers/cli 0.92.0）。
 
 | | Mac で直接 | Dev Container |
 |---|---|---|
@@ -111,3 +111,47 @@ GitHub Actions は [day75-oidc.yml](../.github/workflows/day75-oidc.yml)（一�
 |---|---|---|---|
 | go test（キャッシュあり）は Mac で直接と Dev Container で | 同じくらい | Mac で直接が 2 倍以上速い | **同じくらい**（4.5〜6.5 秒。ただしコンテナの初回は 80 秒） |
 | 初めての `devcontainer up` | 30 秒以内 | 1〜3 分 | **62.7 秒** |
+
+## ステップ6: まとめ
+
+**料金**（Cloud Billing の SKU、東京の既定のプール）: E2 の CPU が 1 vCPU・1 分 0.326 円、メモリが 1 GiB・1 分 0.0713 円。`e2-standard-2`（2 vCPU・8 GiB）は 1 分 1.22 円、`e2-highcpu-8`（8 vCPU・8 GiB）は 1 分 3.18 円。
+
+| 今日のビルド | 機械 | 時間 | 料金 |
+|---|---|---|---|
+| test（build で落ちた） | e2-standard-2 | 10.3 分 | 12.6 円 |
+| test と build | e2-highcpu-8 | 4.0 分 | 12.7 円 |
+| push だけ | e2-standard-2 | 4.2 分 | 5.1 円 |
+| 計 | | | **約 30 円** |
+
+8 vCPU は1分あたり 2.6 倍だが、時間が 2.6 分の1になって、1回の料金は 2 vCPU と同じだった。
+
+### 実測で書き直したトレードオフ
+
+| | GitHub Actions | GitLab CI/CD | CircleCI | Cloud Build |
+|---|---|---|---|---|
+| 定義（同じパイプライン） | 63 行。SHA 固定・権限・ヘルスチェックの欄で長い | 40 行。services の別名で届き、待ちは自分で | 56 行。2つ目のイメージが `localhost` | 36 行。services もキャッシュもなく、DB は `docker run` で立てる。`$$`・BuildKit が既定で切れているのに注意 |
+| 手元で試す | act（第三者）。ランナーのイメージに psql がなく、書き換えなしでは通らない | gitlab-ci-local（第三者）で test まで通る。dind の証明書の共有は真似ない | 公式の CLI から `local execute` が消え、`preflight` は一時ブランチに push してクラウドで流す | 手元の道具は提供終了。本物に送るだけ |
+| 速さ（gofmt＋vet＋test） | 4 vCPU で 257〜397 秒。キャッシュは2割ほどしか効かず、ブランチごと | （手元の Mac で 3.3 分） | — | 機械を選べる: 2 vCPU 586 秒・8 vCPU 159 秒。既定でない機械は用意に 49.5 秒 |
+| クラウドへの認証 | OIDC: ID トークン 300 秒、repo・ref で絞れる。PR は `refs/pull/N/merge` で締め出される。権限を付けた直後は 403 | `id_tokens:`（試していない） | `$CIRCLE_OIDC_TOKEN`（試していない） | 鍵も交換も書かずに push できるが、既定のサービスアカウントがプロジェクト全体の `roles/editor`。絞るには専用のサービスアカウント |
+| 料金 | 公開リポジトリは無料 | — | — | 1 回 5〜13 円。大きい機械でも1回の料金は同じくらい |
+
+層の違い: go test は部品ごとに試し、外との約束（SQL の集計・ヘッダー・仕様の上限）と main の配線の壊れを4つとも通した。Postman のコレクション（11 本・13 の確かめ）は4つとも落とし、足す時間は build を除いて 24 秒。Dev Container は手元の Go を CI と同じ版（1.27.4）にそろえ、キャッシュが温まれば Mac と同じ速さ。払うのは初回の 62.7 秒（1.72 GB）と、作り直すたびの 80 秒のコンパイル。
+
+| 問い | 選んだ予想 | Claude の予想 | 結果 |
+|---|---|---|---|
+| 今日の Cloud Build の料金 | 10〜100 円 | 10 円未満 | **約 30 円** |
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| 同じパイプラインを各 CI で書くと、何が違うか | 横の DB のつなぎ方（127.0.0.1・別名・localhost・自分で立てる）と、待ち・キャッシュ・権限をサービスが受け持つか。受け持たない Cloud Build が一番短い（1） |
+| 手元で試せるか | 書き換えなしで test まで通るのは gitlab-ci-local だけ。CircleCI・Cloud Build は手元の道具がもうない（1） |
+| キャッシュと機械の大きさ、どちらが効くか | この重さのテストでは機械の大きさ。キャッシュは2割（2） |
+| 鍵を置かずにクラウドへ push できるか | GitHub は OIDC で 300 秒の ID トークンを交換、ブランチで絞ると PR は通らない。Cloud Build は鍵なしだが既定の権限が広い（3） |
+| Postman CLI をパイプラインに入れる意味 | go test が通した4つの壊れ（うち1つは main にあった本物）を全部見つけ、足すのは 24 秒（4） |
+| Dev Containers で手元と CI がそろうか | Go の版はそろう（1.27.1 → 1.27.4）。速さは同じ。イメージの版の名前で指すと、pull し直した時にずれる（5） |
+
+## 後片付け
+
+Google Cloud の Artifact Registry の置き場 `day75`・サービスアカウント `day75-ci`・Workload Identity のプール `day75-github`（30 日は消した状態で残る）、リポジトリの変数 `DAY75_WIF_PROVIDER`、一時的な workflow 2つ、Dev Container のコンテナとイメージ、act と gitlab-ci-local のコンテナ・イメージ・キャッシュ（1.9 GB）を消し、compose の api を止めた。act には、macOS のファイアウォールで外からの接続のブロックを付けた（次からは `--no-cache-server` で流す）。残したのは `ci/` の定義・スクリプト・`products/sns/.devcontainer`・`main.go` の直し。
