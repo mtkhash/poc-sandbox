@@ -179,5 +179,6 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day56](../../day056/README.md) | リアルタイムの知らせ: `GET /events`（SSE。Hub が利用者ごとに接続を持ち、1件ごとに Flush）、表 `notifications` と Last-Event-ID・`?after=N` の出し直し、ping・JWT の期限で閉じる、Redis の pub/sub で Go の台をまたぐ（購読が戻ったら接続を閉じて出し直させる）、web2 と `cacheHandlers`（作り置きと札を Redis に）、画面の知らせ（Web Locks の代表のタブ・BroadcastChannel・CLOSED からの開き直し）。`core/notice`・`adapter/live`・`014_notifications.sql`・`web/cache-handler.cjs`・`components/notices.tsx` | `day56` |
 | [day55](../../day055/README.md) | 画像の添付: RustFS（S3 互換）と presigned PUT、隔離と公開の2つのバケツ、マジックバイトで種類を確かめる、書き直し（表示用 2048・サムネイル 400）・画素の上限・EXIF を落として向きを焼き込む、`post_media`・使われていない画像を消す処理、署名した GET の URL（1時間の区切り）、画面からの添付。`core/media`・`adapter/s3`・`adapter/imaging`・`012_uploads.sql`・`013_post_media.sql` | `day55` |
 | [day74](../../day074/README.md) | フィーチャーフラグとカナリア: flagd（profile `flags`・`flags/flags.json`）と OpenFeature の口（`api/flags.go` の `flags.boolean`。判定の理由つき）、`X-Instance`・`X-Version`（`APP_VERSION`・`API2_VERSION`）、lb の `LB_CONF` と `lb/canary-weight.conf`・`canary-split.conf`、実験用の `LAB_FAIL_RATE`、フラグの棚卸し `tools/flags-audit.py` | `day74` |
+| [day75](../../day075/README.md) | 開発の環境 `.devcontainer/devcontainer.json`（Go 1.27・compose の `sns_default` に入る）。`api/main.go` が social に DB のプールを渡し忘れていたのを直した（day74 で入り、起動の直後に落ちていた） | `day75` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。

@@ -1,0 +1,70 @@
+name: day75-github-actions
+
+# day75 ステップ1: 同じパイプラインの GitHub Actions 版（.github/workflows/sns-api-test.yml に build を足したもの）。
+# .github/workflows の外に置くので、GitHub では動かない。手元で act -W day075/ci/github-actions.yml で流す
+on:
+  push:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    # 横に立てる DB。--health-cmd が通るまで、GitHub がジョブの手順を待たせる
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: sns
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d sns"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache-dependency-path: products/sns/api/go.sum
+      - name: 表を作る
+        env:
+          PGPASSWORD: app
+        run: |
+          for f in $(ls products/sns/db/migrations/*.sql | grep -v 002_bff); do
+            psql -h 127.0.0.1 -U app -d sns -v ON_ERROR_STOP=1 -q -f "$f"
+          done
+      - name: gofmt
+        working-directory: products/sns/api
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - name: go vet
+        working-directory: products/sns/api
+        run: go vet ./...
+      - name: go test
+        working-directory: products/sns/api
+        env:
+          TEST_DATABASE_URL: postgres://app:app@127.0.0.1:5432/sns
+          TEST_ACCOUNT_DATABASE_URL: postgres://sns_account:sns_account@127.0.0.1:5432/sns
+          TEST_SOCIAL_DATABASE_URL: postgres://sns_social:sns_social@127.0.0.1:5432/sns
+        run: go test -race -count=1 ./...
+
+  build:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: イメージを作る
+        run: docker build -t sns-api:${GITHUB_SHA::7} products/sns/api

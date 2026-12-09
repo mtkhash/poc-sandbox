@@ -1,0 +1,62 @@
+# day75 ステップ1: 同じパイプラインの CircleCI 版。手元で circleci local execute で流す（1ジョブずつ）
+version: 2.1
+
+jobs:
+  test:
+    # 1つ目が手順を流すコンテナ（primary）、2つ目以降が横の部品（secondary）。同じネットワークの名前空間なので localhost
+    docker:
+      - image: cimg/go:1.27
+      - image: postgres:18-alpine
+        environment:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: sns
+    environment:
+      PGPASSWORD: app
+      TEST_DATABASE_URL: postgres://app:app@localhost:5432/sns
+      TEST_ACCOUNT_DATABASE_URL: postgres://sns_account:sns_account@localhost:5432/sns
+      TEST_SOCIAL_DATABASE_URL: postgres://sns_social:sns_social@localhost:5432/sns
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - go-v1-{{ checksum "products/sns/api/go.sum" }}
+      - run:
+          name: psql を入れて DB を待つ
+          command: |
+            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client >/dev/null
+            until pg_isready -h localhost -U app -d sns; do sleep 1; done
+      - run:
+          name: 表を作る
+          command: |
+            for f in $(ls products/sns/db/migrations/*.sql | grep -v 002_bff); do
+              psql -h localhost -U app -d sns -v ON_ERROR_STOP=1 -q -f "$f"
+            done
+      - run:
+          name: gofmt・vet・test
+          working_directory: products/sns/api
+          command: |
+            test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+            go vet ./...
+            go test -race -count=1 ./...
+      - save_cache:
+          key: go-v1-{{ checksum "products/sns/api/go.sum" }}
+          paths:
+            - ~/go/pkg/mod
+            - ~/.cache/go-build
+
+  build:
+    docker:
+      - image: cimg/base:current
+    steps:
+      - checkout
+      # docker build は別の VM の Docker に頼む
+      - setup_remote_docker
+      - run: docker build -t sns-api:${CIRCLE_SHA1:0:7} products/sns/api
+
+workflows:
+  ci:
+    jobs:
+      - test
+      - build:
+          requires: [test]

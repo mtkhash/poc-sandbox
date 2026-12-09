@@ -1,0 +1,46 @@
+# day75 ステップ1: 同じパイプラインの GitLab CI/CD 版。手元で gitlab-ci-local で流す
+stages: [test, build]
+
+test:
+  stage: test
+  image: golang:1.27
+  # 横に立てる DB。別名（alias）がホスト名になる。GitLab は起き上がるのを待たない（ポートが開くまでの短い待ちだけ）
+  services:
+    - name: postgres:18-alpine
+      alias: postgres
+  variables:
+    POSTGRES_USER: app
+    POSTGRES_PASSWORD: app
+    POSTGRES_DB: sns
+    PGPASSWORD: app
+    TEST_DATABASE_URL: postgres://app:app@postgres:5432/sns
+    TEST_ACCOUNT_DATABASE_URL: postgres://sns_account:sns_account@postgres:5432/sns
+    TEST_SOCIAL_DATABASE_URL: postgres://sns_social:sns_social@postgres:5432/sns
+    # キャッシュはプロジェクトの中の道しか置けないので、Go の置き場をそこへ向ける
+    GOMODCACHE: $CI_PROJECT_DIR/.cache/go-mod
+    GOCACHE: $CI_PROJECT_DIR/.cache/go-build
+  cache:
+    key:
+      files: [products/sns/api/go.sum]
+    paths: [.cache/]
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq postgresql-client >/dev/null
+    - until pg_isready -h postgres -U app -d sns; do sleep 1; done
+    - for f in $(ls products/sns/db/migrations/*.sql | grep -v 002_bff); do psql -h postgres -U app -d sns -v ON_ERROR_STOP=1 -q -f "$f"; done
+  script:
+    - cd products/sns/api
+    - test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+    - go vet ./...
+    - go test -race -count=1 ./...
+
+build:
+  stage: build
+  image: docker:28
+  # docker build のために、Docker の中に Docker を立てる（dind。ランナーに privileged が要る）
+  services:
+    - name: docker:28-dind
+      alias: docker
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - docker build -t sns-api:$CI_COMMIT_SHORT_SHA products/sns/api

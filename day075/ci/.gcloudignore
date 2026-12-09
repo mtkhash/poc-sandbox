@@ -1,0 +1,8 @@
+# Cloud Build に送るのは、API とその表の定義だけ
+/*
+!/products/
+/products/*
+!/products/sns/
+/products/sns/*
+!/products/sns/api/
+!/products/sns/db/

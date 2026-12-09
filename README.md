@@ -99,3 +99,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day72](day072/README.md) | 決済（Stripe の sandbox・success_url と webhook の順・SDK と API の版のずれ・署名とリプレイ・受け手の冪等と状態の条件・Idempotency-Key・送り直しの間隔と打ち切り・突き合わせ） |
 | [day73](day073/README.md) | エッジ（Cloudflare Workers ＋ D1/KV と Cloud Run・デプロイの時間・冷えた起動・置き場所と targeted・D1 の往復と KV の古い値・CPU 10ms の上限） |
 | [day74](day074/README.md) | SNS: フィーチャーフラグとカナリア（OpenFeature＋flagd・環境変数との効くまで・ハッシュの割り振りと並べ方・lb の重みと Authorization での固定・絞って気づく・戻す速さ・猶予と既定値・片付けの順） |
+| [day75](day075/README.md) | GitHub Actions 以外の CI（GitLab・CircleCI・Cloud Build で同じパイプライン・手元の再現の道具・機械の大きさとキャッシュ・OIDC と既定のサービスアカウント・Postman CLI で見つかる壊れ・Dev Containers） |
