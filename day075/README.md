@@ -154,4 +154,4 @@ GitHub Actions は [day75-oidc.yml](https://github.com/mtkhash/poc-sandbox/blob/
 
 ## 後片付け
 
-Google Cloud の Artifact Registry の置き場 `day75`・サービスアカウント `day75-ci`・Workload Identity のプール `day75-github`（30 日は消した状態で残る）、リポジトリの変数 `DAY75_WIF_PROVIDER`、一時的な workflow 2つ、Dev Container のコンテナとイメージ、act と gitlab-ci-local のコンテナ・イメージ・キャッシュ（1.9 GB）を消し、compose の api を止めた。act には、macOS のファイアウォールで外からの接続のブロックを付けた（次からは `--no-cache-server` で流す）。残したのは `ci/` の定義・スクリプト・`products/sns/.devcontainer`・`main.go` の直し。
+Google Cloud の Artifact Registry の置き場 `day75`・サービスアカウント `day75-ci`・Workload Identity のプール `day75-github`（30 日は消した状態で残る）、`gcloud builds submit` がソースを置くために自動で作った Cloud Storage のバケツ `<プロジェクト>_cloudbuild`（マージの後に気づいて消した）、リポジトリの変数 `DAY75_WIF_PROVIDER`、一時的な workflow 2つ、Dev Container のコンテナとイメージ、act と gitlab-ci-local のコンテナ・イメージ・キャッシュ（1.9 GB）を消し、compose の api を止めた。act には、macOS のファイアウォールで外からの接続のブロックを付けた（次からは `--no-cache-server` で流す）。残したのは `ci/` の定義・スクリプト・`products/sns/.devcontainer`・`main.go` の直し。
