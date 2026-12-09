@@ -77,7 +77,7 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 
 - **外部の IdP の残り**（day29・day60）: Google の口座の削除・乗っ取りを知る（Google は Back-Channel Logout を出さず、RISC を出す）。Back-Channel Logout の sid だけの token（IdP の sid を覚えていないので、今は 200 で何もしない）、ほかの IdP（Apple・Microsoft。Apple はメールを隠す中継のアドレスを出す）
 - **2段階の認証の残り**（day38）: パスワードのない人の再確認（Google をもう一度通す）、パスキーを2段目としても使う、認証アプリもメールも失った人の取り戻し。パスワードのリセットの後に、登録済みのパスキーを一覧で見せて確かめさせる。NIST SP 800-63B-4 の「MFA の一部なら8文字」は、登録の時点では MFA を持たないので、そのまま使えない
-- **BFF からの呼び出しだと証明する**: Go は、利用者のトークンさえあれば誰が呼んでも答える。ネットワークの中だからと信じず、サービス用のトークンや mTLS で BFF からだと証明させる。day31 で `X-Client-IP` だけは合言葉（`PROXY_SECRET`）付きの時に信じるようにした（Docker のネットワークの範囲で信じると、ホストからの直の接続も同じ範囲に見えた）。全部の呼び出しへの証明は残り
+- **BFF からの呼び出しだと証明する**（day76）: `BFF_AUTH=token`（毎回の短命の JWT）・`mtls`（クライアント証明書）を足したが、既定は空。既定にするには、前の day の道具（8101 の内部の口を直に呼ぶ）にトークンを付ける。mtls は Next.js の fetch が `dispatcher` を落とすので undici の fetch を直に使い、Next.js の fetch のスパンを通らない
 
 - **OAuth の認可サーバーの残り**（day68）: 同意を覚えて2回目から聞かない（同意の一覧と取り消しの画面も要る）。token・register の窓口の回数の制限、ブラウザで動くクライアント向けの CORS。使われない DCR のクライアントの掃除（Go SDK は範囲を足すたびに登録し直す）。OAuth を仕様の `securitySchemes` に書く（今は `apiKey` の説明に足しただけ）。アクセストークンの取り消し（今は 10 分・交換したものは 5 分で切れるのを待つだけ）
 - **MCP サーバーの残り**（day68）: go-sdk の 401・403 に `error="invalid_token"`・`error="insufficient_scope"` が付かない（道具ごとの 403 だけ自前で付けた）。`list_user_posts` の説明の「鍵アカウントは 403」を仕様の summary にも写す（OpenAPI から作る道具では落ちた）。リソースの失敗は -32602 だけで理由を渡せない
@@ -146,7 +146,7 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 - **止めずに出す の残り**（day59）: BFF 経由の SSE がある時に web を2台で順に入れ替えると、直した後も 209・213 件が `no live upstreams` で失敗した（原因は未確認）。lb・edge は受け身のヘルスチェックなので、入れ替えの時に1回 refused を受けた台を 10 秒外し、その間に別の台を止めると両方が外れた（ステップ2〜4 で3回）。LB に台を戻したかを聞くか、能動的なヘルスチェック（上の「Go を複数台にする の残り」）。マイグレーションの道具（今は `initdb.d` と手で流す `psql`）と、`lock_timeout` を付けて流す決まり
 - **BFF が Go のエラーの説明を捨てる**: Go の 413 の `本文は 16384 バイトまでです` を、`toFormState` が「いま処理できません」にする（day59 ステップ6）。web の `bodySizeLimit` を超えると 500 のエラー画面になる
 - **残りのセキュリティヘッダー**（day59）: HSTS・`X-Content-Type-Options`・`Referrer-Policy`・`Permissions-Policy` を付けていない。https に出す時に
-- **イメージの残り**（day30）: BuildKit の provenance に署名を付ける（cosign で手元の鍵、または公開の Sigstore）、web のイメージの下の層に残る npm CLI（約 24 MB。npm のないベース〔distroless など〕に変える）
+- **イメージの残り**（day30・day76）: day76 で web を distroless にし、cosign の鍵ありの署名を手元で試した。CI で署名して、デプロイの前にダイジェストで確かめる流れは未着手（SNS にはデプロイ先がない）。`google/uuid`（2024-01 から更新なし）を Go 1.27 の標準の `uuid` に替える（`NewSHA1` の1か所を除く）
 
 ## day ごとの変更
 
@@ -180,5 +180,6 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day55](../../day055/README.md) | 画像の添付: RustFS（S3 互換）と presigned PUT、隔離と公開の2つのバケツ、マジックバイトで種類を確かめる、書き直し（表示用 2048・サムネイル 400）・画素の上限・EXIF を落として向きを焼き込む、`post_media`・使われていない画像を消す処理、署名した GET の URL（1時間の区切り）、画面からの添付。`core/media`・`adapter/s3`・`adapter/imaging`・`012_uploads.sql`・`013_post_media.sql` | `day55` |
 | [day74](../../day074/README.md) | フィーチャーフラグとカナリア: flagd（profile `flags`・`flags/flags.json`）と OpenFeature の口（`api/flags.go` の `flags.boolean`。判定の理由つき）、`X-Instance`・`X-Version`（`APP_VERSION`・`API2_VERSION`）、lb の `LB_CONF` と `lb/canary-weight.conf`・`canary-split.conf`、実験用の `LAB_FAIL_RATE`、フラグの棚卸し `tools/flags-audit.py` | `day74` |
 | [day75](../../day075/README.md) | 開発の環境 `.devcontainer/devcontainer.json`（Go 1.27・compose の `sns_default` に入る）。`api/main.go` が social に DB のプールを渡し忘れていたのを直した（day74 で入り、起動の直後に落ちていた） | `day75` |
+| [day76](../../day076/README.md) | web の実行の段を distroless（`nodejs24-debian13:nonroot`）に。BFF からだと Go に証明させる `BFF_AUTH`（`api/bffauth.go`・`web/src/lib/api/go-fetch.ts`、既定は空）、mTLS の口 `:8443`、lb の実験用の `mtls-stream.conf`・`mtls-reencrypt.conf`。web に `undici` | `day76` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。
