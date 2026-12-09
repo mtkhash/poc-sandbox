@@ -118,3 +118,62 @@ cosign 3.1.6。手元の `registry:2`（`127.0.0.1:5076`）に api のイメー�
 | 何も付けずに sign すると、公開の台帳に出るか | 出ない | 確かめてから出す | **確かめてから出す**（端末で `[y/N]`。`--yes` なら黙って出す） |
 
 鍵ありの署名で得たのは「この鍵の持ち主が、このダイジェストを出した」ことの証明で、払うのは鍵の保管と、確かめる側の手間（台帳の設定・ダイジェストで動かす）。day30 の provenance（自己申告）と違い、鍵がなければ書けない。ただし、鍵が CI の秘密に置かれていれば、CI を乗っ取った人は正しく署名できる（鍵なしの署名は、証明書にワークフローとコミットが入るので、どこで作ったかまで縛れる）。
+
+## ステップ5: BFF からの呼び出しだと証明する（サービス用のトークンと mTLS）
+
+Go は利用者の JWT さえあれば、誰が直に呼んでも答えていた。内部の口（`/` の鎖）だけに `requireBFF`（[bffauth.go](https://github.com/mtkhash/poc-sandbox/blob/day76/products/sns/api/bffauth.go)）を足し、`BFF_AUTH` で切り替える（既定の空は今と同じ）。`/v1`・`/v2`（MCP もここ）・OAuth の窓口・`/readyz` は別の口なので対象外、`POST /backchannel-logout`（IdP が直に送る）だけ除いた。
+
+- **token**: BFF が毎回、HS256 の JWT（`sub=sns-web`・`aud=sns-api`・寿命 60 秒以内）を作って `X-Service-Token` に付ける。web は依存なしで `node:crypto` の HMAC（[go-fetch.ts](https://github.com/mtkhash/poc-sandbox/blob/day76/products/sns/web/src/lib/api/go-fetch.ts)）
+- **mtls**: Go が `:8443` で `RequireAndVerifyClientCert`。内部の口は検証済みの証明書の名前が `sns-web` の時だけ通し、平文の `:8080` は 401。証明書は [step5-certs.sh](step5-certs.sh)（手元の CA。出力の `certs/` は gitignore）。web は undici の Agent を使う（依存に `undici` を足した）
+- Go を呼ぶ6か所（goClient・401 の呼び直し・proxy・events・summary・lab）を `goFetch` にまとめた
+
+**mtls の最初の失敗**: BFF の操作が全部 `fetch failed`（`UNABLE_TO_VERIFY_LEAF_SIGNATURE`）。Next.js が書き換えた fetch は `dispatcher` の欄を落としていた（Next.js の外の Node では効く）。mtls の時だけ undici の `fetch` を直に使って通した。払うのは、Next.js と @vercel/otel の fetch のスパンを通らないこと（traceparent は自分で付ける）。
+
+**BFF を通す操作**（[step5-flow.mjs](step5-flow.mjs)。登録 → タイムライン → 投稿 → 読み直し → 別のブラウザでログイン）は、なし・token・mtls（直した後）の全部で 200。
+
+**ホストから Go に直に、有効な利用者の JWT を付けて `GET /me`**（[step5-direct.sh](step5-direct.sh)）:
+
+| モード | 呼び方 | 結果 |
+|---|---|---|
+| なし | 8101・JWT だけ | **200**（今まで） |
+| token | JWT だけ | 401（`X-Service-Token がない`） |
+| token | 期限切れ・aud 違い・寿命 1 時間 | 401（`token is expired`・`invalid audience`・`寿命が 1m0s を超える`） |
+| token | 正しいトークン | 200 |
+| mtls | 8101（平文） | 401（`TLS でない（平文の口）`） |
+| mtls | 8443・証明書なし | 握手で切れる（Go: `tls: client didn't provide a certificate`） |
+| mtls | 8443・別の CA の `CN=sns-web` | 握手で切れる（curl: `tlsv1 alert unknown ca`） |
+| mtls | 8443・同じ CA の `CN=lb` | 401（`証明書の名前が "lb"`） |
+| mtls | 8443・正しい証明書 | 200 |
+
+mTLS は、証明書がなければ **HTTP に届く前**に切れる。同じ CA が出した別の名前の証明書は握手を通るので、名前の確認は自分で書く。
+
+**間に lb（day74 の nginx）を挟んだ時**:
+
+| 構成 | BFF の操作 | Go が見たもの |
+|---|---|---|
+| token、`http://lb:8080`（lb の設定は変えない） | **通る** | ヘッダーがそのまま届く（2台に 8・7 回、拒否 0） |
+| mtls、`https://lb:8443` を nginx の平文の口へ | 失敗 | BFF: `ERR_SSL_WRONG_VERSION_NUMBER`、nginx は ClientHello に 400 |
+| mtls、全部平文 | 失敗 | `TLS でない（平文の口）` |
+| (a) nginx の `stream` で TCP を流す（[mtls-stream.conf](https://github.com/mtkhash/poc-sandbox/blob/day76/products/sns/lb/mtls-stream.conf)） | 通る | BFF の証明書。ただし振り分けは**接続ごと**（2本が1本ずつ） |
+| (b) nginx で TLS を終わらせ、自分の `CN=lb` で張り直す（[mtls-reencrypt.conf](https://github.com/mtkhash/poc-sandbox/blob/day76/products/sns/lb/mtls-reencrypt.conf)） | 失敗 | nginx は BFF を確かめた（`verify=SUCCESS`）が、Go は `証明書の名前が "lb"` で 401 |
+| (b) で nginx に `CN=sns-web` を持たせる | 通る | Go が見るのは nginx が出した証明書（BFF のものではない） |
+
+測る途中で、`up --build api` では api2 のイメージが作り直されず、半分の要求が守りのない古いコードに行っていた（作り直して測り直した）。
+
+**遅れ**（compose のネットワークの中から、順に 2000 回。2回の値）:
+
+| モード | DB を引かない口 平均 ms | `/me`（DB を引く）平均 ms | `/me` p99 |
+|---|---|---|---|
+| なし | 0.111 / 0.103 | 0.325 / 0.322 | 0.758 / 0.576 |
+| token（毎回署名） | 0.127 / 0.126 | 0.333 / 0.337 | 0.476 / 0.599 |
+| mtls（keep-alive） | 0.118 / 0.106 | 0.321 / 0.321 | 0.553 / 0.445 |
+| mtls（毎回接続し直す） | **1.298** / 1.298 | **1.532** / 1.542 | 2.248 / 2.244 |
+
+トークン1つの作成は Node で 1.9 µs、Go での検証は 3.3 µs（47 allocs）。
+
+| 問い | 選んだ予想 | Claude の予想 | 結果 |
+|---|---|---|---|
+| lb を挟んだ時、設定を変えずに Go まで届く証明 | どちらも届かない | トークンだけ | **トークンだけ** |
+| keep-alive の時の1回あたりの遅れ | 同じくらい | 同じくらい | **同じくらい**（どちらも +0.01〜0.02 ms で、DB を引く口では誤差。接続し直す mTLS だけ +1.2 ms） |
+
+トークンは HTTP の中身なので中継を越え、どこに何台挟んでも届く。代わりに、漏れれば期限（60 秒）まで誰でも使え、鍵（`SERVICE_TOKEN_KEY`）を BFF と Go の両方に配る。mTLS は「証明書を持つ接続」しか HTTP まで届かない強さの代わりに、**中継を挟むと、Go が確かめるのは隣の接続の相手**になり、中継ごとに証明書を持たせるか、TCP のまま流して L7 の振り分けをあきらめる。遅れは keep-alive さえ効けばどちらも問題にならず、効かない（毎回接続する）と mTLS は約 12 倍になる。

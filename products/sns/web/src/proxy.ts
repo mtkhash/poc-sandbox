@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextResponse, type NextRequest } from "next/server";
 import { seal, unseal } from "~/lib/seal";
+import { GO_URL, goFetch } from "~/lib/api/go-fetch";
 import { COOKIE_OPTIONS, REFRESH_MARGIN_MS } from "~/lib/session-shared";
 
 // 描画の前に動く。2つの仕事をする
@@ -13,7 +14,7 @@ import { COOKIE_OPTIONS, REFRESH_MARGIN_MS } from "~/lib/session-shared";
 // 2. Cookie に入れる方式（BFF_SESSION_STORE=cookie）の時、期限の近いトークンを描画の前に更新し、
 //    新しい Cookie を、応答（ブラウザへ）とリクエスト（この後の Server Component へ）の両方に書く
 const COOKIE = "bff";
-const GO = process.env.GO_API_URL ?? "http://127.0.0.1:8101";
+const GO = GO_URL;
 const NEEDS_LOGIN = ["/", "/requests", "/settings", "/moderation"];
 
 // CSP（day59 ステップ5）。要求ごとに使い捨ての nonce を作り、script-src に入れる。Next.js は、要求の
@@ -126,7 +127,7 @@ async function session(req: NextRequest): Promise<Inner> {
   const s = raw ? unseal(raw) : null;
   if (!s || s.accessExpiresAt.getTime() - Date.now() > REFRESH_MARGIN_MS) return none;
 
-  const res = await fetch(`${GO}/tokens/refresh`, {
+  const res = await goFetch(`${GO}/tokens/refresh`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ refreshToken: s.refreshToken }),

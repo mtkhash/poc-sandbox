@@ -168,6 +168,13 @@ func main() {
 		os.Exit(1)
 	}
 	startPprof() // 実験用（day57 ステップ3）。LAB_PPROF=1 の時だけ :6060
+	slog.Info("bff auth", "mode", os.Getenv("BFF_AUTH"))
+	if os.Getenv("BFF_AUTH") == "mtls" { // BFF が証明書で話す TLS の口（day76 ステップ5）
+		if err := startMTLS(handler); err != nil {
+			slog.Error("mTLS の口を開けません", "err", err)
+			os.Exit(1)
+		}
+	}
 	addr := ":" + cmp.Or(os.Getenv("PORT"), "8080")
 	// SIGTERM で処理中を終えてから戻る（day59 ステップ2）。戻ると defer で pool を閉じ、OpenTelemetry の溜めた分を送り切る
 	if err := serve(addr, handler, f.social.CloseStreams); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -292,7 +299,9 @@ func newHandler(s *server) (http.Handler, error) {
 		return http.StripPrefix(prefix, withSurface(prefix, identify(s.cfg, s.store, true, limiter.middleware(validator(spec, h)))))
 	}
 	root := http.NewServeMux()
-	root.Handle("/", withInstance(labFaults(withClientIP(os.Getenv("PROXY_SECRET"), identify(s.cfg, s.store, false, validator(spec, mux))))))
+	// 内部の口は、BFF の証明を求める（day76 ステップ5。BFF_AUTH が空なら何もしない）
+	bff := requireBFF(os.Getenv("BFF_AUTH"), []byte(os.Getenv("SERVICE_TOKEN_KEY")), withClientIP(os.Getenv("PROXY_SECRET"), identify(s.cfg, s.store, false, validator(spec, mux))))
+	root.Handle("/", withInstance(labFaults(bff)))
 	root.Handle("/v1/", external("/v1", v1, v1h))
 	root.Handle("/v2/", external("/v2", v2, v2h))
 	docsHandler(root) // 外向けのドキュメントと仕様（印なし。ステップ5）

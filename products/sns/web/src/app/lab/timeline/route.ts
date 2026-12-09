@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import createClient from "openapi-fetch";
 import { QUERY } from "~/lib/api/client";
 import type { paths } from "~/lib/api/schema";
+import { GO_URL, goFetch } from "~/lib/api/go-fetch";
 import { readSession } from "~/lib/session";
 
 // ステップ4の実験: タイムライン1画面を、どこで組み立てるかで比べる。LAB=1 の時だけ開く
@@ -21,10 +22,10 @@ export async function GET(req: Request) {
   // Go を呼んだ回数を数える
   let calls = 0;
   const go = createClient<paths>({
-    baseUrl: process.env.GO_API_URL ?? "http://127.0.0.1:8101",
+    baseUrl: GO_URL,
     headers: { Authorization: `Bearer ${s.accessToken}` },
     querySerializer: QUERY,
-    fetch: (r: Request) => { calls++; return fetch(r); },
+    fetch: (r: Request) => { calls++; return goFetch(r); }, // BFF の証明（day76 ステップ5）
   });
 
   const t0 = performance.now();

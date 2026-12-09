@@ -1,8 +1,9 @@
+import { GO_URL, goFetch } from "~/lib/api/go-fetch";
 import { readSession } from "~/lib/session";
 
 // 自分宛ての知らせ（day56 ステップ1）。ブラウザの EventSource が Cookie 付きで開き、BFF が JWT に替えて Go の /events を開いたまま中継する。
 // 中身は読まずに、Go の本文をそのまま流す。誰宛てかを決めるのは Go
-const goUrl = process.env.GO_API_URL ?? "http://127.0.0.1:8101";
+const goUrl = GO_URL;
 
 // 止める時に、中継している SSE を閉じる（day59 ステップ3）。
 // Next.js の server.js は SIGTERM で server.close()（受付をやめ、処理中を待つ）してから終わる。SSE は返さない要求なので、
@@ -39,7 +40,7 @@ export async function GET(req: Request) {
   const lastId = req.headers.get("last-event-id") ?? (after && /^\d{1,18}$/.test(after) ? after : null);
   if (lastId) headers0["Last-Event-ID"] = lastId;
   const ac = new AbortController();
-  const upstream = await fetch(`${goUrl}/events`, {
+  const upstream = await goFetch(`${goUrl}/events`, {
     headers: headers0,
     signal: AbortSignal.any([req.signal, ac.signal]), // ブラウザが閉じた・止める時は、Go への接続も閉じる
     cache: "no-store",
