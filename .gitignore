@@ -10,3 +10,6 @@ __pycache__/
 
 # gitlab-ci-local の状態とキャッシュ（day75）
 .gitlab-ci-local/
+
+# mTLS の手元の証明書（day76 ステップ5。step5-certs.sh で作る）
+day076/certs/

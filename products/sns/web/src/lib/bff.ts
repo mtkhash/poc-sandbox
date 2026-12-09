@@ -2,6 +2,7 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { goClient } from "./api/client";
+import { goFetch } from "./api/go-fetch";
 import { readSession, renewAfter401, type Session } from "./session";
 import { COOKIE_OPTIONS } from "./session-shared";
 
@@ -60,7 +61,7 @@ function authedClient(s: Session) {
       token = next.accessToken;
       const retry = copies.get(request)!;
       retry.headers.set("Authorization", `Bearer ${token}`);
-      return fetch(retry);
+      return goFetch(retry); // 呼び直しにも BFF の証明を付ける（day76 ステップ5）
     },
   });
   return go;

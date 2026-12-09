@@ -230,9 +230,20 @@ services:
       PASSWORD_HASH_WAIT: ${PASSWORD_HASH_WAIT:-1s}
       # 実験用（day57 ステップ6）。Go の GC の目安。空なら付けない
       GOMEMLIMIT: ${API_GOMEMLIMIT:-}
+      # 内部の API に BFF の証明を求める（day76 ステップ5）。空 = 求めない（既定）、token = X-Service-Token の JWT、mtls = 8443 の TLS の口でクライアント証明書。web と同じ値
+      BFF_AUTH: ${BFF_AUTH:-}
+      SERVICE_TOKEN_KEY: ${SERVICE_TOKEN_KEY:-local-only-service-token-key-sns}
+      BFF_MTLS_ADDR: :8443
+      BFF_MTLS_CA: /certs/ca.crt
+      BFF_MTLS_CERT: /certs/server.crt
+      BFF_MTLS_KEY: /certs/server.key
+    # mtls の証明書（day76 ステップ5。day076/step5-certs.sh で作る。作っていなければ空のフォルダーになるだけ）
+    volumes:
+      - ${BFF_CERTS_DIR:-../../day076/certs}:/certs:ro
     ports:
       - "127.0.0.1:8101:8080"
       - "127.0.0.1:6060:6060"
+      - "127.0.0.1:8443:8443"
     depends_on:
       db:
         condition: service_healthy
@@ -245,7 +256,7 @@ services:
   api2:
     logging: *logging
     <<: *api
-    # ports は1台目の一覧を丸ごと置き換える（pprof の 6060 は1台目だけ。day57 ステップ3）
+    # ports は1台目の一覧を丸ごと置き換える（pprof の 6060・mtls の 8443 は1台目だけ。day57 ステップ3）
     ports:
       - "127.0.0.1:8102:8080"
     # api2 だけ新しい版にする（day74 ステップ3。カナリア）。<<: *api は environment を丸ごと置き換えるので、錨 api-env を混ぜてから1つだけ上書きする
@@ -331,6 +342,14 @@ services:
       # 1 で report-to（Reporting API）も付ける。既定は report-uri だけ
       CSP_REPORT_TO: ${CSP_REPORT_TO:-}
       STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9100}
+      # Go に BFF だと示す（day76 ステップ5）。api と同じ値。mtls の時は GO_API_URL=https://api:8443 にする
+      BFF_AUTH: ${BFF_AUTH:-}
+      SERVICE_TOKEN_KEY: ${SERVICE_TOKEN_KEY:-local-only-service-token-key-sns}
+      BFF_MTLS_CA: /certs/ca.crt
+      BFF_MTLS_CERT: ${BFF_CLIENT_CERT:-/certs/client.crt}
+      BFF_MTLS_KEY: ${BFF_CLIENT_KEY:-/certs/client.key}
+    volumes:
+      - ${BFF_CERTS_DIR:-../../day076/certs}:/certs:ro
     # SIGTERM の後、処理中を待つ上限（day59 ステップ3）。過ぎると Docker が SIGKILL する
     stop_grace_period: ${WEB_STOP_GRACE:-10s}
     # ホストには出さず、前の edge（nginx）からだけ受ける（day31 ステップ2）。直に見せると、利用者が名乗った X-Forwarded-For がそのまま残る

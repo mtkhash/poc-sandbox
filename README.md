@@ -100,3 +100,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day73](day073/README.md) | エッジ（Cloudflare Workers ＋ D1/KV と Cloud Run・デプロイの時間・冷えた起動・置き場所と targeted・D1 の往復と KV の古い値・CPU 10ms の上限） |
 | [day74](day074/README.md) | SNS: フィーチャーフラグとカナリア（OpenFeature＋flagd・環境変数との効くまで・ハッシュの割り振りと並べ方・lb の重みと Authorization での固定・絞って気づく・戻す速さ・猶予と既定値・片付けの順） |
 | [day75](day075/README.md) | GitHub Actions 以外の CI（GitLab・CircleCI・Cloud Build で同じパイプライン・手元の再現の道具・機械の大きさとキャッシュ・OIDC と既定のサービスアカウント・Postman CLI で見つかる壊れ・Dev Containers） |
+| [day76](day076/README.md) | 守りの残り（gitleaks を git と Claude Code のフックで・依存の棚卸しと GHCR の保持・distroless・cosign の署名と付け替え・BFF からだと証明するトークンと mTLS と中継） |

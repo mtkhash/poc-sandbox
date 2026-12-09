@@ -1,8 +1,9 @@
+import { GO_URL, goFetch } from "~/lib/api/go-fetch";
 import { readSession } from "~/lib/session";
 
 // タイムラインの要約を、できた所から流す（day67 ステップ2）。画面の fetch が Cookie 付きで POST し、BFF が JWT に替えて
 // Go の /timeline/summary/stream を呼び、本文を読まずにそのまま写す（/api/events と同じ形）。Claude を呼ぶのも、何を見せるかも Go
-const goUrl = process.env.GO_API_URL ?? "http://127.0.0.1:8101";
+const goUrl = GO_URL;
 // Server Action は Next.js が Origin を確かめるが、Route Handler は自分で確かめる。Cookie は SameSite=Lax なので
 // 別のサイトの POST には付かないが、同じサイトの別のオリジン（別のポート）からは付く
 const appOrigin = new URL(process.env.APP_URL ?? "http://localhost:8100").origin;
@@ -13,7 +14,7 @@ export async function POST(req: Request) {
   if (!s) return new Response(null, { status: 401 });
   const { question } = (await req.json().catch(() => ({}))) as { question?: unknown };
   const q = typeof question === "string" ? question.trim() : "";
-  const upstream = await fetch(`${goUrl}/timeline/summary/stream`, {
+  const upstream = await goFetch(`${goUrl}/timeline/summary/stream`, {
     method: "POST",
     headers: { Authorization: `Bearer ${s.accessToken}`, "Content-Type": "application/json", Accept: "text/event-stream" },
     body: JSON.stringify(q ? { question: q } : {}),
