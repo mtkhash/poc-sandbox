@@ -1,0 +1,17 @@
+#!/bin/sh
+# push するコミットに秘密がないかを、外に出る前に gitleaks で見る（day76 ステップ1）。
+# pre-commit を通らないコミット（--no-verify・cherry-pick・rebase）も、ここでまとめて見る
+command -v gitleaks >/dev/null || { echo "pre-push: gitleaks がないので見ずに通す" >&2; exit 0; }
+zero=0000000000000000000000000000000000000000
+status=0
+# 標準入力は1行ずつ「手元の ref 手元の SHA 先の ref 先の SHA」
+while read -r lref lsha rref rsha; do
+  [ "$lsha" = "$zero" ] && continue # ブランチの削除
+  if [ "$rsha" = "$zero" ]; then
+    range="$lsha --not --remotes" # 新しいブランチ: どのリモートにもまだないコミットだけ
+  else
+    range="$rsha..$lsha"
+  fi
+  gitleaks git --log-opts="$range" --redact --no-banner --log-level=warn . || status=1
+done
+exit $status

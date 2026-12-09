@@ -1,0 +1,5 @@
+#!/bin/sh
+# ステージした差分に秘密がないかを、commit の前に gitleaks で見る（day76 ステップ1）。
+# .git/hooks はリポジトリに入らないので、clone ごとに一度 `git config core.hooksPath .githooks` を打つ
+command -v gitleaks >/dev/null || { echo "pre-commit: gitleaks がないので見ずに通す" >&2; exit 0; }
+exec gitleaks git --staged --redact --no-banner --log-level=warn .
