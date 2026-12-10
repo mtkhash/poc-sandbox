@@ -45,6 +45,23 @@ day5 の Terraform を [cloudrun/](cloudrun/) に写し、day4 の qr-api（OTel
 
 1 万スパンの置き場所は ES 1.8 MB・Tempo 2.0 MB で差がなかった（day53 のログの 3.4 倍の差は、この量では出ない）。
 
+## ステップ3: Sentry に OTLP で送る
+
+sentry.io にプロジェクト `sns` を作り、DSN と読むだけのトークン（`org:read`・`project:read`・`event:read`）を `day077/.env`（git の対象外）に置いた。[compose.sentry.yaml](collector/compose.sentry.yaml) の init のコンテナ（[sentry-conf.sh](collector/sentry-conf.sh)）が DSN を分解して、送り先 `https://o<組織ID>.ingest.us.sentry.io/api/<プロジェクトID>/integration/otlp` とヘッダー `x-sentry-auth: sentry sentry_key=<公開鍵>` を設定の断片に書き、Collector を `--config` 2つで起動する（[config.sentry.yaml](collector/config.sentry.yaml)。LGTM と Sentry に fan-out）。数えるのは [sentry_count.py](collector/sentry_count.py)（Sentry の API）。
+
+DB を止めて、web の `GET /` を 10 回（画面は 200、内側の `render route`・`pg.connect` が Error）、Go の `GET /me` を 10 回（500）起こした。
+
+| 送ったもの | Sentry に届いたか | Issue |
+|---|---|---|
+| Error のスパン 30 本（例外のイベント付きを含む） | 届いた（トレースの中の `span.status = error`） | **0** |
+| Go の ERROR のログ 20 行 | 届いた（Logs、`severity:error`・`trace:<id>` で絞れる） | **0** |
+
+- Issue とエラーのイベント（`dataset=errors`）は 0。Issue は SDK が送るエラーのイベントからしか作られず、指紋でのまとめ・再発の知らせ・新しい Issue の通知は、OTLP の経路では動かない
+- 正常な web → api は Sentry でも1本（25 スパン。中にサービスごとの transaction が2つ）
+- Go は親のない呼び出しを記録しない（`parentbased_always_off`。day26）ので、直の `/me` は最初スパン 0 だったが、ERROR のログは trace_id 付きで届いた。サンプリングはログに効かず、ログから引いてもスパンがないことがある
+- Sentry は trace_id が 32 桁でないと 400（Tempo は先頭の 0 を落として返す）。trace_id のないログには、Sentry が1行ごとに別の値を付ける
+- 作り直した web に edge が古い IP で転送し、その IP を取った lgtm（Grafana）が答えていた。web を作り直したら edge も起動し直す。Collector の :8888 のラベル（`server_address`）には組織 ID とプロジェクト ID がそのまま出る
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 問い | 選んだ予想 | Claude の予想 | 結果 |
@@ -53,3 +70,5 @@ day5 の Terraform を [cloudrun/](cloudrun/) に写し、day4 の qr-api（OTel
 | stderr のただの文字列の重さ | DEFAULT | ERROR | **DEFAULT** |
 | ES を止めた時、LGTM に届くスパン | 変わらない | 変わらない | **変わらない**（5,005 / 5,007。ES の分は捨てられた） |
 | ES + Kibana のメモリは lgtm の何倍 | 1.5〜3 倍 | 1.5〜3 倍 | **2.09 倍** |
+| 同じ 500 を 10 回、OTLP で Sentry に送った時の Issue の数 | 1 | 0 | **0** |
+| Sentry で Next.js → Go がつながるか | 1本 | 1本 | **1本** |
