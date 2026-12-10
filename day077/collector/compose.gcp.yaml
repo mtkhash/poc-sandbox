@@ -1,0 +1,15 @@
+# day77 ステップ4: ステップ2の compose.yaml にさらに重ねる。collector の設定を LGTM + Google Cloud に替える（ES・Kibana は起動しない）
+#   export GOOGLE_CLOUD_PROJECT=$(grep project_id day077/cloudrun/terraform.tfvars | cut -d'"' -f2)
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 API_TRACES_SAMPLER=parentbased_always_on \
+#     docker compose -f products/sns/compose.yaml -f day077/collector/compose.yaml -f day077/collector/compose.gcp.yaml \
+#     --profile web --profile trace up -d lgtm collector api web && docker restart sns-edge-1
+# プロジェクト ID は git に入るファイルに書かない
+services:
+  collector:
+    environment:
+      GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:?GOOGLE_CLOUD_PROJECT を設定する}
+      GOOGLE_APPLICATION_CREDENTIALS: /adc.json
+    volumes:
+      - ../../day077/collector/config.gcp.yaml:/etc/otelcol/config.yaml:ro
+      # 手元の ADC（ユーザーの資格情報）。読み取り専用
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/adc.json:ro

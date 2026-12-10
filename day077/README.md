@@ -62,6 +62,26 @@ DB を止めて、web の `GET /` を 10 回（画面は 200、内側の `render
 - Sentry は trace_id が 32 桁でないと 400（Tempo は先頭の 0 を落として返す）。trace_id のないログには、Sentry が1行ごとに別の値を付ける
 - 作り直した web に edge が古い IP で転送し、その IP を取った lgtm（Grafana）が答えていた。web を作り直したら edge も起動し直す。Collector の :8888 のラベル（`server_address`）には組織 ID とプロジェクト ID がそのまま出る
 
+## ステップ4: SNS から Cloud Trace / Cloud Logging に送る
+
+[compose.gcp.yaml](collector/compose.gcp.yaml)・[config.gcp.yaml](collector/config.gcp.yaml) で、Collector から `otlphttp/lgtm` と `googlecloud`（traces・logs、`default_log_name: sns`）に fan-out した。認証は手元の ADC を読み取り専用でマウントした。ADC に触れる起動のコマンドは Claude Code の権限の設定で断られるので、ユーザーが自分のターミナルで打った。数えるのは [gcp_count.py](collector/gcp_count.py)、見つかるまでの秒数は [gcp_latency.py](collector/gcp_latency.py)。
+
+`GET /` を 200 回送ると、Tempo と Cloud Trace はどちらも 419 トレース・5,120 スパンで、全部が両方にあった。無作為の 5 本の木（スパンの数・サービス・根・名前）も一致した。
+
+| 送ってから見つかるまで（Go に自分の trace_id を付けて5回） | 範囲 | 中央値 |
+|---|---|---|
+| Tempo を ID で引く | 1.7〜6.2 秒 | 3.2 秒 |
+| Tempo の検索 | 12.2〜15.9 秒 | 12.7 秒 |
+| Cloud Trace を ID で引く | 13.3〜16.8 秒 | 14.2 秒 |
+| Cloud Trace の一覧 | 12.6〜26.5 秒 | 15.1 秒 |
+
+- Tempo は、索引にまとめる前の置き場所から ID で引けるので速い。検索はまとめるのを待つので、Cloud Trace と同じくらい
+- DB を止めて Go の `GET /me` を 10 回 500 にした。ログは 10 行とも `severity: ERROR` で、`trace`（`projects/<プロジェクト>/traces/<ID>`）・`spanId` が付き、10 本ともトレースとつながった（`resource.type: generic_node`）。受け取りの遅れ（`receiveTimestamp - timestamp`）は 0.7〜1.2 秒
+- **Error Reporting のグループは 0**。比べる材料として、Go の `panic` の形のスタックトレース付きの ERROR のログを1行書くと、6 秒でグループが1つできた。Sentry（ステップ3）と同じく、まとめる材料はスタックトレースで、重さが ERROR なだけでは拾わない
+- Next.js は外からの `traceparent` を使わない（day26 ステップ5）ので、遅れは Go に直に送って測った
+- Cloud Logging の `entries:list` は、時刻で絞らないと空のページに `nextPageToken` だけを返すことがある。これを「まだない」と読み、最初は 300 秒待っていた
+- 起動時に `Google Cloud OpenTelemetry Trace exporter for Go is deprecated and will be archived after January 1st, 2027` の警告。OTLP（`telemetry.googleapis.com`）へ移るよう勧めている
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 問い | 選んだ予想 | Claude の予想 | 結果 |
@@ -72,3 +92,5 @@ DB を止めて、web の `GET /` を 10 回（画面は 200、内側の `render
 | ES + Kibana のメモリは lgtm の何倍 | 1.5〜3 倍 | 1.5〜3 倍 | **2.09 倍** |
 | 同じ 500 を 10 回、OTLP で Sentry に送った時の Issue の数 | 1 | 0 | **0** |
 | Sentry で Next.js → Go がつながるか | 1本 | 1本 | **1本** |
+| 見つかるまでの遅れ（Tempo と Cloud Trace） | 同じくらい | Tempo が短い | 検索なら**同じくらい**（12.7 秒と 15.1 秒）、ID で引くなら **Tempo**（3.2 秒と 14.2 秒） |
+| 500 を 10 回の後の Error Reporting のグループ | 1つ | 0 | **0**（スタックトレース付きなら 6 秒で1つ） |
