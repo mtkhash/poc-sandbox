@@ -1,0 +1,7 @@
+# プロバイダーのバイナリ（terraform initで毎回取得できる）
+.terraform/
+# state: 作ったリソースのIDなどが入る。ローカル管理なのでコミットしない
+*.tfstate
+*.tfstate.*
+# 変数の値（プロジェクトID・アカウントIDなど）
+*.tfvars

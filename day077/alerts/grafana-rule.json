@@ -1,0 +1,16 @@
+{
+  "uid": "day77-api-error",
+  "title": "api の ERROR のログ",
+  "folderUID": "day77",
+  "ruleGroup": "day77",
+  "condition": "C",
+  "for": "0s",
+  "noDataState": "OK",
+  "execErrState": "Error",
+  "data": [
+    {"refId": "A", "datasourceUid": "loki", "relativeTimeRange": {"from": 60, "to": 0},
+     "model": {"refId": "A", "expr": "sum(count_over_time({service_name=\"api\"} | severity_text=\"ERROR\" [1m]))", "queryType": "instant"}},
+    {"refId": "C", "datasourceUid": "__expr__",
+     "model": {"refId": "C", "type": "threshold", "expression": "A", "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}}
+  ]
+}

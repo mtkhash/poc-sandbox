@@ -1,0 +1,38 @@
+# day77 ステップ3: SNS（api・web）から OTLP を受けて、LGTM と Sentry の2つに配る（ES はこのステップでは外す）。
+# otlphttp/sentry の送り先と鍵は DSN から作るので、ここには書かない。起動の時に sentry-conf のコンテナが
+# day077/.env の SENTRY_DSN を分解して /conf/sentry.yaml に書き、collector は --config を2つ読む（2つは混ぜられる）。
+# 形は Sentry のドキュメント（Concepts → OTLP → OpenTelemetry Collector Setup）のとおり:
+#   endpoint: https://o<組織ID>.ingest.us.sentry.io/api/<プロジェクトID>/integration/otlp （/v1/traces・/v1/logs は Collector が足す）
+#   headers:  x-sentry-auth: "sentry sentry_key=<公開鍵>"
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch: {}
+
+exporters:
+  otlphttp/lgtm:
+    endpoint: http://lgtm:4318
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/lgtm, otlphttp/sentry]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/lgtm, otlphttp/sentry]
+  telemetry:
+    metrics:
+      level: detailed
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888

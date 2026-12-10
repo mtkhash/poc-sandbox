@@ -1,0 +1,38 @@
+# day77 ステップ3: ステップ2の compose.yaml にさらに重ねる。collector の設定を LGTM + Sentry に替える（ES・Kibana は起動しない）
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 docker compose -f products/sns/compose.yaml \
+#     -f day077/collector/compose.yaml -f day077/collector/compose.sentry.yaml --profile web --profile trace \
+#     up -d collector api web
+# DSN は day077/.env（git の対象外）から読み、git に入るファイルには書かない
+services:
+  # DSN を分解して、otlphttp/sentry の設定の断片を書く（collector の image にはシェルがないので、別のコンテナで）
+  sentry-conf:
+    image: busybox:1.37
+    env_file: ../../day077/.env
+    volumes:
+      - ../../day077/collector/sentry-conf.sh:/sentry-conf.sh:ro
+      - sentry-conf:/conf
+    command: ["sh", "/sentry-conf.sh"]
+    profiles: [trace]
+
+  # Sentry の API で Issue・トレース・ログを数える（トークンは day077/.env の SENTRY_AUTH_TOKEN。表に出さない）
+  sentry-count:
+    image: python:3.13-alpine
+    env_file: ../../day077/.env
+    volumes:
+      - ../../day077/collector/sentry_count.py:/sentry_count.py:ro
+    entrypoint: ["python", "/sentry_count.py"]
+    profiles: [count]
+
+  collector:
+    command: ["--config=/etc/otelcol/config.yaml", "--config=/conf/sentry.yaml"]
+    volumes:
+      - ../../day077/collector/config.sentry.yaml:/etc/otelcol/config.yaml:ro
+      - sentry-conf:/conf:ro
+    depends_on:
+      sentry-conf:
+        condition: service_completed_successfully
+      lgtm:
+        condition: service_started
+
+volumes:
+  sentry-conf:

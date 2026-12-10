@@ -1,0 +1,40 @@
+# day77 ステップ4: SNS（api・web）から OTLP を受けて、LGTM と Google Cloud（Cloud Trace・Cloud Logging）に配る。
+# プロジェクトは環境変数 GOOGLE_CLOUD_PROJECT（compose.gcp.yaml の説明のとおり、起動時に terraform.tfvars から渡す）。
+# 認証は手元の ADC（gcloud auth application-default login）を GOOGLE_APPLICATION_CREDENTIALS で読む
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch: {}
+
+exporters:
+  otlphttp/lgtm:
+    endpoint: http://lgtm:4318
+  googlecloud:
+    project: ${env:GOOGLE_CLOUD_PROJECT}
+    log:
+      # resource に Cloud Logging のログの名前がない時の名前（logName = projects/<プロジェクト>/logs/sns）
+      default_log_name: sns
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/lgtm, googlecloud]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/lgtm, googlecloud]
+  telemetry:
+    metrics:
+      level: detailed
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888

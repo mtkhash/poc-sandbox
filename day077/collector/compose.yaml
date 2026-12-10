@@ -1,0 +1,36 @@
+# day77 ステップ2: products/sns/compose.yaml に重ねる。Collector を挟み、LGTM と Elasticsearch に同じものを配る。
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 docker compose -f products/sns/compose.yaml -f day077/collector/compose.yaml \
+#     --profile web --profile trace up -d
+# api・web の送り先は環境変数で変える（SNS の compose もコードも書き換えない）
+services:
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ../../day077/collector/config.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      # 中の数（Prometheus の形）
+      - "127.0.0.1:8888:8888"
+    depends_on:
+      - lgtm
+    profiles: [trace]
+
+  elasticsearch:
+    image: elasticsearch:9.2.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:9277:9200"
+    profiles: [trace]
+
+  kibana:
+    image: kibana:9.2.0
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+    ports:
+      - "127.0.0.1:5677:5601"
+    depends_on:
+      - elasticsearch
+    profiles: [trace]
