@@ -82,6 +82,30 @@ DB を止めて、web の `GET /` を 10 回（画面は 200、内側の `render
 - Cloud Logging の `entries:list` は、時刻で絞らないと空のページに `nextPageToken` だけを返すことがある。これを「まだない」と読み、最初は 300 秒待っていた
 - 起動時に `Google Cloud OpenTelemetry Trace exporter for Go is deprecated and will be archived after January 1st, 2027` の警告。OTLP（`telemetry.googleapis.com`）へ移るよう勧めている
 
+## ステップ5: 同じ障害で、アラートが発火するまで
+
+Collector から LGTM・Elasticsearch・Google Cloud の3つに配り（[config.all.yaml](collector/config.all.yaml)・[compose.all.yaml](collector/compose.all.yaml)）、条件をどれも「直近1分に api の ERROR のログが1行以上」にそろえた。
+
+| 道具 | ルール | 評価 |
+|---|---|---|
+| Grafana | [grafana-rule.json](alerts/grafana-rule.json)。`sum(count_over_time({service_name="api"} \| severity_text="ERROR" [1m])) > 0` | 10 秒ごと（グループの interval） |
+| Kibana | [kibana-rule.json](alerts/kibana-rule.json)。Elasticsearch query（`logs-*` の `severity_text: ERROR`） | 1 分ごと（既定の最小） |
+| Cloud Monitoring | [gcp-policy.json](alerts/gcp-policy.json)。ログに合うと鳴る（`log_id("sns") AND severity=ERROR`） | 行が来るたび。通知は 5 分に1回まで |
+
+[race.py](alerts/race.py) で DB を止め、Go の `GET /me` を 2 秒ごとに呼んで ERROR のログを出し続け、各道具が記録した発火の時刻を読んだ（起点は最初の 500）。
+
+| | 1回目 | 2回目 | 3回目 |
+|---|---|---|---|
+| Grafana | 9.8 秒 | 8.0 秒 | 2.8 秒 |
+| Kibana | 14.3 秒 | 55.7 秒 | 40.5 秒 |
+| Cloud Monitoring | 158.8 秒 | — | — |
+
+- Grafana と Kibana は、評価の間隔の中のどこでエラーが起きたかで揺れる（0〜10 秒と 0〜60 秒）。Kibana の 14 秒は評価の直前に当たっただけ
+- Cloud Monitoring は、ログが約 1 秒で届く（ステップ4）のに、発火まで 2 分半かかった。間隔を縮める設定はない。開いた発火は自動で閉じるまで（`autoClose` の最小 30 分）次が開かないので、1回だけ測った
+- Kibana のルールは `xpack.encryptedSavedObjects.encryptionKey` がないと作れない（`POST /api/alerting/rule` が 500）
+- `gcloud alpha monitoring policies create` は、部品を入れるか聞いて止まった。REST（`POST /v3/projects/<プロジェクト>/alertPolicies`）で作った。発火は `GET /v3/projects/<プロジェクト>/alerts` で読める
+- Sentry は、OTLP ではエラーのイベントができない（ステップ3）ので、比べられない
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 問い | 選んだ予想 | Claude の予想 | 結果 |
@@ -94,3 +118,5 @@ DB を止めて、web の `GET /` を 10 回（画面は 200、内側の `render
 | Sentry で Next.js → Go がつながるか | 1本 | 1本 | **1本** |
 | 見つかるまでの遅れ（Tempo と Cloud Trace） | 同じくらい | Tempo が短い | 検索なら**同じくらい**（12.7 秒と 15.1 秒）、ID で引くなら **Tempo**（3.2 秒と 14.2 秒） |
 | 500 を 10 回の後の Error Reporting のグループ | 1つ | 0 | **0**（スタックトレース付きなら 6 秒で1つ） |
+| 一番速く発火するのは | Cloud Monitoring | Grafana | **Grafana**（3〜10 秒） |
+| 一番遅い道具の発火までの時間 | 1 分未満 | 1〜3 分 | **1〜3 分**（Cloud Monitoring の 159 秒） |

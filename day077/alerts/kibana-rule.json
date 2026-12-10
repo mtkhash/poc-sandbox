@@ -1,0 +1,18 @@
+{
+  "name": "api の ERROR のログ",
+  "rule_type_id": ".es-query",
+  "consumer": "stackAlerts",
+  "schedule": {"interval": "1m"},
+  "params": {
+    "searchType": "esQuery",
+    "index": ["logs-*"],
+    "timeField": "@timestamp",
+    "esQuery": "{\"query\":{\"bool\":{\"filter\":[{\"term\":{\"severity_text\":\"ERROR\"}},{\"term\":{\"resource.attributes.service.name\":\"api\"}}]}}}",
+    "timeWindowSize": 1,
+    "timeWindowUnit": "m",
+    "thresholdComparator": ">",
+    "threshold": [0],
+    "size": 0
+  },
+  "actions": []
+}

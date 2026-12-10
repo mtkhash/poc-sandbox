@@ -1,0 +1,14 @@
+# day77 ステップ5: compose.yaml（ES・Kibana）と compose.gcp.yaml（ADC）に重ね、collector の設定を3つに配るものに替える
+#   export GOOGLE_CLOUD_PROJECT=$(grep project_id day077/cloudrun/terraform.tfvars | cut -d'"' -f2)
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 API_TRACES_SAMPLER=parentbased_always_on \
+#     docker compose -f products/sns/compose.yaml -f day077/collector/compose.yaml -f day077/collector/compose.gcp.yaml \
+#     -f day077/collector/compose.all.yaml --profile web --profile trace up -d && docker restart sns-edge-1
+services:
+  collector:
+    volumes:
+      - ../../day077/collector/config.all.yaml:/etc/otelcol/config.yaml:ro
+
+  kibana:
+    environment:
+      # アラートのルールを保存するのに要る（ないと POST /api/alerting/rule が 500）。手元だけの使い捨ての値
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: day77-local-only-placeholder-key-0000

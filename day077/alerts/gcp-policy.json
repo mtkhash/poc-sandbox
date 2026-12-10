@@ -1,0 +1,10 @@
+{
+  "displayName": "day77 api の ERROR のログ",
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "sns の ERROR",
+    "conditionMatchedLog": {"filter": "log_id(\"sns\") AND severity=ERROR"}
+  }],
+  "alertStrategy": {"notificationRateLimit": {"period": "300s"}, "autoClose": "1800s"},
+  "enabled": true
+}
