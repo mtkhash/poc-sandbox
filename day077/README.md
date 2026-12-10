@@ -2,11 +2,35 @@
 
 アイデアメモの「計測・監視」。SNS の OTel の計装（day26）は変えずに、送り先だけを切り替えて、LGTM（day10）・Elastic（day53）・Sentry（day12）・クラウド標準（GCP の Cloud Logging / Monitoring / Trace）を比べる。クラウド標準は GCP だけで確かめた（AWS は day5 で ALB を含め 16 個の部品が要り、ALB に時間課金があるため）。
 
-1=クラウド標準を先に見る、2=Collector で LGTM と Elastic に配る、3=Sentry に OTLP で送る、4=SNS から Cloud Trace / Logging へ、5=同じ障害を4つで追う、6=まとめと片付け
+1=クラウド標準を先に見る、2=Collector で LGTM と Elastic に配る、3=Sentry に OTLP で送る、4=SNS から Cloud Trace / Logging へ、5=同じ障害でアラートが発火するまで、6=まとめと片付け
 
 ## ステータス
 
-進行中
+完了
+
+## まとめ
+
+```
+OTLP で運べるもの : トレースとログは、どの送り先にも同じ数・同じ木の形で届く（Collector の設定だけ）
+運べないもの      : 製品の中心の機能。Elastic の APM の画面、Sentry の Issue と通知、GCP の Error Reporting
+                    （どれも製品の受け口・SDK・スタックトレースを前提にしている）
+クラウド標準      : 計装なしでリクエストのログ・stderr・メトリクスは出るが、トレースは ID だけ
+欠け方            : 送り先ごとに違う（otlphttp は送り直す、elasticsearch はすぐ捨てる）
+気づく速さ        : 自分で動かす Grafana が 3〜10 秒、Kibana は評価の 1 分で揺れ、GCP のログのアラートは 2 分半
+```
+
+| | LGTM（自前） | Elastic（自前） | Sentry（SaaS） | クラウド標準（GCP） |
+|---|---|---|---|---|
+| 計装なしで出る分 | なし | なし | なし | リクエストのログ（4xx は WARNING）・stderr（重さなし）・メトリクス 49 種類 |
+| OTLP のトレース・ログ | 届く（基準） | 届く。Discover で見えるが APM の画面は空 | 届く。1本につながる | 届く。Tempo と同じ木、ログと `trace` の欄でつながる |
+| エラーをまとめて追う | なし | なし | SDK のエラーのイベントだけ（OTLP では Issue 0） | Error Reporting はスタックトレースが要る（OTLP の ERROR では 0） |
+| 見つかるまで | ID 3.2 秒・検索 12.7 秒 | （測っていない） | （測っていない） | ID 14.2 秒・一覧 15.1 秒 |
+| アラートの発火まで | 3〜10 秒（10 秒ごと） | 14〜56 秒（1 分ごと） | OTLP では鳴らせない | 159 秒（間隔は縮められない） |
+| 送り先が止まった時 | 送り直して欠けない | exporter がすぐ捨てる（待ち行列 10） | （試していない） | （試していない） |
+| 重さ・お金 | 749 MiB | ES + Kibana 1,565 MiB（2.09 倍） | 無料枠に件数の上限 | 無料枠の中（量で課金） |
+| 向く | 量が多い・すぐ気づきたい・お金を抑える | 自由に探す・監査 | SDK を入れて「壊れたら知る」 | そのクラウドで動かし、基盤の分も見たい |
+
+組み合わせるなら、計装は OTel で1回書き、Collector でトレースとログを LGTM（またはクラウド標準）に送る。エラーを Issue として追うのは、Sentry の SDK を別に入れる（OTel と2つの計装になる）。
 
 ## ステップ1: クラウド標準を先に見る（計装なしの Cloud Run）
 
@@ -120,3 +144,9 @@ Collector から LGTM・Elasticsearch・Google Cloud の3つに配り（[config.
 | 500 を 10 回の後の Error Reporting のグループ | 1つ | 0 | **0**（スタックトレース付きなら 6 秒で1つ） |
 | 一番速く発火するのは | Cloud Monitoring | Grafana | **Grafana**（3〜10 秒） |
 | 一番遅い道具の発火までの時間 | 1 分未満 | 1〜3 分 | **1〜3 分**（Cloud Monitoring の 159 秒） |
+
+## 後片付け
+
+- GCP: `terraform -chdir=day077/cloudrun destroy`（Cloud Run・Artifact Registry・サービスアカウント・IAM の 4 つ）、アラートのポリシーを REST で削除。Cloud Logging と Cloud Trace に送ったデータは、保持期間（既定 30 日）で消える
+- 手元: Collector・LGTM・Elasticsearch・Kibana を消し、api・web を送り先なし（`OTEL_EXPORTER_OTLP_ENDPOINT` が空・既定のサンプラー）に戻した。負荷の利用者 `day77load` は退会させ、qr-api のイメージを消した
+- Sentry: `day077/.env`（DSN とトークン）を消した。トークンの無効化とプロジェクト `sns` の削除は sentry.io の画面で行う
