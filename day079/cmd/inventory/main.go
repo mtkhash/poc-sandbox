@@ -2,9 +2,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"log"
 	"net/http"
+	"os"
 	"time"
 
 	ecv1 "day079/gen/ec/v1"
@@ -27,17 +32,64 @@ type reserveReq struct {
 
 var errNoStock = errors.New("no stock")
 
+// readReserve は REST の確保の本文を読む。INVENTORY_SCHEMA で「先に出した新しい在庫」を真似る（day79 ステップ7。既定は今の形）
+//   - v2: 項目名を quantity に変えた。古い order の qty は知らない項目として黙って捨てる
+//   - v2strict: v2 ＋ 知らない項目を断り、quantity は 1 以上（400）
+//   - both: 足してから消す。quantity があればそれ、なければ qty を読む
+func readReserve(r *http.Request, schema string) (reserveReq, error) {
+	var req reserveReq
+	if schema == "" {
+		err := svc.ReadJSON(r, &req)
+		return req, err
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return req, err
+	}
+	var v2 struct {
+		OrderID  uuid.UUID `json:"order_id"`
+		SKU      string    `json:"sku"`
+		Quantity int       `json:"quantity"`
+		Qty      *int      `json:"qty,omitempty"` // both の時だけ使う
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if schema == "v2strict" {
+		var strict struct {
+			OrderID  uuid.UUID `json:"order_id"`
+			SKU      string    `json:"sku"`
+			Quantity int       `json:"quantity"`
+		}
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&strict); err != nil {
+			return req, err
+		}
+		v2.OrderID, v2.SKU, v2.Quantity = strict.OrderID, strict.SKU, strict.Quantity
+	} else if err := dec.Decode(&v2); err != nil {
+		return req, err
+	}
+	q := v2.Quantity
+	if schema == "both" && q == 0 && v2.Qty != nil {
+		q = *v2.Qty
+	}
+	if schema == "v2strict" && q < 1 {
+		return req, errors.New("quantity must be >= 1")
+	}
+	log.Printf("schema=%s read quantity=%d body=%s", schema, q, bytes.TrimSpace(body))
+	return reserveReq{OrderID: v2.OrderID, SKU: v2.SKU, Qty: q}, nil
+}
+
 func main() {
 	svc.SetupOTel(context.Background())
 	db := svc.Pool(context.Background())
+	schema := os.Getenv("INVENTORY_SCHEMA")
 	mux := http.NewServeMux()
 
 	// 在庫を減らして確保する。stock の更新と reservations の行は1つのトランザクション
 	mux.HandleFunc("POST /reservations", func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		var req reserveReq
-		if err := svc.ReadJSON(r, &req); err != nil {
-			svc.Error(w, 400, "bad json")
+		req, err := readReserve(r, schema)
+		if err != nil {
+			svc.Error(w, 400, "bad json: "+err.Error())
 			return
 		}
 		code, err := reserveOutcome(r.Context(), db, req)

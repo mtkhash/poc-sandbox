@@ -56,6 +56,7 @@ services:
       OTEL_SERVICE_NAME: inventory
       DATABASE_URL: postgres://app:app@pg-inventory:5432/app
       RPC_COMPRESS_MIN_BYTES: ${RPC_COMPRESS_MIN_BYTES:-} # 例 1024 で小さな gRPC の応答を gzip にしない（day79 ステップ6）
+      INVENTORY_SCHEMA: ${INVENTORY_SCHEMA:-} # v2・v2strict・both で、先に出した新しい在庫の REST を真似る（day79 ステップ7）
     ports: ["127.0.0.1:17902:8080"]
     depends_on:
       pg-inventory: { condition: service_healthy }
