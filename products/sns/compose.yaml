@@ -342,9 +342,8 @@ services:
       # 1 で report-to（Reporting API）も付ける。既定は report-uri だけ
       CSP_REPORT_TO: ${CSP_REPORT_TO:-}
       STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9100}
-      # GA4（day78 ステップ4）。測定 ID を付けた時だけタグを出し、CSP に Google の宛先を足す。GA_SPA=manual で自分でも page_view を送る
+      # GA4（day78 ステップ4）。測定 ID を付けた時だけタグを出し、CSP に Google の宛先を足す
       GA_ID: ${GA_ID:-}
-      GA_SPA: ${GA_SPA:-}
       # Go に BFF だと示す（day76 ステップ5）。api と同じ値。mtls の時は GO_API_URL=https://api:8443 にする
       BFF_AUTH: ${BFF_AUTH:-}
       SERVICE_TOKEN_KEY: ${SERVICE_TOKEN_KEY:-local-only-service-token-key-sns}
