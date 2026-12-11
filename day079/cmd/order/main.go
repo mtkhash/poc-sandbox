@@ -8,8 +8,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"day079/internal/svc"
@@ -29,6 +34,69 @@ type server struct {
 	client       *http.Client // 1つを使い回す（keep-alive で接続を再利用）
 	inventoryURL string
 	paymentURL   string
+
+	// day79 ステップ4。どれも既定は無効（0・nil）で、ステップ1〜3と同じ動き
+	timeout time.Duration // ORDER_TIMEOUT: 在庫・決済の呼び出しごとの上限
+	retries int           // ORDER_RETRIES: 決済がタイムアウト・5xx の時に、同じ order_id で追加で呼ぶ回数
+	breaker *breaker      // ORDER_BREAKER=N/期間: 決済が N 回続けて失敗したら、期間の間は呼ばずに断る
+
+	inflight, inflightMax atomic.Int64 // 同時に処理中の注文の数と、その最大
+}
+
+// breaker は決済の呼び出しのサーキットブレーカー（day79 ステップ4）。
+// 閉（呼ぶ）→ N 回続けて失敗で開（呼ばずに断る）→ 期間の後に1回だけ試す（半開）→ 成功で閉・失敗でまた開。
+type breaker struct {
+	mu       sync.Mutex
+	limit    int
+	open     time.Duration
+	fails    int
+	openedAt time.Time // 開いた時刻。ゼロなら閉
+	probing  bool      // 半開で1回試している最中
+}
+
+// allow は呼んでよいか。開いている間は false。期間が過ぎたら最初の1回だけ true（半開の試し）。
+func (b *breaker) allow() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.openedAt.IsZero() {
+		return true
+	}
+	if time.Since(b.openedAt) < b.open || b.probing {
+		return false
+	}
+	b.probing = true
+	log.Printf("breaker half-open")
+	return true
+}
+
+func (b *breaker) done(ok bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if ok {
+		if !b.openedAt.IsZero() {
+			log.Printf("breaker closed")
+		}
+		b.fails, b.openedAt, b.probing = 0, time.Time{}, false
+		return
+	}
+	b.fails++
+	if b.probing || (b.openedAt.IsZero() && b.fails >= b.limit) {
+		b.openedAt, b.probing = time.Now(), false
+		log.Printf("breaker open (fails=%d)", b.fails)
+	}
+}
+
+func parseBreaker(v string) *breaker {
+	n, d, ok := strings.Cut(v, "/")
+	if !ok {
+		return nil
+	}
+	limit, err1 := strconv.Atoi(n)
+	open, err2 := time.ParseDuration(d)
+	if err1 != nil || err2 != nil {
+		log.Fatalf("ORDER_BREAKER: %q", v)
+	}
+	return &breaker{limit: limit, open: open}
 }
 
 func main() {
@@ -40,13 +108,27 @@ func main() {
 		client:       &http.Client{Transport: tr},
 		inventoryURL: os.Getenv("INVENTORY_URL"),
 		paymentURL:   os.Getenv("PAYMENT_URL"),
+		breaker:      parseBreaker(os.Getenv("ORDER_BREAKER")),
 	}
+	s.timeout, _ = time.ParseDuration(os.Getenv("ORDER_TIMEOUT"))
+	s.retries, _ = strconv.Atoi(os.Getenv("ORDER_RETRIES"))
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /orders", s.create)
+	// 同時に処理中の注文の数と最大。?reset=1 で最大を 0 に戻す（day79 ステップ4）
+	mux.HandleFunc("GET /debug/inflight", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "{\"cur\":%d,\"max\":%d}\n", s.inflight.Load(), s.inflightMax.Load())
+		if r.URL.Query().Get("reset") == "1" {
+			s.inflightMax.Store(0)
+		}
+	})
 	svc.Serve(svc.Handler(mux))
 }
 
 func (s *server) create(w http.ResponseWriter, r *http.Request) {
+	n := s.inflight.Add(1)
+	defer s.inflight.Add(-1)
+	for m := s.inflightMax.Load(); n > m && !s.inflightMax.CompareAndSwap(m, n); m = s.inflightMax.Load() {
+	}
 	ctx := r.Context()
 	var req orderReq
 	if err := svc.ReadJSON(r, &req); err != nil {
@@ -73,7 +155,7 @@ func (s *server) create(w http.ResponseWriter, r *http.Request) {
 		status = "failed"
 	} else {
 		var payCall, payApp time.Duration
-		code, payCall, payApp, err = s.call(ctx, s.paymentURL+"/authorizations", map[string]any{"order_id": id, "amount": req.Amount})
+		code, payCall, payApp, err = s.pay(ctx, id, req.Amount)
 		t.Add("pay", payCall)
 		t.Add("pay_app", payApp)
 		if err != nil || code != 201 {
@@ -101,10 +183,37 @@ func (s *server) create(w http.ResponseWriter, r *http.Request) {
 	svc.WriteJSON(w, 201, map[string]any{"id": id, "status": status})
 }
 
+// pay は決済を呼ぶ。ブレーカーが開いていれば呼ばずに断り、タイムアウト・5xx なら同じ order_id で retries 回まで呼び直す（day79 ステップ4）
+func (s *server) pay(ctx context.Context, id uuid.UUID, amount int) (int, time.Duration, time.Duration, error) {
+	start := time.Now()
+	var code int
+	var app time.Duration
+	var err error
+	for attempt := 0; attempt <= s.retries; attempt++ {
+		if s.breaker != nil && !s.breaker.allow() {
+			return 0, time.Since(start), 0, fmt.Errorf("breaker open")
+		}
+		code, _, app, err = s.call(ctx, s.paymentURL+"/authorizations", map[string]any{"order_id": id, "amount": amount})
+		ok := err == nil && code < 500
+		if s.breaker != nil {
+			s.breaker.done(ok)
+		}
+		if ok || ctx.Err() != nil {
+			break
+		}
+	}
+	return code, time.Since(start), app, err
+}
+
 // call は JSON を POST し、状態コード・呼び出しの時間・相手の中の処理時間（Server-Timing の app）を返す。
 func (s *server) call(ctx context.Context, url string, body any) (int, time.Duration, time.Duration, error) {
 	b, _ := json.Marshal(body)
 	start := time.Now()
+	if s.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.timeout)
+		defer cancel()
+	}
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(b))
 	if err != nil {
 		return 0, 0, 0, err

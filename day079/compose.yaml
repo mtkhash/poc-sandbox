@@ -40,6 +40,9 @@ services:
       INVENTORY_URL: http://inventory:8080
       PAYMENT_URL: http://payment:8080
       ORDER_PLAIN_CLIENT: ${ORDER_PLAIN_CLIENT:-}
+      ORDER_TIMEOUT: ${ORDER_TIMEOUT:-}
+      ORDER_RETRIES: ${ORDER_RETRIES:-}
+      ORDER_BREAKER: ${ORDER_BREAKER:-}
     ports: ["127.0.0.1:17901:8080"]
     depends_on:
       pg-order: { condition: service_healthy }
