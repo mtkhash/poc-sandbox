@@ -41,6 +41,11 @@ type server struct {
 	breaker *breaker      // ORDER_BREAKER=N/期間: 決済が N 回続けて失敗したら、期間の間は呼ばずに断る
 
 	inflight, inflightMax atomic.Int64 // 同時に処理中の注文の数と、その最大
+
+	// day79 ステップ5。どれも既定は無効
+	compensate       bool         // ORDER_COMPENSATE=1: 確保の後で失敗したら、在庫を戻し決済に取り消しを送る
+	compOK, compFail atomic.Int64 // 補償の呼び出しの成功・失敗の数
+	async            bool         // ORDER_MODE=async: outbox に書いて 202 を返し、裏の係が進める
 }
 
 // breaker は決済の呼び出しのサーキットブレーカー（day79 ステップ4）。
@@ -112,8 +117,20 @@ func main() {
 	}
 	s.timeout, _ = time.ParseDuration(os.Getenv("ORDER_TIMEOUT"))
 	s.retries, _ = strconv.Atoi(os.Getenv("ORDER_RETRIES"))
+	s.compensate = os.Getenv("ORDER_COMPENSATE") == "1"
+	s.async = os.Getenv("ORDER_MODE") == "async"
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /orders", s.create)
+	if s.async {
+		s.startOutbox(context.Background()) // day79 ステップ5
+		mux.HandleFunc("POST /orders", s.createAsync)
+	} else {
+		mux.HandleFunc("POST /orders", s.create)
+	}
+	mux.HandleFunc("GET /orders/{id}", s.get)
+	mux.HandleFunc("GET /debug/compensate", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "{\"ok\":%d,\"fail\":%d}\n", s.compOK.Load(), s.compFail.Load())
+	})
+	mux.HandleFunc("POST /debug/reconcile", s.reconcile)
 	// 同時に処理中の注文の数と最大。?reset=1 で最大を 0 に戻す（day79 ステップ4）
 	mux.HandleFunc("GET /debug/inflight", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "{\"cur\":%d,\"max\":%d}\n", s.inflight.Load(), s.inflightMax.Load())
@@ -151,6 +168,7 @@ func (s *server) create(w http.ResponseWriter, r *http.Request) {
 	code, invCall, invApp, err := s.call(ctx, s.inventoryURL+"/reservations", map[string]any{"order_id": id, "sku": req.SKU, "qty": req.Qty})
 	t.Add("inv", invCall)
 	t.Add("inv_app", invApp)
+	reserved := err != nil || code == 201 // タイムアウトなどで分からない時も、確保された前提で戻す（day79 ステップ5）
 	if err != nil || code != 201 {
 		status = "failed"
 	} else {
@@ -159,8 +177,12 @@ func (s *server) create(w http.ResponseWriter, r *http.Request) {
 		t.Add("pay", payCall)
 		t.Add("pay_app", payApp)
 		if err != nil || code != 201 {
-			status = "failed" // 補償（在庫を戻す）はステップ5で足す
+			status = "failed"
 		}
+	}
+	// 補償（day79 ステップ5）: ROLLBACK の代わりに、先に済んだ分を戻してと頼む。どちらも同じ order_id で何度送ってもよい（冪等）
+	if status == "failed" && reserved && s.compensate {
+		s.compensateOrder(ctx, id)
 	}
 
 	t0 = time.Now()

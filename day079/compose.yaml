@@ -43,6 +43,8 @@ services:
       ORDER_TIMEOUT: ${ORDER_TIMEOUT:-}
       ORDER_RETRIES: ${ORDER_RETRIES:-}
       ORDER_BREAKER: ${ORDER_BREAKER:-}
+      ORDER_COMPENSATE: ${ORDER_COMPENSATE:-}
+      ORDER_MODE: ${ORDER_MODE:-}
     ports: ["127.0.0.1:17901:8080"]
     depends_on:
       pg-order: { condition: service_healthy }
@@ -63,6 +65,7 @@ services:
       DATABASE_URL: postgres://app:app@pg-payment:5432/app
       PAYMENT_DELAY: ${PAYMENT_DELAY:-}
       PAYMENT_FAIL: ${PAYMENT_FAIL:-}
+      PAYMENT_VOID: ${PAYMENT_VOID:-}
     ports: ["127.0.0.1:17903:8080"]
     depends_on:
       pg-payment: { condition: service_healthy }

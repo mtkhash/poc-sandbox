@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -39,7 +40,11 @@ func main() {
 		var t svc.Timing
 		t.Add("app", time.Since(start))
 		t.Set(w)
+		var pgErr *pgconn.PgError
 		switch {
+		case errors.As(err, &pgErr) && pgErr.Code == "23505":
+			// 同じ注文の確保はもうある（outbox の係が呼び直した時。day79 ステップ5）。在庫は減らさず、成功として返す
+			svc.WriteJSON(w, 200, map[string]any{"order_id": req.OrderID, "already": true})
 		case errors.Is(err, errNoStock):
 			svc.Error(w, 409, "out of stock")
 		case err != nil:
