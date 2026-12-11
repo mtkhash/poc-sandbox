@@ -1,0 +1,59 @@
+# day79: EC の注文を3つのサービス（order・inventory・payment）に分け、サービスごとに DB を持つ。
+# 比べる相手の mono は、同じ処理を1つのプロセス・1つの DB で行う。ポートはどれも 127.0.0.1
+x-pg: &pg
+  image: postgres:18-alpine
+  environment:
+    POSTGRES_USER: app
+    POSTGRES_PASSWORD: app
+    POSTGRES_DB: app
+  healthcheck:
+    test: ["CMD", "pg_isready", "-U", "app"]
+    interval: 1s
+    retries: 30
+
+services:
+  pg-order:
+    <<: *pg
+    volumes: [./db/order.sql:/docker-entrypoint-initdb.d/schema.sql:ro]
+  pg-inventory:
+    <<: *pg
+    volumes: [./db/inventory.sql:/docker-entrypoint-initdb.d/schema.sql:ro]
+  pg-payment:
+    <<: *pg
+    volumes: [./db/payment.sql:/docker-entrypoint-initdb.d/schema.sql:ro]
+  pg-mono:
+    <<: *pg
+    volumes: [./db/mono.sql:/docker-entrypoint-initdb.d/schema.sql:ro]
+
+  order:
+    build: { context: ., args: { SERVICE: order } }
+    environment:
+      DATABASE_URL: postgres://app:app@pg-order:5432/app
+      INVENTORY_URL: http://inventory:8080
+      PAYMENT_URL: http://payment:8080
+    ports: ["127.0.0.1:17901:8080"]
+    depends_on:
+      pg-order: { condition: service_healthy }
+  inventory:
+    build: { context: ., args: { SERVICE: inventory } }
+    environment:
+      DATABASE_URL: postgres://app:app@pg-inventory:5432/app
+    ports: ["127.0.0.1:17902:8080"]
+    depends_on:
+      pg-inventory: { condition: service_healthy }
+  payment:
+    build: { context: ., args: { SERVICE: payment } }
+    environment:
+      DATABASE_URL: postgres://app:app@pg-payment:5432/app
+      PAYMENT_DELAY: ${PAYMENT_DELAY:-}
+      PAYMENT_FAIL: ${PAYMENT_FAIL:-}
+    ports: ["127.0.0.1:17903:8080"]
+    depends_on:
+      pg-payment: { condition: service_healthy }
+  mono:
+    build: { context: ., args: { SERVICE: mono } }
+    environment:
+      DATABASE_URL: postgres://app:app@pg-mono:5432/app
+    ports: ["127.0.0.1:17900:8080"]
+    depends_on:
+      pg-mono: { condition: service_healthy }
