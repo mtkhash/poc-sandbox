@@ -10,6 +10,13 @@
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag() { dataLayer.push(arguments); }
+      // day78 ステップ5: ?cm=1 の時だけ同意モード v2（高度）。既定は拒否、選んだ結果は localStorage に覚える
+      const CM = new URLSearchParams(location.search).has("cm");
+      if (CM) {
+        document.title = "QR 同意"; // リアルタイムで見分けるため
+        const v = localStorage.getItem("consent") === "granted" ? "granted" : "denied";
+        gtag("consent", "default", { analytics_storage: v, ad_storage: v, ad_user_data: v, ad_personalization: v });
+      }
       gtag("js", new Date());
       gtag("config", "__GA_ID__");
     </script>
@@ -27,8 +34,18 @@
         <a id="download" download="qr.png">PNGをダウンロード</a>
       </div>
     </main>
+    <div id="banner" hidden>
+      計測の Cookie を使ってよいですか <button id="accept">同意する</button>
+    </div>
     <script>
-      const form = document.getElementById("qr-form");
+      // day78 ステップ5: 同意のバナー。押したら update で granted にし、次からは default で granted
+      if (CM && localStorage.getItem("consent") !== "granted") document.getElementById("banner").hidden = false;
+      document.getElementById("accept").addEventListener("click", () => {
+        localStorage.setItem("consent", "granted");
+        gtag("consent", "update", { analytics_storage: "granted", ad_storage: "granted", ad_user_data: "granted", ad_personalization: "granted" });
+        document.getElementById("banner").hidden = true;
+      });
+      const form =document.getElementById("qr-form");
       const textInput = document.getElementById("text");
       const errorEl = document.getElementById("error");
       const result = document.getElementById("result");
