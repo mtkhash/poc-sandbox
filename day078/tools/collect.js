@@ -12,7 +12,9 @@ export function recordCollect(context, t0) {
     // クエリに en があればそれが1つ目のイベント。本文の行はそれぞれ別のイベント
     const events = [];
     if (q.en) events.push(q);
-    for (const l of lines) events.push({ ...l });
+    // まとめて送る時、共通の値（dl・dt・sid など）はクエリに、イベントごとの値は本文の行に入る（ステップ4）
+    const { en: _en, ...shared } = Object.fromEntries(Object.entries(q).filter(([k]) => !k.startsWith("ep.") && !k.startsWith("_et")));
+    for (const l of lines) events.push({ ...shared, ...l });
     hits.push({ ms: Date.now() - t0(), method: req.method(), type: req.resourceType(), query: q, events });
   });
   return hits;

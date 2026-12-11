@@ -32,6 +32,9 @@ const CSP_MODE = process.env.CSP_MODE ?? "enforce";
 // 画像の署名付き URL・画像の PUT の宛先（day55）。ブラウザから見える置き場所のオリジン
 const STORAGE = process.env.STORAGE_PUBLIC_ENDPOINT ? new URL(process.env.STORAGE_PUBLIC_ENDPOINT).origin : "";
 const SHELL_HASHES = shellHashes();
+// GA4（day78 ステップ4）。GA_ID がある時だけ、gtag.js の読み込み元と、送り先（/g/collect）を許す
+const GA_SCRIPT = process.env.GA_ID ? " https://www.googletagmanager.com" : "";
+const GA_CONNECT = process.env.GA_ID ? " https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com" : "";
 
 // 殻の HTML（.next/server/app の *.html）の、nonce も src もない <script> の中身の sha256。next dev では殻がないので空
 function shellHashes(): string[] {
@@ -61,11 +64,11 @@ function csp(nonce: string) {
   return [
     "default-src 'self'",
     // 開発の時だけ、React がエラーのスタックを作り直すのに eval を使う（Next.js のドキュメント）
-    `script-src 'self' 'nonce-${nonce}' ${SHELL_HASHES.join(" ")}${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self'${GA_SCRIPT} 'nonce-${nonce}' ${SHELL_HASHES.join(" ")}${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
     // React・Next.js が style 属性を書くので、style は inline を許す（スクリプトは実行されない）
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' blob: data: ${STORAGE}`,
-    `connect-src 'self' ${STORAGE}`,
+    `connect-src 'self' ${STORAGE}${GA_CONNECT}`,
     "object-src 'none'",
     "base-uri 'self'",
     "frame-ancestors 'none'",

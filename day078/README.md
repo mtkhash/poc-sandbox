@@ -51,6 +51,23 @@ GA のリアルタイムの qr_generate は、送った 11 件、閉じた分を
 - 拡張計測の scroll と `form_start`（入力欄を触った時。設定していない）は、溜めずにその場で送られた
 - 押して 1 秒で閉じた時は、離れる時の user_engagement が出なかった（GA の数も 3 のまま）
 
+## ステップ4: SPA の遷移（SNS の Next.js）
+
+SNS に GA4 のタグを足した（`GA_ID` を付けた時だけ。[analytics.tsx](https://github.com/mtkhash/poc-sandbox/blob/day78/products/sns/web/src/components/analytics.tsx)）。CSP が強制なので、`script-src` に `https://www.googletagmanager.com`、`connect-src` に `*.google-analytics.com` などを足し、初期化のインラインには要求ごとの nonce を付けた。殻（ビルドの時の HTML）には nonce が付かずビルドの時の環境変数で決まるので、タグは `<Suspense>` の中で要求ごとに描く。違反は 0 件。
+
+[tools/step4.js](tools/step4.js) で、ログインしていない状態で `/login` を開き、ヘッダーの `<Link>` で /register → /login、ブラウザの「戻る」（URL が変わるのは 3 回、読み直しは 0 回）。
+
+| | 送られた page_view |
+|---|---|
+| ① 拡張計測だけ | **4**（最初＋ Link 2 回＋戻る） |
+| ② ①＋ `usePathname` の変化で自分でも送る（`GA_SPA=manual`） | **8** |
+
+- 拡張計測の「履歴の変化」は、`pushState`（Link）も `popstate`（戻る）も拾う。リファラ（`dr`）には直前の SPA の URL が入る
+- SPA の page_view も約 5 秒溜めて送る（Link で /login と「戻る」の2つが同じリクエストに入った）
+- ②は重なりが外されず、ちょうど 2 倍。昔の手順のコードを、拡張計測が ON のまま残すと倍に数えられる
+- まとめて送る時、共通の値（`dl`・`dt`・`dr` など）は URL のクエリに、イベントごとの値は本文の行に入る
+- SNS はどのページもタイトルが「SNS」なので、遷移の後に前のタイトルで送られるかは確かめていない
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 問い | 選んだ予想 | Claude の予想 | 結果 |
@@ -61,3 +78,5 @@ GA のリアルタイムの qr_generate は、送った 11 件、閉じた分を
 | 「生成」を押してから qr_generate が送られるまで | 数秒 | 1秒未満 | **数秒**（約 5 秒） |
 | 1 秒おきに 5 回押した時のリクエストの数 | 5回 | 5回 | **1回** |
 | 送る前の 5 秒の中にタブを閉じた時の qr_generate | 送られる | 送られる | **送られる**（閉じた瞬間に前倒し） |
+| ① 拡張計測だけで、Link 2 回と「戻る」の page_view（最初を含む） | 3 | 4 | **4** |
+| ② 自分で送るコードを足すと、①と比べて | 約 2 倍 | 約 2 倍 | **2 倍**（8） |

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { logout } from "./actions";
+import { Analytics } from "~/components/analytics";
 import { Notices } from "~/components/notices";
 import { readSession } from "~/lib/session";
 import "./globals.css";
@@ -48,6 +49,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Suspense fallback={<nav />}><Nav /></Suspense>
         </header>
         <main>{children}</main>
+        {/* GA4（day78 ステップ4）。GA_ID がなければ何も出さない */}
+        <Suspense><Analytics /></Suspense>
       </body>
     </html>
   );
