@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>QRコード生成</title>
+    <link rel="stylesheet" href="style.css" />
+    <!-- day78 ステップ1: gtag.js（Google のタグ）。拡張計測は GA の管理画面で ON -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=__GA_ID__"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() { dataLayer.push(arguments); }
+      gtag("js", new Date());
+      gtag("config", "__GA_ID__");
+    </script>
+  </head>
+  <body>
+    <main>
+      <h1>QRコード生成</h1>
+      <form id="qr-form">
+        <input id="text" type="text" placeholder="テキストやURLを入力" maxlength="500" required />
+        <button type="submit">生成</button>
+      </form>
+      <p id="error" class="error" hidden></p>
+      <div id="result" hidden>
+        <img id="qr" alt="生成されたQRコード" />
+        <a id="download" download="qr.png">PNGをダウンロード</a>
+      </div>
+    </main>
+    <script>
+      const form = document.getElementById("qr-form");
+      const textInput = document.getElementById("text");
+      const errorEl = document.getElementById("error");
+      const result = document.getElementById("result");
+      const qrImg = document.getElementById("qr");
+      const download = document.getElementById("download");
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        errorEl.hidden = true;
+        result.hidden = true;
+
+        const res = await fetch(`/qr?text=${encodeURIComponent(textInput.value)}`);
+        if (!res.ok) {
+          const { error } = await res.json();
+          errorEl.textContent = error;
+          errorEl.hidden = false;
+          return;
+        }
+
+        const blob = await res.blob();
+        if (qrImg.src) URL.revokeObjectURL(qrImg.src);
+        const url = URL.createObjectURL(blob);
+        qrImg.src = url;
+        download.href = url;
+        result.hidden = false;
+      });
+    </script>
+  </body>
+</html>
