@@ -32,15 +32,18 @@ type server struct {
 }
 
 func main() {
+	svc.SetupOTel(context.Background())
+	// ORDER_PLAIN_CLIENT=1 で送り口だけ計装しない（traceparent を載せない。ステップ2の切れ方を見る用）
+	tr := svc.Transport(&http.Transport{MaxIdleConnsPerHost: 64}, os.Getenv("ORDER_PLAIN_CLIENT") == "1")
 	s := &server{
 		db:           svc.Pool(context.Background()),
-		client:       &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 64}},
+		client:       &http.Client{Transport: tr},
 		inventoryURL: os.Getenv("INVENTORY_URL"),
 		paymentURL:   os.Getenv("PAYMENT_URL"),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /orders", s.create)
-	svc.Serve(mux)
+	svc.Serve(svc.Handler(mux))
 }
 
 func (s *server) create(w http.ResponseWriter, r *http.Request) {

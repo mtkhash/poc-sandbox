@@ -11,6 +11,12 @@ x-pg: &pg
     interval: 1s
     retries: 30
 
+# 分散トレース（ステップ2）。OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 を付けた時だけ計装する。
+# OTEL_DB=1 で SQL の文ごとのスパンも。ORDER_PLAIN_CLIENT=1 で order の送り口だけ計装しない
+x-otel: &otel
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_DB: ${OTEL_DB:-}
+
 services:
   pg-order:
     <<: *pg
@@ -28,15 +34,20 @@ services:
   order:
     build: { context: ., args: { SERVICE: order } }
     environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: order
       DATABASE_URL: postgres://app:app@pg-order:5432/app
       INVENTORY_URL: http://inventory:8080
       PAYMENT_URL: http://payment:8080
+      ORDER_PLAIN_CLIENT: ${ORDER_PLAIN_CLIENT:-}
     ports: ["127.0.0.1:17901:8080"]
     depends_on:
       pg-order: { condition: service_healthy }
   inventory:
     build: { context: ., args: { SERVICE: inventory } }
     environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: inventory
       DATABASE_URL: postgres://app:app@pg-inventory:5432/app
     ports: ["127.0.0.1:17902:8080"]
     depends_on:
@@ -44,6 +55,8 @@ services:
   payment:
     build: { context: ., args: { SERVICE: payment } }
     environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: payment
       DATABASE_URL: postgres://app:app@pg-payment:5432/app
       PAYMENT_DELAY: ${PAYMENT_DELAY:-}
       PAYMENT_FAIL: ${PAYMENT_FAIL:-}
@@ -53,7 +66,17 @@ services:
   mono:
     build: { context: ., args: { SERVICE: mono } }
     environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: mono
       DATABASE_URL: postgres://app:app@pg-mono:5432/app
     ports: ["127.0.0.1:17900:8080"]
     depends_on:
       pg-mono: { condition: service_healthy }
+
+  # トレースの送り先と Tempo（ステップ2）。Grafana 17930・OTLP/HTTP 17931・Tempo の API 17932
+  lgtm:
+    image: grafana/otel-lgtm:0.41.2
+    ports:
+      - "127.0.0.1:17930:3000" # Grafana はログインなしで Admin になるので 127.0.0.1 に限る
+      - "127.0.0.1:17931:4318"
+      - "127.0.0.1:17932:3200"

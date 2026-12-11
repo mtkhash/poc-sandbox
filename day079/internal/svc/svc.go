@@ -18,7 +18,11 @@ import (
 func Pool(ctx context.Context) *pgxpool.Pool {
 	url := os.Getenv("DATABASE_URL")
 	for i := 0; ; i++ {
-		p, err := pgxpool.New(ctx, url)
+		cfg, err := poolConfig(url)
+		if err != nil {
+			log.Fatalf("db: %v", err)
+		}
+		p, err := pgxpool.NewWithConfig(ctx, cfg)
 		if err == nil {
 			if err = p.Ping(ctx); err == nil {
 				return p

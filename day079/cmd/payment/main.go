@@ -19,6 +19,7 @@ type authReq struct {
 }
 
 func main() {
+	svc.SetupOTel(context.Background())
 	db := svc.Pool(context.Background())
 	delay, _ := time.ParseDuration(os.Getenv("PAYMENT_DELAY"))
 	fail := os.Getenv("PAYMENT_FAIL") == "1"
@@ -53,5 +54,5 @@ func main() {
 		svc.WriteJSON(w, 201, map[string]any{"order_id": req.OrderID})
 	})
 
-	svc.Serve(mux)
+	svc.Serve(svc.Handler(mux))
 }

@@ -23,6 +23,7 @@ type reserveReq struct {
 var errNoStock = errors.New("no stock")
 
 func main() {
+	svc.SetupOTel(context.Background())
 	db := svc.Pool(context.Background())
 	mux := http.NewServeMux()
 
@@ -62,7 +63,7 @@ func main() {
 		w.WriteHeader(204)
 	})
 
-	svc.Serve(mux)
+	svc.Serve(svc.Handler(mux))
 }
 
 func reserve(ctx context.Context, db *pgxpool.Pool, req reserveReq) error {

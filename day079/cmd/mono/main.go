@@ -22,6 +22,7 @@ type orderReq struct {
 var errNoStock = errors.New("no stock")
 
 func main() {
+	svc.SetupOTel(context.Background())
 	db := svc.Pool(context.Background())
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /orders", func(w http.ResponseWriter, r *http.Request) {
@@ -65,5 +66,5 @@ func main() {
 			svc.WriteJSON(w, 201, map[string]any{"id": id, "status": "confirmed"})
 		}
 	})
-	svc.Serve(mux)
+	svc.Serve(svc.Handler(mux))
 }
