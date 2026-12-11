@@ -17,7 +17,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	ecv1 "day079/gen/ec/v1"
+	"day079/gen/ec/v1/ecv1connect"
 	"day079/internal/svc"
+
+	"connectrpc.com/connect/v2"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -46,6 +50,10 @@ type server struct {
 	compensate       bool         // ORDER_COMPENSATE=1: 確保の後で失敗したら、在庫を戻し決済に取り消しを送る
 	compOK, compFail atomic.Int64 // 補償の呼び出しの成功・失敗の数
 	async            bool         // ORDER_MODE=async: outbox に書いて 202 を返し、裏の係が進める
+
+	// day79 ステップ6。ORDER_RPC=grpc の時だけ使う（nil なら REST）。同期の流れの確保と与信だけを gRPC にする
+	invRPC ecv1connect.InventoryServiceClient
+	payRPC ecv1connect.PaymentServiceClient
 }
 
 // breaker は決済の呼び出しのサーキットブレーカー（day79 ステップ4）。
@@ -119,6 +127,13 @@ func main() {
 	s.retries, _ = strconv.Atoi(os.Getenv("ORDER_RETRIES"))
 	s.compensate = os.Getenv("ORDER_COMPENSATE") == "1"
 	s.async = os.Getenv("ORDER_MODE") == "async"
+	if os.Getenv("ORDER_RPC") == "grpc" {
+		// day79 ステップ6: h2c の Transport を1つにして、在庫・決済それぞれへ1本の HTTP/2 の接続に要求を並べる
+		h2 := svc.H2CTransport()
+		s.invRPC = ecv1connect.NewInventoryServiceClient(svc.RPCClient(s.inventoryURL, h2))
+		s.payRPC = ecv1connect.NewPaymentServiceClient(svc.RPCClient(s.paymentURL, h2))
+		log.Printf("rpc: grpc (h2c)")
+	}
 	mux := http.NewServeMux()
 	if s.async {
 		s.startOutbox(context.Background()) // day79 ステップ5
@@ -165,7 +180,7 @@ func (s *server) create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	status := "confirmed"
-	code, invCall, invApp, err := s.call(ctx, s.inventoryURL+"/reservations", map[string]any{"order_id": id, "sku": req.SKU, "qty": req.Qty})
+	code, invCall, invApp, err := s.reserve(ctx, id, req.SKU, req.Qty)
 	t.Add("inv", invCall)
 	t.Add("inv_app", invApp)
 	reserved := err != nil || code == 201 // タイムアウトなどで分からない時も、確保された前提で戻す（day79 ステップ5）
@@ -215,7 +230,7 @@ func (s *server) pay(ctx context.Context, id uuid.UUID, amount int) (int, time.D
 		if s.breaker != nil && !s.breaker.allow() {
 			return 0, time.Since(start), 0, fmt.Errorf("breaker open")
 		}
-		code, _, app, err = s.call(ctx, s.paymentURL+"/authorizations", map[string]any{"order_id": id, "amount": amount})
+		code, _, app, err = s.authorize(ctx, id, amount)
 		ok := err == nil && code < 500
 		if s.breaker != nil {
 			s.breaker.done(ok)
@@ -225,6 +240,55 @@ func (s *server) pay(ctx context.Context, id uuid.UUID, amount int) (int, time.D
 		}
 	}
 	return code, time.Since(start), app, err
+}
+
+// reserve は在庫の確保を呼ぶ。REST か gRPC か（ORDER_RPC）を選び、どちらも REST の状態コードの形で返す（day79 ステップ6）
+func (s *server) reserve(ctx context.Context, id uuid.UUID, sku string, qty int) (int, time.Duration, time.Duration, error) {
+	if s.invRPC == nil {
+		return s.call(ctx, s.inventoryURL+"/reservations", map[string]any{"order_id": id, "sku": sku, "qty": qty})
+	}
+	return s.rpc(ctx, func(ctx context.Context) error {
+		_, err := s.invRPC.Reserve(ctx, &ecv1.ReserveRequest{OrderId: id.String(), Sku: sku, Qty: int32(qty)})
+		return err
+	})
+}
+
+// authorize は与信を呼ぶ。reserve と同じく REST か gRPC か（day79 ステップ6）
+func (s *server) authorize(ctx context.Context, id uuid.UUID, amount int) (int, time.Duration, time.Duration, error) {
+	if s.payRPC == nil {
+		return s.call(ctx, s.paymentURL+"/authorizations", map[string]any{"order_id": id, "amount": amount})
+	}
+	return s.rpc(ctx, func(ctx context.Context) error {
+		_, err := s.payRPC.Authorize(ctx, &ecv1.AuthorizeRequest{OrderId: id.String(), Amount: int32(amount)})
+		return err
+	})
+}
+
+// rpc は gRPC の1回の呼び出しを、call と同じ形（状態コード・呼び出しの時間・相手の中の時間）にする（day79 ステップ6）。
+// gRPC の状態は REST の状態コードに写す。相手から答えが来なかった（期限切れ・つながらない）時は err を返す
+func (s *server) rpc(ctx context.Context, do func(context.Context) error) (int, time.Duration, time.Duration, error) {
+	start := time.Now()
+	if s.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.timeout)
+		defer cancel()
+	}
+	ctx, info := connect.NewClientContext(ctx)
+	err := do(ctx)
+	dur := time.Since(start)
+	app := svc.RPCApp(info)
+	if err == nil {
+		return 201, dur, app, nil
+	}
+	switch connect.CodeOf(err) {
+	case connect.CodeFailedPrecondition, connect.CodeAlreadyExists:
+		return 409, dur, app, nil
+	case connect.CodeInvalidArgument:
+		return 400, dur, app, nil
+	case connect.CodeInternal:
+		return 500, dur, app, nil
+	}
+	return 0, dur, 0, err
 }
 
 // call は JSON を POST し、状態コード・呼び出しの時間・相手の中の処理時間（Server-Timing の app）を返す。

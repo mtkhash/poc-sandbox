@@ -7,7 +7,11 @@ import (
 	"net/http"
 	"time"
 
+	ecv1 "day079/gen/ec/v1"
+	"day079/gen/ec/v1/ecv1connect"
 	"day079/internal/svc"
+
+	"connectrpc.com/connect/v2"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -36,22 +40,25 @@ func main() {
 			svc.Error(w, 400, "bad json")
 			return
 		}
-		err := reserve(r.Context(), db, req)
+		code, err := reserveOutcome(r.Context(), db, req)
 		var t svc.Timing
 		t.Add("app", time.Since(start))
 		t.Set(w)
-		var pgErr *pgconn.PgError
-		switch {
-		case errors.As(err, &pgErr) && pgErr.Code == "23505":
-			// 同じ注文の確保はもうある（outbox の係が呼び直した時。day79 ステップ5）。在庫は減らさず、成功として返す
+		switch code {
+		case 200:
 			svc.WriteJSON(w, 200, map[string]any{"order_id": req.OrderID, "already": true})
-		case errors.Is(err, errNoStock):
-			svc.Error(w, 409, "out of stock")
-		case err != nil:
-			svc.Error(w, 500, err.Error())
-		default:
+		case 201:
 			svc.WriteJSON(w, 201, map[string]any{"order_id": req.OrderID})
+		case 409:
+			svc.Error(w, 409, "out of stock")
+		default:
+			svc.Error(w, 500, err.Error())
 		}
+	})
+
+	// 同じ確保を gRPC（Connect）でも受ける（day79 ステップ6）。中の処理は REST と同じ reserveOutcome
+	svc.MountRPC(mux, func(srv *connect.Server) {
+		ecv1connect.RegisterInventoryServiceHandler(srv, &rpcInventory{db: db})
 	})
 
 	// 補償: 確保を戻す（ステップ5で使う）。なければ何もしない（冪等）
@@ -69,6 +76,42 @@ func main() {
 	})
 
 	svc.Serve(svc.Handler(mux))
+}
+
+// reserveOutcome は確保して、REST の状態コードで結果を返す（200 = もうあった・201 = 確保した・409 = 在庫なし・500）。
+// REST と gRPC で共通（day79 ステップ6）
+func reserveOutcome(ctx context.Context, db *pgxpool.Pool, req reserveReq) (int, error) {
+	err := reserve(ctx, db, req)
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.As(err, &pgErr) && pgErr.Code == "23505":
+		// 同じ注文の確保はもうある（outbox の係が呼び直した時。day79 ステップ5）。在庫は減らさず、成功として返す
+		return 200, nil
+	case errors.Is(err, errNoStock):
+		return 409, err
+	case err != nil:
+		return 500, err
+	}
+	return 201, nil
+}
+
+type rpcInventory struct{ db *pgxpool.Pool }
+
+func (s *rpcInventory) Reserve(ctx context.Context, in *ecv1.ReserveRequest) (*ecv1.ReserveResponse, error) {
+	start := time.Now()
+	id, err := uuid.Parse(in.GetOrderId())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "bad order_id")
+	}
+	code, err := reserveOutcome(ctx, s.db, reserveReq{OrderID: id, SKU: in.GetSku(), Qty: int(in.GetQty())})
+	svc.SetRPCApp(ctx, time.Since(start))
+	switch code {
+	case 200, 201:
+		return &ecv1.ReserveResponse{OrderId: in.GetOrderId(), Already: code == 200}, nil
+	case 409:
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "out of stock")
+	}
+	return nil, connect.NewError(connect.CodeInternal, err.Error())
 }
 
 func reserve(ctx context.Context, db *pgxpool.Pool, req reserveReq) error {

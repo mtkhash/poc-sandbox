@@ -1,0 +1,8 @@
+# day79 ステップ6: サービスの間の gRPC の型（day71 と同じ buf v2 の設定）
+version: v2
+modules:
+  - path: proto
+lint:
+  use: [STANDARD]
+breaking:
+  use: [FILE]

@@ -1,0 +1,9 @@
+version: v2
+# 生成器は go tool で動かす（go.mod の tool に入れたもの。day71 と同じ）
+plugins:
+  - local: [go, tool, protoc-gen-go]
+    out: gen
+    opt: paths=source_relative
+  - local: [go, tool, connectrpc.com/connect/v2/cmd/protoc-gen-connect-go]
+    out: gen
+    opt: paths=source_relative

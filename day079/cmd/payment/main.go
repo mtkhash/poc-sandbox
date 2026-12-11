@@ -12,7 +12,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	ecv1 "day079/gen/ec/v1"
+	"day079/gen/ec/v1/ecv1connect"
 	"day079/internal/svc"
+
+	"connectrpc.com/connect/v2"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -87,28 +91,18 @@ func main() {
 		svc.WriteJSON(w, 200, map[string]any{"order_id": id, "rows": tag.RowsAffected()})
 	})
 
-	mux.HandleFunc("POST /authorizations", func(w http.ResponseWriter, r *http.Request) {
+	authorize := func(ctx context.Context, req authReq) (int, string, error) {
 		received.Add(1)
-		start := time.Now()
-		var req authReq
-		if err := svc.ReadJSON(r, &req); err != nil {
-			svc.Error(w, 400, "bad json")
-			return
-		}
 		// 呼ぶ側が諦めて切っても、処理は最後まで続ける（外の決済会社は、こちらが諦めたことを知らない）。
 		// 待ちも INSERT も切断で止めないので、order がタイムアウトした後に与信が取れることがある（day79 ステップ4）
-		ctx := context.WithoutCancel(r.Context())
+		ctx = context.WithoutCancel(ctx)
 		if delay > 0 {
 			time.Sleep(delay)
 		}
 		if fail {
-			svc.Error(w, 503, "payment unavailable")
-			return
+			return 503, "", errors.New("payment unavailable")
 		}
 		_, err := db.Exec(ctx, `INSERT INTO payments (order_id, amount, status) VALUES ($1, $2, 'authorized')`, req.OrderID, req.Amount)
-		var t svc.Timing
-		t.Add("app", time.Since(start))
-		t.Set(w)
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 			// 同じ注文の行がもうある。与信済み（リトライの2回目以降）か、先に取り消しの印が置かれた（tombstone。day79 ステップ5）
@@ -116,19 +110,64 @@ func main() {
 			_ = db.QueryRow(ctx, `SELECT status FROM payments WHERE order_id = $1`, req.OrderID).Scan(&st)
 			if st == "voided" {
 				voidedFirst.Add(1)
-				svc.WriteJSON(w, 409, map[string]string{"error": "voided", "status": st})
-				return
+				return 409, st, errors.New("voided")
 			}
 			dups.Add(1)
-			svc.WriteJSON(w, 409, map[string]string{"error": "already authorized", "status": st})
-			return
+			return 409, st, errors.New("already authorized")
 		}
 		if err != nil {
-			svc.Error(w, 500, err.Error())
+			return 500, "", err
+		}
+		return 201, "authorized", nil
+	}
+
+	mux.HandleFunc("POST /authorizations", func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		var req authReq
+		if err := svc.ReadJSON(r, &req); err != nil {
+			svc.Error(w, 400, "bad json")
 			return
 		}
-		svc.WriteJSON(w, 201, map[string]any{"order_id": req.OrderID})
+		code, st, err := authorize(r.Context(), req)
+		var t svc.Timing
+		t.Add("app", time.Since(start))
+		t.Set(w)
+		switch code {
+		case 201:
+			svc.WriteJSON(w, 201, map[string]any{"order_id": req.OrderID})
+		case 409:
+			svc.WriteJSON(w, 409, map[string]string{"error": err.Error(), "status": st})
+		default:
+			svc.Error(w, code, err.Error())
+		}
+	})
+
+	// 同じ与信を gRPC（Connect）でも受ける（day79 ステップ6）。中の処理は REST と同じ authorize
+	svc.MountRPC(mux, func(srv *connect.Server) {
+		ecv1connect.RegisterPaymentServiceHandler(srv, rpcPayment(authorize))
 	})
 
 	svc.Serve(svc.Handler(mux))
+}
+
+// rpcPayment は gRPC の与信の口（day79 ステップ6）。REST の状態コードを gRPC の状態に写す
+type rpcPayment func(context.Context, authReq) (int, string, error)
+
+func (f rpcPayment) Authorize(ctx context.Context, in *ecv1.AuthorizeRequest) (*ecv1.AuthorizeResponse, error) {
+	start := time.Now()
+	id, err := uuid.Parse(in.GetOrderId())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "bad order_id")
+	}
+	code, _, err := f(ctx, authReq{OrderID: id, Amount: int(in.GetAmount())})
+	svc.SetRPCApp(ctx, time.Since(start))
+	switch code {
+	case 201:
+		return &ecv1.AuthorizeResponse{OrderId: in.GetOrderId()}, nil
+	case 409:
+		return nil, connect.NewError(connect.CodeAlreadyExists, err.Error())
+	case 503:
+		return nil, connect.NewError(connect.CodeUnavailable, err.Error())
+	}
+	return nil, connect.NewError(connect.CodeInternal, err.Error())
 }

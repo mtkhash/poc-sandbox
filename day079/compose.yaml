@@ -45,6 +45,7 @@ services:
       ORDER_BREAKER: ${ORDER_BREAKER:-}
       ORDER_COMPENSATE: ${ORDER_COMPENSATE:-}
       ORDER_MODE: ${ORDER_MODE:-}
+      ORDER_RPC: ${ORDER_RPC:-} # grpc で在庫・決済を gRPC（h2c）で呼ぶ（day79 ステップ6）
     ports: ["127.0.0.1:17901:8080"]
     depends_on:
       pg-order: { condition: service_healthy }
@@ -54,6 +55,7 @@ services:
       <<: *otel
       OTEL_SERVICE_NAME: inventory
       DATABASE_URL: postgres://app:app@pg-inventory:5432/app
+      RPC_COMPRESS_MIN_BYTES: ${RPC_COMPRESS_MIN_BYTES:-} # 例 1024 で小さな gRPC の応答を gzip にしない（day79 ステップ6）
     ports: ["127.0.0.1:17902:8080"]
     depends_on:
       pg-inventory: { condition: service_healthy }
@@ -63,6 +65,7 @@ services:
       <<: *otel
       OTEL_SERVICE_NAME: payment
       DATABASE_URL: postgres://app:app@pg-payment:5432/app
+      RPC_COMPRESS_MIN_BYTES: ${RPC_COMPRESS_MIN_BYTES:-}
       PAYMENT_DELAY: ${PAYMENT_DELAY:-}
       PAYMENT_FAIL: ${PAYMENT_FAIL:-}
       PAYMENT_VOID: ${PAYMENT_VOID:-}

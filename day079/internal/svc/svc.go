@@ -43,7 +43,12 @@ func Serve(h http.Handler) {
 		addr = ":8080"
 	}
 	log.Printf("listen %s", addr)
-	log.Fatal(http.ListenAndServe(addr, h))
+	// HTTP/1.1 に加えて、TLS なしの HTTP/2（h2c）も受ける。gRPC は HTTP/2 が要る（day79 ステップ6）。
+	// REST の呼び手（order の http.Transport の既定）は HTTP/1.1 のままなので、REST の動きは変わらない
+	p := new(http.Protocols)
+	p.SetHTTP1(true)
+	p.SetUnencryptedHTTP2(true)
+	log.Fatal((&http.Server{Addr: addr, Handler: h, Protocols: p}).ListenAndServe())
 }
 
 func ReadJSON(r *http.Request, v any) error {
