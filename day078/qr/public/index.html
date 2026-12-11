@@ -54,6 +54,8 @@
         qrImg.src = url;
         download.href = url;
         result.hidden = false;
+        // day78 ステップ2: カスタムイベント。生成に成功した時だけ送る
+        gtag("event", "qr_generate", { text_length: textInput.value.length });
       });
     </script>
   </body>

@@ -8,7 +8,7 @@ export function recordCollect(context, t0) {
     if (!u.pathname.endsWith("/g/collect")) return;
     const q = Object.fromEntries(u.searchParams);
     const body = req.postData() || "";
-    const lines = body ? body.split("\n").filter(Boolean).map((l) => Object.fromEntries(new URLSearchParams(l))) : [];
+    const lines = body ? body.split(/\r?\n/).filter(Boolean).map((l) => Object.fromEntries(new URLSearchParams(l))) : [];
     // クエリに en があればそれが1つ目のイベント。本文の行はそれぞれ別のイベント
     const events = [];
     if (q.en) events.push(q);
