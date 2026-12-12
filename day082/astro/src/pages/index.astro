@@ -1,0 +1,9 @@
+---
+import { getCollection } from 'astro:content';
+import Base from '../layouts/Base.astro';
+const posts = (await getCollection('posts')).sort((a, b) => +b.data.date - +a.data.date);
+---
+<Base title="手元メディア" description="コーヒーを手元で試して書くメディア">
+  <h1>記事の一覧</h1>
+  <ul>{posts.map((p) => <li><a href={`/posts/${p.id}/`}>{p.data.title}</a></li>)}</ul>
+</Base>
