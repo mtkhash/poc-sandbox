@@ -53,21 +53,6 @@ SNS の中の残りは改善案にある。ほかの案:
 
 ## Web の表現と運用
 
-### ブランドサイト（リッチな UI の表現）
-
-架空のブランドのトップページで、2〜3個を選んで作り比べる。
-
-| 表現 | 技術の候補 |
-|---|---|
-| ジェネラティブアート | p5.js（`setup`/`draw` のループ・Perlin noise・パーティクル。day48） |
-| 3D | Three.js（React Three Fiber）・glTF |
-| シェーダー | GLSL（ShaderMaterial・素の WebGL） |
-| スクロールの演出 | GSAP（ScrollTrigger。day50）・Lenis |
-| UI のアニメーション | CSS（View Transitions・scroll-driven animations。day50）・Motion |
-| 文字の演出 | 可変フォント・SplitText・SVG |
-
-比べる観点: 読み込む JS の量と LCP・CLS、スマホのフレームレート、`prefers-reduced-motion`、テキストが読めて検索エンジンに読まれるか。
-
 ### ブログ・メディア運営
 
 稼ぐことでなく、仕組みとビジネスモデルを手元で確かめる。順位・流入・報酬など運用しないと分からないことは範囲の外。
