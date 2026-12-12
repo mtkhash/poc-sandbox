@@ -113,3 +113,39 @@ BLOCK=300 URL=http://localhost:8080/shader-worker/shader-worker.html node block.
 | OffscreenCanvas（Worker の rAF） | 60fps | **60fps** | **19ms** |
 
 止めている間の数枚は区間の端のもの。Worker の版は、止めている間も画面の絵が変わり続けた（予想「Worker 版もカクつく」・Claude「Worker 版だけ動く」）。Worker の rAF と描画はメインスレッドを通らず、描いた絵は合成スレッドへ直に届く。day50 の CSS の演出と同じ側に移せる。代わりに Worker からは DOM に触れないので、マウスの位置・スクロール・画面の大きさの変化は、メインからメッセージで送ることになる（メインが止まっている間は、その送りも止まる）。
+
+## ステップ4: 文字の演出（可変フォント・SplitText・SVG）
+
+[text.html](text.html)（[src/text.css](src/text.css)・[src/text.js](src/text.js)）に、可変フォントの見出し（Fraunces。`@fontsource-variable` で手元に置く。latin の woff2 は 36.6KB）・割った文字の浮き出し・SVG の茶葉の線を置き、クエリで切り替えた。測るのは [text-check.mjs](text-check.mjs)。
+
+```sh
+ANIM=wght|scale node text-check.mjs   # 2秒のスタイルの再計算・レイアウト・描画の回数（SVG=1 で線の演出）
+MODE=ax SPLIT=naive|gsap|gsap-sr node text-check.mjs   # アクセシビリティツリーでの名前
+MODE=cls RUNS=3 node text-check.mjs   # 遅い 4G でフォントが差し替わる時の CLS（FIT=1 で Georgia との幅の比）
+```
+
+**動かす値ごとのメインスレッドの仕事**（2秒・60fps で 120 フレーム）:
+
+| 動かす値 | スタイルの再計算 | レイアウト | 描画 |
+|---|---|---|---|
+| なし | 0 | 0 | 0 |
+| 見出しの太さ（`font-variation-settings` の `wght`） | 120 回・22.6ms | **120 回・181.7ms** | 240 回 |
+| 見出しの大きさ（`transform: scale`） | 0 | 0 | 0 |
+| SVG の線（`stroke-dashoffset`） | 120 回・10.8ms | 0 | 240 回 |
+
+- 太さは毎フレームレイアウトまでやり直した（予想「スタイルと描画だけ」・Claude「レイアウトまで毎回」）。太さで字の幅が変わるので、見出しの幅を測り直し、中央寄せの位置も計算し直す。1回 1.5ms で、持ち時間の 9%。`scale` はメインの仕事が 0 で、合成スレッドが動かす（day50 と同じ）
+- SVG の線はレイアウトはしないが、毎フレームスタイルと描画をやり直す。どちらも合成スレッドに渡らないので、ステップ3のメインの版と同じく、メインが止まると止まる側
+
+**割った文字の読まれ方**（Chrome のアクセシビリティツリー）:
+
+| 割り方 | 見出しの名前 | 一文 | `innerText` |
+|---|---|---|---|
+| 割らない | "NAGI" | 風のない日の、静かな一杯。 | "NAGI" |
+| 自前（inline-block の span） | **"N A G I"** | **風 の な い 日 の 、…** | "NAGI" |
+| GSAP の SplitText（既定） | "NAGI" | **空（名前なし）** | "NAGI" |
+| SplitText ＋ 読ませる文字を見えない形で1つ | "NAGI" | 風のない日の、静かな一杯。 | "NAGI\nNAGI" |
+
+- 自前で割ると、Chrome は inline-block の境目ごとに空白を入れて名前を作った（予想「NAGI のまま」・Claude「空白入り」）。スクリーンリーダーは1字ずつ読む。`innerText` は空白なし
+- SplitText は既定で、割った元の要素に `aria-label` を付け、割った文字に `aria-hidden` を付ける。見出しでは効くが、**段落（`<p>`）では `aria-label` が使えない属性なので無視され**、中身も隠れて空の段落になった。`aria: 'hidden'` は割った文字ではなく元の要素ごと隠すので、`aria: 'none'` で割って文字に自分で `aria-hidden` を付け、読ませる用の文字を見えない形で足すと直った。代わりに `innerText`（コピーや検索エンジンが読む文字に近い）には同じ文字が2回入る
+
+**フォントの差し替えと CLS**（遅い 4G・3回）: フォントは 701〜712ms に届き、差し替えで見出しの文字が1回ずれて CLS **0.0004**（予想・Claude とも「0.1 未満」）。LCP は代わりのフォントで描いた 400〜408ms のまま。字間 0.3em の「NAGI」は、Fraunces と Georgia で幅が 480.9px と 480.4px（比 100.1%）とほぼ同じで、`size-adjust` で寄せる余地がなかった。中央寄せで高さも行の高さで決まるので、ほかの要素は動かない。
