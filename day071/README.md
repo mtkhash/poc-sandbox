@@ -40,7 +40,7 @@ cd ../api && go test ./compat/ -v && ../step5.sh   # ステップ5: 新しい版
 | g | PATCH の `title: null` | 通った（省略と同じ） | 通った |
 | — | 型違い（`title: 1`） | 弾いた | 弾いた |
 
-予想は、素の proto3 が「1〜2個」（ユーザー）・「0個」（Claude）、protovalidate が「5〜6個」（ユーザー）・「5個」（Claude）。結果は **0個と5個**。day70 の GraphQL のスキーマは2個（a・b）。
+結果は、素の proto3 が **0個**、protovalidate が **5個**。day70 の GraphQL のスキーマは2個（a・b）。
 
 - **protobuf は「違う版同士が話す」前提で開いている**: proto3 には必須がない（新しい版で欄を消した時、古い版が全部断らないため）。connect-go の JSON の読み手は `DiscardUnknown: true`（コメントは「違う版のスキーマでも読めるように」）。GraphQL のスキーマは閉じていて、どちらも実行の前に弾いた
 - **空と無いが線の上でも同じ**: 空文字の `title` は、応答の JSON から欄ごと消えた（既定値は書き出さない）
@@ -61,7 +61,7 @@ DB につないだハンドラー（[server/board.go](api/server/board.go)・[st
 | Connect JSON + gzip | 700 B | | |
 | Connect protobuf + gzip | 600 B | | |
 
-予想は、大きさが「半分くらい」（ユーザー）・「8割以上」（Claude）、状態コードは「Connect だけ 404」（ユーザー・Claude）。結果は 85.8% と、Connect だけ 404。
+結果は 85.8% と、Connect だけ 404。
 
 - **protobuf が削るのは包みだけ**: 14,018 B のうち 12,000 B は本文の UTF-8（200字×3B×20件）。1件あたりの差は約116 B で、欄の名前（約50 B）と時刻（JSON の29字 → `Timestamp` の約12 B）×2。day70 の 1/5.6 は送らない欄（取りすぎ）の差で、包み方の差ではなかった
 - **gzip で差はほぼ消える**: JSON + gzip（700 B）は、圧縮しない protobuf の 1/20。種のデータは同じ文の繰り返しで、圧縮が効きすぎてはいる。protobuf の大きさの利点が効くのは、数・列挙が多いデータ
@@ -86,7 +86,7 @@ DB につないだハンドラー（[server/board.go](api/server/board.go)・[st
 | after_id なしで張り直す | なし（B・C を取りこぼす） |
 | after_id = A で張り直す | B・C・D（D は張り直した後に作った分） |
 
-予想は、HTTP/1.1 で動くのが「サーバーとクライアント」、切れた時は「張り直しは自分で」（ユーザー・Claude とも）。どちらも当たり。
+HTTP/1.1 で動くのはサーバーとクライアントの両方で、切れた時の張り直しは自分で書く。
 
 - **半二重は HTTP/1.1 で動き、全二重だけ止まる**: 双方向は、connect-go のサーバーが HTTP/1.x のリクエストを読む前に 505 で断り、接続を閉じる（ソースのコメントは「全二重を期待するクライアントが固まらないように」）
 - **gRPC も HTTP/1.1 で動いた**: connect-go 同士なら、chunked の後ろの trailer で `grpc-status` を運べた。gRPC の仕様は HTTP/2 で、ほかの実装とでは当てにできない
@@ -107,7 +107,7 @@ connect-es v2.3.0（[web/src/main.ts](web/src/main.ts)。TypeScript は protoc-g
 
 同じページで A を続けて取ると（[web/step4b.mjs](web/step4b.mjs)）、プリフライトは1回目 21・直後の2回目 0・6秒後の3回目 21（`Access-Control-Max-Age: 600` を付けると 21・0・0）。ブラウザからのストリームは、`WatchPosts` は Connect・gRPC-Web とも動き、`CommentStream`（双方向）は `The fetch API does not support streaming request bodies` で、ネットワークに出る前に止まった。
 
-予想は、プリフライトが「3〜10本」（ユーザー・Claude）、時間が「REST より速い」（ユーザー）・「REST より遅い」（Claude）。結果は 21本と、REST の 1.7倍。
+結果は、プリフライトが 21本、時間は REST の 1.7倍。
 
 - **同時に出したリクエストは、全部がプリフライトを送る**: 覚えは答えが返った後に始まるリクエストにしか効かない。20本の `ListComments` は `Promise.all` で同時に始まり、20本とも覚えが空だった。`ListPosts` の分は URL が違う（Connect の URL はメソッドごと）。Max-Age は1回目には効かず、5秒より後の再読み込みにだけ効いた
 - **時間は往復の段の数で決まる**: B は 1+⌈20/6⌉ = 5段で、day14 の REST と同じ 289ms。A はプリフライトで 2+⌈40/6⌉ = 9段の 506ms。プリフライトは往復を倍にし、同時6本の枠も食う。protobuf のバイトの差（ステップ2で14%）はほとんど効かない
@@ -138,7 +138,7 @@ connect-es v2.3.0（[web/src/main.ts](web/src/main.ts)。TypeScript は protoc-g
 | E 足す | 通す | 通す | 通す |
 | R `reserved` で消す | 通す | 通す | 止める（生成したコードから欄が消える） |
 
-予想は、A が「バイナリだけ読める」（ユーザー・Claude）、C が「body が空」（ユーザー）・「body に要約」（Claude）、WIRE が止めるのは「1個」（ユーザー・Claude）。結果は、A はバイナリだけ、C は要約が body に入り、WIRE は B の1個。
+結果は、A はバイナリだけ、C は要約が body に入り、WIRE は B の1個。
 
 - **バイナリは番号、JSON は名前が約束**: A と B で壊れる方が入れ替わった。Connect は1つのサーバーが両方を話すので、両方を守る。C も、バイナリでは「黙って別の値」、JSON では「黙って空」と壊れ方が逆
 - **壊れてもエラーにならない**: エラーは D' の JSON だけ。ステップ1の「知らない欄を捨てる・必須がない」が、壊れたことを隠す側に働く

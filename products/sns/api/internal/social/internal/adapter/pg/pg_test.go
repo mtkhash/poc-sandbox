@@ -8,6 +8,7 @@ package pg_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 
@@ -84,7 +85,7 @@ func TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf(t *testing.
 	follow(t, p, follower, bob, "accepted")
 	follow(t, p, pending, bob, "pending")
 	posts := &pg.Post{Pool: mp}
-	created, err := posts.Create(ctx, bob, "private harbor note", nil, post.Moderation{Verdict: "ok"})
+	created, err := posts.Create(ctx, bob, "private harbor note", nil, post.Moderation{Verdict: "ok"}, post.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +171,7 @@ func TestRecheckedBlockHidesPostFromOthers(t *testing.T) {
 	fol, _ := mkUser(t, p, "fol", false)
 	follow(t, p, fol, alice, "accepted")
 	posts := &pg.Post{Pool: mp}
-	created, err := posts.Create(ctx, alice, "unchecked harbor rant", nil, post.Moderation{Verdict: "unchecked"})
+	created, err := posts.Create(ctx, alice, "unchecked harbor rant", nil, post.Moderation{Verdict: "unchecked"}, post.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +205,7 @@ func TestReviewDecideHidesAndRestores(t *testing.T) {
 	mp := rolePool(t, p)
 	bob, _ := mkUser(t, p, "bob", false)
 	mod, _ := mkUser(t, p, "mod", false)
-	created, err := (&pg.Post{Pool: mp}).Create(ctx, bob, "borderline harbor joke", nil, post.Moderation{Verdict: "review"})
+	created, err := (&pg.Post{Pool: mp}).Create(ctx, bob, "borderline harbor joke", nil, post.Moderation{Verdict: "review"}, post.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,5 +244,40 @@ func TestReviewDecideHidesAndRestores(t *testing.T) {
 	}
 	if _, err := r.Decide(ctx, mod, uuid.New(), true, ""); err == nil {
 		t.Error("ない投稿に決められた")
+	}
+}
+
+// 同じ鍵で同時に 8 本送っても、投稿は 1 つで、8 本とも同じ投稿を返す。中身が違えば ErrKeyReused（day81 ステップ4）
+func TestCreateWithTheSameKeyConcurrentlyMakesOnePost(t *testing.T) {
+	p := pool(t)
+	mp := rolePool(t, p)
+	alice, _ := mkUser(t, p, "idem", false)
+	posts := &pg.Post{Pool: mp}
+	req := post.Request{Key: "k-" + uuid.NewString(), Fingerprint: []byte("fp")}
+	ids := make(chan uuid.UUID, 8)
+	errs := make(chan error, 8)
+	for range 8 {
+		go func() {
+			got, err := posts.Create(ctx, alice, "once", nil, post.Moderation{Verdict: "ok"}, req)
+			ids <- got.ID
+			errs <- err
+		}()
+	}
+	seen := map[uuid.UUID]bool{}
+	for range 8 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+		seen[<-ids] = true
+	}
+	var n int
+	if err := p.QueryRow(ctx, `SELECT count(*) FROM posts WHERE author_id = $1`, alice).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 1 || n != 1 {
+		t.Fatalf("返した投稿 %d 種類・表に %d 件", len(seen), n)
+	}
+	if _, err := posts.Create(ctx, alice, "other", nil, post.Moderation{Verdict: "ok"}, post.Request{Key: req.Key, Fingerprint: []byte("fp2")}); !errors.Is(err, post.ErrKeyReused) {
+		t.Fatalf("中身が違う: %v", err)
 	}
 }

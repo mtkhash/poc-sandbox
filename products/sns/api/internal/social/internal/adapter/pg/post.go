@@ -115,7 +115,7 @@ func collectPosts(ctx context.Context, keys *datakey.Keyring) func(pgx.Rows, err
 	}
 }
 
-func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, media []uuid.UUID, mod post.Moderation) (post.Post, error) {
+func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, media []uuid.UUID, mod post.Moderation, req post.Request) (post.Post, error) {
 	var id uuid.UUID
 	categories := mod.Categories
 	if categories == nil {
@@ -139,11 +139,34 @@ func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, media 
 			SELECT id FROM p`, author, plain, mod.Verdict, categories, mod.Reason, mod.Model, enc).Scan(&id); err != nil {
 			return err
 		}
+		// 鍵は投稿と同じトランザクションで残す（day81 ステップ4）。同じ鍵の行を書きかけの別のトランザクションがあれば、
+		// その確定を待ってから DO NOTHING になる。その時は、ここで書いた投稿を戻して、先の投稿を返す
+		if req.Key != "" {
+			tag, err := tx.Exec(ctx, `INSERT INTO post_requests (author_id, key, fingerprint, post_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+				author, req.Key, req.Fingerprint, id)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return errReplayed
+			}
+		}
 		if len(media) == 0 {
 			return nil
 		}
 		return attach(ctx, tx, id, author, media)
 	})
+	if errors.Is(err, errReplayed) {
+		// 先の確定を見るには、新しい文（新しいスナップショット）で読む。同じ文の中だと、待つ前のスナップショットのままで見えない
+		first, fp, err := p.ByRequest(ctx, author, req.Key)
+		if err != nil {
+			return post.Post{}, err
+		}
+		if string(fp) != string(req.Fingerprint) {
+			return post.Post{}, post.ErrKeyReused
+		}
+		return first, nil
+	}
 	if err != nil {
 		return post.Post{}, err
 	}
@@ -151,6 +174,23 @@ func (p *Post) Create(ctx context.Context, author uuid.UUID, body string, media 
 	// 応答のための読み直しは、書いた primary で読む。replica で読むと、確定の直後なのでほぼ毎回まだなく、
 	// 書けているのに 500 を返していた（day58 ステップ2。200 回中 199 回）
 	return getPost(ctx, p.Pool, p.Keys, &author, id)
+}
+
+var errReplayed = errors.New("replayed")
+
+// ByRequest は、author が key で作った投稿と、その時の中身のハッシュ（day81 ステップ4）。書いた本人が読むので primary で読む
+func (p *Post) ByRequest(ctx context.Context, author uuid.UUID, key string) (post.Post, []byte, error) {
+	var id uuid.UUID
+	var fp []byte
+	err := p.Pool.QueryRow(ctx, `SELECT post_id, fingerprint FROM post_requests WHERE author_id = $1 AND key = $2`, author, key).Scan(&id, &fp)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return post.Post{}, nil, post.ErrNotFound
+	}
+	if err != nil {
+		return post.Post{}, nil, err
+	}
+	got, err := getPost(ctx, p.Pool, p.Keys, &author, id)
+	return got, fp, err
 }
 
 // attach は、画像を投稿に結ぶ（day55 ステップ5）。uploads の行を ready → attached にしてから post_media に入れる。

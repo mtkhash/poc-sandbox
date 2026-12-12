@@ -1,0 +1,1 @@
+{"parameters":[{"name":"Idempotency-Key","in":"header","required":false,"description":"下書き1つにつき1つの値（UUID など）。同じ鍵で本文か画像が違えば 422。投稿を消すと鍵も消える","schema":{"type":"string","minLength":1,"maxLength":64}}]}

@@ -24,6 +24,7 @@ type fakePosts struct {
 	invisible map[uuid.UUID]bool
 	mods      map[uuid.UUID]post.Moderation
 	likes     map[[2]uuid.UUID]bool
+	requests  map[string]fakeRequest // 書いた人/鍵（day81 ステップ4）
 	users     map[string]struct {
 		id     uuid.UUID
 		canSee bool
@@ -38,14 +39,35 @@ func newFake() *fakePosts {
 		}{}}
 }
 
-func (f *fakePosts) Create(_ context.Context, author uuid.UUID, body string, _ []uuid.UUID, mod post.Moderation) (post.Post, error) {
+func (f *fakePosts) Create(_ context.Context, author uuid.UUID, body string, _ []uuid.UUID, mod post.Moderation, req post.Request) (post.Post, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	p := post.Post{ID: uuid.Must(uuid.NewV7()), Body: body, Author: post.Author{Name: f.names[author]}}
 	f.posts = append([]post.Post{p}, f.posts...)
 	f.authors[p.ID] = author
 	f.mods[p.ID] = mod
+	if req.Key != "" {
+		if f.requests == nil {
+			f.requests = map[string]fakeRequest{}
+		}
+		f.requests[author.String()+"/"+req.Key] = fakeRequest{p, req.Fingerprint}
+	}
 	return p, nil
+}
+
+type fakeRequest struct {
+	post post.Post
+	fp   []byte
+}
+
+func (f *fakePosts) ByRequest(_ context.Context, author uuid.UUID, key string) (post.Post, []byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.requests[author.String()+"/"+key]
+	if !ok {
+		return post.Post{}, nil, post.ErrNotFound
+	}
+	return r.post, r.fp, nil
 }
 
 func (f *fakePosts) find(id uuid.UUID) (post.Post, bool) {
@@ -182,6 +204,27 @@ func TestCreateWithoutAIOrWhenAIFailsIsUnchecked(t *testing.T) {
 		if e != nil || w.posts.mods[p.ID].Verdict != "unchecked" || w.posts.mods[p.ID].Model != "" {
 			t.Fatalf("%s: %v %+v", name, e, w.posts.mods[p.ID])
 		}
+	}
+}
+
+// 同じ鍵の2回目は、新しく作らずに1回目を返す。中身が違えば ErrKeyReused。鍵がなければ毎回作る（day81 ステップ4）
+func TestCreateOnceReturnsTheFirstPostForTheSameKey(t *testing.T) {
+	w := newWorld(fakeModerator{res: ai.Moderation{Verdict: "ok"}})
+	a, err := w.svc.CreateOnce(ctx, w.alice, "k1", "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := w.svc.CreateOnce(ctx, w.alice, "k1", "hello")
+	if err != nil || b.ID != a.ID || len(w.posts.posts) != 1 {
+		t.Fatalf("2回目: %v %v→%v 件数 %d", err, a.ID, b.ID, len(w.posts.posts))
+	}
+	if _, err := w.svc.CreateOnce(ctx, w.alice, "k1", "changed"); !errors.Is(err, post.ErrKeyReused) {
+		t.Fatalf("中身が違う: %v", err)
+	}
+	w.svc.CreateOnce(ctx, w.alice, "", "hello")
+	w.svc.CreateOnce(ctx, w.alice, "", "hello")
+	if len(w.posts.posts) != 3 {
+		t.Fatalf("鍵なし: %d 件", len(w.posts.posts))
 	}
 }
 

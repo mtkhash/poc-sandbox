@@ -734,7 +734,8 @@ export interface paths {
         /**
          * 投稿する
          * @description 載せる前に荒らしかどうかを判定し、block なら 422 で断る（day28）。
-         *     `mediaIds` で、complete まで済んだ自分の画像を添えられる（day55）。他人の・済んでいない・ない画像は、区別せずに 400
+         *     `mediaIds` で、complete まで済んだ自分の画像を添えられる（day55）。他人の・済んでいない・ない画像は、区別せずに 400。
+         *     `Idempotency-Key` を付けると、同じ鍵の2回目からは新しく作らずに1回目の投稿を返す（day81）。届いたのに返事が切れた時は、同じ鍵で送り直してよい
          */
         post: operations["createPost"];
         delete?: never;
@@ -2811,7 +2812,10 @@ export interface operations {
     createPost: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 下書き1つにつき1つの値（UUID など）。同じ鍵で本文か画像が違えば 422。投稿を消すと鍵も消える */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2842,7 +2846,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description 荒らしと判定したので載せない。`detail` に理由 */
+            /** @description 荒らしと判定したので載せない、または同じ `Idempotency-Key` で中身が違う。`detail` に理由 */
             422: {
                 headers: {
                     [name: string]: unknown;

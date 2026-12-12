@@ -87,9 +87,15 @@ func (h *PostAPI) CreatePost(ctx context.Context, req oapi.CreatePostRequestObje
 	if req.Body.MediaIds != nil {
 		media = *req.Body.MediaIds
 	}
-	p, err := h.Core.Create(ctx, me, req.Body.Body, media...)
+	key := ""
+	if req.Params.IdempotencyKey != nil {
+		key = *req.Params.IdempotencyKey
+	}
+	p, err := h.Core.CreateOnce(ctx, me, key, req.Body.Body, media...)
 	var blocked *post.BlockedError
 	switch {
+	case errors.Is(err, post.ErrKeyReused):
+		return oapi.CreatePost422ApplicationProblemPlusJSONResponse(problem(422, "Unprocessable Content", "同じ Idempotency-Key で、本文か画像が1回目と違います")), nil
 	case errors.As(err, &blocked):
 		return oapi.CreatePost422ApplicationProblemPlusJSONResponse(problem(422, "Unprocessable Content", blocked.Reason)), nil
 	case errors.Is(err, post.ErrMediaUnusable):

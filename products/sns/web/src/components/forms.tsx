@@ -284,12 +284,81 @@ async function putImage(file: File): Promise<string> {
   return t.id;
 }
 
-export function PostForm() {
-  const [state, action, pending] = useActionState(createPost, {});
+// 下書き（day81 ステップ4）。本文と鍵を localStorage に置き、送れたら消す。開き直しても、切れて画面が変わっても戻せる
+const DRAFT = "sns:draft:post";
+type Draft = { body: string; key: string };
+const readDraft = (): Draft | null => { try { return JSON.parse(localStorage.getItem(DRAFT) ?? "null"); } catch { return null; } };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const waitOnline = () => new Promise<void>((r) => (navigator.onLine ? r() : addEventListener("online", () => r(), { once: true })));
+const RETRY = [1000, 2000, 4000]; // 送り直しの間（3回まで）
+
+export function PostForm({ idemKey }: { idemKey: string }) {
+  const [key, setKey] = useState(idemKey);
+  const [note, setNote] = useState(""); // 送り直し・つながっていない、の知らせ
+  const [offline, setOffline] = useState(false);
+  const draft = useRef<Draft>({ body: "", key: idemKey });
+  // 通信が切れた時（fetch の TypeError）は、Server Action の reject を error.tsx まで上げず、同じ鍵で送り直す。
+  // 鍵が同じなので、届いていたのに返事だけ切れた時も、Go が1回目の投稿を返す（2つにならない）
+  async function send(prev: FormState, f: FormData): Promise<FormState> {
+    for (let i = 0; ; i++) {
+      // 圏外の知らせは pending と offline から描く。最初の await の前の setState は action の遷移の中で、終わるまで画面に出ないため
+      if (!navigator.onLine) await waitOnline();
+      try {
+        const r = await createPost(prev, f);
+        setNote("");
+        return r;
+      } catch (e) {
+        if (!(e instanceof TypeError)) throw e;
+        if (i >= RETRY.length) {
+          setNote("");
+          return { message: "送れたか分かりません。下書きは残っています。もう一度押すと、同じ投稿として送ります（2つにはなりません）" };
+        }
+        setNote(`つながりにくいので、送り直しています（${i + 1}/${RETRY.length}）`);
+        await sleep(RETRY[i] ?? 4000);
+      }
+    }
+  }
+  const [state, action, pending] = useActionState(send, {});
   const [uploading, setUploading] = useState("");
   const [error, setError] = useState("");
   const ref = useRef<HTMLFormElement>(null);
-  useEffect(() => { if (state.ok) ref.current?.reset(); }, [state]);
+  const area = () => ref.current?.elements.namedItem("body") as HTMLTextAreaElement | null;
+  const save = (body: string) => {
+    draft.current = { body, key: draft.current.key };
+    if (body) localStorage.setItem(DRAFT, JSON.stringify(draft.current));
+    else localStorage.removeItem(DRAFT);
+  };
+  // 開いた時: 残っている下書きがあれば、本文と鍵を戻す（鍵も戻すので、送れていたかもしれない下書きを送り直しても1つ）
+  useEffect(() => {
+    const saved = readDraft();
+    const a = area();
+    if (saved?.body && a && !a.value) {
+      a.value = saved.body;
+      draft.current = saved;
+      setKey(saved.key);
+    } else {
+      draft.current = { body: a?.value ?? "", key };
+    }
+    const on = () => setOffline(!navigator.onLine);
+    on();
+    addEventListener("online", on);
+    addEventListener("offline", on);
+    return () => { removeEventListener("online", on); removeEventListener("offline", on); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (state.ok) {
+      // 送れた: 下書きを消し、次の下書きの鍵にする
+      const next = crypto.randomUUID();
+      draft.current = { body: "", key: next };
+      localStorage.removeItem(DRAFT);
+      setKey(next);
+      ref.current?.reset();
+    } else {
+      // 送れなかった: React は action の後に form を空に戻すので、下書きから戻す
+      const a = area();
+      if (a && !a.value && draft.current.body) a.value = draft.current.body;
+    }
+  }, [state]);
   async function submit(f: FormData) {
     // ファイルはフォームから外す（Server Action に本体を送らない）。代わりに、置き終えた画像の id を足す
     const files = f.getAll("files").filter((x): x is File => x instanceof File && x.size > 0);
@@ -310,14 +379,20 @@ export function PostForm() {
   }
   return (
     <form action={submit} ref={ref} className="card">
+      <input type="hidden" name="idempotencyKey" value={key} />
       {/* ブラウザでの確かめは親切（文字数を超えて打てない）。守りは Go（空白だけ・文字数） */}
-      <textarea name="body" rows={3} placeholder="いまどうしてる？" required maxLength={280} />
+      <textarea name="body" rows={3} placeholder="いまどうしてる？" required maxLength={280} onInput={(e) => save(e.currentTarget.value)} />
       {state.fields?.body && <small className="error">{state.fields.body}</small>}
       {/* accept は選ぶ画面の絞り込みだけ。中身の種類は Go がマジックバイトで確かめる */}
       <input type="file" name="files" accept="image/jpeg,image/png,image/webp" multiple />
       {state.fields?.mediaIds && <small className="error">{state.fields.mediaIds}</small>}
       {(error || (state.message && !state.ok)) && <p className="error">{error || state.message}</p>}
       {uploading && <p className="muted">{uploading}</p>}
+      {(note || offline) && (
+        <p className="muted" role="status">
+          {note || (pending ? "つながっていません。つながったら送ります（下書きは残っています）" : "つながっていません。書いた文は、この端末に残します")}
+        </p>
+      )}
       <button disabled={pending || !!uploading}>投稿する</button>
     </form>
   );

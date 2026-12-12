@@ -49,28 +49,28 @@ primary の healthcheck は `pg_isready -h 127.0.0.1`（TCP）にする。ソケ
 
 [step1/main.go](step1/main.go): primary に1行 INSERT し、確定が返ったらすぐ standby で同じ id を読む。見えなければ見えるまで読み直す。1,000回 × 3回（負荷ありは2回）。
 
-| | 予想 | 結果 |
-|---|---|---|
-| すぐ読んで見えなかった | 2〜3割 | 93〜98% |
-| 確定から standby で見えるまで | — | 中央値 0.32 ms・最大 1.9 ms |
-| 裏で 8 接続が書く時（9,600 件/秒） | 数 ms | 見えるまで中央値 0.8 ms・最大 4.5 ms、`replay_lag` 0.7〜0.8 ms、primary との差 約 1.7 KB |
-| 参考: standby の `fsync=off` | — | 見えなかった 2〜8% |
+|  | 結果 |
+|---|---|
+| すぐ読んで見えなかった | 93〜98% |
+| 確定から standby で見えるまで | 中央値 0.32 ms・最大 1.9 ms |
+| 裏で 8 接続が書く時（9,600 件/秒） | 見えるまで中央値 0.8 ms・最大 4.5 ms、`replay_lag` 0.7〜0.8 ms、primary との差 約 1.7 KB |
+| 参考: standby の `fsync=off` | 見えなかった 2〜8% |
 
 - 参考: standby との往復（`SELECT 1`）0.17〜0.31 ms、primary の INSERT 0.27 ms、standby のディスクの `fdatasync` 77 µs（`pg_test_fsync`）
-- standby は、受け取った WAL を**自分のディスクに flush してから**当てる（walreceiver が flush した所までしか startup は進まない）。この flush の約 80 µs のぶん、クライアントの「確定を受け取る → standby に問い合わせる」に負ける。`fsync=off` にすると勝ち負けが逆になり、予想の割合に近づいた
+- standby は、受け取った WAL を**自分のディスクに flush してから**当てる（walreceiver が flush した所までしか startup は進まない）。この flush の約 80 µs のぶん、クライアントの「確定を受け取る → standby に問い合わせる」に負ける。`fsync=off` にすると勝ち負けが逆になり、見えなかったのは 2〜8% に下がった
 - 遅れはふつう 1 ms 未満で、`replay_lag` だけを見ると問題ないように見える。それでも、書いた人がすぐ読み返すと、ほぼ毎回古い。対策は、書いた人の読み取りを primary に向けるか、次のステップの `remote_apply`
 
 ## ステップ2: ha を同期にした時の重さと、replica の古さ
 
-[step2/main.go](step2/main.go): primary を `synchronous_standby_names = 'ha'`（ha=sync・replica=async）にし、`synchronous_commit` ごとに 1接続の INSERT 1,000回・8接続で3秒・書いた直後に ha / replica で読む（各500回、`off` は50回）。3回の範囲。括弧は確定から見えるまでの中央値。
+[step2/main.go](step2/main.go): primary を `synchronous_standby_names = 'ha'`（ha=sync・replica=async）にし、`synchronous_commit` ごとに 1接続の INSERT 1,000回・8接続で3秒・書いた直後に ha / replica で読む（各500回、`off` は50回）。3回の範囲。「・」の後は確定から見えるまでの中央値。
 
-| `synchronous_commit` | INSERT 1件（予想） | 8接続の件/秒（予想） | ha で見えない（予想） | replica で見えない（予想） |
+| `synchronous_commit` | INSERT 1件 | 8接続の件/秒 | ha で見えない | replica で見えない |
 |---|---|---|---|---|
-| `off` | 0.16 ms（0.2） | 1.7万〜1.9万（1.5万） | 100%・200 ms（95%） | 100%・200 ms（95%） |
-| `local` | 0.31〜0.36 ms（0.27） | 7,500〜8,800（9,600） | 87〜98%・0.35 ms（95%） | 94〜96%・0.35 ms（95%） |
-| `remote_write` | 0.39〜0.40 ms（0.4） | 7,000〜7,400（7,000） | 17〜33%（50%） | 15〜29%（90%） |
-| `on` | 0.52 ms（0.45） | 5,600〜5,900（6,000） | 0%（数%） | 0%（90%） |
-| `remote_apply` | 0.54〜0.55 ms（0.5） | 5,800〜6,300（5,500） | 0%（0%） | 0%（80%） |
+| `off` | 0.16 ms | 1.7万〜1.9万 | 100%・200 ms | 100%・200 ms |
+| `local` | 0.31〜0.36 ms | 7,500〜8,800 | 87〜98%・0.35 ms | 94〜96%・0.35 ms |
+| `remote_write` | 0.39〜0.40 ms | 7,000〜7,400 | 17〜33% | 15〜29% |
+| `on` | 0.52 ms | 5,600〜5,900 | 0% | 0% |
+| `remote_apply` | 0.54〜0.55 ms | 5,800〜6,300 | 0% | 0% |
 | 参考: replica だけ `recovery_min_apply_delay = 2ms` の `remote_apply` | 0.54 ms | 6,300 | 0% | 99%・2.2 ms |
 
 - `off` は確定の時に WAL を flush しないので、WAL writer が書くまで（`wal_writer_delay` 200 ms）standby へ送られない。primary が落ちると、確定を返した最大 200 ms 分を失う
@@ -82,10 +82,10 @@ primary の healthcheck は `pg_isready -h 127.0.0.1`（TCP）にする。ソケ
 
 [step3/main.go](step3/main.go)（[run.sh](step3/run.sh) で毎回立て直す）: 8接続で2秒書いた所で primary を `docker kill` し、ha を `pg_promote()` で昇格させる。書き手は自分で id を振り、確定を受け取った id が新しい primary にない数（消えた）と、エラーで終わった最後の1件（8接続で8件）が新しい primary にある数（幽霊）を数えた。replica は、(a) primary に直接つなぎ、昇格の後に `primary_conninfo` を ha に直す、(b) ha の下につなぐ（カスケード、`REPLICA_UPSTREAM=ha`）。各3回。
 
-| | 消えた（予想） | 幽霊 / 8件（予想） | (a) 直接の replica（予想: 3回のうち1〜2回付いていけない） | (b) カスケード（予想: 毎回付いていける） |
+|  | 消えた | 幽霊 / 8件 | (a) 直接の replica | (b) カスケード |
 |---|---|---|---|---|
-| `local`・kill だけ | 0〜4 件（0〜10） | 0（0〜数） | 3/3 付いていけた（0.2 秒） | 3/3（すぐ） |
-| `on`・kill だけ | 0（0） | 1〜6（数件） | 3/3 付いていけた（0.1〜0.2 秒） | 3/3（すぐ） |
+| `local`・kill だけ | 0〜4 件 | 0 | 3/3 付いていけた（0.2 秒） | 3/3（すぐ） |
+| `on`・kill だけ | 0 | 1〜6 | 3/3 付いていけた（0.1〜0.2 秒） | 3/3（すぐ） |
 | `local`・ha を 1 秒外してから kill | 1.13万〜1.38万 件 | 0 | 3/3 付いていけない | 3/3（57.5〜57.8 秒） |
 | `on`・ha を 1 秒外してから kill | 0 | 1〜7 | 3/3 付いていけない | 3/3（57.5〜57.7 秒） |
 
@@ -122,12 +122,12 @@ primary の healthcheck は `pg_isready -h 127.0.0.1`（TCP）にする。ソケ
 
 書き手は HAProxy と複数ホストの DSN の2つ（各1接続・1秒で諦めてつなぎ直す）。各3回。
 
-| 試したこと | 予想 | 書けなかった時間 | 各台の動き |
-|---|---|---|---|
-| primary のコンテナを kill（`ttl: 30`・`loop_wait: 10`） | 20〜30 秒 | 22.2〜27.1 秒 | 鍵が切れた時に sync が昇格。戻した台は `pg_rewind` して 2.5〜6.9 秒で Sync Standby に |
-| primary の postgres だけを kill | 数秒・昇格しない | 2.0〜9.3 秒 | 昇格せず、Patroni がその場で起動し直した（1.2〜8.1 秒） |
-| primary の台をネットワークから外す | 約10秒で降り、約30秒で別の台が昇格 | 22.9〜29.4 秒 | 元の primary が止まったのは 11.1〜17.0 秒後（`demoting self because DCS is not accessible and I was a leader`）、新しい primary は 23.3〜29.5 秒後。primary が2台の時間はなく、どちらもいない時間が 10〜12 秒 |
-| `ttl: 10`・`loop_wait: 2`・`retry_timeout: 4` にして kill | 8〜10 秒 | 18.9〜20.5 秒 | etcd の lease は TTL 20 秒だった。Patroni は `ttl` を 20 秒より短くしない |
+| 試したこと | 書けなかった時間 | 各台の動き |
+|---|---|---|
+| primary のコンテナを kill（`ttl: 30`・`loop_wait: 10`） | 22.2〜27.1 秒 | 鍵が切れた時に sync が昇格。戻した台は `pg_rewind` して 2.5〜6.9 秒で Sync Standby に |
+| primary の postgres だけを kill | 2.0〜9.3 秒 | 昇格せず、Patroni がその場で起動し直した（1.2〜8.1 秒） |
+| primary の台をネットワークから外す | 22.9〜29.4 秒 | 元の primary が止まったのは 11.1〜17.0 秒後（`demoting self because DCS is not accessible and I was a leader`）、新しい primary は 23.3〜29.5 秒後。primary が2台の時間はなく、どちらもいない時間が 10〜12 秒 |
+| `ttl: 10`・`loop_wait: 2`・`retry_timeout: 4` にして kill | 18.9〜20.5 秒 | etcd の lease は TTL 20 秒だった。Patroni は `ttl` を 20 秒より短くしない |
 
 - 消えた件数は全部 0（`synchronous_mode`）
 - 止まる時間は、昇格（0.1 秒）ではなく鍵の期限で決まる。kill の後の待ちは「ttl − 最後に延長してからの時間」で、`loop_wait: 10` だと 20〜30 秒、`loop_wait: 2` だと ttl のほぼ全部（18〜20 秒）
@@ -138,7 +138,7 @@ primary の healthcheck は `pg_isready -h 127.0.0.1`（TCP）にする。ソケ
 
 | 確かめたいこと | 結果 |
 |---|---|
-| 書いた直後に standby で読むと、どれくらい古いか | 予想 2〜3割に対し 93〜98%。standby が WAL を flush してから当てるため |
+| 書いた直後に standby で読むと、どれくらい古いか | 93〜98%。standby が WAL を flush してから当てるため |
 | 同期にするとどれだけ重いか | 1件 +0.2 ms、件/秒 約3割減（グループコミットで落ち方が小さい） |
 | 同期にすると replica の古さは消えるか | 消えない。同じ速さなら偶然追いつくだけ |
 | primary が落ちた時に何件消えるか | 非同期は、ha が遅れていた分（1秒で 1.1万〜1.4万件）。同期は 0 件 |
