@@ -184,5 +184,6 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day75](../../day075/README.md) | 開発の環境 `.devcontainer/devcontainer.json`（Go 1.27・compose の `sns_default` に入る）。`api/main.go` が social に DB のプールを渡し忘れていたのを直した（day74 で入り、起動の直後に落ちていた） | `day75` |
 | [day76](../../day076/README.md) | web の実行の段を distroless（`nodejs24-debian13:nonroot`）に。BFF からだと Go に証明させる `BFF_AUTH`（`api/bffauth.go`・`web/src/lib/api/go-fetch.ts`、既定は空）、mTLS の口 `:8443`、lb の実験用の `mtls-stream.conf`・`mtls-reencrypt.conf`。web に `undici` | `day76` |
 | [day78](../../day078/README.md) | GA4 のタグ: `GA_ID` を付けた時だけ gtag.js を出す（`web/src/components/analytics.tsx`、`app/layout.tsx` の `<Suspense>`）、CSP に Google の読み込み元と送り先を足す（`web/src/proxy.ts`）、compose の `GA_ID` | `day78` |
+| [day81](../../day081/README.md) | 投稿の `Idempotency-Key`（`db/migrations/024_post_requests.sql`、`core/post` の `CreateOnce`、`adapter/pg/post.go`）、最初の鍵をページで描く・送り直し・圏外の待ち・下書き（`web/src/components/forms.tsx` の `PostForm`）、いいねを `useOptimistic` に（`web/src/components/LikeButton.tsx`） | `day81` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。
