@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Link, useParams } from 'react-router';
 import { posts } from './posts.js';
+const SITE = 'https://spa.example.test';
 
 // React 19 は部品の中の <title>・<meta> を <head> に移す（JS が動いた後）
 function Home() {
@@ -21,6 +22,13 @@ function Post() {
     <article>
       <title>{`${p.title} | 手元メディア`}</title>
       <meta name="description" content={p.description} />
+      {/* day82 ステップ2: React 19 が <head> に移す。JS が動いた後だけ */}
+      <meta property="og:type" content="article" />
+      <meta property="og:url" content={`${SITE}/posts/${p.slug}/`} />
+      <meta property="og:title" content={p.title} />
+      <meta property="og:description" content={p.description} />
+      <meta property="og:image" content={`${SITE}/og/${p.slug}.png`} />
+      <meta name="twitter:card" content="summary_large_image" />
       <h1>{p.title}</h1>
       <time dateTime={p.date}>{p.date}</time>
       <div dangerouslySetInnerHTML={{ __html: p.html }} />

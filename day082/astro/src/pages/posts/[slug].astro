@@ -7,7 +7,7 @@ export async function getStaticPaths() {
 const { p } = Astro.props;
 const { Content } = await render(p);
 ---
-<Base title={`${p.data.title} | 手元メディア`} description={p.data.description}>
+<Base title={`${p.data.title} | 手元メディア`} ogTitle={p.data.title} description={p.data.description} image={`/og/${p.id}.png`} type="article">
   <article>
     <h1>{p.data.title}</h1>
     <time datetime={p.data.date.toISOString()}>{p.data.date.toISOString().slice(0, 10)}</time>
