@@ -20,7 +20,8 @@ async function Timeline({ searchParams }: { searchParams: Promise<{ cursor?: str
   return (
     <>
       <SummaryForm />
-      <PostForm />
+      {/* 投稿の最初の Idempotency-Key（day81 ステップ4）。HTML に入れておけば、hydration の前に押した送信にも付く */}
+      <PostForm idemKey={crypto.randomUUID()} />
       <PostList page={data} me={session.userName} moreHref={(c) => `/?cursor=${c}`} />
     </>
   );

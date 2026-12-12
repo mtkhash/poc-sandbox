@@ -222,7 +222,12 @@ export async function createPost(_: FormState, f: FormData): Promise<FormState> 
     const { session, go } = await requireLogin();
     // mediaId は、ブラウザが置いて complete まで済ませた画像の id（day55 ステップ6）。自分の物か・済んでいるかは Go が確かめる
     const mediaIds = f.getAll("mediaId").map(String);
-    const r = await go.POST("/posts", { body: { body: str(f, "body"), ...(mediaIds.length ? { mediaIds } : {}) } });
+    // 鍵は下書き1つに1つ（day81 ステップ4）。最初の鍵はページを描く時にサーバーが入れるので、JS の前に押して貯まった送信にも付く
+    const key = str(f, "idempotencyKey");
+    const r = await go.POST("/posts", {
+      params: { header: key ? { "Idempotency-Key": key } : {} },
+      body: { body: str(f, "body"), ...(mediaIds.length ? { mediaIds } : {}) },
+    });
     if (!r.data) return toFormState(r);
     touch(`user:${session.userName}`, `posts:${session.userName}`);
     return { ok: true };

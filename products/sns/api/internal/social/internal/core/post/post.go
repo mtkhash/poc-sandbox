@@ -4,6 +4,7 @@ package post
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"log/slog"
 	"time"
@@ -22,7 +23,25 @@ var (
 	// 添える画像（day55 ステップ5）。他人の・complete の前の・ない画像は、区別せずに ErrMediaUnusable（他人の画像が「ある」ことを教えない）
 	ErrMediaUnusable = errors.New("media unusable")
 	ErrMediaInUse    = errors.New("media in use") // もうほかの投稿に付いている
+	// 同じ Idempotency-Key で、本文か画像が1回目と違う（day81 ステップ4）
+	ErrKeyReused = errors.New("idempotency key reused")
 )
+
+// Request は、投稿の Idempotency-Key と、中身（本文と画像の id）のハッシュ（day81 ステップ4）。Key が空なら、毎回新しく作る
+type Request struct {
+	Key         string
+	Fingerprint []byte
+}
+
+func fingerprint(body string, media []uuid.UUID) []byte {
+	h := sha256.New()
+	h.Write([]byte(body))
+	for _, m := range media {
+		h.Write([]byte{0})
+		h.Write(m[:])
+	}
+	return h.Sum(nil)
+}
 
 // BlockedError は、判定が block で、載せなかったこと
 type BlockedError struct {
@@ -86,7 +105,11 @@ type Moderation struct {
 type Posts interface {
 	// Create は、投稿と判定の記録と添える画像を1つのトランザクションで入れる（判定のない投稿・画像の欠けた投稿を残さない）。
 	// media は author の ready の画像だけ。そうでなければ ErrMediaUnusable、ほかの投稿に付いていれば ErrMediaInUse。書いた本人から見た投稿を返す
-	Create(ctx context.Context, author uuid.UUID, body string, media []uuid.UUID, mod Moderation) (Post, error)
+	// req.Key があれば、鍵を投稿と同じトランザクションで残す。同時に同じ鍵が来た時は、後の方が先の確定を待って、先の投稿を返す
+	// （中身が違えば ErrKeyReused）
+	Create(ctx context.Context, author uuid.UUID, body string, media []uuid.UUID, mod Moderation, req Request) (Post, error)
+	// ByRequest は、author が key で作った投稿と、その時の中身のハッシュ。なければ ErrNotFound（day81 ステップ4）
+	ByRequest(ctx context.Context, author uuid.UUID, key string) (Post, []byte, error)
 	Get(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (Post, error)         // 見えなければ ErrNotFound
 	Author(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) (uuid.UUID, error) // 見える投稿の書いた人。見えなければ ErrNotFound
 	Delete(ctx context.Context, id uuid.UUID) error
@@ -132,6 +155,25 @@ type Service struct {
 
 // Create は、判定してから載せる（day28 ステップ2）。AI を呼べない時は、判定せずに載せて unchecked で残す（ステップ4）。block は載せない
 func (s *Service) Create(ctx context.Context, me caller.Caller, body string, media ...uuid.UUID) (Post, error) {
+	return s.CreateOnce(ctx, me, "", body, media...)
+}
+
+// CreateOnce は、key（Idempotency-Key）が同じなら、2回目からは新しく作らずに1回目の投稿を返す（day81 ステップ4）。
+// 届いたのに返事が切れた・JS の前に押し直した、の送り直しを1つにまとめる。判定（AI）も2回目は呼ばない
+func (s *Service) CreateOnce(ctx context.Context, me caller.Caller, key, body string, media ...uuid.UUID) (Post, error) {
+	req := Request{Key: key}
+	if key != "" {
+		req.Fingerprint = fingerprint(body, media)
+		p, fp, err := s.Posts.ByRequest(ctx, me.ID, key)
+		switch {
+		case err == nil && string(fp) == string(req.Fingerprint):
+			return p, nil
+		case err == nil:
+			return Post{}, ErrKeyReused
+		case !errors.Is(err, ErrNotFound):
+			return Post{}, err
+		}
+	}
 	mod := Moderation{Verdict: "unchecked"}
 	m, err := s.Moderator.Moderate(ctx, body)
 	switch {
@@ -144,7 +186,7 @@ func (s *Service) Create(ctx context.Context, me caller.Caller, body string, med
 	default:
 		mod = Moderation{Verdict: m.Verdict, Categories: m.Categories, Reason: m.Reason, Model: m.Model}
 	}
-	p, err := s.Posts.Create(ctx, me.ID, body, media, mod)
+	p, err := s.Posts.Create(ctx, me.ID, body, media, mod, req)
 	if err != nil {
 		return Post{}, err
 	}

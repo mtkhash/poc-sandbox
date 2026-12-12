@@ -1212,7 +1212,17 @@ paths:
       summary: 投稿する
       description: |
         載せる前に荒らしかどうかを判定し、block なら 422 で断る（day28）。
-        `mediaIds` で、complete まで済んだ自分の画像を添えられる（day55）。他人の・済んでいない・ない画像は、区別せずに 400
+        `mediaIds` で、complete まで済んだ自分の画像を添えられる（day55）。他人の・済んでいない・ない画像は、区別せずに 400。
+        `Idempotency-Key` を付けると、同じ鍵の2回目からは新しく作らずに1回目の投稿を返す（day81）。届いたのに返事が切れた時は、同じ鍵で送り直してよい
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: 下書き1つにつき1つの値（UUID など）。同じ鍵で本文か画像が違えば 422。投稿を消すと鍵も消える
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
       requestBody:
         required: true
         content:
@@ -1239,7 +1249,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '422':
-          description: 荒らしと判定したので載せない。`detail` に理由
+          description: 荒らしと判定したので載せない、または同じ `Idempotency-Key` で中身が違う。`detail` に理由
           content:
             application/problem+json:
               schema:
