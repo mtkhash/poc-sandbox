@@ -50,7 +50,11 @@ jobs:
         with:
           go-version: "1.27"
           check-latest: true
-          cache-dependency-path: products/sns/api/go.sum
+          # キャッシュのキーをワークフローごとに分ける（sns-security の govulncheck と go.sum が同じで、先に終わる方が
+          # vet・-race のコンパイル結果のないキャッシュを保存し、ここで毎回依存をコンパイルし直していた）
+          cache-dependency-path: |
+            products/sns/api/go.sum
+            .github/workflows/sns-api-test.yml
       # 002_bff.sql は BFF（Next.js）用の別の DB・別のユーザー（bff）を作って \connect で切り替える。Go のテストには要らず、
       # app のパスワードでは切り替えられないので流さない（docker の初回起動では認証なしで流れる）
       - name: 表を作る
