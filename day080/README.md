@@ -149,3 +149,33 @@ MODE=cls RUNS=3 node text-check.mjs   # 遅い 4G でフォントが差し替わ
 - SplitText は既定で、割った元の要素に `aria-label` を付け、割った文字に `aria-hidden` を付ける。見出しでは効くが、**段落（`<p>`）では `aria-label` が使えない属性なので無視され**、中身も隠れて空の段落になった。`aria: 'hidden'` は割った文字ではなく元の要素ごと隠すので、`aria: 'none'` で割って文字に自分で `aria-hidden` を付け、読ませる用の文字を見えない形で足すと直った。代わりに `innerText`（コピーや検索エンジンが読む文字に近い）には同じ文字が2回入る
 
 **フォントの差し替えと CLS**（遅い 4G・3回）: フォントは 701〜712ms に届き、差し替えで見出しの文字が1回ずれて CLS **0.0004**（予想・Claude とも「0.1 未満」）。LCP は代わりのフォントで描いた 400〜408ms のまま。字間 0.3em の「NAGI」は、Fraunces と Georgia で幅が 480.9px と 480.4px（比 100.1%）とほぼ同じで、`size-adjust` で寄せる余地がなかった。中央寄せで高さも行の高さで決まるので、ほかの要素は動かない。
+
+## ステップ5: Lenis と Motion
+
+```sh
+SCROLL=1 BLOCK=0|300 URL='http://localhost:8080/lenis/lenis.html?lenis=0|1' node block.mjs   # 2,000px/s で 2,400px スクロールしながら止める
+BLOCK=300 URL='http://localhost:8080/motion/motion.html?mode=x|transform|mixed' node block.mjs
+```
+
+JS（gzip）は Lenis 6.6KB、Motion の `animate` 29.3KB（GSAP は day50 で 46KB）。
+
+**Lenis**（[lenis.html](lenis.html)・[src/lenis.js](src/lenis.js)。動く物のない長いページ。day50 と同じ `Input.synthesizeScrollGesture` で約 1.2 秒の身振り）:
+
+| | 止めている間に出た絵（300ms × 約2回） | 身振りが終わってから止まるまで | 最後の位置 |
+|---|---|---|---|
+| 普通のスクロール | **31 枚**（進み続けた） | -49〜-1ms（すぐ止まる） | 2,400 |
+| Lenis（lerp 0.1） | 2 枚（区間の端。止まった） | **1,017〜1,166ms** | 2,400 |
+
+- 普通のスクロールだけ進んだ（予想・Claude とも同じ）。Lenis はホイールの入力を JS で受けて既定の動きを止め、位置もメインの rAF で書くので、day50 の「止まらない側」から GSAP と同じ「止まる側」に移る。止めている間の入力は溜まり、解けた後に効いて、最後の位置は同じ 2,400 になった
+- 身振りが終わってから約 1.1 秒滑り続けた（予想 100〜500ms・Claude 500ms 以上）。毎フレーム残りの 1 割ずつ近づくので、残りは 0.9 倍ずつにしか減らず、0.5px 未満になるまで約 60 フレームかかる。この余韻が「滑らかさ」の正体で、同時に「指を止めてもページが止まらない」でもある
+
+**Motion**（[motion.html](motion.html)・[src/motion.js](src/motion.js)。四角を 1 秒で左右に動かし続ける。各2回）:
+
+| 書き方 | ブラウザのアニメ（WAAPI） | 止めている間に出た絵 | 最長の間隔 |
+|---|---|---|---|
+| `x: [0, 600]` | `transform` のアニメ 1 つ | 80〜85 枚 | 18ms（1回目の1度だけ 167ms） |
+| `transform: ['translateX(0px)', …]` | `transform` のアニメ 1 つ | 80〜85 枚 | 17〜18ms |
+| `x` と `rotate` を別の長さで | 0 個（毎フレーム `style` を書く） | 1〜2 枚 | 300〜301ms |
+
+- `x` でも動き続けた（予想「どちらも動く」・Claude「transform だけ」）。Motion 15 は、`x` だけを動かす時は `transform` のキーフレームに置き換えてブラウザのアニメに渡していた。合成スレッドで動くので、メインが止まっても続く
+- `x` と `rotate` を別の長さ（1 秒と 1.7 秒）にすると、1つの `transform` のアニメにまとめられず、JS で毎フレーム `transform: translateX(…) rotate(…)` を書く形に落ち、止めている間は止まった。書き方からはどちらになるか見えないので、`document.getAnimations()` で確かめる

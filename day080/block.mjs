@@ -20,9 +20,14 @@ await page.evaluate((block) => {
   if (block) setInterval(() => { const s = performance.timeOrigin + performance.now(); while (performance.now() + performance.timeOrigin - s < block); window.__blocks.push([s, s + block]); }, 500);
 }, block);
 await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 50, maxWidth: 640, maxHeight: 400, everyNthFrame: 1 });
+// SCROLL=1: 止めながら 2,000px/s で 2,400px 下へスクロールする（day50 の step4-block と同じ身振り。ステップ5）
+let gestureEnd = null;
+if (process.env.SCROLL) cdp.send('Input.synthesizeScrollGesture', { x: 640, y: 400, yDistance: -2400, speed: 2000, gestureSourceType: 'mouse' }).then(() => (gestureEnd = Date.now()));
 await page.waitForTimeout(3000);
 await cdp.send('Page.stopScreencast');
+const scrollY = await page.evaluate(() => scrollY);
 const blocks = await page.evaluate(() => window.__blocks);
+const scrolls = await page.evaluate(() => window.__scrolls ?? []);
 await browser.close();
 
 // 前と違う絵だけを数える（同じ絵が続いた間は「止まって見えた」）
@@ -36,5 +41,6 @@ console.log({
   fps: +(changed.length / 3).toFixed(1),
   maxGapMs: Math.round(Math.max(...gaps)),
   framesInsideBlocks: inBlock,
+  ...(process.env.SCROLL && { scrollY, settleMs: gestureEnd && scrolls.length ? scrolls.at(-1)[0] - gestureEnd : null }),
   fpsInsideBlocks: blockMs ? +((inBlock / blockMs) * 1000).toFixed(1) : '-',
 });
