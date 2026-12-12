@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>QRコード生成</title>
+    <link rel="stylesheet" href="style.css" />
+    <!-- day78 ステップ1: gtag.js（Google のタグ）。拡張計測は GA の管理画面で ON -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=__GA_ID__"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() { dataLayer.push(arguments); }
+      // day78 ステップ5: ?cm=1 の時だけ同意モード v2（高度）。既定は拒否、選んだ結果は localStorage に覚える
+      const CM = new URLSearchParams(location.search).has("cm");
+      if (CM) {
+        document.title = "QR 同意"; // リアルタイムで見分けるため
+        const v = localStorage.getItem("consent") === "granted" ? "granted" : "denied";
+        gtag("consent", "default", { analytics_storage: v, ad_storage: v, ad_user_data: v, ad_personalization: v });
+      }
+      gtag("js", new Date());
+      gtag("config", "__GA_ID__");
+    </script>
+  </head>
+  <body>
+    <main>
+      <h1>QRコード生成</h1>
+      <form id="qr-form">
+        <input id="text" type="text" placeholder="テキストやURLを入力" maxlength="500" required />
+        <button type="submit">生成</button>
+      </form>
+      <p id="error" class="error" hidden></p>
+      <div id="result" hidden>
+        <img id="qr" alt="生成されたQRコード" />
+        <a id="download" download="qr.png">PNGをダウンロード</a>
+      </div>
+    </main>
+    <div id="banner" hidden>
+      計測の Cookie を使ってよいですか <button id="accept">同意する</button>
+    </div>
+    <script>
+      // day78 ステップ5: 同意のバナー。押したら update で granted にし、次からは default で granted
+      if (CM && localStorage.getItem("consent") !== "granted") document.getElementById("banner").hidden = false;
+      document.getElementById("accept").addEventListener("click", () => {
+        localStorage.setItem("consent", "granted");
+        gtag("consent", "update", { analytics_storage: "granted", ad_storage: "granted", ad_user_data: "granted", ad_personalization: "granted" });
+        document.getElementById("banner").hidden = true;
+      });
+      const form =document.getElementById("qr-form");
+      const textInput = document.getElementById("text");
+      const errorEl = document.getElementById("error");
+      const result = document.getElementById("result");
+      const qrImg = document.getElementById("qr");
+      const download = document.getElementById("download");
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        errorEl.hidden = true;
+        result.hidden = true;
+
+        const res = await fetch(`/qr?text=${encodeURIComponent(textInput.value)}`);
+        if (!res.ok) {
+          const { error } = await res.json();
+          errorEl.textContent = error;
+          errorEl.hidden = false;
+          return;
+        }
+
+        const blob = await res.blob();
+        if (qrImg.src) URL.revokeObjectURL(qrImg.src);
+        const url = URL.createObjectURL(blob);
+        qrImg.src = url;
+        download.href = url;
+        result.hidden = false;
+        // day78 ステップ2: カスタムイベント。生成に成功した時だけ送る
+        gtag("event", "qr_generate", { text_length: textInput.value.length });
+      });
+    </script>
+  </body>
+</html>

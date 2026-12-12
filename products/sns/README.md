@@ -46,6 +46,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 - Safari（WebKit）は、http の localhost で `Secure` の Cookie を受け取らないので、手元ではログインできない（day59）。Chromium・Firefox を使う
 - 退会（day60）: `DELETE /me` で入口を閉じ、`erasures` に積んだ依頼を消す係が `ERASE_EVERY`（既定 10s）ごとに social → account の順で消す。台帳 `DATABASE_URL_LEDGER`（DB `ledger`）にいる人は、古い dump から戻しても消し直す。投稿の本文・表示名・自己紹介は、利用者ごとの鍵（`DATABASE_URL_KEYS` の DB `keys`、`DATA_KEK` で包む、`DATA_KEY_CACHE` だけ覚える）で暗号化し、退会で鍵を消す（どちらかを空にすると平文）。既存の行の移し替えは `go run ./cmd/datakey backfill`。Google のログインの nonce と logout token の jti は `used_once` で1回だけ通し、IdP の Back-Channel Logout は `POST /backchannel-logout`（`OIDC_ISSUER` で IdP を替えられる）。2段目を有効にすると、ほかのセッションを止める。保持期間: 作り置きの札 `CACHE_TAG_TTL_S`（既定 2 時間）・Loki `LOKI_RETENTION`（336h）・Mailpit `MAILPIT_MAX_AGE`（7d）・Docker のログ 10MB × 3。DB のボリュームが day59 以前のものなら、`db/migrations/017_erasure.sql`〜`020_used_once.sql` を手で流す
 - 実験用の口（`LAB_*`・`/lab/timeline`。`LAB_PPROF=1` で Go の pprof を 127.0.0.1:6060 に。day57）は環境変数を付けた時だけ開く。値は [compose.yaml](compose.yaml) のコメント
+- GA4（day78）: `GA_ID`（測定 ID）を付けた時だけ、web が gtag.js のタグを `<Suspense>` の中で要求ごとに出し（nonce 付き）、CSP の `script-src` に `https://www.googletagmanager.com`、`connect-src` に `*.google-analytics.com` などを足す。SPA の遷移の page_view は GA の拡張計測（履歴の変化）に任せる（自分でも送ると倍になる）。既定は空で、タグも CSP も変わらない
 - 外向けのドキュメント: http://localhost:8101/docs/v2（v1・移行の案内 `/docs/v1-to-v2`、仕様は `/v2/openapi.yaml`）。API キーは画面の設定で発行する
 - 外向けの回数の制限・応答の確かめ・v1 の終わりの日は、Compose の `V1_*`・`CHECK_RESPONSES`
 - Google でのログイン（day29）: Google Cloud で OAuth のクライアント（ウェブ アプリケーション、戻り先 `http://localhost:8100/auth/google/callback`）を作り、`products/sns/.env` に `GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET` を置く（コミットしない）。なければ「Google でログイン」は使えない。DB のボリュームが day28 以前のものなら、`db/migrations/005_identities.sql` を手で流すか `down -v` で作り直す
@@ -181,5 +182,6 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day74](../../day074/README.md) | フィーチャーフラグとカナリア: flagd（profile `flags`・`flags/flags.json`）と OpenFeature の口（`api/flags.go` の `flags.boolean`。判定の理由つき）、`X-Instance`・`X-Version`（`APP_VERSION`・`API2_VERSION`）、lb の `LB_CONF` と `lb/canary-weight.conf`・`canary-split.conf`、実験用の `LAB_FAIL_RATE`、フラグの棚卸し `tools/flags-audit.py` | `day74` |
 | [day75](../../day075/README.md) | 開発の環境 `.devcontainer/devcontainer.json`（Go 1.27・compose の `sns_default` に入る）。`api/main.go` が social に DB のプールを渡し忘れていたのを直した（day74 で入り、起動の直後に落ちていた） | `day75` |
 | [day76](../../day076/README.md) | web の実行の段を distroless（`nodejs24-debian13:nonroot`）に。BFF からだと Go に証明させる `BFF_AUTH`（`api/bffauth.go`・`web/src/lib/api/go-fetch.ts`、既定は空）、mTLS の口 `:8443`、lb の実験用の `mtls-stream.conf`・`mtls-reencrypt.conf`。web に `undici` | `day76` |
+| [day78](../../day078/README.md) | GA4 のタグ: `GA_ID` を付けた時だけ gtag.js を出す（`web/src/components/analytics.tsx`、`app/layout.tsx` の `<Suspense>`）、CSP に Google の読み込み元と送り先を足す（`web/src/proxy.ts`）、compose の `GA_ID` | `day78` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。
