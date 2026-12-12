@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { deletePost, setLike } from "~/app/actions";
+import { deletePost } from "~/app/actions";
+import { LikeButton } from "~/components/LikeButton";
 import type { Schemas } from "~/lib/api/client";
 
 const fmt = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", dateStyle: "short", timeStyle: "short" });
 
-// PostList は Server Component。いいね・削除は <form action> なので、JS がなくても動く
+// PostList は Server Component。削除は <form action> なので、JS がなくても動く。いいねは先に数を変えるため Client Component（day81 ステップ5）
 export function PostList({ page, me, moreHref }: {
   page: Schemas["PostPage"];
   me?: string;
@@ -37,9 +38,7 @@ export function PostList({ page, me, moreHref }: {
             )}
             <div className="post-actions">
               {me ? (
-                <form action={setLike.bind(null, p.id, !p.likes.byMe, p.author.name)}>
-                  <button className={p.likes.byMe ? "liked" : ""} aria-pressed={p.likes.byMe}>♥ {p.likes.count}</button>
-                </form>
+                <LikeButton postId={p.id} author={p.author.name} liked={p.likes.byMe} count={p.likes.count} />
               ) : (
                 <span className="muted">♥ {p.likes.count}</span>
               )}
