@@ -28,7 +28,14 @@ for (let i = -1; i < runs; i++) {
     requestAnimationFrame(loop);
   });
   await page.goto(url, { waitUntil: 'load' });
-  await page.waitForTimeout(3000 * (Number(process.env.CPU) || 1));
+  await cdp.send('Performance.enable');
+  const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value]));
+  await page.waitForTimeout(1000 * (Number(process.env.CPU) || 1));
+  const before = await metrics();
+  await page.waitForTimeout(2000);
+  const after = await metrics();
+  // 1秒あたりのメインスレッドの仕事（ms）
+  const busy = ((after.TaskDuration - before.TaskDuration) / (after.Timestamp - before.Timestamp)) * 1000;
   const r = await page.evaluate(() => {
     const m = window.__m;
     // 最後の 2 秒の fps
@@ -42,12 +49,13 @@ for (let i = -1; i < runs; i++) {
       gpu: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '-',
     };
   });
+  r.busy = busy;
   if (i >= 0) rows.push(r);
   await ctx.close();
 }
 await browser.close();
 const f = (x) => (x == null ? '-' : Math.round(x));
 console.log(url, process.env.NET ?? '', process.env.CPU ? `cpu x${process.env.CPU}` : '', `gpu=${rows[0].gpu}`);
-for (const r of rows) console.log(`fcp ${f(r.fcp)} lcp ${f(r.lcp)} ${r.lcpEl} cls ${r.cls.toFixed(3)} script ${f(r.mark.scriptStart)} frame1 ${f(r.mark.firstFrame)} fps ${r.fps.toFixed(1)} work ${r.work?.toFixed(2) ?? '-'} long ${JSON.stringify(r.longtasks)}`);
+for (const r of rows) console.log(`fcp ${f(r.fcp)} lcp ${f(r.lcp)} ${r.lcpEl} cls ${r.cls.toFixed(3)} script ${f(r.mark.scriptStart)} frame1 ${f(r.mark.firstFrame)} fps ${r.fps.toFixed(1)} work ${r.work?.toFixed(2) ?? '-'} busy ${r.busy.toFixed(0)}ms/s long ${JSON.stringify(r.longtasks)}`);
 const med = (k) => { const v = rows.map(k).filter((x) => x != null).sort((a, b) => a - b); return v.length ? Math.round(v[v.length >> 1]) : '-'; };
-console.log(`median: fcp ${med((r) => r.fcp)} lcp ${med((r) => r.lcp)} script ${med((r) => r.mark.scriptStart)} frame1 ${med((r) => r.mark.firstFrame)} fps ${med((r) => r.fps)} work ${rows.map((r) => r.work).filter((x) => x != null).sort((a, b) => a - b)[rows.length >> 1]?.toFixed(2) ?? '-'}`);
+console.log(`median: fcp ${med((r) => r.fcp)} lcp ${med((r) => r.lcp)} script ${med((r) => r.mark.scriptStart)} frame1 ${med((r) => r.mark.firstFrame)} fps ${med((r) => r.fps)} busy ${med((r) => r.busy)}ms/s work ${rows.map((r) => r.work).filter((x) => x != null).sort((a, b) => a - b)[rows.length >> 1]?.toFixed(2) ?? '-'}`);

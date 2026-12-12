@@ -40,3 +40,11 @@ export function shadeCPU(data, w, h, time) {
     }
   }
 }
+
+// 段の数を変えられる版（day80 ステップ3）。1段ごとに倍の細かさ・半分の強さで重ねる
+export const glslOct = (oct) => glsl.replace(
+  /float v = .*;/,
+  `float v = 0.0, a = 0.5, s = 0.0;
+  for (int i = 0; i < ${oct}; i++) { v += noise(p + t * float(i % 3 - 1)) * a; s += a; p *= 2.0; a *= 0.5; }
+  v /= s;`,
+);
