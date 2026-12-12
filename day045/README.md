@@ -46,12 +46,12 @@ docker compose exec lab ./step4.sh
 
 [server/main.go](server/main.go)（`hello` を返すだけ）を `strace -f` で起動し、curl で1回叩いた。[client/main.go](client/main.go) で 1000 回ずつ流し、`strace -c -f -p` で集計した（[step1.sh](step1.sh)）。
 
-| | 予想 | 結果 |
-|---|---|---|
-| fd の番号 | 受付 3・epoll 4・eventfd 5・接続 6 | 受付 4・接続 5・epoll 6・eventfd 7 |
-| 1リクエスト（接続ごと） | 約15回 | 25回（curl の1回目は 39回） |
-| 1リクエスト（keep-alive） | — | 7回 |
-| 一番多い種類 | `futex` か `epoll_wait` | `futex`（接続ごとで 6.8回、keep-alive で 2.4回） |
+|  | 結果 |
+|---|---|
+| fd の番号 | 受付 4・接続 5・epoll 6・eventfd 7 |
+| 1リクエスト（接続ごと） | 25回（curl の1回目は 39回） |
+| 1リクエスト（keep-alive） | 7回 |
+| 一番多い種類 | `futex`（接続ごとで 6.8回、keep-alive で 2.4回） |
 
 1000 回の内訳（1リクエストあたり）:
 
@@ -77,12 +77,12 @@ docker compose exec lab ./step4.sh
 
 サーバーに `/file`（`os.Open("data.txt")` → `io.Copy` → `defer f.Close()`、1KB）を足した。bash の `exec 10<>/dev/tcp/127.0.0.1/8080` で接続を開いたまま `/proc/<PID>/fd` を見て、`/file` の1回を strace で見た（[step2.sh](step2.sh)）。
 
-| | 予想 | 結果 |
-|---|---|---|
-| 3本つないだ時の接続の fd | 5・8・9 | 5・8・9 |
-| 8 を切った後の新しい接続 | 8 | 8（ソケットの inode は別物） |
-| `/file` 1回のファイルまわり | 約6回 | 10回（`openat`・`fcntl` 4回・`epoll_ctl` の EPERM・`read` 3回・`close`） |
-| fd の上限 | 1,048,576 | 1,048,576（軟・硬とも） |
+|  | 結果 |
+|---|---|
+| 3本つないだ時の接続の fd | 5・8・9 |
+| 8 を切った後の新しい接続 | 8（ソケットの inode は別物） |
+| `/file` 1回のファイルまわり | 10回（`openat`・`fcntl` 4回・`epoll_ctl` の EPERM・`read` 3回・`close`） |
+| fd の上限 | 1,048,576（軟・硬とも） |
 
 ```
 0 /dev/null  1,2 pipe  3 cpu.max  4 socket(受付)  5 socket  6 eventpoll  7 eventfd  8 socket  9 socket
@@ -96,13 +96,13 @@ docker compose exec lab ./step4.sh
 
 サーバーに `/sleep`（`time.Sleep(1s)`）と `/block`（`syscall.Nanosleep(1s)`）を足した。[conns/main.go](conns/main.go) で (a) 何もしない接続を持ち続ける、(b) 1,000 本から一斉に GET、(c) 100 本同時に叩く（[step3.sh](step3.sh)）。2回流して値はほぼ同じ。
 
-| | 予想 | 結果 |
-|---|---|---|
-| (a) 10,000 本でのスレッド | 変わらない（5〜8） | 5 → 10〜12 |
-| (a) RSS | 1本 約10KB、+100MB | 1本 約15KB、6 → 153 MB |
-| (b) `epoll_pwait` 1回あたりの知らせ | 平均 5件 | 平均 111件・最大 128（18回で 2,000件） |
-| (c) `/sleep` 100本同時のスレッド | 変わらない | 12 のまま |
-| (c) `/block` 100本同時のスレッド | 約100 | 104 |
+|  | 結果 |
+|---|---|
+| (a) 10,000 本でのスレッド | 5 → 10〜12 |
+| (a) RSS | 1本 約15KB、6 → 153 MB |
+| (b) `epoll_pwait` 1回あたりの知らせ | 平均 111件・最大 128（18回で 2,000件） |
+| (c) `/sleep` 100本同時のスレッド | 12 のまま |
+| (c) `/block` 100本同時のスレッド | 104 |
 
 - 1万本の接続を、スレッド 10 本ほどで持てた。待っているソケットは epoll の網に入っているだけで、スレッドを使わない。メモリは goroutine のスタックと読み込みのバッファで1本 約15KB
 - (b) は 1,000 本の GET（`EPOLLIN`）と、クライアントが閉じた知らせ（`EPOLLRDHUP`）で 2,000件。Go は1回の `epoll_pwait` で最大 128件を受け取るので、一斉に来るほどまとめて受け取れる。1,000件の返事に 113 ms
@@ -113,12 +113,12 @@ docker compose exec lab ./step4.sh
 
 `ulimit -n 1024`（軟・硬とも）で動かし、[leak/main.go](leak/main.go) で 3,000 回ずつ叩いた（[step4.sh](step4.sh)）。(a) はサーバーに足した `/leak`（`os.Open` して `Close` しない）を keep-alive の1本で叩く。(b) はクライアントで `http.Get` の Body を読まず閉じない。(c) は `defer Close()` ありの `/file` と、Body を読んで閉じるクライアント。
 
-| | 予想 | 結果 |
-|---|---|---|
-| (a) `/leak`（GC あり） | のこぎり型で上限に届かず、エラーなし | 1,016回で上限。1,500〜1,750回の間の GC で 214 に戻り、また上限へ。500 が 968件 |
-| (a') `/leak`（`GOGC=off`） | 約1,016回目から 500 | 1,016件の 200 の後、残り 1,984件が 500 |
-| (b) `Body.Close` 忘れ | 1回ごとに fd +1・goroutine +2、約1,020回で dial のエラー | 1回ごとに fd +1・goroutine +2、1,018件の後 `dial tcp: socket: too many open files` が 1,982件 |
-| (c) `defer Close()` あり | fd は一定 | サーバー・クライアントとも fd 8 のまま、3,000件とも 200 |
+|  | 結果 |
+|---|---|
+| (a) `/leak`（GC あり） | 1,016回で上限。1,500〜1,750回の間の GC で 214 に戻り、また上限へ。500 が 968件 |
+| (a') `/leak`（`GOGC=off`） | 1,016件の 200 の後、残り 1,984件が 500 |
+| (b) `Body.Close` 忘れ | 1回ごとに fd +1・goroutine +2、1,018件の後 `dial tcp: socket: too many open files` が 1,982件 |
+| (c) `defer Close()` あり | サーバー・クライアントとも fd 8 のまま、3,000件とも 200 |
 
 - (a) のエラーは `open data.txt: too many open files`（`EMFILE`）。`os.File` は GC の finalizer で閉じられるが、GC はヒープの増え方で動き、fd の数では動かない。1回 1KB ほどしか確保しないので、上限に当たってから 500〜700回ほど GC が来なかった
 - (b) は Body を閉じないと接続がプールに戻らず、毎回新しい接続を作る。接続は Transport の読み書きの goroutine 2つが握るので GC でも戻らない。上限に当たると `/proc/self/fd` を開くこともできなくなった（fd が 0 と出る）

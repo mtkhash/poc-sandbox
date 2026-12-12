@@ -45,15 +45,15 @@ bash step5.sh after stop pause lag   # 10 秒目に壊して 15 秒後に戻す�
 - replica（`db-replica`、profile `replica`、:5437）: 初回に `pg_basebackup -R -X stream -C -S replica1`、非同期。`REPLICA_ARGS` で設定を足せる
 - Go: `DATABASE_URL_SOCIAL_READ` があれば、social の読み取り（`Get`・`Timeline`・`UserPosts`・`Visibility`・`Entries`・`LikeParts`）だけをその pool で読む（[pg/post.go](https://github.com/mtkhash/poc-sandbox/blob/day58/products/sns/api/internal/social/internal/adapter/pg/post.go)）。書く前の確かめ（`Author`、`Like` の中の SELECT）と account は primary のまま。既定（空）は今までどおり
 
-| 確かめたこと | 予想 | 結果 |
-|---|---|---|
-| replica の作成（36 MB） | 数秒 | `up --wait` まで 3.4 秒 |
-| 書いた後の `replay_lag` | 1ms 未満 | 0.45〜1.4ms（10 回） |
-| replica への書き込み | 断られる | `cannot execute INSERT in a read-only transaction` |
-| `sns_social` で繋げるか | 繋げる | 繋げる。列の権限も写り、`password_hash` は `permission denied` |
-| タイムラインの p50・p99（Go に直、1 VU、2 回） | 今と同じ 2.3ms 前後 | primary 1.42〜1.45ms・3.3〜3.7ms、replica 1.40〜1.43ms・3.3〜3.8ms |
+| 確かめたこと | 結果 |
+|---|---|
+| replica の作成（36 MB） | `up --wait` まで 3.4 秒 |
+| 書いた後の `replay_lag` | 0.45〜1.4ms（10 回） |
+| replica への書き込み | `cannot execute INSERT in a read-only transaction` |
+| `sns_social` で繋げるか | 繋げる。列の権限も写り、`password_hash` は `permission denied` |
+| タイムラインの p50・p99（Go に直、1 VU、2 回） | primary 1.42〜1.45ms・3.3〜3.7ms、replica 1.40〜1.43ms・3.3〜3.8ms |
 
-p50 は予想より低いが、2.3ms は day57 の索引（`likes_user`）の前の値で、primary と replica の差はない。replica へ向いていることは、2 秒の k6 の間に replica の `xact_commit` が約 1,800 増えたことで確かめた。
+p50 が day57 の 2.3ms より低いのは、day57 の値が索引（`likes_user`）の前のものだから。primary と replica の差はない。replica へ向いていることは、2 秒の k6 の間に replica の `xact_commit` が約 1,800 増えたことで確かめた。
 
 ## ステップ2: 自分の投稿が見えない場面
 
@@ -61,13 +61,13 @@ p50 は予想より低いが、2.3ms は day57 の索引（`likes_user`）の前
 
 始める前に、ステップ1の振り分けの誤りが出た。`Create` は確定の直後に、応答のために `Get` で読み直していて、これが replica へ行き、**200 回中 199 回が 500**（`not found`）。行は書けているので、押し直すと投稿が2つになる。読み直しを primary にした（`getPost(ctx, p.Pool, …)`）。
 
-| | 予想（見えない） | 結果（2 回） |
-|---|---|---|
-| Go の中、確定の直後に replica で読む（直す前） | — | 99.5%（199/200） |
-| (a) Go に直、遅らせない | 30% | **0%**（0/500・0/500） |
-| (b) 画面、遅らせない | 5% 未満 | 0%（0/50・0/50） |
-| (c) Go に直、100ms 遅らせる | 100% | 100%。見えるまで p50 101ms・最大 114ms |
-| (c) 画面、100ms 遅らせる | 100% | 100%（読み直すまで古いまま） |
+|  | 結果（2 回） |
+|---|---|
+| Go の中、確定の直後に replica で読む（直す前） | 99.5%（199/200） |
+| (a) Go に直、遅らせない | **0%**（0/500・0/500） |
+| (b) 画面、遅らせない | 0%（0/50・0/50） |
+| (c) Go に直、100ms 遅らせる | 100%。見えるまで p50 101ms・最大 114ms |
+| (c) 画面、100ms 遅らせる | 100%（読み直すまで古いまま） |
 
 `POST` p50 1.6〜1.75ms、POST の応答から次の GET の応答まで p50 1.64〜1.70ms、画面の投稿から作り直しまで p50 92〜99ms。
 
@@ -79,13 +79,13 @@ Go に [pg/reads.go](https://github.com/mtkhash/poc-sandbox/blob/day58/products/
 
 [step3.sh](lab/step3.sh): replica を 100ms 遅らせ、ほかの 50 人のタイムライン（[step3-readers.js](lab/step3-readers.js)、毎秒 200 回）を流しながら、書く人が 20ms ごとに「投稿 → タイムライン」を 500 回（`remote_apply` は 120ms ごとに 100 回）。primary・replica の割合は posts の表を読んだ回数（`seq_scan + idx_scan` の差）。
 
-| 対策 | 見えない（予想） | POST p50（予想） | 書いた人の GET p50（予想） | primary で読んだ割合（予想） |
+| 対策 | 見えない | POST p50 | 書いた人の GET p50 | primary で読んだ割合 |
 |---|---|---|---|---|
-| ① 全部 primary | 0%（0%） | 2.08ms（1.7） | 1.74ms（1.7） | 100%（100%） |
+| ① 全部 primary | 0% | 2.08ms | 1.74ms | 100% |
 | 何もしない | 100% | 2.20ms | 1.73ms | — |
-| ② sticky 5 秒 | 0%（0%） | 2.14ms（1.7） | 1.94ms（1.7） | 26%（約 3 割） |
-| ③ LSN | 0%（0%） | 2.24ms（1.8） | 1.99ms（1.9） | 26%（②くらい） |
-| ④ `remote_apply` | 0%（0%） | **103ms**（100 超え） | 1.90ms（1.7） | 2.4%（0%） |
+| ② sticky 5 秒 | 0% | 2.14ms | 1.94ms | 26% |
+| ③ LSN | 0% | 2.24ms | 1.99ms | 26% |
+| ④ `remote_apply` | 0% | **103ms** | 1.90ms | 2.4% |
 
 ほかの人の読み取りは、どれも p50 1.7〜2.0ms・失敗 0。何もしない時の primary の割合は、見えるまで読み直す回が replica を 12.8 万回読んだので比べない。
 
@@ -97,15 +97,15 @@ Go に [pg/reads.go](https://github.com/mtkhash/poc-sandbox/blob/day58/products/
 
 [step4.sh](lab/step4.sh): day57 の step2.js（Go に直のタイムライン、閉じたモデル、VU ごとに別の人）を、全部 primary・replica（遅らせない）で、VU 50・100 を2回ずつ。CPU は `docker stats` の6回の平均（Docker の VM は 8 CPU）。
 
-| | 予想 | 全部 primary | replica で読む |
-|---|---|---|---|
-| RPS（VU 50） | 同じ（±10%） | 2,452・2,552 | 2,697・2,505 |
-| RPS（VU 100） | 同じ（±10%） | 2,343・2,581 | 2,554・2,622 |
-| p50（VU 50・100） | 同じ | 16.4〜16.7ms・34.3〜36.3ms | 17.5〜18.3ms・35.8〜36.2ms |
-| p99（VU 50・100） | 同じ | 64.8〜87.8ms・113〜141ms | 35.3〜47.5ms・76.4〜91.7ms |
-| db の CPU | 約 120% | 233〜246% | **27〜30%** |
-| db-replica の CPU | 約 250% | 1〜2% | 223〜232% |
-| api の CPU | — | 97〜109% | 94〜102% |
+|  | 全部 primary | replica で読む |
+|---|---|---|
+| RPS（VU 50） | 2,452・2,552 | 2,697・2,505 |
+| RPS（VU 100） | 2,343・2,581 | 2,554・2,622 |
+| p50（VU 50・100） | 16.4〜16.7ms・34.3〜36.3ms | 17.5〜18.3ms・35.8〜36.2ms |
+| p99（VU 50・100） | 64.8〜87.8ms・113〜141ms | 35.3〜47.5ms・76.4〜91.7ms |
+| db の CPU | 233〜246% | **27〜30%** |
+| db-replica の CPU | 1〜2% | 223〜232% |
+| api の CPU | 97〜109% | 94〜102% |
 
 RPS は 2 回の幅の中で重なり、同じマシンでは伸びなかった（失敗はどれも 0）。day57 の索引の後（VU 50 で 3,193）より低いのは、その後に足した物（同時のハッシュの札など）とデータの差で、今回の2つは同じ時に測った。
 
@@ -119,11 +119,11 @@ RPS は 2 回の幅の中で重なり、同じマシンでは伸びなかった�
 
 壊していた間（10〜25 秒）の、ほかの人の読み取り（3,000 回）:
 
-| 壊し方 | 予想（直す前） | 直す前 | 予想（直した後） | 直した後 |
-|---|---|---|---|---|
-| stop | 全部 500、1回 数百 ms | 500 が 1,772・時間切れ 5、p50 1.7〜5.3 秒 | 失敗 0 | 失敗 0（2 回。最初の版は 500 が 4）、p99 4.7〜50.6ms |
-| pause | 60 秒待って時間切れ 100% | 時間切れ 1,028、p50 4.2〜10 秒 | 失敗 0、p99 200ms 台 | 失敗 0、p99 228ms（10〜15 秒）・50ms（15〜20 秒） |
-| lag 30 秒 | 失敗 0 | 失敗 0、p50 1.8〜1.9ms | 失敗 0 | 失敗 0、p50 1.9〜2.2ms |
+| 壊し方 | 直す前 | 直した後 |
+|---|---|---|
+| stop | 500 が 1,772・時間切れ 5、p50 1.7〜5.3 秒 | 失敗 0（2 回。最初の版は 500 が 4）、p99 4.7〜50.6ms |
+| pause | 時間切れ 1,028、p50 4.2〜10 秒 | 失敗 0、p99 228ms（10〜15 秒）・50ms（15〜20 秒） |
+| lag 30 秒 | 失敗 0、p50 1.8〜1.9ms | 失敗 0、p50 1.9〜2.2ms |
 
 ほかの人の投稿が届くまで（load0001 → load0004）: 直す前は stop・pause・lag のどれも 14.6〜14.7 秒（戻すまで出ない。stop・pause の間は読み取りが失敗し、測る回が止まった）、直した後は stop・pause 2〜4ms、lag は壊した直後の 1 回だけ 1,283ms で、その後は 2〜16ms。
 

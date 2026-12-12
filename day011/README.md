@@ -60,7 +60,7 @@ cronはジョブの出力をメールで送ろうとし、メールの送信プ�
 | `~/bin` に置いたスクリプト | `cleanup.sh: not found`（`~/bin` は `~/.profile` でだけPATHに足される） |
 | `>> c-$(date +%F).log` | **ファイルができない**。crontabでは `%` が改行になり、コマンドがそこで切れる（`\%` と書く） |
 
-- PATHは予想と違い、`/usr/local/bin` は見つかった。Ubuntuの `/etc/pam.d/cron` が `/etc/environment` を読むため。ディストリビューションで違うので、フルパスで書くか先頭で `PATH=` を書く
+- PATH の `/usr/local/bin` は見つかった。Ubuntuの `/etc/pam.d/cron` が `/etc/environment` を読むため。ディストリビューションで違うので、フルパスで書くか先頭で `PATH=` を書く
 - カレントディレクトリはホーム、シェルは `/bin/sh`（dash。`[[ ]]` や `source` は使えない）
 
 ### 出力を捨てると、失敗も見えない

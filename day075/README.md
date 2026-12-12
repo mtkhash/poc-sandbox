@@ -24,10 +24,10 @@ SNS の Go の API（`products/sns/api`）の同じパイプライン（gofmt �
 - Cloud Build: `$` は Cloud Build の置き換えに使われるので、シェルの変数は `$$f` と書く。`gcr.io/cloud-builders/docker` は既定で BuildKit を使わず、`BUILDPLATFORM` が入らない。`DOCKER_BUILDKIT=1` を足した
 - 行数は、services もキャッシュも「ない」Cloud Build が一番短い。手で書く手順は増えるが、SHA 固定の `uses`・`permissions`・ヘルスチェックの欄の分だけ GitHub Actions が長い
 
-| 問い | 選んだ予想 | Claude の予想 | 結果 |
-|---|---|---|---|
-| 手元の道具で、書き換えなしで test まで通る数（3つのうち） | 3つとも | 2つ | **1つ**（gitlab-ci-local。CircleCI は道具がない） |
-| 一番長い定義 | Cloud Build | Cloud Build | **GitHub Actions**（63 行。Cloud Build は 36 行で一番短い） |
+| 問い | 結果 |
+|---|---|
+| 手元の道具で、書き換えなしで test まで通る数（3つのうち） | **1つ**（gitlab-ci-local。CircleCI は道具がない） |
+| 一番長い定義 | **GitHub Actions**（63 行。Cloud Build は 36 行で一番短い） |
 
 手元の道具は「定義の読み方」を真似るが、**ランナーのイメージ（入っている物）・ソケット・dind の証明書の共有**のような、本物のランナーの側の作りまでは真似ない。落ちた所はどれも定義の誤りではなく、ランナーの側の違い。
 
@@ -48,10 +48,10 @@ Cloud Build は定義を変えず `--machine-type` だけ変えた。GitHub Acti
 - キャッシュはブランチごと: PR のブランチで作ったキャッシュは main の push から使えず、main の push は「Cache is not found」だった（day74 の PR の後）
 - 既定でない機械は、用意に 49.5 秒かかった（既定は 1.7 秒）。8 vCPU の速さの一部を、待ちで払う
 
-| 問い | 選んだ予想 | Claude の予想 | 結果 |
-|---|---|---|---|
-| Cloud Build を 2→8 vCPU にした時の test | 半分くらい（4〜6 分） | 1/3 くらい | **1/3.7**（586→159 秒） |
-| GitHub Actions（4 vCPU・キャッシュ）と Cloud Build（8 vCPU・なし） | 同じくらい | GitHub Actions が速い | **Cloud Build が速い**（159 秒と 257〜397 秒） |
+| 問い | 結果 |
+|---|---|
+| Cloud Build を 2→8 vCPU にした時の test | **1/3.7**（586→159 秒） |
+| GitHub Actions（4 vCPU・キャッシュ）と Cloud Build（8 vCPU・なし） | **Cloud Build が速い**（159 秒と 257〜397 秒） |
 
 ## ステップ3: クラウドへの認証（鍵のファイルと OIDC）
 
@@ -68,10 +68,10 @@ GitHub Actions は [day75-oidc.yml](https://github.com/mtkhash/poc-sandbox/blob/
 - PR の実行は、同じブランチのコードでも `ref` が `refs/pull/<番号>/merge` になる。ブランチで絞る条件は PR を通さない
 - Cloud Build（[ci/cloudbuild-push.yaml](ci/cloudbuild-push.yaml)）: 鍵も交換も書かず `images:` だけで push できた。動いたのは Compute Engine の既定のサービスアカウントで、プロジェクト全体に `roles/editor` が付いている。定義を書ける人は、ビルドの中でプロジェクトのほとんどを変えられる
 
-| 問い | 選んだ予想 | Claude の予想 | 結果 |
-|---|---|---|---|
-| GitHub の ID トークンの期限 | 1 時間くらい | 10 分以内 | **300 秒** |
-| 条件 `ref==refs/heads/day075` で、同じブランチの PR から交換できるか | できる | できない | **できない**（`refs/pull/283/merge`） |
+| 問い | 結果 |
+|---|---|
+| GitHub の ID トークンの期限 | **300 秒** |
+| 条件 `ref==refs/heads/day075` で、同じブランチの PR から交換できるか | **できない**（`refs/pull/283/merge`） |
 
 ## ステップ4: Postman CLI をパイプラインに入れる
 
@@ -88,10 +88,10 @@ GitHub Actions は [day75-oidc.yml](https://github.com/mtkhash/poc-sandbox/blob/
 - 本物の GitHub Actions（4 vCPU）の手順の時間: イメージの build 178 秒・compose で立てる 13 秒・Postman CLI を入れる 8 秒・コレクション 3 秒。build を除けば 24 秒で、go test（257〜397 秒）よりずっと短い。build を入れると同じくらい
 - Postman CLI の公式の入れ方は `curl … | sh` で、版を固定できず、中身を確かめずに流す（day7 で Actions を SHA で固定したのと逆）
 
-| 問い | 選んだ予想 | Claude の予想 | 結果 |
-|---|---|---|---|
-| 3つの壊れを多く見つけるのは | go test | Postman | **Postman 3、go test 0**（元からあった起動の壊れも Postman だけ） |
-| Postman を足して増える時間（build を除く） | go test より長い | go test よりずっと短い | **24 秒**（go test は 257〜397 秒） |
+| 問い | 結果 |
+|---|---|
+| 3つの壊れを多く見つけるのは | **Postman 3、go test 0**（元からあった起動の壊れも Postman だけ） |
+| Postman を足して増える時間（build を除く） | **24 秒**（go test は 257〜397 秒） |
 
 ## ステップ5: Dev Containers で手元と CI を同じ環境にする
 
@@ -107,10 +107,10 @@ GitHub Actions は [day75-oidc.yml](https://github.com/mtkhash/poc-sandbox/blob/
 - CLI はリポジトリの根（git の根）ごと差し込み、作業の場所は `/workspaces/101projects/products/sns`
 - イメージは版（`1.27`）で指していて、中の Go の版は、イメージを pull し直した時に変わる。CI とそろえ続けるなら、digest で固定するか、CI も同じイメージで流す
 
-| 問い | 選んだ予想 | Claude の予想 | 結果 |
-|---|---|---|---|
-| go test（キャッシュあり）は Mac で直接と Dev Container で | 同じくらい | Mac で直接が 2 倍以上速い | **同じくらい**（4.5〜6.5 秒。ただしコンテナの初回は 80 秒） |
-| 初めての `devcontainer up` | 30 秒以内 | 1〜3 分 | **62.7 秒** |
+| 問い | 結果 |
+|---|---|
+| go test（キャッシュあり）は Mac で直接と Dev Container で | **同じくらい**（4.5〜6.5 秒。ただしコンテナの初回は 80 秒） |
+| 初めての `devcontainer up` | **62.7 秒** |
 
 ## ステップ6: まとめ
 
@@ -137,9 +137,9 @@ GitHub Actions は [day75-oidc.yml](https://github.com/mtkhash/poc-sandbox/blob/
 
 層の違い: go test は部品ごとに試し、外との約束（SQL の集計・ヘッダー・仕様の上限）と main の配線の壊れを4つとも通した。Postman のコレクション（11 本・13 の確かめ）は4つとも落とし、足す時間は build を除いて 24 秒。Dev Container は手元の Go を CI と同じ版（1.27.4）にそろえ、キャッシュが温まれば Mac と同じ速さ。払うのは初回の 62.7 秒（1.72 GB）と、作り直すたびの 80 秒のコンパイル。
 
-| 問い | 選んだ予想 | Claude の予想 | 結果 |
-|---|---|---|---|
-| 今日の Cloud Build の料金 | 10〜100 円 | 10 円未満 | **約 30 円** |
+| 問い | 結果 |
+|---|---|
+| 今日の Cloud Build の料金 | **約 30 円** |
 
 ## 確かめたいこと（着手前に書いたもの）と結果
 

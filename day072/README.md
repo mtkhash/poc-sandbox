@@ -33,7 +33,7 @@ cd shop && (set -a; . ../.env; set +a; go run ./cmd/reconcile -fix)  # 突き合
 |---|---|---|
 | 1〜5 | 3,498〜4,422 ms | **−1,526〜−1,644 ms**（5回とも webhook が先） |
 
-予想は「success_url が先」（ユーザー）・「ほぼ同時・まちまち」（Claude）。Checkout は確定の後に完了の演出を見せてからブラウザを戻すので、ブラウザの道が約1.6秒長い。それでも success_url で paid にしてはいけない（タブを閉じれば来ない・URL は誰でも開ける・webhook が遅れれば pending と出る）。
+Checkout は確定の後に完了の演出を見せてからブラウザを戻すので、ブラウザの道が約1.6秒長い。それでも success_url で paid にしてはいけない（タブを閉じれば来ない・URL は誰でも開ける・webhook が遅れれば pending と出る）。
 
 - **SDK とアカウントの API の版のずれで、webhook が全部落ちた**: アカウントのイベントは `2026-11-18.endive`、stripe-go v85.2.0 は `2026-05-27.dahlia`。`ConstructEvent` は署名が正しくても断り、5通とも 400、**払ったのに注文は pending** のまま。署名と時刻は確かめ、版の違いだけ許す（`IgnoreAPIVersionMismatch`）にして、読む欄を `id`・`payment_status`・`payment_intent` に絞った
 - **1回の購入で webhook は5通**（`charge.succeeded`・`payment_intent.created`・`payment_intent.succeeded`・`checkout.session.completed`、約1.6秒後に `charge.updated`）。`charge.succeeded` が `payment_intent.created` より先に届いた
@@ -55,8 +55,6 @@ cd shop && (set -a; . ../.env; set +a; go run ./cmd/reconcile -fix)  # 突き合
 | i | 301秒先の `t` | **200** |
 | j | `v0=` だけ | 400 |
 
-予想は「3〜4通り・e だけ通る」（ユーザー）・「4通り・どちらも通る」（Claude）。
-
 - **署名は「Stripe が作った」しか示さず、「1回だけ」は示さない**: e（リプレイ）は300秒の内側なら通り、店は同じ `evt_` を2回処理した。止めるのは冪等（ステップ3）
 - **未来の `t` は見ていない**: stripe-go は `time.Since(t) > tolerance` だけを見る。未来の `t` の署名も `whsec` がないと作れないので、穴ではなく時計のずれの許し
 - **生のバイト列が要る**: Stripe の本文は字下げ付きで、読んで書き直すと別のバイト列になり弾かれる（`express.json()` などで先に読まれる構成で起きる）
@@ -72,8 +70,6 @@ Stripe の送り直しは `evt_` と本文が同じで、署名（`t`）だけ�
 | B `select` で pending なら発送 | **10** | 1 | — |
 | C `update ... where status='pending'` が1行なら発送 | 1 | 1 | **1** |
 | D `processed_events` に `on conflict do nothing` で入れ、同じトランザクションで発送 | 1 | 1 | **10** |
-
-予想は「B は 2〜5・D だけ 1」（ユーザー）・「B は 6〜10・どちらも 1」（Claude）。
 
 - **B は全部すり抜ける**: `select` は1ms もかからず、最初の発送（50ms）が終わる前に10通とも pending を見る。順に送れば1回なので、1通ずつの手元の試しでは見つからない
 - **C は1文で守れる**: 同じ行の `update` は先の確定を待ち、`where` を新しい値で確かめ直す（READ COMMITTED）
@@ -95,8 +91,6 @@ Stripe の送り直しは `evt_` と本文が同じで、署名（`t`）だけ�
 | f | 拒否のカード → 同じキーで送り直す | 402 → **402 replayed**（同じ PI） | 1 |
 | f' | 同じキーでカードだけ変える | 400 `idempotency_error` | — |
 
-予想は「e は1通だけ成功・f はやり直される」（ユーザー）・「e は1通だけ成功・f は同じ拒否」（Claude）。
-
 - **応答が切れても Stripe では済んでいる**: キーなしの送り直しは二重請求。キーは注文と試みごとに店が決めて DB に持つ（stripe-go の自動のキーは SDK の中の送り直ししか守らない）
 - **同時は待たずに 409**: 少し待って同じキーで送り直すと、1回目の応答の再生がもらえる
 - **失敗も覚える**: 処理を始めた依頼の結果は 402 も24時間再生され、カード会社に問い合わせ直さない。別のカードは別の試み（新しいキー）か、`requires_payment_method` で残った同じ PI を確定し直す
@@ -114,8 +108,6 @@ Stripe の送り直しは `evt_` と本文が同じで、署名（`t`）だけ�
 | d | 30分前の本物の配信を送り直す | 400（許容の300秒を超えた） |
 | e | 突き合わせ（[shop/cmd/reconcile/main.go](shop/cmd/reconcile/main.go)） | Stripe で paid・店で pending の注文8を見つけ、`-fix` で paid |
 | e' | その後 c を `stripe events resend` で遅れて届ける | 方式 D では **発送2回**。C+D で1回 |
-
-予想は「b は送り直す・c は数分〜1時間」（ユーザー）・「b は送り直さない（Postman 前提）→ 送り直す（cloudflared）・c は数分〜1時間」（Claude）。
 
 - **送り直すかは Stripe が見た応答で決まる**: cloudflared は店に届かないと 502 を返すので送り直した。記録して 2xx を返すもの（Postman の webhook の想定）を挟むと、Stripe は届いたとみなす
 - **テストモードの送り直しは約1時間おきで、約5時間で打ち切る**（本番は最長3日）。障害を直しても届き直すまで pending が残り、URL が死ねば知らせは消える
