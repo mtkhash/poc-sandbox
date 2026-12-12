@@ -10,23 +10,22 @@
 
 | day | 題材 | 中身 |
 |---|---|---|
-| 81 | ブランドサイト: 3D とシェーダー | Three.js（R3F）・GLSL、文字の演出（可変フォント・SplitText・SVG）、Lenis・Motion（下の「ブランドサイト」） |
-| 82 | 悪条件でも使える UI | 遅い回線・瞬断を再現し、対策の前後で測る（下の「悪条件でも使える UI」） |
-| 83 | オウンドメディアの SEO | メタ情報・OGP・構造化データ・サイトマップ・Lighthouse（下の「ブログ・メディア運営」） |
-| 84 | アフィリエイト | 3役を手元に立てる、ITP で切れる所を Chromium と WebKit で比べる（同上） |
-| 85 | はてなブログと WordPress の運用 | AtomPub で下書きの投稿、WordPress の更新・総当たり・バックアップ（同上） |
-| 86 | アクセシビリティ | WCAG、スクリーンリーダー（VoiceOver）とキーボードだけで SNS を操作する、自動の検査で見つかる範囲 |
-| 87 | データ分析 | DuckDB・Parquet で day53 のログや SNS のデータを集計し、PostgreSQL と比べる |
-| 88 | デスクトップアプリ | Tauri と Electron（大きさ・メモリ・署名と配布）。入れ方の比較（Homebrew・`pkgutil`。下の「入れ方の比較」） |
-| 89–90 | スマホアプリ | iOS（SwiftUI）と React Native（下の「優先度の低いもの」） |
-| 91 | マイコン | Pico W で Rust（embassy）と TinyGo（下の「マイコン」）。値を MQTT・時系列 DB・Grafana へ（下の「組み込み・IoT」） |
-| 92 | C# と Go の構造の残り | ASP.NET で core と adapter（下の「アプリの中の構造」）。クリーンアーキテクチャ・DDD・CQRS・決まりの重さでの使い分け・package main の横断の置き場所（SNS の改善案） |
-| 93 | 非機能要件を後から書く | SNS の目標値を書いて実測で突き合わせる、データの扱いと復元訓練（下の「非機能要件」） |
-| 94 | テスト計画と線引き | デシジョンテーブル（SNS の見える範囲）・ミューテーション（同上） |
-| 95 | Four Keys と ADR | PR・タグ・Actions から計算、ADR、完了の定義（同上） |
-| 96 | 公開の前の検査 | 履歴全体の秘密の検査・業務の記述の見直し、LICENSE・`SECURITY.md`・Rulesets（下の「ポートフォリオ」「リポジトリを運営する側の作法」） |
-| 97–98 | ポートフォリオサイト | 下の「ポートフォリオサイト」 |
-| 99 | SNS: メールを本番で届ける | 業者・SPF/DKIM/DMARC・跳ね返り（SNS の改善案）。Apple でログイン（メールを隠す中継のアドレス） |。独自ドメインはポートフォリオのサイトで買うものを使う
+| 81 | 悪条件でも使える UI | 遅い回線・瞬断を再現し、対策の前後で測る（下の「悪条件でも使える UI」） |
+| 82 | オウンドメディアの SEO | メタ情報・OGP・構造化データ・サイトマップ・Lighthouse（下の「ブログ・メディア運営」） |
+| 83 | アフィリエイト | 3役を手元に立てる、ITP で切れる所を Chromium と WebKit で比べる（同上） |
+| 84 | はてなブログと WordPress の運用 | AtomPub で下書きの投稿、WordPress の更新・総当たり・バックアップ（同上） |
+| 85 | アクセシビリティ | WCAG、スクリーンリーダー（VoiceOver）とキーボードだけで SNS を操作する、自動の検査で見つかる範囲 |
+| 86 | データ分析 | DuckDB・Parquet で day53 のログや SNS のデータを集計し、PostgreSQL と比べる |
+| 87 | デスクトップアプリ | Tauri と Electron（大きさ・メモリ・署名と配布）。入れ方の比較（Homebrew・`pkgutil`。下の「入れ方の比較」） |
+| 88–89 | スマホアプリ | iOS（SwiftUI）と React Native（下の「優先度の低いもの」） |
+| 90 | マイコン | Pico W で Rust（embassy）と TinyGo（下の「マイコン」）。値を MQTT・時系列 DB・Grafana へ（下の「組み込み・IoT」） |
+| 91 | C# と Go の構造の残り | ASP.NET で core と adapter（下の「アプリの中の構造」）。クリーンアーキテクチャ・DDD・CQRS・決まりの重さでの使い分け・package main の横断の置き場所（SNS の改善案） |
+| 92 | 非機能要件を後から書く | SNS の目標値を書いて実測で突き合わせる、データの扱いと復元訓練（下の「非機能要件」） |
+| 93 | テスト計画と線引き | デシジョンテーブル（SNS の見える範囲）・ミューテーション（同上） |
+| 94 | Four Keys と ADR | PR・タグ・Actions から計算、ADR、完了の定義（同上） |
+| 95 | 公開の前の検査 | 履歴全体の秘密の検査・業務の記述の見直し、LICENSE・`SECURITY.md`・Rulesets（下の「ポートフォリオ」「リポジトリを運営する側の作法」） |
+| 96–97 | ポートフォリオサイト | 下の「ポートフォリオサイト」 |
+| 98 | SNS: メールを本番で届ける | 業者・SPF/DKIM/DMARC・跳ね返り（SNS の改善案）。Apple でログイン（メールを隠す中継のアドレス）。独自ドメインはポートフォリオのサイトで買うものを使う |
 | 101 | 振り返り | 101 日の全体を見返す |
 
 ## インフラ・運用
@@ -53,21 +52,6 @@ SNS の中の残りは改善案にある。ほかの案:
 - **Pico で LED と温度センサー、Rust（embassy）と TinyGo で比べる**: Raspberry Pi Pico（RP2040・RAM 264KB）か ESP32 で、`no_std`（OS もヒープもない所で `core` だけで書く）を体験する。バイナリの大きさ・RAM の使い方（大きさの決まった配列・`heapless`）・panic の時の動き（`#[panic_handler]`）・割り込みの中の時間を、day41 の WASM（`wasm32-unknown-unknown` も OS なし）の大きさ・メモリ・境界の話の続きとして比べる。Arduino Uno（AVR・RAM 2KB）は Rust が発展途上なので、試すなら C++ との差を見るだけにする
 
 ## Web の表現と運用
-
-### ブランドサイト（リッチな UI の表現）
-
-架空のブランドのトップページで、2〜3個を選んで作り比べる。
-
-| 表現 | 技術の候補 |
-|---|---|
-| ジェネラティブアート | p5.js（`setup`/`draw` のループ・Perlin noise・パーティクル。day48） |
-| 3D | Three.js（React Three Fiber）・glTF |
-| シェーダー | GLSL（ShaderMaterial・素の WebGL） |
-| スクロールの演出 | GSAP（ScrollTrigger。day50）・Lenis |
-| UI のアニメーション | CSS（View Transitions・scroll-driven animations。day50）・Motion |
-| 文字の演出 | 可変フォント・SplitText・SVG |
-
-比べる観点: 読み込む JS の量と LCP・CLS、スマホのフレームレート、`prefers-reduced-motion`、テキストが読めて検索エンジンに読まれるか。
 
 ### ブログ・メディア運営
 

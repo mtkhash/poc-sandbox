@@ -1,0 +1,22 @@
+/* 文字の演出（day80 ステップ4） */
+@import '@fontsource-variable/fraunces/wght.css';
+/* 代わりのフォントを本物の大きさに寄せる（値は text-fit.mjs で測った幅の比） */
+@font-face { font-family: 'Fraunces Fallback'; src: local('Georgia'); size-adjust: var(--fit, 100%); }
+h1 { font-family: 'Fraunces Variable', Georgia, serif; font-variation-settings: 'wght' 300; }
+[data-font='adjust'] h1 { font-family: 'Fraunces Variable', 'Fraunces Fallback', serif; }
+
+/* 太さを動かす（レイアウトに関わる値）と、大きさを動かす（transform）の比べる用 */
+@keyframes wght { from { font-variation-settings: 'wght' 200; } to { font-variation-settings: 'wght' 800; } }
+@keyframes scale { from { transform: scale(1); } to { transform: scale(1.08); } }
+[data-anim='wght'] h1 { animation: wght 2s ease-in-out infinite alternate; }
+[data-anim='scale'] h1 { animation: scale 2s ease-in-out infinite alternate; }
+
+/* 自前で割った文字: transform を効かせるために inline-block にする */
+.char { display: inline-block; animation: rise .8s both; animation-delay: calc(var(--i) * 60ms); }
+@keyframes rise { from { opacity: 0; translate: 0 .4em; } }
+
+/* SVG の線を描く: 点線の長さを線の長さにして、ずらしを 1 → 0 にする */
+.leaf { display: block; width: 120px; margin: 0 auto 1rem; fill: none; stroke: #7fa66b; stroke-width: 1.5; }
+[data-svg] .leaf path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 3s ease-in-out infinite alternate; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

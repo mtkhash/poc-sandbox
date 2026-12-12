@@ -104,3 +104,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day77](day077/README.md) | 監視ツールの比較表（OTel の計装を1回書いて LGTM・Elastic・Sentry・GCP に配る・計装なしの Cloud Run・送り先が止まった時の欠け方・OTLP では動かない Issue と APM と Error Reporting・アラートの発火まで） |
 | [day78](day078/README.md) | GA4（送った側と数えた側を並べる・page_view の印と離れる時の1回・ヘッドレスはボットで 0 件・5 秒溜めるまとめ送り・UTM とセッション・SPA の履歴の変化と二重・同意モードの ping は画面に出ない） |
 | [day79](day079/README.md) | マイクロサービス（EC の注文を3サービスと DB 3つに・ホップと DB の往復・トレースの切れ方とスパンの重さ・落ちた時と遅い時・タイムアウトは「分からない」・取り消しの追い越しと突き合わせ・outbox・REST と gRPC のバイト・黙って壊れる互換と buf breaking） |
+| [day80](day080/README.md) | ブランドサイト: 3D とシェーダー（Three.js と R3F・GLSL・文字の演出・Lenis と Motion） |

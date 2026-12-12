@@ -1,0 +1,24 @@
+{
+  "name": "day080",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "serve": "node serve.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/fraunces": "5.3.1",
+    "@react-three/fiber": "9.8.2",
+    "gsap": "3.15.1",
+    "lenis": "1.3.30",
+    "motion": "15.0.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "6.3.1",
+    "playwright": "1.66.0",
+    "vite": "8.4.2"
+  }
+}
