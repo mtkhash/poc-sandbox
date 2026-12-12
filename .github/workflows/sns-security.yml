@@ -81,7 +81,10 @@ jobs:
         with:
           go-version: "1.27"
           check-latest: true
-          cache-dependency-path: products/sns/api/go.sum
+          # キャッシュのキーを sns-api-test と分ける（同じ go.sum だと、先に終わるこちらが中身の少ないキャッシュを保存していた）
+          cache-dependency-path: |
+            products/sns/api/go.sum
+            .github/workflows/sns-security.yml
       - working-directory: products/sns/api
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 
