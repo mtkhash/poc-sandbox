@@ -1,0 +1,39 @@
+# day81 悪条件でも使える UI
+
+SNS（`products/sns/`）で、遅い回線・瞬断・古い端末（CPU を遅くする）を再現し、タイムラインを読む・投稿する・いいねするが最後までできるかを、対策の前後で測る。
+
+ステップ: 1=遅い回線で読む、2=JS が届く前の操作、3=瞬断の中の投稿（対策の前）、4=対策（下書き・Idempotency-Key・送り直し・オフラインの表示）、5=いいねを先に出す（useOptimistic）と戻し、6=まとめ
+
+回線は Playwright の Chromium に CDP の `Network.emulateNetworkConditions` で付ける（DevTools の Network の制限と同じ。ブラウザの中で遅らせる）。CPU は `Emulation.setCPUThrottlingRate`。
+
+| 名前 | RTT | 下り | 上り |
+|---|---|---|---|
+| 遅い 4G | 150ms | 1.6Mbps | 750kbps |
+| 遅い 3G | 400ms | 400kbps | 400kbps |
+
+```sh
+cd products/sns && docker compose --profile web up -d --build
+cd day081 && npm install && node step1.mjs   # 利用者 d81a を作り、投稿を 20 件にしてから測る
+```
+
+## ステップ1: 遅い回線で読む
+
+ホームを開いて、投稿が見えるまでと、投稿のボタンに React が付く（hydration が済む）までを、画面の中の `performance.now()` で測った（[step1.mjs](step1.mjs)。各 3 回の中央の値）。
+
+| 回線 | CPU | TTFB | 投稿が見える | ボタンが効く | 差 |
+|---|---|---|---|---|---|
+| 手元 | 1 倍 | 20ms | 84ms | 377ms | 294ms |
+| 遅い 4G | 1 倍 | 151ms | 364ms | 1162ms | 798ms |
+| 遅い 3G | 1 倍 | 401ms | 905ms | 4078ms | 3173ms |
+| 手元 | 4 倍 | 15ms | 107ms | 403ms | 295ms |
+| 遅い 3G | 4 倍 | 401ms | 925ms | 4134ms | 3213ms |
+
+- 届く量は HTML 12.6KB と JS 146.6KB（gzip。元は約 600KB、8 本）。投稿は HTML の流し込みに入っているので JS を待たずに見え、遅い 3G でもほぼ 2 往復（0.9 秒）で出る。ボタンが効くまでの差は、ほぼ JS の転送の時間（146.6KB ÷ 毎秒 50KB ≒ 2.9 秒）だった
+- 手元でも約 300ms の差があり、CPU を 4 倍遅くしても変わらない（長いタスクは 0 か 50ms が 1 つ）。Suspense の外にある `/login` のボタンは、JS が届いてから約 30ms で効く。ホームの投稿のフォームは `<Suspense>` の中にあり、その分さらに約 300ms 待つ。React の `FALLBACK_THROTTLE_MS = 300`（Suspense の中身を出す時に、前の表示から空ける時間）と同じ値
+- この SNS では、CPU を 4 倍遅くしても差は 30ms ほどしか増えない。効くのは回線（JS の大きさ ÷ 下りの速さ）だった
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 予想（あなた / Claude） | 結果 |
+|---|---|---|
+| 遅い 3G で、投稿が見えてからボタンが効くまでの差 | 1〜5 秒 / 1〜5 秒（JS 150KB ÷ 毎秒 50KB） | 3.2 秒。ほぼ JS の転送の時間 |
