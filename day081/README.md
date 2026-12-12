@@ -32,8 +32,23 @@ cd day081 && npm install && node step1.mjs   # 利用者 d81a を作り、投稿
 - 手元でも約 300ms の差があり、CPU を 4 倍遅くしても変わらない（長いタスクは 0 か 50ms が 1 つ）。Suspense の外にある `/login` のボタンは、JS が届いてから約 30ms で効く。ホームの投稿のフォームは `<Suspense>` の中にあり、その分さらに約 300ms 待つ。React の `FALLBACK_THROTTLE_MS = 300`（Suspense の中身を出す時に、前の表示から空ける時間）と同じ値
 - この SNS では、CPU を 4 倍遅くしても差は 30ms ほどしか増えない。効くのは回線（JS の大きさ ÷ 下りの速さ）だった
 
+## ステップ2: JS が届く前の操作
+
+遅い 3G で、投稿が見えた直後（hydration の前）に押した（[step2.mjs](step2.mjs)、各 3 回）。
+
+| ボタン | HTML の form | 押した後 | 結果 |
+|---|---|---|---|
+| いいね | `method="POST"`・`multipart/form-data`・隠しの欄 `$ACTION_REF_1` など | 普通のフォームの送信で POST し、ページを丸ごと描き直す | 3/3 で数が増えた。押してから約 1 秒 |
+| 投稿 | `action="javascript:throw new Error('React form unexpectedly submitted.')"` | 止めて、hydration の後に fetch の Action で送る | 3/3 で DB にできた。文は送れた後に消える |
+| 投稿を 2 回・3 回押す | 同上 | 押した回数だけ貯まる | **2 件・3 件**できた |
+
+- 投稿が残るのは、React が HTML の流し込みの最後の近く（65KB 中の 63KB の所）に入れる小さなスクリプトのため。`javascript:throw` の action の form の submit を `preventDefault` し、`new FormData(form, submitter)` を `document.$$reactFormReplay` に貯め、hydration の後に React がやり直す
+- 貯めている間は、ボタンが押せないようにも「送っています」にもならない（`pending` は React が動いてから）。約 3 秒、押しても何も変わらないので押し直すと、同じ投稿がその数だけできる。Go の `POST /posts` は同じ要求をまとめない
+- いいねは押し直しても値（`on=true`）が bind で決まっているので、何回送っても 1 つ
+
 ## 確かめたいこと（着手前に書いたもの）と結果
 
 | 確かめたいこと | 予想（あなた / Claude） | 結果 |
 |---|---|---|
 | 遅い 3G で、投稿が見えてからボタンが効くまでの差 | 1〜5 秒 / 1〜5 秒（JS 150KB ÷ 毎秒 50KB） | 3.2 秒。ほぼ JS の転送の時間 |
+| hydration の前に押した、いいね・投稿が残るか | どちらも残る / いいねだけ | どちらも残る（投稿は React が貯めてやり直す）。押し直すと投稿は 2 件・3 件になる |
