@@ -38,6 +38,7 @@ for (let i = -1; i < runs; i++) {
     return {
       fcp: m.fcp, lcp: m.lcp?.t, lcpEl: m.lcp?.el, cls: m.cls, mark: window.__mark ?? {},
       fps: (f.length - 1) / ((f.at(-1) - f[0]) / 1000), longtasks: m.longtasks,
+      work: window.__work ? [...window.__work].slice(-60).sort((a, b) => a - b)[30] : null,
       gpu: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '-',
     };
   });
@@ -47,6 +48,6 @@ for (let i = -1; i < runs; i++) {
 await browser.close();
 const f = (x) => (x == null ? '-' : Math.round(x));
 console.log(url, process.env.NET ?? '', process.env.CPU ? `cpu x${process.env.CPU}` : '', `gpu=${rows[0].gpu}`);
-for (const r of rows) console.log(`fcp ${f(r.fcp)} lcp ${f(r.lcp)} ${r.lcpEl} cls ${r.cls.toFixed(3)} script ${f(r.mark.scriptStart)} frame1 ${f(r.mark.firstFrame)} fps ${r.fps.toFixed(1)} long ${JSON.stringify(r.longtasks)}`);
+for (const r of rows) console.log(`fcp ${f(r.fcp)} lcp ${f(r.lcp)} ${r.lcpEl} cls ${r.cls.toFixed(3)} script ${f(r.mark.scriptStart)} frame1 ${f(r.mark.firstFrame)} fps ${r.fps.toFixed(1)} work ${r.work?.toFixed(2) ?? '-'} long ${JSON.stringify(r.longtasks)}`);
 const med = (k) => { const v = rows.map(k).filter((x) => x != null).sort((a, b) => a - b); return v.length ? Math.round(v[v.length >> 1]) : '-'; };
-console.log(`median: fcp ${med((r) => r.fcp)} lcp ${med((r) => r.lcp)} script ${med((r) => r.mark.scriptStart)} frame1 ${med((r) => r.mark.firstFrame)} fps ${med((r) => r.fps)}`);
+console.log(`median: fcp ${med((r) => r.fcp)} lcp ${med((r) => r.lcp)} script ${med((r) => r.mark.scriptStart)} frame1 ${med((r) => r.mark.firstFrame)} fps ${med((r) => r.fps)} work ${rows.map((r) => r.work).filter((x) => x != null).sort((a, b) => a - b)[rows.length >> 1]?.toFixed(2) ?? '-'}`);
