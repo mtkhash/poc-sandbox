@@ -23,7 +23,8 @@ export function LikeButton({ postId, author, liked, count }: { postId: string; a
   }
   return (
     <form action={toggle}>
-      <button className={view.liked ? "liked" : ""} aria-pressed={view.liked}>♥ {view.count}</button>
+      {/* ♥ は読み上げでは記号の名前になるので隠し、見えない文字で「いいね」と言う（day85 ステップ4）。名前は「いいね 1」 */}
+      <button className={view.liked ? "liked" : ""} aria-pressed={view.liked}><span aria-hidden="true">♥</span><span className="sr-only">いいね</span> {view.count}</button>
       {failed && <small className="error"> いいねできませんでした</small>}
     </form>
   );

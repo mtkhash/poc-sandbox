@@ -44,11 +44,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="ja">
       <body>
+        {/* 本文へ飛ぶ（day85 ステップ4）。キーボードだけの人が、毎回ナビを Tab で通らずに済む */}
+        <a href="#main" className="skip">本文へ飛ぶ</a>
         <header className="top">
           <Link href="/" className="brand">SNS</Link>
           <Suspense fallback={<nav />}><Nav /></Suspense>
         </header>
-        <main>{children}</main>
+        <main id="main" tabIndex={-1}>{children}</main>
         {/* GA4（day78 ステップ4）。GA_ID がなければ何も出さない */}
         <Suspense><Analytics /></Suspense>
       </body>

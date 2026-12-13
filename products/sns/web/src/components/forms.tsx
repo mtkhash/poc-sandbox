@@ -1,18 +1,22 @@
 "use client";
 
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
-import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useId, useRef, useState } from "react";
 import { changeEmail, completeUpload, confirmEmail, confirmReset, confirmTotp, createApiKey, createPost, deleteAccount, deletePasskey, disableTotp, login, loginMfa, passkeyBegin, passkeyFinish, passkeyLoginBegin, passkeyLoginFinish, register, registerWithGoogle, requestReset, startTotp, startUpload, updateMe } from "~/app/actions";
 import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
+// エラーの文は aria-describedby で入力に結び付け、aria-invalid を付ける（day85 ステップ4）。入力に移ると、名前の後に読まれる
+// エラーの文は label の外に置く。中に置くと名前にも入り、説明と合わせて2回読まれる
 function Field({ label, name, state, ...rest }: { label: string; name: string; state: FormState } & React.InputHTMLAttributes<HTMLInputElement>) {
+  const id = useId();
+  const msg = state.fields?.[name];
   return (
-    <label className="field">
-      <span>{label}</span>
-      <input name={name} {...rest} />
-      {state.fields?.[name] && <small className="error">{state.fields[name]}</small>}
-    </label>
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} name={name} aria-invalid={msg ? true : undefined} aria-describedby={msg ? `${id}-err` : undefined} {...rest} />
+      {msg && <small className="error" id={`${id}-err`}>{msg}</small>}
+    </div>
   );
 }
 
@@ -319,6 +323,7 @@ export function PostForm({ idemKey }: { idemKey: string }) {
     }
   }
   const [state, action, pending] = useActionState(send, {});
+  const ids = useId();
   const [uploading, setUploading] = useState("");
   const [error, setError] = useState("");
   const ref = useRef<HTMLFormElement>(null);
@@ -381,11 +386,20 @@ export function PostForm({ idemKey }: { idemKey: string }) {
     <form action={submit} ref={ref} className="card">
       <input type="hidden" name="idempotencyKey" value={key} />
       {/* ブラウザでの確かめは親切（文字数を超えて打てない）。守りは Go（空白だけ・文字数） */}
-      <textarea name="body" rows={3} placeholder="いまどうしてる？" required maxLength={280} onInput={(e) => save(e.currentTarget.value)} />
-      {state.fields?.body && <small className="error">{state.fields.body}</small>}
+      {/* placeholder だけだと書き始めると消えるので、見えるラベルにする（day85 ステップ4） */}
+      <div className="field">
+        <label htmlFor={`${ids}-b`}>いまどうしてる？</label>
+        <textarea id={`${ids}-b`} name="body" rows={3} required maxLength={280} onInput={(e) => save(e.currentTarget.value)}
+          aria-invalid={state.fields?.body ? true : undefined} aria-describedby={state.fields?.body ? `${ids}-body` : undefined} />
+        {state.fields?.body && <small className="error" id={`${ids}-body`}>{state.fields.body}</small>}
+      </div>
       {/* accept は選ぶ画面の絞り込みだけ。中身の種類は Go がマジックバイトで確かめる */}
-      <input type="file" name="files" accept="image/jpeg,image/png,image/webp" multiple />
-      {state.fields?.mediaIds && <small className="error">{state.fields.mediaIds}</small>}
+      <div className="field">
+        <label htmlFor={`${ids}-f`}>画像（JPEG・PNG・WebP。任意）</label>
+        <input id={`${ids}-f`} type="file" name="files" accept="image/jpeg,image/png,image/webp" multiple
+          aria-invalid={state.fields?.mediaIds ? true : undefined} aria-describedby={state.fields?.mediaIds ? `${ids}-media` : undefined} />
+        {state.fields?.mediaIds && <small className="error" id={`${ids}-media`}>{state.fields.mediaIds}</small>}
+      </div>
       {(error || (state.message && !state.ok)) && <p className="error">{error || state.message}</p>}
       {uploading && <p className="muted">{uploading}</p>}
       {(note || offline) && (
@@ -488,7 +502,10 @@ export function SummaryForm() {
   }
   return (
     <form onSubmit={ask} className="card">
-      <input name="question" maxLength={200} placeholder="タイムラインについて聞く（空なら最近の要約）" />
+      <label className="field">
+        <span>タイムラインについて AI に聞く（空なら最近の要約）</span>
+        <input name="question" maxLength={200} />
+      </label>
       {message && <p className="error">{message}</p>}
       {text && (
         <p className="summary">

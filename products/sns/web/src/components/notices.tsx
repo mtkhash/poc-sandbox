@@ -124,8 +124,9 @@ export function Notices({ me }: { me: string }) {
 
   return (
     <>
-      <button type="button" className="link notice-badge" aria-label="知らせ" onClick={() => setUnread(0)}>
-        知らせ{unread > 0 && <span className="badge">{unread}</span>}
+      {/* aria-label は中の文字（未読の数）を上書きするので付けない（day85 ステップ4）。名前は「知らせ 未読 2 件」 */}
+      <button type="button" className="link notice-badge" onClick={() => setUnread(0)}>
+        知らせ{unread > 0 && <span className="badge"><span className="sr-only"> 未読 </span>{unread}<span className="sr-only"> 件</span></span>}
       </button>
       <ul className="notice-toasts" aria-live="polite">
         {toasts.map((t) => (

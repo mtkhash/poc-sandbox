@@ -1,9 +1,15 @@
-:root { --bg: #f7f7f8; --card: #fff; --text: #1d1d1f; --muted: #6e6e73; --line: #e3e3e6; --accent: #0a66c2; --like: #d6336c; --err: #c62828; --ok: #2e7d32; }
-@media (prefers-color-scheme: dark) { :root { --bg: #111; --card: #1c1c1e; --text: #f2f2f7; --muted: #9a9aa0; --line: #2c2c2e; --accent: #4ea1ff; --like: #ff6b9a; --err: #ff6b6b; --ok: #6fcf73; } }
+:root { --bg: #f7f7f8; --card: #fff; --text: #1d1d1f; --muted: #6e6e73; --line: #e3e3e6; --accent: #0a66c2; --like: #d6336c; --err: #c62828; --ok: #2e7d32; --on-accent: #fff; --on-like: #fff; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111; --card: #1c1c1e; --text: #f2f2f7; --muted: #9a9aa0; --line: #2c2c2e; --accent: #4ea1ff; --like: #ff6b9a; --err: #ff6b6b; --ok: #6fcf73; --on-accent: #0b1220; --on-like: #0b1220; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; line-height: 1.6; }
 a { color: inherit; text-decoration: none; }
 a:hover { text-decoration: underline; }
+/* アクセシビリティ（day85 ステップ4）。文中のリンクは色だけでなく下線で見分ける。
+   .sr-only は画面から消すがツリーには残す（display: none はツリーからも消える）。本文へ飛ぶリンクはフォーカスした時だけ見せる */
+p a, .muted a { text-decoration: underline; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.skip { position: absolute; left: 8px; top: -40px; padding: 6px 10px; background: var(--card); border: 1px solid var(--accent); border-radius: 6px; z-index: 20; }
+.skip:focus { top: 8px; }
 .top { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--card); }
 .top nav { display: flex; gap: 14px; align-items: center; }
 .brand { font-weight: 700; }
@@ -13,7 +19,7 @@ main { max-width: 640px; margin: 0 auto; padding: 16px; }
 input, textarea { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); width: 100%; }
 .check { display: flex; gap: 8px; align-items: center; }
 .check input { width: auto; }
-button { font: inherit; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; justify-self: start; }
+button { font: inherit; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); cursor: pointer; justify-self: start; }
 button:disabled { opacity: .5; }
 button.link { background: none; border: none; color: var(--muted); padding: 0; }
 .posts { list-style: none; padding: 0; margin: 0; }
@@ -35,6 +41,6 @@ h1 { font-size: 1.3rem; margin: 0 0 6px; }
 h2 { font-size: 1.1rem; margin: 20px 0 6px; }
 .secret { display: block; padding: 8px; border: 1px dashed var(--accent); border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
 /* 知らせ（day56 ステップ6） */
-.badge { display: inline-block; min-width: 1.4em; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--like); color: #fff; font-size: .8em; text-align: center; }
+.badge { display: inline-block; min-width: 1.4em; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--like); color: var(--on-like); font-size: .8em; text-align: center; }
 .notice-toasts { position: fixed; right: 16px; bottom: 16px; list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; z-index: 10; }
 .notice-toast { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--like); border-radius: 8px; padding: 8px 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); }

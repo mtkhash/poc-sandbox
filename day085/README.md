@@ -13,6 +13,8 @@ cd products/sns && docker compose --profile web up -d --build
 cd day085 && npm install && node step1.mjs > step1.tsv   # 利用者 d85a・d85b と画像付きの投稿を作り、各画面を明暗で検査
 node step2.mjs > step2.txt   # ホームの Tab の止まる所・印・Tab だけで投稿していいね
 node step3.mjs > step3.txt   # d85b のいいねで知らせを出し、止まる所ごとのツリーの節・見出し・リンクの一覧・ログインの失敗の後
+# 直した後（web を作り直してから）
+node step1.mjs > step4-axe.tsv && node step4.mjs > step4.txt
 ```
 
 ## ステップ1: 自動の検査
@@ -79,3 +81,25 @@ VoiceOver を AppleScript で動かすには OS の設定を変える必要が�
 - ファイルの欄は、axe の `label` が作る人の付けた名前だけを見るので「名前なし」と出たが、Chrome は影の DOM のボタンの文字を名前にする。axe の違反と、ツリーの名前が空かは一致しない
 - ログインの失敗の後、フォーカスはパスワードの欄に残った。Enter は欄の中の暗黙の送信で、disabled になるボタンにフォーカスが行かないため（ステップ2の投稿は、ボタンにフォーカスがあったので body に落ちた）。欄に残っても、エラーの文は説明に結び付いていないので聞こえない
 - `aria-label="知らせ"` が中の文字（未読の数）を上書きする。ツリーで見て初めて分かり、axe は見ない
+
+## ステップ4: 直して測り直す
+
+`products/sns/web` を直した（[globals.css](https://github.com/mtkhash/poc-sandbox/blob/day85/products/sns/web/src/app/globals.css)・[layout.tsx](https://github.com/mtkhash/poc-sandbox/blob/day85/products/sns/web/src/app/layout.tsx)・[page.tsx](https://github.com/mtkhash/poc-sandbox/blob/day85/products/sns/web/src/app/page.tsx)・[PostList.tsx](https://github.com/mtkhash/poc-sandbox/blob/day85/products/sns/web/src/components/PostList.tsx)・[LikeButton.tsx](https://github.com/mtkhash/poc-sandbox/blob/day85/products/sns/web/src/components/LikeButton.tsx)・[notices.tsx](https://github.com/mtkhash/poc-sandbox/blob/day85/products/sns/web/src/components/notices.tsx)・[forms.tsx](https://github.com/mtkhash/poc-sandbox/blob/day85/products/sns/web/src/components/forms.tsx)）。
+
+| # | 直し方 | ツリーの値（直した後） |
+|---|---|---|
+| A | 投稿の欄に見えるラベル（placeholder をやめる） | `textbox "いまどうしてる？"` |
+| B | 画像の欄に見えるラベル | `button "画像（JPEG・PNG・WebP。任意）"` |
+| C | サムネイルのリンクに `aria-label` | `link "画像 1/1 を開く（新しいタブ）"` |
+| D | ♥ を `aria-hidden`、見えない文字（`.sr-only`）で「いいね」 | `button "いいね 2" pressed=true` |
+| E | `aria-label` を外し、バッジに見えない文字「未読」「件」 | `button "知らせ 未読 2 件"` |
+| F | `aria-invalid` と `aria-describedby`、エラーの文を label の外へ | 名前「パスワード（15文字以上…）」、説明「パスワードは15文字以上にしてください」、invalid |
+| G | 文中のリンクに下線 | — |
+| H | 暗い表示のボタンの文字を #0b1220 に（`--on-accent`） | — |
+| I | ホームに h1「タイムライン」 | `heading "タイムライン"` |
+| ＋ | 本文へ飛ぶリンク（フォーカスした時だけ見える） | 最初の Tab で見え、Enter→Tab で要約の欄へ |
+
+測り直し（[step4-axe.tsv](step4-axe.tsv)・[step4.mjs](step4.mjs)・[step4.txt](step4.txt)）: 8 画面 × 明暗と、知らせのバッジのあるホーム（明暗）で、違反・要確認とも 0。
+
+- 直す前の暗い表示のバッジ（白 / #ff6b9a、約 2.7:1、12.8px）は、違反でなく要確認だった。axe は文字「2」を「短すぎて本当の文字か判断できない」とし、コントラストが足りない時だけこれを出す。バッジの文字を #0b1220 にすると（約 7:1）消えた。違反の数だけ見ていると、1〜2 文字のバッジは漏れる
+- エラーの文を `aria-describedby` で結んだ時、文が `<label>` の中にあったので名前にも入り、2 回読まれた（直す前も、項目のエラーは名前の一部として読まれていた）。label の外に出して名前と説明に分けた。axe はどちらも違反にしない
