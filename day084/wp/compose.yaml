@@ -1,0 +1,66 @@
+# day84: nginx → WordPress（PHP-FPM）→ MySQL を手元だけに立てる（day17 ステップ12 と同じ形）
+# docker compose up -d で起動し、http://localhost:8084/ を開く。パスワードは手元だけの練習用
+name: day84wp
+
+services:
+  web:
+    image: nginx:1.30-alpine
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - wpfiles:/var/www/html:ro
+    ports:
+      # day84 ステップ3: 別のプロジェクト（-p day84old）を並べて立てる時は WP_PORT でずらす
+      - "127.0.0.1:${WP_PORT:-8084}:80"
+    depends_on: [php]
+
+  php:
+    # day84 ステップ3: 古い版のイメージを WP_IMAGE で選べるように（既定は今の版）
+    image: ${WP_IMAGE:-wordpress:php8.4-fpm}
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_USER: wp_app
+      WORDPRESS_DB_PASSWORD: wp-pass
+      # アプリパスワードは HTTPS か local の時だけ有効（ステップ2）。WP_ENV=local で付ける
+      WORDPRESS_CONFIG_EXTRA: |
+        if (getenv('WP_ENV')) define('WP_ENVIRONMENT_TYPE', getenv('WP_ENV'));
+      WP_ENV: ${WP_ENV:-}
+    volumes:
+      - wpfiles:/var/www/html
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # wp-cli。php と同じファイルと DB を見る（docker compose run --rm cli wp ...）
+  cli:
+    image: wordpress:cli-php8.4
+    profiles: [cli]
+    user: "33:33"
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_USER: wp_app
+      WORDPRESS_DB_PASSWORD: wp-pass
+      WORDPRESS_CONFIG_EXTRA: |
+        if (getenv('WP_ENV')) define('WP_ENVIRONMENT_TYPE', getenv('WP_ENV'));
+      WP_ENV: ${WP_ENV:-}
+    volumes:
+      - wpfiles:/var/www/html
+
+  db:
+    image: mysql:9.7
+    environment:
+      MYSQL_ROOT_PASSWORD: root-pass
+      MYSQL_DATABASE: wordpress
+      MYSQL_USER: wp_app
+      MYSQL_PASSWORD: wp-pass
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot-pass"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  wpfiles:
+  db-data:

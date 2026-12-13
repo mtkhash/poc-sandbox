@@ -108,3 +108,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day81](day081/README.md) | 悪条件でも使える UI（遅い回線と hydration・JS の前に押す・瞬断の投稿と Idempotency-Key・送り直しと下書き・useOptimistic） |
 | [day82](day082/README.md) | オウンドメディアの SEO（Astro と SPA を JS なし・ありで読む・OGP と OG 画像・JSON-LD の `</script>`・重複 URL と soft 404・サイトマップの lastmod・Lighthouse の simulate と devtools） |
 | [day83](day083/README.md) | アフィリエイト（3 役を別のサイトで立てる・ASP の cookie と JS の cookie とサーバーの cookie＋S2S・Playwright の Firefox と WebKit の追跡防止・ブロッカー・再読み込みの二重とクッキースタッフィングと Sec-Fetch-Dest・Referer と rel=sponsored） |
+| [day84](day084/README.md) | はてなブログと WordPress の運用（AtomPub で下書き・WP の REST とアプリパスワード・Markdown の扱いと `<b>` の漏れ・イメージを替えても本体が替わらない・更新中の 503 と .maintenance・xmlrpc の multicall と limit_req・別 URL への復元と search-replace・fastcgi_cache で約14倍） |
