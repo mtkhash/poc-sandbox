@@ -11,6 +11,7 @@ SNS（[products/sns/](../products/sns/README.md)）を、自動の検査（axe-c
 ```sh
 cd products/sns && docker compose --profile web up -d --build
 cd day085 && npm install && node step1.mjs > step1.tsv   # 利用者 d85a・d85b と画像付きの投稿を作り、各画面を明暗で検査
+node step2.mjs > step2.txt   # ホームの Tab の止まる所・印・Tab だけで投稿していいね
 ```
 
 ## ステップ1: 自動の検査
@@ -43,3 +44,20 @@ cd day085 && npm install && node step1.mjs > step1.tsv   # 利用者 d85a・d85b
 - 見つかったのは 10 個のうち 4 個（WCAG の違反では 3 個）。axe は「名前があるか」を名前の計算（accname）どおりに見るので、placeholder でも名前があれば通り、名前が意味を成すか（D・E）、エラーとの結び付き（F）、変化の知らせ（J）は見ない
 - G は見分ける手段がゼロでも、「色だけで見分けさせる」の形に当てはまらないので通る
 - H は暗い表示でしか出ない。明るい表示だけを検査すると、全画面で 3 種類しか出ない
+
+## ステップ2: キーボードだけ
+
+[step2.mjs](step2.mjs) で、ホームを Tab で一巡し（止まる所ごとにフォーカスの前と後の画素を比べる）、Tab と Enter だけで投稿して、Space でいいねした（[step2.txt](step2.txt)）。
+
+| 確かめたこと | 結果 |
+|---|---|
+| 止まる所（投稿 2 件） | 17 か所。ロゴ → ナビ 5 → 要約 2 → 投稿の欄・画像・投稿する → 投稿ごとに名前・いいね・消す |
+| フォーカスの印 | 17 か所とも見える（`outline: auto 1px`、背景なしの `button.link` も） |
+| 投稿の欄まで / 投稿するまで | Tab 9 回 / 11 回（うちナビが 6 回） |
+| 投稿の直後のフォーカス | `<body>` |
+| その後の Tab | 新しい投稿の名前のリンク（投稿するの次） |
+| いいね（Space） | `aria-pressed` false→true、フォーカスはいいねに残る |
+
+- 送信中の `disabled={pending}` で、フォーカスが次の描画の時に body へ落ち、disabled が解けても戻らない。それでも Tab が続きから進むのは、Chrome が外れた位置を次の Tab の起点として覚えているから
+- CSS が outline を消していないので、Chrome の既定の枠（青と白の二重）が背景の色に関係なく全部に出る
+- 本文へ飛ぶ口はない。読み上げソフトはランドマークで飛べるが、キーボードだけだとナビの 6 回を毎回通る
