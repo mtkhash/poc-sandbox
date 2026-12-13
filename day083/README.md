@@ -11,7 +11,7 @@ cd day083 && npm install && npx playwright install chromium webkit firefox
 openssl req -x509 -newkey rsa:2048 -nodes -keyout certs/key.pem -out certs/cert.pem -days 30 -subj /CN=day83-local \
   -addext "subjectAltName=DNS:media.test,DNS:media2.test,DNS:asp.test,DNS:shop.test"
 node tools/server.mjs &   # https 8443・プロキシ 8080・台帳 http://127.0.0.1:8081/ledger
-node tools/step1.mjs
+node tools/step1.mjs && node tools/step2.mjs
 ```
 
 | 方式 | click_id を残す所 | 成果の知らせ方 |
@@ -34,3 +34,17 @@ node tools/step1.mjs
 - (a) は、302 の時に `asp.test` を開いて書いた cookie を、`shop.test` の中の画像の取得に付けるかで決まる。WebKit はサードパーティ cookie を送らない。Firefox の本来の既定（Total Cookie Protection、`network.cookie.cookieBehavior=5`）は、`shop.test` の中の `asp.test` を別の入れ物にするので送らない
 - Playwright の Firefox は、既定で cookie をサイトごとに分けず、(a) が付いた。リダイレクトの流れでも、`asp.test` を直接開いた後でも同じで、`cookieBehavior=5` で両方とも付かなくなった。以降の Firefox は `cookieBehavior=5` で測る
 - (b)(c) は click_id を `shop.test` 自身の cookie に置くので、すぐ買えばどのブラウザでも付く
+
+## ステップ2: cookie の期限
+
+押してすぐ買った後、ブラウザが保存した cookie の期限を `context.cookies()` で読んだ（[tools/step2.mjs](tools/step2.mjs)）。どれも `Max-Age` 30 日で書いている。
+
+| ブラウザ | (a) `asp.test`・サーバー | (b) `shop.test`・JS | (c) `shop.test`・サーバー |
+|---|---|---|---|
+| Chromium | 30.00 日 | 30.00 日 | 30.00 日 |
+| WebKit | 30.00 日 | 30.00 日 | 30.00 日 |
+| Firefox（`cookieBehavior=5`） | 30.00 日 | 30.00 日 | 30.00 日 |
+
+- 使い捨ての `newContext` と、ディスクに残す `launchPersistentContext` で同じだった
+- Playwright の WebKit は、サードパーティ cookie は送らない（ステップ1）が、Safari の ITP の「JS で書いた cookie は 7 日まで」「追跡者から URL の ID で来たら 24 時間」は付けなかった。WebKit の `cookieStore.get()` は期限を返さず、ページの中からは照合できない。Playwright の WebKit の操作の一覧（`protocol.json`）には `ITPDebugModeEnabled` の名前があるが、ITP の上限を有効にする口はない
+- ITP の期限の上限は、手元の Playwright では再現できない。測るには本物の Safari（safaridriver）と、システムの hosts・プロキシの変更が要る
