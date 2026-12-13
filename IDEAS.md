@@ -10,7 +10,7 @@
 
 | day | 題材 | 中身 |
 |---|---|---|
-| 84 | はてなブログと WordPress の運用 | AtomPub で下書きの投稿、WordPress の更新・総当たり・バックアップ（同上） |
+| 84 | はてなブログと WordPress の運用 | AtomPub で下書きの投稿、WordPress の更新・総当たり・バックアップ（下の「ブログ・メディア運営」） |
 | 85 | アクセシビリティ | WCAG、スクリーンリーダー（VoiceOver）とキーボードだけで SNS を操作する、自動の検査で見つかる範囲 |
 | 86 | データ分析 | DuckDB・Parquet で day53 のログや SNS のデータを集計し、PostgreSQL と比べる |
 | 87 | デスクトップアプリ | Tauri と Electron（大きさ・メモリ・署名と配布）。入れ方の比較（Homebrew・`pkgutil`。下の「入れ方の比較」） |
