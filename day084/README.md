@@ -4,6 +4,10 @@
 
 ステップ: 1=はてなブログに AtomPub、2=WordPress に REST、3=更新、4=総当たり、5=バックアップと復元、6=キャッシュ、7=まとめ
 
+## ステータス
+
+完了
+
 ```sh
 # はてな ID・ブログ ID・API キー（設定 → 詳細設定 → AtomPub）は、リポジトリの外のファイルに置く
 set -a; . ~/.config/day84/hatena.env; set +a   # HATENA_ID・HATENA_BLOG_ID・HATENA_API_KEY
@@ -161,3 +165,40 @@ WordPress は自分の URL を `wp_options` の `siteurl`・`home` と、記事�
 - 約 14 倍。PHP の実行と DB の問い合わせが丸ごと消え、nginx が保存した HTML を返すだけになる
 - **ログインしている人にはキャッシュを出さない**: `wordpress_logged_in`・`comment_author`・`wp-postpass` の Cookie があれば bypass・no_cache で素通りさせ、PHP に行かせる。出すと、他人がログイン済みの管理バー付きの HTML を受け取ってしまう。ログイン Cookie 付きの要求は `X-Cache: BYPASS` だった
 - POST（コメント投稿など）とクエリ付きもキャッシュしない。記事を直しても、保存した HTML は cache_valid の 10 分は古いまま（WordPress 側からキャッシュを消す仕掛けがないため）。更新の反映とキャッシュの寿命はこのトレードオフ
+
+## ステップ7: まとめ
+
+### はてなブログ（SaaS）と WordPress（自分で動かす）と静的サイト
+
+リポジトリの Markdown から下書きを送る所は同じでも、その後の運用で払うものが違う。
+
+| 観点 | はてなブログ | WordPress（手元） | 静的サイト（day20・82） |
+|---|---|---|---|
+| 送り方 | AtomPub（XML・Basic） | REST（JSON・アプリパスワード） | git push |
+| ID を誰が振るか | サーバー（手元で覚える） | サーバー（連番、記事以外も使い飛ぶ） | ファイルのパス＝ID |
+| 本文の変換 | Markdown を受けて HTML ははてなが作る | 送る側が HTML にしてエスケープまで | ビルドで HTML に |
+| 1 件送る時間（実測） | 250〜370 ms | 約 30 ms（手元） | — |
+| 更新 | はてな | 本体が自分のファイルを書き換える（イメージを替えても本体は替わらない）。数秒 503、途中で止まると最長 10 分落ちる | 置き換えるだけ |
+| 総当たり | はてな | wp-login は limit_req で絞れるが xmlrpc は別口（塞ぐ） | ログインの口がない |
+| バックアップ | はてな（＋エクスポート） | DB＋wp-content＋（別 URL なら）search-replace | ファイルそのもの |
+| 速さ | はてな | 素は 108 req/s、fastcgi_cache で 1552 req/s（約14倍） | 最初から静的 |
+| 向く条件 | 書くことに集中・読者の場所が欲しい | 画面で書く人が多い・機能を足したい | 書く人が開発者・守る手間を 0 に |
+
+**実測の芯**: WordPress の「自由さ」は、本体がコードとデータを 1 ディレクトリに混ぜ、動きながら自分を書き換える設計から来る。それが更新の止まり・絶対 URL の埋め込み・xmlrpc の口・キャッシュの無効化という運用を生む。はてなはそれを運営会社が引き受ける代わりに、できることと持ち出し方が枠の中に収まる。
+
+### 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| AtomPub で同じ記事を 2 回送ると | 題も本文も同じ下書きが 2 件。ID はサーバーが振るので、覚えて PUT しないと重複する |
+| WP に Markdown をそのまま送ると | HTML として扱われ記号のまま。`<b>` がタグとして効き記事の外まで崩れる。手元で HTML にして送る |
+| アプリパスワードは HTTP で使えるか | production では wp-cli で作れても REST は 401。HTTPS か local でないと認証に使われない |
+| イメージを新しくすると本体も新しくなるか | ならない。ボリュームの本体が残る。版を上げるのは wp core update |
+| 更新中にサイトは止まるか | 数秒 503。途中で止まると .maintenance が残り最長 10 分、管理画面まで落ちる |
+| xmlrpc の multicall で総当たりが増幅するか | 7.2 では無効化済み（最初の1個しか計算しない）。ただし xmlrpc 自体は limit_req をすり抜ける別口 |
+| 別 URL に復元して開けるか | 開けない。siteurl が元のまま 301 で跳ね返る。search-replace で URL を置換する |
+| キャッシュでどれだけ速くなるか | 約14倍。ログイン等の Cookie があれば bypass する |
+
+### 後片付け
+
+はてなの下書き 3 件を削除、前付けの記事 ID を削除。WordPress のコンテナ・ボリューム・バックアップのファイルを削除。記録として残すもの: 投稿のスクリプト（[tools/hatena.mjs](tools/hatena.mjs)・[tools/wp.mjs](tools/wp.mjs)・[tools/post.mjs](tools/post.mjs)）、Markdown の記事（[posts/](posts/)）、WordPress の構成（[wp/compose.yaml](wp/compose.yaml)・[wp/nginx.conf](wp/nginx.conf)）とステップ4・6 の設定（[wp/nginx.step4.conf](wp/nginx.step4.conf)・[wp/nginx.step6.conf](wp/nginx.step6.conf)）、計測のスクリプト（`tools/step*`）。

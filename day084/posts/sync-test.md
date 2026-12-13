@@ -1,5 +1,4 @@
 ---
-hatena_id: 14729835035354280416
 title: day84 sync の試し
 categories: [day84, test]
 ---

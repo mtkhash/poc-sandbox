@@ -1,5 +1,4 @@
 ---
-wp_id: 8
 title: day84 WP に HTML にして
 categories: [day84, test]
 ---

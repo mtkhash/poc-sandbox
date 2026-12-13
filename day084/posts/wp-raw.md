@@ -1,5 +1,4 @@
 ---
-wp_id: 5
 title: day84 WP に Markdown のまま
 categories: [day84, test]
 ---
