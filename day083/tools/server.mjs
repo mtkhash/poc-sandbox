@@ -27,8 +27,12 @@ function convert(method, order, cid, extra = {}) {
 }
 
 const sites = {
+  // ?v=1 表示も rel もなし（既定）、?v=2 「PR」の表示＋rel="sponsored"、?v=3 さらに noreferrer（ステップ5）
   'media.test': (req, res, url) => {
-    html(res, `<h1>コーヒー豆の選び方</h1><p>おすすめの豆: <a id="ad" href="https://asp.test/click?m=M1&ad=A1">お店で見る</a></p>`);
+    const v = url.searchParams.get('v') ?? '1';
+    const label = v === '1' ? '' : '<p class="pr">PR　この記事はアフィリエイト広告を利用しています</p>';
+    const rel = { 1: '', 2: ' rel="sponsored"', 3: ' rel="sponsored noreferrer"' }[v];
+    html(res, `<html lang="ja"><title>コーヒー豆の選び方</title><meta name="description" content="焙煎の深さと産地で味がどう変わるか"><meta name="viewport" content="width=device-width, initial-scale=1">${label}<h1>コーヒー豆の選び方</h1><p>おすすめの豆: <a id="ad" href="https://asp.test/click?m=M1&ad=A1"${rel}>お店で見る</a></p>`);
   },
   // 不正なメディア: 見えない画像で ASP のクリックの URL を踏ませる（クッキースタッフィング、ステップ4）
   'media2.test': (req, res, url) => {
@@ -43,7 +47,7 @@ const sites = {
         res.writeHead(204); return res.end();
       }
       const cid = `c${++seq}`;
-      ledger.clicks[cid] = { media: url.searchParams.get('m'), ad: url.searchParams.get('ad') };
+      ledger.clicks[cid] = { media: url.searchParams.get('m'), ad: url.searchParams.get('ad'), referer: req.headers.referer ?? null };
       res.writeHead(302, {
         location: `https://shop.test/lp?click_id=${cid}`,
         // (a) ASP 自身の cookie。購入完了のページから見るとサードパーティ

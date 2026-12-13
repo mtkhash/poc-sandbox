@@ -12,6 +12,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout certs/key.pem -out certs/cert.
   -addext "subjectAltName=DNS:media.test,DNS:media2.test,DNS:asp.test,DNS:shop.test"
 node tools/server.mjs &   # https 8443・プロキシ 8080・台帳 http://127.0.0.1:8081/ledger
 node tools/step1.mjs && node tools/step2.mjs && node tools/step3.mjs && node tools/step4.mjs   # ステップ4 の対策の後は DEDUPE=1 CLICK_GUARD=1 node tools/server.mjs
+node tools/step5.mjs && CHROME_PATH=… ./tools/step5-lh.sh && node tools/check-disclosure.mjs "https://media.test/posts/beans/?v=1"
 ```
 
 | 方式 | click_id を残す所 | 成果の知らせ方 |
@@ -88,3 +89,24 @@ node tools/step1.mjs && node tools/step2.mjs && node tools/step3.mjs && node too
 |---|---|---|
 | 重複を取り除く | ASP が同じ方式・同じ注文の 2 回目を捨てる | 3 つのブラウザとも、どの方式も 1 件 |
 | クリックを確かめる | `/click` で `Sec-Fetch-Dest` が `document`（上の画面の移動）でなければ 204 で返し、数えず cookie も書かない | 見えない画像の取得は 3 つのブラウザとも `image` で、M2 のクリックは 0 件、成果はすべて M1。普通に押したクリック（ステップ1）はそのまま付く |
+
+## ステップ5: 表示の決まりと Referer
+
+media.test に 3 つの版を置いた。(1) 表示も `rel` もなし、(2)「PR　この記事はアフィリエイト広告を利用しています」の表示＋`rel="sponsored"`、(3) (2) に `noreferrer` を足す。
+
+| 決まり | 何のためか | 誰に向けたものか |
+|---|---|---|
+| ステマ規制（景品表示法の告示、2023 年 10 月 1 日から） | 事業者の表示なのに一般の消費者が判別しにくい表示を禁止 | 対象は広告主。広告主が ASP の規約・契約でメディアに表示を求める |
+| `rel="sponsored"` | 報酬のあるリンクだと Google に知らせる | 検索の決まり。人の目には見えず、法律の表示の代わりにならない |
+
+ASP の `/click` に届いた Referer（[tools/step5.mjs](tools/step5.mjs)。3 つのブラウザとも同じ）:
+
+| (1) `rel` なし | (2) `sponsored` | (3) `sponsored noreferrer` |
+|---|---|---|
+| `https://media.test/` | `https://media.test/` | なし |
+
+- 既定の `Referrer-Policy`（`strict-origin-when-cross-origin`）で、別のサイトへは記事のパス（`/posts/beans/?v=1`）を落として origin だけを送る。`sponsored` は Referer を変えない。`noreferrer` では、ASP が「登録したサイトから押されたか」を確かめられなくなる
+
+Lighthouse 13.8 の SEO（[tools/step5-lh.sh](tools/step5-lh.sh)）は (1)(2) とも 91 点だった。採点に使う検査は 8 つ（`is-crawlable`・`document-title`・`meta-description`・`http-status-code`・`link-text`・`crawlable-anchors`・`robots-txt`・`hreflang`）で、`rel="sponsored"` や広告の表示を見るものはない。落ちたのは、どのパスにも記事を返す `/robots.txt` の 1 つ。
+
+Lighthouse が見ない所は、[tools/check-disclosure.mjs](tools/check-disclosure.mjs)（ASP のドメインへのリンクに `sponsored` があるか、そのリンクより前に「PR」「広告」の表示があるか）で検査した。(1) は NG で終了コード 1、(2) は OK。
