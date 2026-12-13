@@ -147,3 +147,17 @@ WordPress は自分の URL を `wp_options` の `siteurl`・`home` と、記事�
 
 - PHP のシリアライズは文字列の長さ（`s:21`）を値の前に持つ。`mysql` の `REPLACE()` や sed は中身だけ縮め、長さを直さないので、widget・プラグインの設定（シリアライズされた値）が壊れる
 - `wp search-replace` は、値を解いて置換し、長さを直して再シリアライズする（出力の `PHP` 列）。だから URL 変更・サイト引っ越しはこれを使う。バックアップは「DB＋`wp-content`＋（別 URL なら）URL 置換」で 1 組
+
+## ステップ6: キャッシュ
+
+記事のページを nginx の `fastcgi_cache` で HTML のまま置き、PHP・MySQL を通さないようにした（day17 ステップ9 と同じ。記録は [wp/nginx.step6.conf](wp/nginx.step6.conf)）。`X-Cache` ヘッダーで HIT / MISS / BYPASS を確かめ、`ab -n 500 -c 10`（トップページ）で比べた。
+
+| | キャッシュあり（HIT） | キャッシュなし（PHP+MySQL 毎回） |
+|---|---|---|
+| 1 秒あたり | 1552 req/s | 108 req/s |
+| 1 リクエスト（mean） | 6.4 ms | 92.7 ms |
+| 99% 以内 | 20 ms | — |
+
+- 約 14 倍。PHP の実行と DB の問い合わせが丸ごと消え、nginx が保存した HTML を返すだけになる
+- **ログインしている人にはキャッシュを出さない**: `wordpress_logged_in`・`comment_author`・`wp-postpass` の Cookie があれば bypass・no_cache で素通りさせ、PHP に行かせる。出すと、他人がログイン済みの管理バー付きの HTML を受け取ってしまう。ログイン Cookie 付きの要求は `X-Cache: BYPASS` だった
+- POST（コメント投稿など）とクエリ付きもキャッシュしない。記事を直しても、保存した HTML は cache_valid の 10 分は古いまま（WordPress 側からキャッシュを消す仕掛けがないため）。更新の反映とキャッシュの寿命はこのトレードオフ
