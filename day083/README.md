@@ -11,7 +11,7 @@ cd day083 && npm install && npx playwright install chromium webkit firefox
 openssl req -x509 -newkey rsa:2048 -nodes -keyout certs/key.pem -out certs/cert.pem -days 30 -subj /CN=day83-local \
   -addext "subjectAltName=DNS:media.test,DNS:media2.test,DNS:asp.test,DNS:shop.test"
 node tools/server.mjs &   # https 8443・プロキシ 8080・台帳 http://127.0.0.1:8081/ledger
-node tools/step1.mjs && node tools/step2.mjs
+node tools/step1.mjs && node tools/step2.mjs && node tools/step3.mjs
 ```
 
 | 方式 | click_id を残す所 | 成果の知らせ方 |
@@ -48,3 +48,17 @@ node tools/step1.mjs && node tools/step2.mjs
 - 使い捨ての `newContext` と、ディスクに残す `launchPersistentContext` で同じだった
 - Playwright の WebKit は、サードパーティ cookie は送らない（ステップ1）が、Safari の ITP の「JS で書いた cookie は 7 日まで」「追跡者から URL の ID で来たら 24 時間」は付けなかった。WebKit の `cookieStore.get()` は期限を返さず、ページの中からは照合できない。Playwright の WebKit の操作の一覧（`protocol.json`）には `ITPDebugModeEnabled` の名前があるが、ITP の上限を有効にする口はない
 - ITP の期限の上限は、手元の Playwright では再現できない。測るには本物の Safari（safaridriver）と、システムの hosts・プロキシの変更が要る
+
+## ステップ3: 広告ブロッカーと S2S
+
+ブロッカーを真似て、`asp.test` への部品の取得（JS・画像）を `context.route` で `blockedbyclient` にした。上の画面の移動（`/click` の 302）は通した（[tools/step3.mjs](tools/step3.mjs)）。
+
+| ブラウザ | (a) | (b) | (c) | 止めた取得 |
+|---|---|---|---|---|
+| Chromium | なし | なし | 付いた | `/tag.js`・`/px` |
+| WebKit | なし | なし | 付いた | 同上 |
+| Firefox（`cookieBehavior=5`） | なし | なし | 付いた | 同上 |
+
+- (b) は `tag.js` が届かないので、LP で click_id を cookie に書く所から動かない。(a) は購入完了の画像が届かない。Chromium でサードパーティ cookie が使えても、ブラウザから ASP へ送る道が止まれば付かない
+- (c) は、click_id が上の画面の移動（302 で LP の URL）で届き、お店のサーバーが cookie に書いて、サーバーから ASP へ送るので、ブラウザから `asp.test` への取得がなくても付く
+- 上の画面の移動まで止める強い設定では、広告を押しても `chrome-error://` の画面になり、ASP のクリックの台帳も 0 件。どの方式でも付かない
