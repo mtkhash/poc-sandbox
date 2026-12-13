@@ -9,7 +9,7 @@ cd day082 && npm install && (cd astro && npm install && npm run build) && (cd sp
 node tools/serve.mjs astro/dist 4321 &        # 静的ファイル。ないものは 404
 node tools/serve.mjs spa/dist 4322 --spa &    # どの URL にも index.html を 200（SPA の普通の設定）
 node tools/serve.mjs spa/dist 4323 --spa-head &   # 同じだが、記事の URL なら head だけ差し替える（ステップ2 の B'）
-node tools/step1.mjs && node tools/step2.mjs
+node tools/step1.mjs && node tools/step2.mjs && node tools/step3.mjs
 ```
 
 ## ステップ1: クローラーが見る HTML
@@ -42,3 +42,26 @@ A は `Base.astro` に `og:*`・`twitter:card` を書き、`og:url`・`og:image`
 - B' は、本文は JS のままでも、カードには A と同じだけ出る。払うものは、記事の題・説明をサーバー（`content/posts` を読む）と JS の 2 か所で持つことと、JS が動いた後に React も同じタグを足して `<head>` で重なること
 - SPA の「何でも index.html」の口では、ない画像（`/og/nai.png`）も **200 の `text/html`** で返る。A は 404
 - OG 画像のビルドは、resvg の既定の `loadSystemFonts: true` のままだと 1 枚 1.6 秒（Mac の OS のフォント 564MB を毎回読む）で、ビルドが 0.41 秒 → 19.7 秒になった。satori が文字を path にしているのでフォントは要らず、`loadSystemFonts: false` で 1 枚 10ms、ビルドは 0.62 秒。PNG は 1 枚 12〜19KB
+
+## ステップ3: 構造化データ（JSON-LD）
+
+記事ごとに `BlogPosting`（headline・description・image・datePublished・dateModified・author・mainEntityOfPage）と `BreadcrumbList`（トップ → 記事）を書いた。A は Astro の `<script type="application/ld+json" set:html={…} />`、B は React の `dangerouslySetInnerHTML`（React 19 は script を `<head>` に移さず、`<body>` の部品の位置に置く）。Google のリッチリザルト テストは公開された URL しか読めないので、Google の推奨の項目（画像は絶対 URL、日付はタイムゾーン付きの ISO 8601、パンくずの position は 1 から連番）を [tools/step3.mjs](tools/step3.mjs) で検査した。
+
+| | JS なし | JS あり |
+|---|---|---|
+| A | 12 | 12 |
+| B | 0 | 12 |
+
+JSON-LD は 1 本あたり 681 字で、画面には何も出ない。
+
+題が `</script><script>window.__pwned=1</script>` の記事を一時的に足して開いた（スクリプトの中で足して、ビルドし直し、終わったら消す）。
+
+| | 仕込んだスクリプト | JSON-LD 2 つのうち JSON として読めた数 |
+|---|---|---|
+| A（`JSON.stringify` をそのまま） | **動いた** | 0 |
+| A（`<` を `<` にしてから入れる） | 動かない | 2 |
+| B（React、そのまま） | 動かない | 2 |
+
+- A は HTML を文字として書き出す。HTML のパーサーは `<script>` の中身を JSON として読まず、`</script>` の文字列で閉じるので、続きが本物の script になる。`JSON.stringify` は `<` を逃がさない。`<` は JSON としては同じ `<` なので、Google が読む値は変わらない
+- B は React が DOM の操作で入れる。`innerHTML` で入れた script は動かず、HTML としても読まれない（`</script>` も文字のまま）。サーバーで HTML に書き出す形（Next.js などの SSR）では A と同じになる
+- 同じ題は `<title>`・`<h1>` では Astro がエスケープし、`og:title` の属性の中では `<` のまま書くが、引用符の中なのでタグにならない

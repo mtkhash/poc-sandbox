@@ -6,8 +6,22 @@ export async function getStaticPaths() {
 }
 const { p } = Astro.props;
 const { Content } = await render(p);
+// day82 ステップ3: 構造化データ（BlogPosting・BreadcrumbList）
+const url = new URL(`/posts/${p.id}/`, Astro.site).href;
+const date = p.data.date.toISOString().slice(0, 10) + 'T09:00:00+09:00';
+// JSON.stringify は < をそのまま出し、題の </script> で script が閉じる。\u003c にしてから入れる（JSON としては同じ文字）
+const ldJson = (x: unknown) => JSON.stringify(x).replace(/</g, '\\u003c');
+const ld = [
+  { '@context': 'https://schema.org', '@type': 'BlogPosting', headline: p.data.title, description: p.data.description,
+    image: [new URL(`/og/${p.id}.png`, Astro.site).href], datePublished: date, dateModified: date,
+    author: { '@type': 'Person', name: '手元メディア編集部', url: Astro.site.href }, mainEntityOfPage: url },
+  { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
+    { '@type': 'ListItem', position: 1, name: '手元メディア', item: Astro.site.href },
+    { '@type': 'ListItem', position: 2, name: p.data.title, item: url } ] },
+];
 ---
 <Base title={`${p.data.title} | 手元メディア`} ogTitle={p.data.title} description={p.data.description} image={`/og/${p.id}.png`} type="article">
+  {ld.map((x) => <script type="application/ld+json" set:html={ldJson(x)} />)}
   <article>
     <h1>{p.data.title}</h1>
     <time datetime={p.data.date.toISOString()}>{p.data.date.toISOString().slice(0, 10)}</time>
