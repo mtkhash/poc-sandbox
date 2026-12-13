@@ -9,7 +9,7 @@ cd day082 && npm install && (cd astro && npm install && npm run build) && (cd sp
 node tools/serve.mjs astro/dist 4321 &        # 静的ファイル。ないものは 404
 node tools/serve.mjs spa/dist 4322 --spa &    # どの URL にも index.html を 200（SPA の普通の設定）
 node tools/serve.mjs spa/dist 4323 --spa-head &   # 同じだが、記事の URL なら head だけ差し替える（ステップ2 の B'）
-node tools/step1.mjs && node tools/step2.mjs && node tools/step3.mjs
+node tools/step1.mjs && node tools/step2.mjs && node tools/step3.mjs && node tools/step4.mjs
 ```
 
 ## ステップ1: クローラーが見る HTML
@@ -65,3 +65,23 @@ JSON-LD は 1 本あたり 681 字で、画面には何も出ない。
 - A は HTML を文字として書き出す。HTML のパーサーは `<script>` の中身を JSON として読まず、`</script>` の文字列で閉じるので、続きが本物の script になる。`JSON.stringify` は `<` を逃がさない。`<` は JSON としては同じ `<` なので、Google が読む値は変わらない
 - B は React が DOM の操作で入れる。`innerHTML` で入れた script は動かず、HTML としても読まれない（`</script>` も文字のまま）。サーバーで HTML に書き出す形（Next.js などの SSR）では A と同じになる
 - 同じ題は `<title>`・`<h1>` では Astro がエスケープし、`og:title` の属性の中では `<` のまま書くが、引用符の中なのでタグにならない
+
+## ステップ4: サイトマップ・robots.txt・canonical・404
+
+A に `<link rel="canonical">`（`site` ＋ パス）、[404.astro](astro/src/pages/404.astro)（`noindex`）、`public/robots.txt`（`Sitemap:` の行）、`@astrojs/sitemap` を足した。B には React 19 の `<link rel="canonical">` を足した。
+
+1 本の記事を 6 通りの書き方で取った（[tools/step4.mjs](tools/step4.mjs)）。
+
+| URL | A の状態 | A の canonical | B の状態 | B の JS ありの画面・canonical |
+|---|---|---|---|---|
+| `/posts/water/` | 200 | `/posts/water/` | 200 | 記事・`/posts/water/` |
+| `/posts/water` | 200 | `/posts/water/` | 200 | 記事・`/posts/water/` |
+| `/posts/water/index.html` | 200 | `/posts/water/` | 200 | 見つかりません・なし |
+| `/posts/water/?utm_source=x` | 200 | `/posts/water/` | 200 | 記事・`/posts/water/` |
+| `/POSTS/water/` | 200 | `/posts/water/` | 200 | 記事・`/posts/water/` |
+| `/posts/nai/` | **404** | なし | **200** | 見つかりません・なし |
+
+- A でも、手元の素朴な配り方では 5 通りが 200 で記事を返す。末尾の `/` なしと `index.html` はファイルの探し方、大文字は Mac の APFS が大文字・小文字を区別しないため。どれも canonical が代表を指すので、重複は canonical で 1 つにまとまる（301 で寄せるのは配る側の設定）
+- B は JS なしでは canonical がなく、6 通りとも同じ 315 字の HTML。JS ありでは react-router が末尾の `/` と大文字を区別しないので 4 通りで記事が出る。ない記事は 200 で「見つかりません」と出る（soft 404）
+- A の 404 ページに canonical を書くと、ビルドの時の URL の `/404/` を指した。`noindex` のページでは出さないようにした
+- `@astrojs/sitemap` は既定でトップと記事の 13 URL（404・OG 画像は入らない）を `<loc>` だけで書き、`lastmod` は入らない。`serialize` で記事の `date` を渡すと入る（`+09:00` で渡した時刻は UTC の `…T00:00:00.000Z` に書き直される）。B にはどんなページがあるかを知る段階がなく、サイトマップは別に作る必要がある

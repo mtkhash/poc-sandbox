@@ -35,6 +35,7 @@ function Post() {
       <title>{`${p.title} | 手元メディア`}</title>
       <meta name="description" content={p.description} />
       {/* day82 ステップ2: React 19 が <head> に移す。JS が動いた後だけ */}
+      <link rel="canonical" href={`${SITE}/posts/${p.slug}/`} />
       <meta property="og:type" content="article" />
       <meta property="og:url" content={`${SITE}/posts/${p.slug}/`} />
       <meta property="og:title" content={p.title} />

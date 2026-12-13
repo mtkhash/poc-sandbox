@@ -1,6 +1,6 @@
 ---
 // day82 ステップ2: OGP と twitter:card。og:url・og:image は絶対 URL（Astro.site から組み立てる）
-const { title, description, ogTitle = title, image = '/og/default.png', type = 'website' } = Astro.props;
+const { title, description, noindex = false, ogTitle = title, image = '/og/default.png', type = 'website' } = Astro.props;
 const url = new URL(Astro.url.pathname, Astro.site);
 const imageUrl = new URL(image, Astro.site);
 ---
@@ -11,6 +11,8 @@ const imageUrl = new URL(image, Astro.site);
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    {/* 404 のページは canonical を出さない（ビルドの時の URL /404/ を指してしまう） */}
+    {!noindex && <link rel="canonical" href={url} />}
     <meta property="og:type" content={type} />
     <meta property="og:url" content={url} />
     <meta property="og:title" content={ogTitle} />
@@ -21,6 +23,7 @@ const imageUrl = new URL(image, Astro.site);
     <meta property="og:site_name" content="手元メディア" />
     <meta property="og:locale" content="ja_JP" />
     <meta name="twitter:card" content="summary_large_image" />
+    {noindex && <meta name="robots" content="noindex" />}
   </head>
   <body>
     <header><a href="/">手元メディア</a></header>
