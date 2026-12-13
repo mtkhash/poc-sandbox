@@ -15,6 +15,7 @@ node step2.mjs > step2.txt   # ホームの Tab の止まる所・印・Tab だ�
 node step3.mjs > step3.txt   # d85b のいいねで知らせを出し、止まる所ごとのツリーの節・見出し・リンクの一覧・ログインの失敗の後
 # 直した後（web を作り直してから）
 node step1.mjs > step4-axe.tsv && node step4.mjs > step4.txt
+node step5.mjs > step5.txt   # 送信中の止めの有無で Enter 3 回、知らせの入れ物とフォーカス
 ```
 
 ## ステップ1: 自動の検査
@@ -103,3 +104,17 @@ VoiceOver を AppleScript で動かすには OS の設定を変える必要が�
 
 - 直す前の暗い表示のバッジ（白 / #ff6b9a、約 2.7:1、12.8px）は、違反でなく要確認だった。axe は文字「2」を「短すぎて本当の文字か判断できない」とし、コントラストが足りない時だけこれを出す。バッジの文字を #0b1220 にすると（約 7:1）消えた。違反の数だけ見ていると、1〜2 文字のバッジは漏れる
 - エラーの文を `aria-describedby` で結んだ時、文が `<label>` の中にあったので名前にも入り、2 回読まれた（直す前も、項目のエラーは名前の一部として読まれていた）。label の外に出して名前と説明に分けた。axe はどちらも違反にしない
+
+## ステップ5: 変化を知らせる
+
+[forms.tsx](https://github.com/mtkhash/poc-sandbox/blob/day85/products/sns/web/src/components/forms.tsx) の投稿とログイン・登録の「送る」を、`disabled` から `aria-disabled` にし、二重の送信は form の `onSubmit` で止めた（`guardSubmit`）。失敗の文は常に置いた `role="alert"`、途中と「投稿しました」は常に置いた `role="status"` に入れる。[step5.mjs](step5.mjs) で、Server Action の POST を 1.5 秒遅らせ、「投稿する」で Enter を 3 回押した（[step5.txt](step5.txt)）。止めを外す口 `?lab-noguard` は、この測りのためだけに入れた。
+
+| | Server Action（= Go への POST） | 増えた投稿 | 送信中・後のフォーカス |
+|---|---|---|---|
+| 止めなし | 3 回 | 1 件 | 投稿する（`aria-disabled=true`） |
+| 止めあり | 1 回 | 1 件 | 投稿する |
+
+- `aria-disabled` はブラウザも React も止めない。押した分が React の順番待ちに入り、前が終わってから 3 回とも Go に届いた。投稿が 1 件なのは、3 回とも押した時点の FormData で、day81 の `Idempotency-Key` が同じだったから（鍵は成功の後に新しくなる）
+- フォーカスはボタンに残り、ステップ2の body に落ちる問題は消えた。ログインでボタンを Enter で押した時もボタンに残った
+- 「投稿しました」とログインの失敗の文は、ページを開いた時からあった同じ節に入った。読み上げの割り込みそのものは、OS のアクセシビリティの許可がないので測っていない
+- 空の `role="status"` を `display: none` で隠すと、ツリーから消えて入れ物を置く意味がなくなるので、空のまま置いた

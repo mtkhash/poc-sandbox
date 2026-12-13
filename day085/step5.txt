@@ -1,0 +1,6 @@
+?lab-noguard	POST 3	画面 1	読み直し 1	送信中のフォーカス 投稿する aria-disabled=true	後のフォーカス BUTTON 投稿する	status ["投稿しました（before）"]	alert ["（before）"]	12475ms
+guard	POST 1	画面 1	読み直し 1	送信中のフォーカス 投稿する aria-disabled=true	後のフォーカス BUTTON 投稿する	status ["投稿しました（before）"]	alert ["（before）"]	8540ms
+login {
+  active: 'BUTTON ログイン',
+  alert: [ '名前かパスワードが違うか、ログインが切れています（before）' ]
+}

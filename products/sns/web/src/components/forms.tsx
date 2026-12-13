@@ -20,19 +20,32 @@ function Field({ label, name, state, ...rest }: { label: string; name: string; s
   );
 }
 
+// 送信中のボタン（day85 ステップ5）。disabled にするとフォーカスが body に落ちるので、aria-disabled で「無効」と伝え、
+// 二重の送信は form の onSubmit で止める（guardSubmit）。aria-disabled は押せてしまうので、止めを忘れると送れる
+function SubmitButton({ pending, children }: { pending: boolean; children: React.ReactNode }) {
+  return <button aria-disabled={pending || undefined}>{children}</button>;
+}
+function guardSubmit(busy: boolean) {
+  return (e: React.FormEvent<HTMLFormElement>) => {
+    // 実験用（day85 ステップ5）: ?lab-noguard の時は止めない。まとめで外す
+    if (busy && !location.search.includes("lab-noguard")) e.preventDefault();
+  };
+}
+
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const [state, action, pending] = useActionState(mode === "login" ? login : register, {});
   if (state.mfa) return <MfaForm token={state.mfa} />;
   return (
-    <form action={action} className="card">
+    <form action={action} onSubmit={guardSubmit(pending)} className="card">
       <Field label="名前（@の後ろ）" name="name" state={state} required autoComplete="username" />
       {mode === "register" && <Field label="表示名" name="displayName" state={state} required />}
       {mode === "register" && <Field label="メール（任意。確認のメールを送ります。確かめた後、パスワードを忘れた時のリセットに使う）" name="email" type="email" state={state} autoComplete="email" />}
       {/* 登録は15文字から、文字の種類の決まりはない（day31 ステップ3。NIST SP 800-63B-4）。長い1文のような言葉でよい */}
       <Field label={mode === "login" ? "パスワード" : "パスワード（15文字以上。記号や数字は要りません）"} name="password" type="password" state={state} required
         autoComplete={mode === "login" ? "current-password" : "new-password"} />
-      {state.message && <p className="error">{state.message}</p>}
-      <button disabled={pending}>{mode === "login" ? "ログイン" : "登録する"}</button>
+      {/* 常に置いた role="alert" に文字を入れる（day85 ステップ5）。中の文字が変わると、フォーカスを動かさずに読ませる */}
+      <p className="error" role="alert">{state.message}</p>
+      <SubmitButton pending={pending}>{mode === "login" ? "ログイン" : "登録する"}</SubmitButton>
     </form>
   );
 }
@@ -326,6 +339,7 @@ export function PostForm({ idemKey }: { idemKey: string }) {
   const ids = useId();
   const [uploading, setUploading] = useState("");
   const [error, setError] = useState("");
+  const [done, setDone] = useState(false); // 「投稿しました」（day85 ステップ5）
   const ref = useRef<HTMLFormElement>(null);
   const area = () => ref.current?.elements.namedItem("body") as HTMLTextAreaElement | null;
   const save = (body: string) => {
@@ -357,6 +371,7 @@ export function PostForm({ idemKey }: { idemKey: string }) {
       draft.current = { body: "", key: next };
       localStorage.removeItem(DRAFT);
       setKey(next);
+      setDone(true);
       ref.current?.reset();
     } else {
       // 送れなかった: React は action の後に form を空に戻すので、下書きから戻す
@@ -369,6 +384,7 @@ export function PostForm({ idemKey }: { idemKey: string }) {
     const files = f.getAll("files").filter((x): x is File => x instanceof File && x.size > 0);
     f.delete("files");
     setError("");
+    setDone(false);
     try {
       for (const [i, file] of files.entries()) {
         setUploading(`画像を置いています（${i + 1}/${files.length}）`);
@@ -383,7 +399,7 @@ export function PostForm({ idemKey }: { idemKey: string }) {
     startTransition(() => action(f)); // await の後は、フォームの action の遷移から外れるので、包み直す
   }
   return (
-    <form action={submit} ref={ref} className="card">
+    <form action={submit} onSubmit={guardSubmit(pending || !!uploading)} ref={ref} className="card">
       <input type="hidden" name="idempotencyKey" value={key} />
       {/* ブラウザでの確かめは親切（文字数を超えて打てない）。守りは Go（空白だけ・文字数） */}
       {/* placeholder だけだと書き始めると消えるので、見えるラベルにする（day85 ステップ4） */}
@@ -400,14 +416,13 @@ export function PostForm({ idemKey }: { idemKey: string }) {
           aria-invalid={state.fields?.mediaIds ? true : undefined} aria-describedby={state.fields?.mediaIds ? `${ids}-media` : undefined} />
         {state.fields?.mediaIds && <small className="error" id={`${ids}-media`}>{state.fields.mediaIds}</small>}
       </div>
-      {(error || (state.message && !state.ok)) && <p className="error">{error || state.message}</p>}
-      {uploading && <p className="muted">{uploading}</p>}
-      {(note || offline) && (
-        <p className="muted" role="status">
-          {note || (pending ? "つながっていません。つながったら送ります（下書きは残っています）" : "つながっていません。書いた文は、この端末に残します")}
-        </p>
-      )}
-      <button disabled={pending || !!uploading}>投稿する</button>
+      {/* 知らせの入れ物は常に置き、文字だけを変える（day85 ステップ5）。失敗は alert（割り込む）、途中と成功は status（今の読み上げの後）。
+          display: none にするとツリーから消えるので、空でも消さない */}
+      <p className="error" role="alert">{error || (state.message && !state.ok ? state.message : "")}</p>
+      <p className="muted" role="status">
+        {uploading || note || (offline ? (pending ? "つながっていません。つながったら送ります（下書きは残っています）" : "つながっていません。書いた文は、この端末に残します") : "") || (done ? "投稿しました" : "")}
+      </p>
+      <SubmitButton pending={pending || !!uploading}>投稿する</SubmitButton>
     </form>
   );
 }
