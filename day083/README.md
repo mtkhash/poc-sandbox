@@ -110,3 +110,34 @@ ASP の `/click` に届いた Referer（[tools/step5.mjs](tools/step5.mjs)。3 �
 Lighthouse 13.8 の SEO（[tools/step5-lh.sh](tools/step5-lh.sh)）は (1)(2) とも 91 点だった。採点に使う検査は 8 つ（`is-crawlable`・`document-title`・`meta-description`・`http-status-code`・`link-text`・`crawlable-anchors`・`robots-txt`・`hreflang`）で、`rel="sponsored"` や広告の表示を見るものはない。落ちたのは、どのパスにも記事を返す `/robots.txt` の 1 つ。
 
 Lighthouse が見ない所は、[tools/check-disclosure.mjs](tools/check-disclosure.mjs)（ASP のドメインへのリンクに `sponsored` があるか、そのリンクより前に「PR」「広告」の表示があるか）で検査した。(1) は NG で終了コード 1、(2) は OK。
+
+## ステップ6: まとめ
+
+対策を入れた状態（`DEDUPE=1 CLICK_GUARD=1`）でステップ1〜5 を流し直し、同じ値だった。
+
+| 方式 | 付いた所 | 切れた所 | 払うもの |
+|---|---|---|---|
+| (a) ASP のサードパーティ cookie | Chromium | WebKit・Firefox（`cookieBehavior=5`）、ブロッカー。再読み込みで二重。Chromium では見えない画像で横取りされる | お店はタグを貼るだけだが、付くのは Chromium だけ |
+| (b) お店の JS の cookie | 3 つのブラウザ | ブロッカー（JS が届かない）。再読み込みで二重。Safari の ITP の期限の上限は手元で再現できない | タグの JS で済む。期限・ブロッカーに弱い |
+| (c) サーバーの cookie＋S2S | 3 つのブラウザ、ブロッカーがあっても | ブロッカーが上の画面の移動まで止めた時だけ | お店のサーバーの改修。二重にも横取りにもならなかった |
+
+- ASP の側で、注文の番号で重複を捨てることと、`Sec-Fetch-Dest: document` 以外のクリックを数えないことで、再読み込みの二重とクッキースタッフィングを止められた
+- Playwright のブラウザは追跡防止の設定が本物と違う。Firefox は cookie をサイトごとに分けず（`cookieBehavior=5` で直る）、WebKit は ITP の期限の上限を付けない
+- 広告の表示（ステマ規制）と `rel="sponsored"` は Lighthouse では検査されない。リンクと表示を見る検査を別に書く
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| ASP のサードパーティ cookie ですぐ買った時に付くブラウザ | Chromium だけ（Firefox は `cookieBehavior=5` の時） |
+| お店の JS の cookie ですぐ買った時に付くブラウザ | 3 つとも |
+| WebKit で JS・サーバーで書いた 30 日の cookie の期限 | どちらも 30.00 日。Playwright の WebKit は ITP の上限を付けない |
+| ブロッカーが ASP の JS・画像を止めた時に付く方式 | (c) だけ |
+| 購入完了の再読み込みでの件数 | (a)(b) 2 件、(c) 1 件。重複を捨てて 1 件 |
+| クッキースタッフィングで横取りされる方式 | Chromium の (a) だけ。クリックの台帳の水増しは 3 つのブラウザとも。`Sec-Fetch-Dest` で 0 |
+| ASP に届く Referer | `rel` なし・`sponsored` は origin だけ、`noreferrer` でなし |
+| Lighthouse の SEO は広告の表示・`sponsored` で変わるか | 変わらない（91 点） |
+
+## 後片付け
+
+`tools/server.mjs` を止めた。`certs/`（自己署名の鍵）・`lh/`・`node_modules/` はコミットしない。
