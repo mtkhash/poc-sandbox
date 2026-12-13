@@ -60,3 +60,31 @@ WP_ADMIN_PASSWORD=… node tools/step2-view.mjs <記事の ID> out.png          
 - 2 回目の送信は `POST /posts/{id}` で更新し、下書きは 1 件のまま（200、版の `revision` が 1 行増える）。ID は `wp_posts` の連番で、記事・自動の下書き（管理画面を開くとできる）・ナビゲーション・版が同じ連番を使うので、記事の ID は飛ぶ
 - 1 回の送信は手元で約 30 ms（はてなは 250〜370 ms）
 - wp-cli のイメージの `wp db query` は、MariaDB のクライアントが MySQL 9 の `caching_sha2_password` を読めずに失敗した。DB は `db` のコンテナの `mysql` で見る
+
+## ステップ3: 更新
+
+古い版の WordPress を別のプロジェクト（`docker compose -p day84old`、8086）で立てて測った。[wp/compose.yaml](wp/compose.yaml) は `WP_IMAGE`・`WP_PORT` で差し替えられるようにした。道具は [tools/step3-wp.sh](tools/step3-wp.sh)（day84old に wp-cli）・[tools/step3-top.sh](tools/step3-top.sh)（版と generator）・[tools/step3-poll.mjs](tools/step3-poll.mjs)（コマンドの前後 2 秒も含めて 0.05 秒ごとにトップページを取る）・[tools/step3-kill.sh](tools/step3-kill.sh)（更新の途中で wp-cli を止める）。
+
+**イメージだけ新しくしても、本体は変わらない**
+
+| | イメージの中の本体（`/usr/src/wordpress`） | ボリュームの本体・generator |
+|---|---|---|
+| `wordpress:6.8-php8.4-fpm` で入れた | 6.8.3 | 6.8.3 |
+| イメージを `wordpress:php8.4-fpm`（7.2）にして php を作り直した | 7.2 | **6.8.3** |
+| `wp core update`（12.6 秒）の後 | 7.2 | 7.2 |
+
+- 公式イメージの entrypoint は、`index.php` と `wp-includes/version.php` がない時だけ本体をボリュームへコピーする。2 回目からは何も出さずに、ボリュームの古いファイルで動く。イメージを替えて変わるのは PHP（8.4.15 → 8.4.28）だけ。day6 の Go のように「イメージを替えれば中身が替わる」のは、本体をボリュームに置かない構成の時だけ
+- `wp core update` は、ファイルを替えても DB を上げなかった。`wp core update-db` で db version 60421 → 64486。ファイルの更新と DB の更新の間は、7.2 のファイルが古い DB で 200 を返していた
+
+**更新の間の保守モード**（プラグイン `classic-editor` 1.6.3 → 1.7.0。自動更新は既定で off）
+
+| | `wp plugin update` 1 回目 | 2 回目 | `wp core update` |
+|---|---|---|---|
+| コマンドの時間 | 3.1 秒 | 2.9 秒 | 12.6 秒 |
+| 取った回数 | 97 | 93 | 209 |
+| 503 | 21 | 21 | 12 |
+| 503 が続いた時間 | 1.12 秒 | 1.12 秒 | 0.59 秒 |
+
+- wp-cli の `plugin update` は、保守モード（`.maintenance`）に入ってから zip を落として展開するので、ダウンロードの間も 503（`Retry-After: 600`、「Briefly unavailable for scheduled maintenance」）を返す。本体の更新は、落として展開した後のファイルを入れ替える間だけ 503
+- ダウンロードの途中で wp-cli を `docker kill` すると、`.maintenance`（`<?php $upgrading = 時刻; ?>`）が残り、`/`・`/wp-admin/`・`/wp-login.php`・`/wp-json/` がすべて 503 になった。プラグインは 1.6.3 のまま有効。`wp maintenance-mode deactivate`（ファイルを消す）で 200 に戻った
+- WP は `$upgrading` から 10 分を過ぎた `.maintenance` を無視する。手で `time() - 700` と書いて置くと、ファイルが残ったまま 200 に戻った。途中で止まった更新は、管理画面にも入れない状態が最長 10 分続く
