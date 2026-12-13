@@ -10,6 +10,8 @@ node tools/serve.mjs astro/dist 4321 &        # 静的ファイル。ないも�
 node tools/serve.mjs spa/dist 4322 --spa &    # どの URL にも index.html を 200（SPA の普通の設定）
 node tools/serve.mjs spa/dist 4323 --spa-head &   # 同じだが、記事の URL なら head だけ差し替える（ステップ2 の B'）
 node tools/step1.mjs && node tools/step2.mjs && node tools/step3.mjs && node tools/step4.mjs
+CHROME_PATH=… ./tools/step5.sh                                           # Lighthouse（simulate）
+CHROME_PATH=… LH_TAG=-devtools LH_FLAGS=--throttling-method=devtools ./tools/step5.sh
 ```
 
 ## ステップ1: クローラーが見る HTML
@@ -85,3 +87,17 @@ A に `<link rel="canonical">`（`site` ＋ パス）、[404.astro](astro/src/pa
 - B は JS なしでは canonical がなく、6 通りとも同じ 315 字の HTML。JS ありでは react-router が末尾の `/` と大文字を区別しないので 4 通りで記事が出る。ない記事は 200 で「見つかりません」と出る（soft 404）
 - A の 404 ページに canonical を書くと、ビルドの時の URL の `/404/` を指した。`noindex` のページでは出さないようにした
 - `@astrojs/sitemap` は既定でトップと記事の 13 URL（404・OG 画像は入らない）を `<loc>` だけで書き、`lastmod` は入らない。`serialize` で記事の `date` を渡すと入る（`+09:00` で渡した時刻は UTC の `…T00:00:00.000Z` に書き直される）。B にはどんなページがあるかを知る段階がなく、サイトマップは別に作る必要がある
+
+## ステップ5: Lighthouse
+
+Lighthouse 13.8 のモバイルの既定（遅い 4G 150ms・1.6Mbps、CPU 4 倍）で、`/posts/water/` を 3 回ずつ測った（[tools/step5.sh](tools/step5.sh)。中央の値）。配る口は gzip で送る（B の JS は 96KB）。既定の `simulate`（手元で 1 回読み、その記録から遅い回線の時間を計算する Lantern）と、`devtools`（ブラウザの中で回線と CPU を本当に絞る。day81 と同じ）を並べた。
+
+| | SEO | 落ちた検査 | 転送 | simulate の LCP | devtools の LCP | devtools の Performance |
+|---|---|---|---|---|---|---|
+| A | 100 | なし | 1.8KB | 606ms | 664ms | 100 |
+| B | 92 | `robots-txt` | 96.1KB | 603ms | 1811ms | 98 |
+
+- Lighthouse は JS を動かしてから検査するので、B も題・説明・canonical・状態コード・リンクは合格した。落ちたのは、`/robots.txt` に `index.html` が 200 で返り、12 か所の書式の誤りになった 1 つだけ。ない記事が 200 で返ること（ステップ4）も検査されない
+- `simulate` は A・B とも LCP を約 600ms と見積もった。手元で実際に描けたのは B 90ms・A 481ms で、B の JS（`type="module"`、描画を止めない扱い）を描く前の要るものに数えていない。`devtools` で本当に絞ると、B は JS が届いて動くまで何も描けず 1.8 秒、A は 0.66 秒になった
+- それでも B の Performance は 98〜99。モバイルの LCP は 2.5 秒までが「良い」なので、記事 12 本・JS 96KB の SPA では点に差がほとんど出ない
+- 3 回の揺れは、LCP で A 629〜714ms・B 1789〜1873ms、SEO の点は 3 回とも同じだった

@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, extname } from 'node:path';
+import { gzipSync } from 'node:zlib';
 const [dir, port, mode] = process.argv.slice(2);
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.xml': 'application/xml', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 const SITE = 'https://spa.example.test';
@@ -35,7 +36,11 @@ createServer(async (req, res) => {
   let status = 200;
   if (!p && mode?.startsWith('--spa')) p = join(dir, 'index.html');
   if (!p) { status = 404; p = await file(join(dir, '404.html')); }
-  res.writeHead(status, { 'content-type': types[extname(p ?? '.txt')] ?? 'application/octet-stream' });
-  if (p && mode === '--spa-head' && p.endsWith('index.html')) return res.end(injectHead(await readFile(p, 'utf8'), path));
-  res.end(p ? await readFile(p) : 'not found');
+  let body = p ? await readFile(p) : Buffer.from('not found');
+  if (p && mode === '--spa-head' && p.endsWith('index.html')) body = Buffer.from(injectHead(body.toString(), path));
+  const headers = { 'content-type': types[extname(p ?? '.txt')] ?? 'application/octet-stream' };
+  // 本番のホスティングと同じく、文字のものは gzip で送る（day82 ステップ5）
+  if (/gzip/.test(req.headers['accept-encoding'] ?? '') && !/png/.test(headers['content-type'])) { body = gzipSync(body); headers['content-encoding'] = 'gzip'; }
+  res.writeHead(status, headers);
+  res.end(body);
 }).listen(Number(port), '127.0.0.1', () => console.log(`${dir} → http://127.0.0.1:${port} ${mode ?? ''}`));
