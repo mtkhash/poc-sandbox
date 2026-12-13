@@ -74,6 +74,7 @@ WP_ADMIN_PASSWORD=… node tools/step2-view.mjs <記事の ID> out.png          
 | `wp core update`（12.6 秒）の後 | 7.2 | 7.2 |
 
 - 公式イメージの entrypoint は、`index.php` と `wp-includes/version.php` がない時だけ本体をボリュームへコピーする。2 回目からは何も出さずに、ボリュームの古いファイルで動く。イメージを替えて変わるのは PHP（8.4.15 → 8.4.28）だけ。day6 の Go のように「イメージを替えれば中身が替わる」のは、本体をボリュームに置かない構成の時だけ
+- 根っこは、WordPress が本体（コード）・プラグイン・アップロード（データ）を同じ `/var/www/html` に混ぜ、動いている本体が自分のファイルを書き換える前提だから。毎回イメージでコピーするとユーザーの `wp core update`・プラグイン・画像が消えるので、entrypoint は空の時だけにしている。本体をイメージから来させたいなら、ボリュームを `/var/www/html/wp-content` だけに絞る（本番の構成。この時はイメージを替えれば本体も替わる）
 - `wp core update` は、ファイルを替えても DB を上げなかった。`wp core update-db` で db version 60421 → 64486。ファイルの更新と DB の更新の間は、7.2 のファイルが古い DB で 200 を返していた
 
 **更新の間の保守モード**（プラグイン `classic-editor` 1.6.3 → 1.7.0。自動更新は既定で off）
