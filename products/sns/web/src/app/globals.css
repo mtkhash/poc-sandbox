@@ -12,6 +12,12 @@ p a, .muted a { text-decoration: underline; }
 .skip:focus { top: 8px; }
 .top { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--card); }
 .top nav { display: flex; gap: 14px; align-items: center; }
+/* 320px（1280px の 400%）で、日本語は1文字ずつ折れて縦に崩れたので、帯とナビは折り返し、語は途中で折らない（day85 ステップ6） */
+.top { flex-wrap: wrap; gap: 4px 14px; }
+.top nav { flex-wrap: wrap; row-gap: 4px; }
+.top nav a, .top nav button { white-space: nowrap; }
+/* 常に置く知らせの入れ物（day85 ステップ5）。空の時に余白を取らない。display: none はツリーから消えるので使わない */
+.live p { margin: 0; }
 .brand { font-weight: 700; }
 main { max-width: 640px; margin: 0 auto; padding: 16px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 14px; display: grid; gap: 10px; }

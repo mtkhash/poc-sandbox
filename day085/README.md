@@ -16,6 +16,7 @@ node step3.mjs > step3.txt   # d85b のいいねで知らせを出し、止ま�
 # 直した後（web を作り直してから）
 node step1.mjs > step4-axe.tsv && node step4.mjs > step4.txt
 node step5.mjs > step5.txt   # 送信中の止めの有無で Enter 3 回、知らせの入れ物とフォーカス
+node step6.mjs > step6.txt   # 320px と 1280px で横の幅・はみ出し・24px 未満の押す所（SUFFIX=-after で画像の名前を変える）
 ```
 
 ## ステップ1: 自動の検査
@@ -118,3 +119,19 @@ VoiceOver を AppleScript で動かすには OS の設定を変える必要が�
 - フォーカスはボタンに残り、ステップ2の body に落ちる問題は消えた。ログインでボタンを Enter で押した時もボタンに残った
 - 「投稿しました」とログインの失敗の文は、ページを開いた時からあった同じ節に入った。読み上げの割り込みそのものは、OS のアクセシビリティの許可がないので測っていない
 - 空の `role="status"` を `display: none` で隠すと、ツリーから消えて入れ物を置く意味がなくなるので、空のまま置いた
+
+## ステップ6: 拡大と小さい画面
+
+[step6.mjs](step6.mjs) で、320×640（1280px を 400% に拡大したのと同じ CSS の幅）と 1280×800 で、ログイン・ホーム・プロフィール・設定の `scrollWidth`・はみ出した要素・24px 未満の押す所を測った（[step6.txt](step6.txt)・[step6-after.txt](step6-after.txt)）。
+
+| 320px | 直す前 | 直した後 |
+|---|---|---|
+| 横にはみ出す画面 | 0 / 4 | 0 / 4 |
+| ナビ | 「知らせ」が 1 文字ずつ 3 段、「承認待ち」「ログアウト」が 2 段、「SNS@d85a」がくっつく（[画像](step6-home-320.png)。直した後に、足した CSS を打ち消して撮り直した物） | 3 段に折り返し、語は崩れない（[画像](step6-home-320-after.png)） |
+| 24px 未満 | 「設定」21×51、設定のチェックボックス 13×13 | なし（チェックボックスは包んだ label の行で測る） |
+| 帯の高さ | — | 110px（1280px は 51px のまま） |
+
+- はみ出さなかったのは、日本語がどの文字の間でも改行できるから。flex の項目が 1 文字の幅まで縮み、はみ出す代わりに縦に折れた。`scrollWidth` の判定では 1.4.10 を満たすが、崩れは画面を見て初めて分かった
+- 帯とナビに `flex-wrap: wrap`、ナビの語に `white-space: nowrap` を足した（[globals.css](https://github.com/mtkhash/poc-sandbox/blob/day85/products/sns/web/src/app/globals.css)）。ハンバーガーメニューにすると開閉のボタンの `aria-expanded`・フォーカス・Esc を自分で書くことになるので、折り返しにした
+- axe の `target-size` は、13×13 のチェックボックスを「周りに 24px の空きがある」例外で通していた
+- ステップ5で常に置いた `role="status"` の段落の既定の margin が、空でも「投稿する」の上に余白を作っていたので、`.live p { margin: 0 }` にした

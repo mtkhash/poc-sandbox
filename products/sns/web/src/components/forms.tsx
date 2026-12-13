@@ -418,10 +418,12 @@ export function PostForm({ idemKey }: { idemKey: string }) {
       </div>
       {/* 知らせの入れ物は常に置き、文字だけを変える（day85 ステップ5）。失敗は alert（割り込む）、途中と成功は status（今の読み上げの後）。
           display: none にするとツリーから消えるので、空でも消さない */}
-      <p className="error" role="alert">{error || (state.message && !state.ok ? state.message : "")}</p>
-      <p className="muted" role="status">
-        {uploading || note || (offline ? (pending ? "つながっていません。つながったら送ります（下書きは残っています）" : "つながっていません。書いた文は、この端末に残します") : "") || (done ? "投稿しました" : "")}
-      </p>
+      <div className="live">
+        <p className="error" role="alert">{error || (state.message && !state.ok ? state.message : "")}</p>
+        <p className="muted" role="status">
+          {uploading || note || (offline ? (pending ? "つながっていません。つながったら送ります（下書きは残っています）" : "つながっていません。書いた文は、この端末に残します") : "") || (done ? "投稿しました" : "")}
+        </p>
+      </div>
       <SubmitButton pending={pending || !!uploading}>投稿する</SubmitButton>
     </form>
   );
