@@ -11,7 +11,7 @@ cd day083 && npm install && npx playwright install chromium webkit firefox
 openssl req -x509 -newkey rsa:2048 -nodes -keyout certs/key.pem -out certs/cert.pem -days 30 -subj /CN=day83-local \
   -addext "subjectAltName=DNS:media.test,DNS:media2.test,DNS:asp.test,DNS:shop.test"
 node tools/server.mjs &   # https 8443・プロキシ 8080・台帳 http://127.0.0.1:8081/ledger
-node tools/step1.mjs && node tools/step2.mjs && node tools/step3.mjs
+node tools/step1.mjs && node tools/step2.mjs && node tools/step3.mjs && node tools/step4.mjs   # ステップ4 の対策の後は DEDUPE=1 CLICK_GUARD=1 node tools/server.mjs
 ```
 
 | 方式 | click_id を残す所 | 成果の知らせ方 |
@@ -62,3 +62,29 @@ node tools/step1.mjs && node tools/step2.mjs && node tools/step3.mjs
 - (b) は `tag.js` が届かないので、LP で click_id を cookie に書く所から動かない。(a) は購入完了の画像が届かない。Chromium でサードパーティ cookie が使えても、ブラウザから ASP へ送る道が止まれば付かない
 - (c) は、click_id が上の画面の移動（302 で LP の URL）で届き、お店のサーバーが cookie に書いて、サーバーから ASP へ送るので、ブラウザから `asp.test` への取得がなくても付く
 - 上の画面の移動まで止める強い設定では、広告を押しても `chrome-error://` の画面になり、ASP のクリックの台帳も 0 件。どの方式でも付かない
+
+## ステップ4: 不正と取り合い
+
+[tools/step4.mjs](tools/step4.mjs) で 2 つを見た。
+
+1. 押して買い、購入完了のページを 1 回再読み込みした
+2. クッキースタッフィング: M1 の広告を押して LP で離れる → 不正なメディア `media2.test`（`<img src="https://asp.test/click?m=M2" width="0">`）を読む → `shop.test` を直接開いて買う。正しくは M1
+
+対策の前（ASP は重複を取り除かず、`/click` は何でもクリックとして数える）:
+
+| ブラウザ | 再読み込み後の件数 (a)・(b)・(c) | 成果の付き先 (a)・(b)・(c) | M2 のクリックの台帳 |
+|---|---|---|---|
+| Chromium | 2・2・1 | **M2**・M1・M1 | +1 |
+| WebKit | 2・2・1 | なし・M1・M1 | +1 |
+| Firefox（`cookieBehavior=5`） | 2・2・1 | なし・M1・M1 | +1 |
+
+- 再読み込みで、購入完了のページの画像（(a)(b)）は同じ注文でもう一度届く。(c) は購入の POST の中で 1 回だけ送るので増えない
+- 横取りは Chromium の (a) だけ。画像の取得の 302 で `asp_click`（`SameSite=None`）が M2 の click_id に上書きされた。(c) の `shop_cid`（`SameSite=Lax`）は別のサイトの中からの取得では書かれず、(b) は LP の JS が動かないので書かれない
+- 成果を横取りできないブラウザでも、見えない画像の取得のたびに ASP のクリックの台帳は M2 で増える
+
+対策（[tools/server.mjs](tools/server.mjs) の `DEDUPE=1`・`CLICK_GUARD=1`）:
+
+| 対策 | 中身 | 後の結果 |
+|---|---|---|
+| 重複を取り除く | ASP が同じ方式・同じ注文の 2 回目を捨てる | 3 つのブラウザとも、どの方式も 1 件 |
+| クリックを確かめる | `/click` で `Sec-Fetch-Dest` が `document`（上の画面の移動）でなければ 204 で返し、数えず cookie も書かない | 見えない画像の取得は 3 つのブラウザとも `image` で、M2 のクリックは 0 件、成果はすべて M1。普通に押したクリック（ステップ1）はそのまま付く |

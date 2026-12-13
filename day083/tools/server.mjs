@@ -9,7 +9,7 @@ import { connect } from 'node:net';
 import { readFileSync } from 'node:fs';
 
 const DAY = 86400;
-const ledger = { clicks: {}, conversions: [] };
+const ledger = { clicks: {}, conversions: [], rejected: [] };
 let seq = 0;
 
 const cookies = (req) => Object.fromEntries((req.headers.cookie ?? '').split(/;\s*/).filter(Boolean).map((c) => [c.slice(0, c.indexOf('=')), c.slice(c.indexOf('=') + 1)]));
@@ -17,7 +17,11 @@ const html = (res, body, headers = {}) => { res.writeHead(200, { 'content-type':
 const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
 // ASP が成果を台帳に付ける。click_id が台帳にあればメディアにつながる
+// DEDUPE=1 の時は、同じ方式・同じ注文の 2 回目を捨てる（ステップ4）
+const DEDUPE = process.env.DEDUPE === '1';
+const CLICK_GUARD = process.env.CLICK_GUARD === '1';
 function convert(method, order, cid, extra = {}) {
+  if (DEDUPE && ledger.conversions.some((c) => c.method === method && c.order === order)) return;
   const click = cid && ledger.clicks[cid];
   ledger.conversions.push({ method, order, cid: cid ?? null, media: click?.media ?? null, ...extra });
 }
@@ -26,8 +30,18 @@ const sites = {
   'media.test': (req, res, url) => {
     html(res, `<h1>コーヒー豆の選び方</h1><p>おすすめの豆: <a id="ad" href="https://asp.test/click?m=M1&ad=A1">お店で見る</a></p>`);
   },
+  // 不正なメディア: 見えない画像で ASP のクリックの URL を踏ませる（クッキースタッフィング、ステップ4）
+  'media2.test': (req, res, url) => {
+    html(res, `<h1>豆の話</h1><p>広告のリンクはない</p><img src="https://asp.test/click?m=M2&ad=A1" width="0" height="0" alt="">`);
+  },
   'asp.test': (req, res, url) => {
     if (url.pathname === '/click') {
+      // CLICK_GUARD=1 の時は、上の画面の移動（Sec-Fetch-Dest: document）以外をクリックとして数えない（ステップ4）
+      const dest = req.headers['sec-fetch-dest'];
+      if (CLICK_GUARD && dest !== 'document') {
+        ledger.rejected.push({ media: url.searchParams.get('m'), dest });
+        res.writeHead(204); return res.end();
+      }
       const cid = `c${++seq}`;
       ledger.clicks[cid] = { media: url.searchParams.get('m'), ad: url.searchParams.get('ad') };
       res.writeHead(302, {
@@ -60,7 +74,7 @@ const sites = {
     res.writeHead(404); res.end();
   },
   'shop.test': (req, res, url) => {
-    if (url.pathname === '/lp') {
+    if (url.pathname === '/lp' || url.pathname === '/') {
       const cid = url.searchParams.get('click_id');
       // (c) お店のサーバーが自分のドメインの cookie に書く（HttpOnly。JS からは触れない）
       const headers = cid ? { 'set-cookie': `shop_cid=${cid}; Path=/; Max-Age=${30 * DAY}; HttpOnly; Secure; SameSite=Lax` } : {};
@@ -98,7 +112,7 @@ proxy.listen(8080, '127.0.0.1');
 
 // 台帳を読む・消す（測るスクリプト用）
 http((req, res) => {
-  if (req.url === '/reset') { ledger.clicks = {}; ledger.conversions = []; }
+  if (req.url === '/reset') { ledger.clicks = {}; ledger.conversions = []; ledger.rejected = []; }
   res.writeHead(200, { 'content-type': 'application/json' });
   res.end(JSON.stringify(ledger));
-}).listen(8081, '127.0.0.1', () => console.log('day83 server: https 8443, proxy 8080, ledger 8081'));
+}).listen(8081, '127.0.0.1', () => console.log(`day83 server: https 8443, proxy 8080, ledger 8081, DEDUPE=${DEDUPE}, CLICK_GUARD=${CLICK_GUARD}`));
