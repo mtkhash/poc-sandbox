@@ -116,3 +116,34 @@ WP_ADMIN_PASSWORD=… node tools/step2-view.mjs <記事の ID> out.png          
 
 - `limit_req` は URL 単位。`wp-login.php` だけを絞ると、別 URL の `xmlrpc.php` は素通りする。増幅は死んでいても、絞られないログインの口がもう 1 つ開いたまま
 - 使っていなければ `xmlrpc.php` を塞ぐのが定石。塞いでも REST API は別の口なので影響しない。記録は [wp/nginx.step4.conf](wp/nginx.step4.conf)（既定の [wp/nginx.conf](wp/nginx.conf) は素のまま）
+
+## ステップ5: バックアップと復元
+
+メインに画像を 1 枚（`day84-sample.png`）アップロードし、本文にその画像と `?p=5` への絶対リンクを入れた下書きを足した。添付の URL は `http://localhost:8084/wp-content/uploads/2026/12/day84-sample.png`。DB は `mysqldump`（1.0 MB・`localhost:8084` が 18 箇所）、`wp-content` は tar（18 MB）で取り、別プロジェクト（`docker compose -p day84restore`、9090）の空の WordPress に戻した。スクショは [tools/step5-shot.mjs](tools/step5-shot.mjs)。
+
+**DB と wp-content を戻しただけでは、別 URL で使えない**（`siteurl`・`home` は元の 8084 のまま）
+
+| 見方 | 直す前 |
+|---|---|
+| `curl -sI http://localhost:9090/`（未ログイン） | **301 → http://localhost:8084/**（元サイトへ跳ね返る） |
+| 記事を 9090 で開く（ログイン） | URL は 9090 だが、JS・CSS・admin-bar を**すべて 8084 から取りに行って失敗** |
+
+WordPress は自分の URL を `wp_options` の `siteurl`・`home` と、記事本文・添付の `guid` に**絶対 URL で埋める**。戻した DB の中の URL が 8084 のままなので、9090 で開いても 8084 へ誘導される。
+
+**URL を置き換える 2 通り**
+
+| やり方 | 置換 | 直す後 |
+|---|---|---|
+| (a) `wp option update siteurl/home http://localhost:9090` | `wp_options` の 2 つだけ | トップは 200・記事も 9090 に収まる。だが**記事本文・画像の 8084 が 3 件残る**（画像は 8084 のまま） |
+| (b) `wp search-replace http://localhost:8084 http://localhost:9090 --all-tables` | 15 件（本文 3・`guid` 11・`user_url` 1 など） | 本文も `wp_options` も 8084 が 0。**画像も 9090 から表示**（`naturalWidth=100`） |
+
+**URL 置換は `wp search-replace` でないと、シリアライズされた値を壊す**（restore 側で確認）
+
+| 段階 | 値 |
+|---|---|
+| 元 | `a:1:{s:3:"url";s:21:"http://localhost:8084";}`（`s:21` = 21 バイト） |
+| `mysql` の `REPLACE()` で `:8084`→`:90` | `…s:21:"http://localhost:90";}`（**長さは 21 のまま中身は 19**） |
+| `wp option get`（unserialize） | Error: Could not get option（長さが食い違い復元不能） |
+
+- PHP のシリアライズは文字列の長さ（`s:21`）を値の前に持つ。`mysql` の `REPLACE()` や sed は中身だけ縮め、長さを直さないので、widget・プラグインの設定（シリアライズされた値）が壊れる
+- `wp search-replace` は、値を解いて置換し、長さを直して再シリアライズする（出力の `PHP` 列）。だから URL 変更・サイト引っ越しはこれを使う。バックアップは「DB＋`wp-content`＋（別 URL なら）URL 置換」で 1 組
