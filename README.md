@@ -106,3 +106,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day79](day079/README.md) | マイクロサービス（EC の注文を3サービスと DB 3つに・ホップと DB の往復・トレースの切れ方とスパンの重さ・落ちた時と遅い時・タイムアウトは「分からない」・取り消しの追い越しと突き合わせ・outbox・REST と gRPC のバイト・黙って壊れる互換と buf breaking） |
 | [day80](day080/README.md) | ブランドサイト: 3D とシェーダー（Three.js と R3F・GLSL・文字の演出・Lenis と Motion） |
 | [day81](day081/README.md) | 悪条件でも使える UI（遅い回線と hydration・JS の前に押す・瞬断の投稿と Idempotency-Key・送り直しと下書き・useOptimistic） |
+| [day82](day082/README.md) | オウンドメディアの SEO（Astro と SPA を JS なし・ありで読む・OGP と OG 画像・JSON-LD の `</script>`・重複 URL と soft 404・サイトマップの lastmod・Lighthouse の simulate と devtools） |

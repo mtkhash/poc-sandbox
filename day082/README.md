@@ -101,3 +101,33 @@ Lighthouse 13.8 のモバイルの既定（遅い 4G 150ms・1.6Mbps、CPU 4 倍
 - `simulate` は A・B とも LCP を約 600ms と見積もった。手元で実際に描けたのは B 90ms・A 481ms で、B の JS（`type="module"`、描画を止めない扱い）を描く前の要るものに数えていない。`devtools` で本当に絞ると、B は JS が届いて動くまで何も描けず 1.8 秒、A は 0.66 秒になった
 - それでも B の Performance は 98〜99。モバイルの LCP は 2.5 秒までが「良い」なので、記事 12 本・JS 96KB の SPA では点に差がほとんど出ない
 - 3 回の揺れは、LCP で A 629〜714ms・B 1789〜1873ms、SEO の点は 3 回とも同じだった
+
+## ステップ6: まとめ
+
+最終の状態でステップ1〜4 を流し直し、同じ値だった。
+
+| 作り方 | JS なしの読み手（カード・Google の取ってくる段階） | 良い所 | 払うもの |
+|---|---|---|---|
+| A: SSG（Astro） | 題・説明・本文・OGP・JSON-LD・canonical とも 12/12。ない URL は 404 | 転送 1.8KB・LCP 0.66 秒。サイトマップ・OG 画像もビルドで作れる（0.62 秒） | HTML の文字を組み立てる側がエスケープを負う（JSON-LD の `</script>`）。共通のレイアウトの canonical が 404 にも漏れる。ライブラリの既定でビルドが 0.4 → 19.7 秒 |
+| B: CSR の SPA | 0/12。6 通りの URL・ない記事・`/robots.txt`・ない画像まで同じ HTML を 200 | DOM で入れるので `</script>` の穴が起きない。JS を動かせば Lighthouse の SEO も 92 | カードが出ない、soft 404、サイトマップは別に作る、LCP 1.8 秒（JS 96KB が届くまで描けない）、`<head>` に `<title>` が 2 つ |
+| B': SPA ＋ head の差し替え | 題・説明・OGP は 12/12、本文・JSON-LD はなし | 今の SPA のままカードが出る | 題・説明をサーバーと JS の 2 か所で持つ。JS の後にタグが 2 つずつ |
+
+- 記事を読ませるメディアは A。B は、ログインの後の画面のように、検索・カードに出さない所に向く
+- Lighthouse の SEO は「JS の後の 1 ページ」の機械的な検査なので、JS なしの中身・soft 404 は映らない。既定の `simulate` は CSR の描画の遅れを見落とした。CI で見るなら、JS なしの `fetch` の検査と、`devtools` の計測か転送量の予算を足す
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| SPA を JS なしで読むと、記事ごとの題が取れるか | 0/12。どの URL も同じ 315 字の `index.html` |
+| JS を動かした後、SPA は Astro に追いつくか | 追いつく（題・説明・本文・リンクとも 12/12） |
+| 記事ごとの OG 画像 12 枚でビルドはどれだけ延びるか | 既定のままで 0.41 → 19.7 秒、resvg の `loadSystemFonts: false` で 0.62 秒 |
+| SPA の head だけ差し替えて、カードは Astro と同じになるか | 同じ（og:title・og:image とも 12/12） |
+| 題の `</script>` で JSON-LD から script が動くか | Astro の `set:html` で動く（`<` で止まる）。React の DOM 操作では動かない |
+| 1 本の記事が 6 通りの URL で 200 になる数 | Astro 5（canonical はすべて代表）、SPA 6（ない記事も 200） |
+| `@astrojs/sitemap` の既定に lastmod は入るか | 入らない（`serialize` で記事の日付を渡す） |
+| Lighthouse の SEO と LCP の差 | SEO 100 対 92。LCP は simulate で同じ、devtools で 0.66 対 1.8 秒 |
+
+## 後片付け
+
+`tools/serve.mjs` の 3 つを止めた。`dist/`・`lh/`（Lighthouse の JSON）・`node_modules/` はコミットしない。
