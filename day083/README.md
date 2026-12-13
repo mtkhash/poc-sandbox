@@ -1,0 +1,36 @@
+# day83 アフィリエイト
+
+メディア（`media.test`）・ASP（`asp.test`）・広告主（`shop.test`）の 3 役を手元に別々のサイトとして立て、「広告を押す → 買う → ASP の台帳でメディアにつながる」が、成果の知らせ方とブラウザによってどこで切れるかを測る。
+
+ステップ: 1=3 役と 3 方式・すぐ買った時、2=cookie の期限、3=対策、4=不正と取り合い、5=表示の決まり、6=まとめ
+
+3 つのサイトは 1 本の HTTPS のサーバー（[tools/server.mjs](tools/server.mjs)、自己署名の証明書、Host ヘッダーで分ける）で配る。Playwright の各ブラウザは手元のプロキシ（どの `CONNECT host:443` も同じサーバーへつなぐ）を通す。別のポートの `localhost` では同じサイトになり、サードパーティ cookie の扱いを比べられないため。
+
+```sh
+cd day083 && npm install && npx playwright install chromium webkit firefox
+openssl req -x509 -newkey rsa:2048 -nodes -keyout certs/key.pem -out certs/cert.pem -days 30 -subj /CN=day83-local \
+  -addext "subjectAltName=DNS:media.test,DNS:media2.test,DNS:asp.test,DNS:shop.test"
+node tools/server.mjs &   # https 8443・プロキシ 8080・台帳 http://127.0.0.1:8081/ledger
+node tools/step1.mjs
+```
+
+| 方式 | click_id を残す所 | 成果の知らせ方 |
+|---|---|---|
+| (a) | ASP の 302 で `asp.test` の cookie（`SameSite=None; Secure`） | 購入完了の `<img src="https://asp.test/px">` に cookie が付く |
+| (b) | LP の ASP の JS が `document.cookie` で `shop.test` の cookie | 購入完了の JS が読んで `px?cid=` に付ける |
+| (c) | LP を返すお店のサーバーが `Set-Cookie`（`HttpOnly`） | 購入の処理の中でお店のサーバーから ASP へ（S2S） |
+
+## ステップ1: すぐ買った時
+
+広告を押して、LP からすぐ買った（[tools/step1.mjs](tools/step1.mjs)）。
+
+| ブラウザ | (a) | (b) | (c) |
+|---|---|---|---|
+| Chromium 160 | 付いた | 付いた | 付いた |
+| WebKit 27.2 | なし（cookie を送らない） | 付いた | 付いた |
+| Firefox 162（Playwright の既定） | 付いた | 付いた | 付いた |
+| Firefox 162（`cookieBehavior=5`） | なし（cookie を送らない） | 付いた | 付いた |
+
+- (a) は、302 の時に `asp.test` を開いて書いた cookie を、`shop.test` の中の画像の取得に付けるかで決まる。WebKit はサードパーティ cookie を送らない。Firefox の本来の既定（Total Cookie Protection、`network.cookie.cookieBehavior=5`）は、`shop.test` の中の `asp.test` を別の入れ物にするので送らない
+- Playwright の Firefox は、既定で cookie をサイトごとに分けず、(a) が付いた。リダイレクトの流れでも、`asp.test` を直接開いた後でも同じで、`cookieBehavior=5` で両方とも付かなくなった。以降の Firefox は `cookieBehavior=5` で測る
+- (b)(c) は click_id を `shop.test` 自身の cookie に置くので、すぐ買えばどのブラウザでも付く
