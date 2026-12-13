@@ -107,3 +107,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day80](day080/README.md) | ブランドサイト: 3D とシェーダー（Three.js と R3F・GLSL・文字の演出・Lenis と Motion） |
 | [day81](day081/README.md) | 悪条件でも使える UI（遅い回線と hydration・JS の前に押す・瞬断の投稿と Idempotency-Key・送り直しと下書き・useOptimistic） |
 | [day82](day082/README.md) | オウンドメディアの SEO（Astro と SPA を JS なし・ありで読む・OGP と OG 画像・JSON-LD の `</script>`・重複 URL と soft 404・サイトマップの lastmod・Lighthouse の simulate と devtools） |
+| [day83](day083/README.md) | アフィリエイト（3 役を別のサイトで立てる・ASP の cookie と JS の cookie とサーバーの cookie＋S2S・Playwright の Firefox と WebKit の追跡防止・ブロッカー・再読み込みの二重とクッキースタッフィングと Sec-Fetch-Dest・Referer と rel=sponsored） |
