@@ -1,0 +1,23 @@
+# day86: PostgreSQL 18 と DuckDB を同じ Docker の VM（8 CPU・4GB）で比べる。データは名前付きボリューム（Mac とのファイル共有を通さない）
+services:
+  pg:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: lab
+      POSTGRES_DB: logs
+    shm_size: 1g
+    command: ["postgres", "-c", "shared_buffers=1GB", "-c", "work_mem=64MB", "-c", "max_parallel_workers_per_gather=8", "-c", "max_wal_size=4GB"]
+    volumes:
+      - pg-data:/var/lib/postgresql
+      - data:/data
+  duck:
+    build: .
+    command: ["sleep", "infinity"]
+    environment:
+      PGPASSWORD: lab
+    volumes:
+      - ..:/work:ro
+      - data:/data
+volumes:
+  pg-data:
+  data:
