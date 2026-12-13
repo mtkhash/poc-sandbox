@@ -89,3 +89,30 @@ WP_ADMIN_PASSWORD=… node tools/step2-view.mjs <記事の ID> out.png          
 - wp-cli の `plugin update` は、保守モード（`.maintenance`）に入ってから zip を落として展開するので、ダウンロードの間も 503（`Retry-After: 600`、「Briefly unavailable for scheduled maintenance」）を返す。本体の更新は、落として展開した後のファイルを入れ替える間だけ 503
 - ダウンロードの途中で wp-cli を `docker kill` すると、`.maintenance`（`<?php $upgrading = 時刻; ?>`）が残り、`/`・`/wp-admin/`・`/wp-login.php`・`/wp-json/` がすべて 503 になった。プラグインは 1.6.3 のまま有効。`wp maintenance-mode deactivate`（ファイルを消す）で 200 に戻った
 - WP は `$upgrading` から 10 分を過ぎた `.maintenance` を無視する。手で `time() - 700` と書いて置くと、ファイルが残ったまま 200 に戻った。途中で止まった更新は、管理画面にも入れない状態が最長 10 分続く
+
+## ステップ4: 総当たりと xmlrpc.php
+
+守りなしの `xmlrpc.php`（既定で有効。`system.multicall` と `wp.getUsersBlogs` が使える）に、1 回の POST でログイン試行をまとめて送った（[tools/step4.mjs](tools/step4.mjs)）。multicall は「複数の呼び出しを 1 要求にまとめる」機能で、昔は総当たりの増幅に使われた。
+
+**今の WordPress（7.2）は multicall の増幅を無効にしている**
+
+| multicall の中身（admin のパスワード） | 各呼び出しの結果（OK=認証成功・x=失敗） |
+|---|---|
+| 正 1 個 | 成功 |
+| 正・正・正 | 3 つとも成功 |
+| 誤・正 | **両方 失敗**（誤の後の正も通らない） |
+| 正・誤・誤・誤・誤・正 | 最初の正だけ成功、以降すべて失敗 |
+
+- multicall の中で一度でも認証に失敗すると、それ以降の認証は正しくても無効になる（WordPress 4.4 以降の守り）
+- 1 要求に詰める数を 1・10・50・200・500 と変えても、かかる時間は一定（約 240 ms）。最初の 1 個しか実際にパスワードを計算せず、残りは短絡している。50 個・200 個を送っても、本当に試せるのは 1 回だけ
+
+**ただし xmlrpc.php は wp-login.php 向けの limit_req をすり抜ける**（[tools/step4-throttle.sh](tools/step4-throttle.sh)。10 連打の HTTP ステータス）
+
+| 連打する URL | 守り | 結果 |
+|---|---|---|
+| `wp-login.php` | `limit_req zone=login rate=5r/m burst=2`（day17 と同じ） | 200 200 200 の後すべて 503 |
+| `xmlrpc.php`（1 要求 1 パスワード） | 同上（`wp-login.php` だけに効く） | 10 回とも 200 |
+| `xmlrpc.php` | `location = /xmlrpc.php { deny all; }` を足す | 1 回目の後すべて 403。REST（`/wp-json/`）は 200 のまま |
+
+- `limit_req` は URL 単位。`wp-login.php` だけを絞ると、別 URL の `xmlrpc.php` は素通りする。増幅は死んでいても、絞られないログインの口がもう 1 つ開いたまま
+- 使っていなければ `xmlrpc.php` を塞ぐのが定石。塞いでも REST API は別の口なので影響しない。記録は [wp/nginx.step4.conf](wp/nginx.step4.conf)（既定の [wp/nginx.conf](wp/nginx.conf) は素のまま）
