@@ -6,7 +6,7 @@ SNS（[products/sns/](../products/sns/README.md)）を、自動の検査（axe-c
 
 ## ステータス
 
-進行中
+完了
 
 ```sh
 cd products/sns && docker compose --profile web up -d --build
@@ -108,7 +108,7 @@ VoiceOver を AppleScript で動かすには OS の設定を変える必要が�
 
 ## ステップ5: 変化を知らせる
 
-[forms.tsx](https://github.com/mtkhash/poc-sandbox/blob/day85/products/sns/web/src/components/forms.tsx) の投稿とログイン・登録の「送る」を、`disabled` から `aria-disabled` にし、二重の送信は form の `onSubmit` で止めた（`guardSubmit`）。失敗の文は常に置いた `role="alert"`、途中と「投稿しました」は常に置いた `role="status"` に入れる。[step5.mjs](step5.mjs) で、Server Action の POST を 1.5 秒遅らせ、「投稿する」で Enter を 3 回押した（[step5.txt](step5.txt)）。止めを外す口 `?lab-noguard` は、この測りのためだけに入れた。
+[forms.tsx](https://github.com/mtkhash/poc-sandbox/blob/day85/products/sns/web/src/components/forms.tsx) の投稿とログイン・登録の「送る」を、`disabled` から `aria-disabled` にし、二重の送信は form の `onSubmit` で止めた（`guardSubmit`）。失敗の文は常に置いた `role="alert"`、途中と「投稿しました」は常に置いた `role="status"` に入れる。[step5.mjs](step5.mjs) で、Server Action の POST を 1.5 秒遅らせ、「投稿する」で Enter を 3 回押した（[step5.txt](step5.txt)）。止めを外す口 `?lab-noguard` は、この測りのためだけに入れ、ステップ7で外した（今走らせると、どちらも 1 回）。
 
 | | Server Action（= Go への POST） | 増えた投稿 | 送信中・後のフォーカス |
 |---|---|---|---|
@@ -135,3 +135,36 @@ VoiceOver を AppleScript で動かすには OS の設定を変える必要が�
 - 帯とナビに `flex-wrap: wrap`、ナビの語に `white-space: nowrap` を足した（[globals.css](https://github.com/mtkhash/poc-sandbox/blob/day85/products/sns/web/src/app/globals.css)）。ハンバーガーメニューにすると開閉のボタンの `aria-expanded`・フォーカス・Esc を自分で書くことになるので、折り返しにした
 - axe の `target-size` は、13×13 のチェックボックスを「周りに 24px の空きがある」例外で通していた
 - ステップ5で常に置いた `role="status"` の段落の既定の margin が、空でも「投稿する」の上に余白を作っていたので、`.live p { margin: 0 }` にした
+
+## ステップ7: まとめ
+
+`?lab-noguard` を外して作り直し、axe（8 画面 × 明暗）が違反・要確認とも 0 のままなのを確かめた。
+
+**確かめ方ごとに見つかったもの**（A〜J はステップ1の 10 個、＋は途中で見つかった物）
+
+| 確かめ方 | 見つかった | 見つからなかった |
+|---|---|---|
+| axe（違反） | B・C・H・I | A・D・E・F・G・J、暗いバッジ、狭い幅の崩れ |
+| axe（要確認） | 暗い表示のバッジ（1 文字の数字） | — |
+| キーボードだけ | 投稿の後に body へ落ちる、本文へ飛ぶ口がない | — |
+| ツリー | B（名前は Choose Files）・C・D・E・F、エラーが名前と説明で 2 回 | ♥ の読み方、知らせの割り込み |
+| 狭い幅を画面で見る | ナビが 1 文字ずつ縦に崩れる | `scrollWidth` だけでは見えない |
+
+| | メリット | デメリット |
+|---|---|---|
+| 自動の検査（axe） | 1 画面 1 秒、CI に入る | 名前の有無までで、意味・結び付き・知らせは見ない。状態（暗い表示・知らせ・エラー）を作らないと走らない。短い文字は要確認に回る |
+| ツリーを取る | 名前・説明・状態を値で比べられる、スクリプトにできる | 実際の読み上げの言葉と時機は分からない |
+| キーボード・画面で見る | 迷子・崩れが一目で分かる | 状態と幅ごとに人の手間 |
+
+## 後片付け
+
+SNS のコンテナを止めた（`docker compose --profile web stop`）。利用者 d85a・d85b と投稿は手元の DB に残る。`node_modules` と `.state.json` は消した。
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| 自動の検査で見つかる範囲 | 10 個のうち 4 個（WCAG の違反では 3 個）。placeholder だけの欄・同じ色のリンクは通り、名前の意味・エラーの結び付き・知らせは見ない。暗い表示や知らせのバッジは、その状態で走らせないと出ない |
+| スクリーンリーダーで SNS を操作する | VoiceOver は OS の設定が要るので、読む元のツリーで確かめた。知らせの未読の数・いいねの対象・エラーが届かず、直した後は「知らせ 未読 2 件」「いいね 2」、エラーは説明として読まれる形になった |
+| キーボードだけで SNS を操作する | 投稿・いいねまで操作でき、枠も全部見えた。送信中の `disabled` でフォーカスが body に落ちるのを、`aria-disabled` と onSubmit の止めにした |
+| WCAG（AA）の水準 | コントラスト（1.4.3）・ラベル（3.3.2・4.1.2）・リフロー（1.4.10）・押す所の大きさ（2.5.8）を直した。リフローは日本語だと横にはみ出さず縦に崩れる |

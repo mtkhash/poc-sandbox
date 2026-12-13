@@ -27,8 +27,7 @@ function SubmitButton({ pending, children }: { pending: boolean; children: React
 }
 function guardSubmit(busy: boolean) {
   return (e: React.FormEvent<HTMLFormElement>) => {
-    // 実験用（day85 ステップ5）: ?lab-noguard の時は止めない。まとめで外す
-    if (busy && !location.search.includes("lab-noguard")) e.preventDefault();
+    if (busy) e.preventDefault();
   };
 }
 
