@@ -1,0 +1,11 @@
+{
+  "name": "day084",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "marked": "^18.4.1"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}

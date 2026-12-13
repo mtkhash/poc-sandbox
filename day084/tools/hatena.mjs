@@ -1,7 +1,7 @@
 // はてなブログの AtomPub で、Markdown の記事を下書きとして送る（day84 ステップ1）
 // 認証の値は環境変数で受ける（~/.config/day84/hatena.env を source する）。ファイルやログに出さない
 // 使い方: node tools/hatena.mjs post posts/x.md | sync posts/x.md | list | get <id> | delete <id>
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readPost, writeId } from './post.mjs';
 
 const { HATENA_ID, HATENA_BLOG_ID, HATENA_API_KEY } = process.env;
 if (!HATENA_ID || !HATENA_BLOG_ID || !HATENA_API_KEY) throw new Error('HATENA_* が要る');
@@ -16,19 +16,6 @@ export async function call(method, url, body) {
 }
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-// 前付け（--- の間）の title と categories だけを読む素朴な読み方
-export function readPost(path) {
-  const src = readFileSync(path, 'utf8');
-  const m = src.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
-  const meta = {};
-  for (const line of m[1].split('\n')) {
-    const [k, ...v] = line.split(':');
-    meta[k.trim()] = v.join(':').trim();
-  }
-  const categories = (meta.categories || '').replace(/^\[|\]$/g, '').split(',').map((s) => s.trim()).filter(Boolean);
-  return { title: meta.title, categories, body: m[2], meta };
-}
 
 export function entryXml({ title, categories, body }, draft = true) {
   return `<?xml version="1.0" encoding="utf-8"?>
@@ -66,8 +53,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     } else {
       const r = await call('POST', `${root}/entry`, entryXml(post));
       const newId = r.location.replace(/.*\/entry\//, '');
-      const src = readFileSync(arg, 'utf8').replace(/^---\n/, `---\nhatena_id: ${newId}\n`);
-      writeFileSync(arg, src);
+      writeId(arg, 'hatena_id', newId);
       console.log('POST', r.status, `entry/${newId}`, `${r.ms}ms`);
     }
   } else if (cmd === 'list') {

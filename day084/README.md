@@ -10,6 +10,13 @@ set -a; . ~/.config/day84/hatena.env; set +a   # HATENA_ID・HATENA_BLOG_ID・HA
 node tools/hatena.mjs post posts/hello-atompub.md   # 素直に POST
 node tools/hatena.mjs sync posts/sync-test.md       # 前付けの hatena_id があれば PUT、なければ POST して書き戻す
 node tools/hatena.mjs list
+
+# WordPress（nginx → wordpress:php8.4-fpm → mysql:9.7、http://localhost:8084）
+cd wp && WP_ENV=local docker compose up -d
+WP_ENV=local docker compose run --rm cli wp core install --url=http://localhost:8084 --title=day84 --admin_user=admin --admin_password=… --admin_email=admin@example.test --skip-email
+WP_ENV=local docker compose run --rm cli wp user application-password create admin day84 --porcelain
+cd .. && WP_USER=admin WP_APP_PASSWORD=… node tools/wp.mjs sync posts/wp-html.md --html   # --html なしは Markdown のまま送る
+WP_ADMIN_PASSWORD=… node tools/step2-view.mjs <記事の ID> out.png                     # プレビューで <b> の中に入った文字を拾う
 ```
 
 ## ステップ1: はてなブログに AtomPub
@@ -26,3 +33,30 @@ node tools/hatena.mjs list
 - `sync` は、最初の POST で返った ID を前付けの `hatena_id` に書き戻し、次から `PUT /atom/entry/{ID}` で直す。day81 の Idempotency-Key と違い、送る前に ID を作れない（サーバーが振る）ので、POST が届いて応答が失われると、送り直しで 2 件になりうる
 - 保存されるのは Markdown のまま（`<content type="text/x-markdown">`）。はてなが変換した HTML が `<hatena:formatted-content>` で返り、コードブロックは `lang-go` と色付け、`` `<b>` `` と `&` は文字として表示された。Atom の XML に入れる時に `&`・`<`・`>` をエスケープするのは送る側の仕事
 - 1 回の POST・PUT は 250〜370 ms
+
+## ステップ2: WordPress に REST
+
+[wp/compose.yaml](wp/compose.yaml) で WordPress 7.2 を立て、[tools/wp.mjs](tools/wp.mjs) で `POST /wp-json/wp/v2/posts`（`status: draft`）にアプリパスワードの Basic 認証で送った。前付けの読み書きは、はてなと共通（[tools/post.mjs](tools/post.mjs)）。
+
+**アプリパスワードは HTTPS か local の時だけ使える**
+
+| 環境の種類（`WP_ENVIRONMENT_TYPE`） | `wp_is_application_passwords_available()` | プロフィールの画面 | wp-cli で作る | 作った値で REST の POST |
+|---|---|---|---|---|
+| 付けない（`production`） | false | 「HTTPS が要る。手元なら local に」とだけ出て、作るボタンなし | 作れた（24 文字） | 401 `rest_cannot_create`（未ログインの扱い） |
+| `local` | true | 作るボタンあり | 作れた | 201 |
+
+- Basic 認証は値を base64 にしただけで、HTTP では途中で読める。WordPress は HTTPS でないサイトでは、作った値があっても認証に使わない。wp-cli は機能が閉じていても値を DB に作れるが、使えない
+- 公式の `wordpress` イメージは `WORDPRESS_CONFIG_EXTRA` を毎回 `eval` して `wp-config.php` に効かせる。wp-cli のコンテナにも同じ値を渡さないと、cli だけ `production` のままになる
+
+**本文**（ステップ1 と同じ Markdown。[tools/step2-view.mjs](tools/step2-view.mjs) でプレビューを開き、`<b>` の中に入った文字を拾った）
+
+| 送り方 | 保存（`content.raw`） | 表示 |
+|---|---|---|
+| Markdown のまま | Markdown のまま | `## コードブロック` が `<p>` の文字、```` ``` ```` が `“``、`"hello"` が `“hello”`、`-` が `–`。`` `<b>` `` はタグとして効き、`<b>` の文字は消え、閉じないまま記事の外（書いた人・コメント欄・「Logged in as admin.」・フッター）まで 22 か所が `<b>` の中に入った |
+| 手元で HTML にして（`marked`） | HTML | 見出し・`<pre><code class="language-go">`・`<code>&lt;b&gt;</code>`。`<b>` の中は 0 か所 |
+
+- WordPress の本体は Markdown を知らず、`content` を HTML として扱う。表示の時に `wpautop`（空行で `<p>`・改行で `<br>`）と `wptexturize`（引用符・ダッシュを組版用の文字に）をかける。管理者は `unfiltered_html` を持つので、送った `<b>` は消毒されずに残る
+- はてなは Markdown を受けて表示の HTML を自分で作る（ステップ1）。WordPress へは、送る側が HTML にしてエスケープまで済ませる。ブロックエディタ（Gutenberg）の編集画面で開くと、この HTML は 1 つの「クラシック」ブロックになる
+- 2 回目の送信は `POST /posts/{id}` で更新し、下書きは 1 件のまま（200、版の `revision` が 1 行増える）。ID は `wp_posts` の連番で、記事・自動の下書き（管理画面を開くとできる）・ナビゲーション・版が同じ連番を使うので、記事の ID は飛ぶ
+- 1 回の送信は手元で約 30 ms（はてなは 250〜370 ms）
+- wp-cli のイメージの `wp db query` は、MariaDB のクライアントが MySQL 9 の `caching_sha2_password` を読めずに失敗した。DB は `db` のコンテナの `mysql` で見る
