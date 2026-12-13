@@ -10,7 +10,6 @@
 
 | day | 題材 | 中身 |
 |---|---|---|
-| 85 | アクセシビリティ | WCAG、スクリーンリーダー（VoiceOver）とキーボードだけで SNS を操作する、自動の検査で見つかる範囲 |
 | 86 | データ分析 | DuckDB・Parquet で day53 のログや SNS のデータを集計し、PostgreSQL と比べる |
 | 87 | デスクトップアプリ | Tauri と Electron（大きさ・メモリ・署名と配布）。入れ方の比較（Homebrew・`pkgutil`。下の「入れ方の比較」） |
 | 88–89 | スマホアプリ | iOS（SwiftUI）と React Native（下の「優先度の低いもの」） |

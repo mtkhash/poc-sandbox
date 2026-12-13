@@ -1,0 +1,42 @@
+# バッジの見た目 知らせ2
+
+# ホームの止まる所（ツリー）
+1 link  "SNS"  focused=true
+2 link  "@d85a"  focused=true
+3 link  "承認待ち"  focused=true
+4 link  "設定"  focused=true
+5 button  "知らせ"  focused=true
+6 link  "d85b さんがいいねしました"  focused=true
+7 link  "d85b さんがいいねしました"  focused=true
+8 button  "ログアウト"  focused=true
+9 textbox  "タイムラインについて聞く（空なら最近の要約）"  focused=true
+10 button  "AI に聞く"  focused=true
+11 textbox  "いまどうしてる？"  required=true focused=true
+12 button  "Choose Files"  値="No file chosen"  focused=true
+13 button  "投稿する"  focused=true
+14 link  "d85a @d85a"  focused=true
+15 button  "♥ 1"  pressed=true focused=true
+16 button  "消す"  focused=true
+17 link  "d85a @d85a"  focused=true
+18 button  "♥ 0"  focused=true
+19 button  "消す"  focused=true
+20 link  "d85a @d85a"  focused=true
+
+## ホーム の見出し []
+## ホーム のランドマーク ["banner:","main:","navigation:","form:","form:","form:","form:","form:","form:","form:","form:","form:","form:","form:","form:","form:"]
+## ホーム のリンク ["SNS","@d85a","承認待ち","設定","d85a @d85a","d85a @d85a","d85a @d85a","d85a @d85a","d85a @d85a","d85b さんがいいねしました","d85b さんがいいねしました"]
+## ホーム のフォームの部品 ["button:知らせ","textbox:タイムラインについて聞く（空なら最近の要約）","button:AI に聞く","textbox:いまどうしてる？","button:Choose Files","button:投稿する","button:ログアウト","button:♥ 1","button:消す","button:♥ 0","button:消す","button:♥ 1","button:消す","button:♥ 1","button:消す","button:♥ 0","button:消す"]
+
+## プロフィール（d85b） の見出し ["d85b"]
+## プロフィール（d85b） のランドマーク ["banner:","main:","navigation:","form:","form:","form:"]
+## プロフィール（d85b） のリンク ["SNS","@d85a","承認待ち","設定","d85b @d85b",""]
+## プロフィール（d85b） のフォームの部品 ["button:知らせ","button:ログアウト","button:フォローする","button:♥ 0"]
+
+# ログインの失敗の後のフォーカス textbox  "パスワード"  required=true focused=true
+# エラーの文 [ '名前かパスワードが違うか、ログインが切れています' ]
+# パスワードの欄に戻した時 textbox  "パスワード"  required=true focused=true
+
+## ログイン（失敗の後） の見出し ["ログイン"]
+## ログイン（失敗の後） のランドマーク ["banner:","main:","navigation:","form:"]
+## ログイン（失敗の後） のリンク ["SNS","ログイン","登録","Google でログイン","パスワードを忘れた","登録"]
+## ログイン（失敗の後） のフォームの部品 ["button:ログイン","button:パスキーでログイン","textbox:名前（@の後ろ）","textbox:パスワード"]

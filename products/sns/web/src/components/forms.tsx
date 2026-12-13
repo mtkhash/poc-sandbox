@@ -1,34 +1,50 @@
 "use client";
 
 // フォームは Client Component（useActionState で、Server Action が返したエラーを入力のそばに出す）
-import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useId, useRef, useState } from "react";
 import { changeEmail, completeUpload, confirmEmail, confirmReset, confirmTotp, createApiKey, createPost, deleteAccount, deletePasskey, disableTotp, login, loginMfa, passkeyBegin, passkeyFinish, passkeyLoginBegin, passkeyLoginFinish, register, registerWithGoogle, requestReset, startTotp, startUpload, updateMe } from "~/app/actions";
 import type { FormState } from "~/lib/errors";
 import type { Schemas } from "~/lib/api/client";
 
+// エラーの文は aria-describedby で入力に結び付け、aria-invalid を付ける（day85 ステップ4）。入力に移ると、名前の後に読まれる
+// エラーの文は label の外に置く。中に置くと名前にも入り、説明と合わせて2回読まれる
 function Field({ label, name, state, ...rest }: { label: string; name: string; state: FormState } & React.InputHTMLAttributes<HTMLInputElement>) {
+  const id = useId();
+  const msg = state.fields?.[name];
   return (
-    <label className="field">
-      <span>{label}</span>
-      <input name={name} {...rest} />
-      {state.fields?.[name] && <small className="error">{state.fields[name]}</small>}
-    </label>
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} name={name} aria-invalid={msg ? true : undefined} aria-describedby={msg ? `${id}-err` : undefined} {...rest} />
+      {msg && <small className="error" id={`${id}-err`}>{msg}</small>}
+    </div>
   );
+}
+
+// 送信中のボタン（day85 ステップ5）。disabled にするとフォーカスが body に落ちるので、aria-disabled で「無効」と伝え、
+// 二重の送信は form の onSubmit で止める（guardSubmit）。aria-disabled は押せてしまうので、止めを忘れると送れる
+function SubmitButton({ pending, children }: { pending: boolean; children: React.ReactNode }) {
+  return <button aria-disabled={pending || undefined}>{children}</button>;
+}
+function guardSubmit(busy: boolean) {
+  return (e: React.FormEvent<HTMLFormElement>) => {
+    if (busy) e.preventDefault();
+  };
 }
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const [state, action, pending] = useActionState(mode === "login" ? login : register, {});
   if (state.mfa) return <MfaForm token={state.mfa} />;
   return (
-    <form action={action} className="card">
+    <form action={action} onSubmit={guardSubmit(pending)} className="card">
       <Field label="名前（@の後ろ）" name="name" state={state} required autoComplete="username" />
       {mode === "register" && <Field label="表示名" name="displayName" state={state} required />}
       {mode === "register" && <Field label="メール（任意。確認のメールを送ります。確かめた後、パスワードを忘れた時のリセットに使う）" name="email" type="email" state={state} autoComplete="email" />}
       {/* 登録は15文字から、文字の種類の決まりはない（day31 ステップ3。NIST SP 800-63B-4）。長い1文のような言葉でよい */}
       <Field label={mode === "login" ? "パスワード" : "パスワード（15文字以上。記号や数字は要りません）"} name="password" type="password" state={state} required
         autoComplete={mode === "login" ? "current-password" : "new-password"} />
-      {state.message && <p className="error">{state.message}</p>}
-      <button disabled={pending}>{mode === "login" ? "ログイン" : "登録する"}</button>
+      {/* 常に置いた role="alert" に文字を入れる（day85 ステップ5）。中の文字が変わると、フォーカスを動かさずに読ませる */}
+      <p className="error" role="alert">{state.message}</p>
+      <SubmitButton pending={pending}>{mode === "login" ? "ログイン" : "登録する"}</SubmitButton>
     </form>
   );
 }
@@ -319,8 +335,10 @@ export function PostForm({ idemKey }: { idemKey: string }) {
     }
   }
   const [state, action, pending] = useActionState(send, {});
+  const ids = useId();
   const [uploading, setUploading] = useState("");
   const [error, setError] = useState("");
+  const [done, setDone] = useState(false); // 「投稿しました」（day85 ステップ5）
   const ref = useRef<HTMLFormElement>(null);
   const area = () => ref.current?.elements.namedItem("body") as HTMLTextAreaElement | null;
   const save = (body: string) => {
@@ -352,6 +370,7 @@ export function PostForm({ idemKey }: { idemKey: string }) {
       draft.current = { body: "", key: next };
       localStorage.removeItem(DRAFT);
       setKey(next);
+      setDone(true);
       ref.current?.reset();
     } else {
       // 送れなかった: React は action の後に form を空に戻すので、下書きから戻す
@@ -364,6 +383,7 @@ export function PostForm({ idemKey }: { idemKey: string }) {
     const files = f.getAll("files").filter((x): x is File => x instanceof File && x.size > 0);
     f.delete("files");
     setError("");
+    setDone(false);
     try {
       for (const [i, file] of files.entries()) {
         setUploading(`画像を置いています（${i + 1}/${files.length}）`);
@@ -378,22 +398,32 @@ export function PostForm({ idemKey }: { idemKey: string }) {
     startTransition(() => action(f)); // await の後は、フォームの action の遷移から外れるので、包み直す
   }
   return (
-    <form action={submit} ref={ref} className="card">
+    <form action={submit} onSubmit={guardSubmit(pending || !!uploading)} ref={ref} className="card">
       <input type="hidden" name="idempotencyKey" value={key} />
       {/* ブラウザでの確かめは親切（文字数を超えて打てない）。守りは Go（空白だけ・文字数） */}
-      <textarea name="body" rows={3} placeholder="いまどうしてる？" required maxLength={280} onInput={(e) => save(e.currentTarget.value)} />
-      {state.fields?.body && <small className="error">{state.fields.body}</small>}
+      {/* placeholder だけだと書き始めると消えるので、見えるラベルにする（day85 ステップ4） */}
+      <div className="field">
+        <label htmlFor={`${ids}-b`}>いまどうしてる？</label>
+        <textarea id={`${ids}-b`} name="body" rows={3} required maxLength={280} onInput={(e) => save(e.currentTarget.value)}
+          aria-invalid={state.fields?.body ? true : undefined} aria-describedby={state.fields?.body ? `${ids}-body` : undefined} />
+        {state.fields?.body && <small className="error" id={`${ids}-body`}>{state.fields.body}</small>}
+      </div>
       {/* accept は選ぶ画面の絞り込みだけ。中身の種類は Go がマジックバイトで確かめる */}
-      <input type="file" name="files" accept="image/jpeg,image/png,image/webp" multiple />
-      {state.fields?.mediaIds && <small className="error">{state.fields.mediaIds}</small>}
-      {(error || (state.message && !state.ok)) && <p className="error">{error || state.message}</p>}
-      {uploading && <p className="muted">{uploading}</p>}
-      {(note || offline) && (
+      <div className="field">
+        <label htmlFor={`${ids}-f`}>画像（JPEG・PNG・WebP。任意）</label>
+        <input id={`${ids}-f`} type="file" name="files" accept="image/jpeg,image/png,image/webp" multiple
+          aria-invalid={state.fields?.mediaIds ? true : undefined} aria-describedby={state.fields?.mediaIds ? `${ids}-media` : undefined} />
+        {state.fields?.mediaIds && <small className="error" id={`${ids}-media`}>{state.fields.mediaIds}</small>}
+      </div>
+      {/* 知らせの入れ物は常に置き、文字だけを変える（day85 ステップ5）。失敗は alert（割り込む）、途中と成功は status（今の読み上げの後）。
+          display: none にするとツリーから消えるので、空でも消さない */}
+      <div className="live">
+        <p className="error" role="alert">{error || (state.message && !state.ok ? state.message : "")}</p>
         <p className="muted" role="status">
-          {note || (pending ? "つながっていません。つながったら送ります（下書きは残っています）" : "つながっていません。書いた文は、この端末に残します")}
+          {uploading || note || (offline ? (pending ? "つながっていません。つながったら送ります（下書きは残っています）" : "つながっていません。書いた文は、この端末に残します") : "") || (done ? "投稿しました" : "")}
         </p>
-      )}
-      <button disabled={pending || !!uploading}>投稿する</button>
+      </div>
+      <SubmitButton pending={pending || !!uploading}>投稿する</SubmitButton>
     </form>
   );
 }
@@ -488,7 +518,10 @@ export function SummaryForm() {
   }
   return (
     <form onSubmit={ask} className="card">
-      <input name="question" maxLength={200} placeholder="タイムラインについて聞く（空なら最近の要約）" />
+      <label className="field">
+        <span>タイムラインについて AI に聞く（空なら最近の要約）</span>
+        <input name="question" maxLength={200} />
+      </label>
       {message && <p className="error">{message}</p>}
       {text && (
         <p className="summary">

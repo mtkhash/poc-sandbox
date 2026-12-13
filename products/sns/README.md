@@ -57,6 +57,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 - フィーチャーフラグ（day74）: `FLAGD_HOST=flagd docker compose --profile lb --profile flags up -d` で flagd（:8013）が `flags/flags.json` を1秒ごとに見て、api に変わったことを知らせる。api は利用者の ID を targetingKey にして聞き、判定を覚える。flagd に聞けない（切れて `FLAGD_RETRY_GRACE_PERIOD` 10秒より後）・定義がない時はコードの既定値。片付けは、100% にしたら既定値を合わせる → v1 の道を消して1台ずつ入れ替える → 定義を消す。`python3 tools/flags-audit.py` で定義とコードを突き合わせる
 - カナリア（day74）: `APP_VERSION`・`API2_VERSION` で応答に `X-Version`（どの台かは `X-Instance`）。lb の振り分けは `LB_CONF=canary-weight.conf`（重み 9:1）・`canary-split.conf`（Authorization のハッシュで1割）。compose は2台を同時に作り直すので、入れ替えは1台ずつ `up -d --no-deps api` → 12秒待つ → api2
 - 投稿の Idempotency-Key（day81）: `POST /posts` に `Idempotency-Key` を付けると、同じ鍵の2回目からは1回目の投稿を返す（中身が違えば 422）。画面は、最初の鍵をページを描く時に HTML に入れ、通信の失敗では同じ鍵で 1・2・4 秒あけて送り直し、圏外なら戻るのを待つ。書きかけは `localStorage` の `sns:draft:post`。DB のボリュームが day80 以前のものなら、`db/migrations/024_post_requests.sql` を手で流す
+- アクセシビリティ（day85）: 欄は見えるラベル、エラーは `aria-describedby` で欄に結ぶ、送るボタンは送信中に `aria-disabled`（フォーカスを残し、二重の送信は onSubmit で止める）、失敗は常に置いた `role="alert"`・途中と成功は `role="status"`、知らせとバッジの名前は見えない文字（`.sr-only`）で足す（`aria-label` は中の文字を上書きする）。暗い表示はボタンとバッジの文字を濃くする（`--on-accent`・`--on-like`）
 - [tools/trace.mjs](tools/trace.mjs): Tempo のトレースを木の形で出す（`node tools/trace.mjs '{name="GET /timeline"}'`）
 
 ## 中身
@@ -185,5 +186,6 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day76](../../day076/README.md) | web の実行の段を distroless（`nodejs24-debian13:nonroot`）に。BFF からだと Go に証明させる `BFF_AUTH`（`api/bffauth.go`・`web/src/lib/api/go-fetch.ts`、既定は空）、mTLS の口 `:8443`、lb の実験用の `mtls-stream.conf`・`mtls-reencrypt.conf`。web に `undici` | `day76` |
 | [day78](../../day078/README.md) | GA4 のタグ: `GA_ID` を付けた時だけ gtag.js を出す（`web/src/components/analytics.tsx`、`app/layout.tsx` の `<Suspense>`）、CSP に Google の読み込み元と送り先を足す（`web/src/proxy.ts`）、compose の `GA_ID` | `day78` |
 | [day81](../../day081/README.md) | 投稿の `Idempotency-Key`（`db/migrations/024_post_requests.sql`、`core/post` の `CreateOnce`、`adapter/pg/post.go`）、最初の鍵をページで描く・送り直し・圏外の待ち・下書き（`web/src/components/forms.tsx` の `PostForm`）、いいねを `useOptimistic` に（`web/src/components/LikeButton.tsx`） | `day81` |
+| [day85](../../day085/README.md) | アクセシビリティ: 見えるラベルとエラーの結び付き・`aria-disabled` と onSubmit の止め・常に置く `role="alert"`/`status`（`web/src/components/forms.tsx`）、いいね・知らせ・画像のリンクの名前（`LikeButton.tsx`・`notices.tsx`・`PostList.tsx`）、ホームの h1、本文へ飛ぶリンク、文中のリンクの下線・暗い表示の文字の色・狭い幅のナビの折り返し（`app/globals.css`・`app/layout.tsx`・`app/page.tsx`） | `day85` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。

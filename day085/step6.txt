@@ -1,0 +1,8 @@
+1280	login	幅 1280	scrollWidth 1280	収まる	はみ出し 0: 	24px 未満: なし
+1280	home	幅 1280	scrollWidth 1280	収まる	はみ出し 0: 	24px 未満: なし
+1280	profile-b	幅 1280	scrollWidth 1280	収まる	はみ出し 0: 	24px 未満: なし
+1280	settings	幅 1280	scrollWidth 1280	収まる	はみ出し 0: 	24px 未満: input「」 13×13 / input「」 13×13 / input「」 13×13
+320	login	幅 320	scrollWidth 320	収まる	はみ出し 0: 	24px 未満: なし
+320	home	幅 320	scrollWidth 320	収まる	はみ出し 0: 	24px 未満: a「設定」 21×51
+320	profile-b	幅 320	scrollWidth 320	収まる	はみ出し 0: 	24px 未満: a「設定」 21×51
+320	settings	幅 320	scrollWidth 320	収まる	はみ出し 0: 	24px 未満: a「設定」 21×51 / input「」 13×13 / input「」 13×13 / input「」 13×13

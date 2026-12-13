@@ -25,10 +25,11 @@ export function PostList({ page, me, moreHref }: {
             {p.media.length > 0 && (
               // 画像の URL は Go が署名した物（day55 ステップ6）。見てよい投稿にだけ付き、2時間で切れる。サムネイルを出し、押すと表示用
               <div className="post-media">
-                {p.media.map((m) => {
+                {p.media.map((m, i) => {
                   const k = Math.min(1, 400 / Math.max(m.width, m.height));
                   return (
-                    <a key={m.id} href={m.url} target="_blank" rel="noreferrer">
+                    // 画像に説明の文（alt）を書く欄はないので、リンクに何の画像かの名前を付ける（day85 ステップ4）
+                    <a key={m.id} href={m.url} target="_blank" rel="noreferrer" aria-label={`画像 ${i + 1}/${p.media.length} を開く（新しいタブ）`}>
                       {/* 署名した URL は毎時変わるので、next/image の変換（取りに行って作り置き）を通さない */}
                       <img src={m.thumbUrl} width={Math.round(m.width * k)} height={Math.round(m.height * k)} alt="" loading="lazy" />
                     </a>
@@ -40,7 +41,7 @@ export function PostList({ page, me, moreHref }: {
               {me ? (
                 <LikeButton postId={p.id} author={p.author.name} liked={p.likes.byMe} count={p.likes.count} />
               ) : (
-                <span className="muted">♥ {p.likes.count}</span>
+                <span className="muted"><span aria-hidden="true">♥</span><span className="sr-only">いいね</span> {p.likes.count}</span>
               )}
               {me === p.author.name && (
                 <form action={deletePost.bind(null, p.id)}>

@@ -1,0 +1,30 @@
+# stops 23
+1	a	SNS	brand	auto 1px rgb(0, 95, 204)	見える
+2	a	@d85a		auto 1px rgb(0, 95, 204)	見える
+3	a	承認待ち		auto 1px rgb(0, 95, 204)	見える
+4	a	設定		auto 1px rgb(0, 95, 204)	見える
+5	button	知らせ	link notice-badge	auto 1px rgb(0, 95, 204)	見える
+6	button	ログアウト	link	auto 1px rgb(0, 95, 204)	見える
+7	input[text]	タイムラインについて聞く（空なら最近の要約）		auto 1px rgb(0, 95, 204)	見える
+8	button	AI に聞く		auto 1px rgb(0, 95, 204)	見える
+9	textarea	いまどうしてる？		auto 1px rgb(0, 95, 204)	見える
+10	input[file]	file		auto 1px rgb(0, 95, 204)	見える
+11	button	投稿する		auto 1px rgb(0, 95, 204)	見える
+12	a	d85a @d85a		auto 1px rgb(0, 95, 204)	見える
+13	button	♥ 0		auto 1px rgb(0, 95, 204)	見える
+14	button	消す	link	auto 1px rgb(0, 95, 204)	見える
+15	a	d85a @d85a		auto 1px rgb(0, 95, 204)	見える
+16	button	♥ 1	liked	auto 1px rgb(0, 95, 204)	見える
+17	button	消す	link	auto 1px rgb(0, 95, 204)	見える
+18	a	d85a @d85a		auto 1px rgb(0, 95, 204)	見える
+19	button	♥ 1	liked	auto 1px rgb(0, 95, 204)	見える
+20	button	消す	link	auto 1px rgb(0, 95, 204)	見える
+21	a	d85a @d85a		auto 1px rgb(0, 95, 204)	見える
+22	button	♥ 0		auto 1px rgb(0, 95, 204)	見える
+23	button	消す	link	auto 1px rgb(0, 95, 204)	見える
+# 投稿の欄まで Tab 9
+# 投稿するまで Tab 11
+# 投稿の直後のフォーカス {"tag":"body","name":"","box":null}
+# その後の Tab a d85a @d85a 
+# いいねまで さらに Tab 1 押す前 false
+# 押した後 {"tag":"button","name":"♥ 1","box":{"x":351,"y":521.9375,"width":48.40625,"height":31.59375},"cls":"liked","outline":"auto 1px rgb(0, 95, 204)"} aria-pressed true

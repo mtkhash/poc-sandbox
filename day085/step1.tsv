@@ -1,0 +1,13 @@
+light	home	violation	label	critical	wcag2a wcag412	1	input[type="file"]
+light	home	violation	page-has-heading-one	moderate	best-practice	1	html
+light	profile-b	violation	link-name	serious	wcag2a wcag244 wcag412	1	a[target="_blank"]
+dark	login	violation	color-contrast	serious	wcag2aa wcag143	2	form > button | button[type="button"]
+dark	login-error	violation	color-contrast	serious	wcag2aa wcag143	2	form > button | button[type="button"]
+dark	register	violation	color-contrast	serious	wcag2aa wcag143	1	button
+dark	reset	violation	color-contrast	serious	wcag2aa wcag143	1	button
+dark	home	violation	color-contrast	serious	wcag2aa wcag143	2	.card:nth-child(1) > button | .card:nth-child(2) > button
+dark	home	violation	label	critical	wcag2a wcag412	1	input[type="file"]
+dark	home	violation	page-has-heading-one	moderate	best-practice	1	html
+dark	profile-b	violation	color-contrast	serious	wcag2aa wcag143	1	section > form[action=""][enctype="multipart/form-data"][method="POST"] > button
+dark	profile-b	violation	link-name	serious	wcag2a wcag244 wcag412	1	a[target="_blank"]
+dark	settings	violation	color-contrast	serious	wcag2aa wcag143	6	form[action=""][enctype="multipart/form-data"][method="POST"]:nth-child(2) > button | form[action=""][enctype="multipart/form-data"][method="POST"]:nth-child(5) > button | form[action=""][enctype="multipart/form-data"][method="POST"]:nth-child(7) > button

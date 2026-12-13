@@ -19,6 +19,7 @@ async function Timeline({ searchParams }: { searchParams: Promise<{ cursor?: str
   if (!data) throw new Error(`timeline: ${error?.status}`);
   return (
     <>
+      <h1>タイムライン</h1>
       <SummaryForm />
       {/* 投稿の最初の Idempotency-Key（day81 ステップ4）。HTML に入れておけば、hydration の前に押した送信にも付く */}
       <PostForm idemKey={crypto.randomUUID()} />

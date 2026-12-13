@@ -1,0 +1,15 @@
+# light 知らせのバッジのあるホーム: violations 0 incomplete 0
+
+# ツリー（直した後）
+知らせ 	 button "知らせ 未読 2 件"
+投稿の欄 	 textbox "いまどうしてる？"
+画像の欄 	 button "画像（JPEG・PNG・WebP。任意）"
+要約の欄 	 textbox "タイムラインについて AI に聞く（空なら最近の要約）"
+いいね 	 button "いいね 2" pressed=true
+本文へ飛ぶ 	 link "本文へ飛ぶ"
+見出し 	 heading "タイムライン"
+画像のリンク 	 link "画像 1/1 を開く（新しいタブ）"
+登録のエラー 	 [ 'パスワードは15文字以上にしてください', '入力を確かめてください' ]
+パスワードの欄 	 textbox "パスワード（15文字以上。記号や数字は要りません）" 説明="パスワードは15文字以上にしてください" invalid
+本文へ飛ぶ 	 1回目の Tab で見える=true Enter→Tab の行き先 question
+# dark 知らせのバッジのあるホーム: violations 0 incomplete 0
