@@ -1,0 +1,4 @@
+User-agent: *
+Disallow:
+
+Sitemap: https://media.example.test/sitemap-index.xml

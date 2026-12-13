@@ -1,0 +1,15 @@
+{
+  "name": "day082-astro",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "astro build"
+  },
+  "dependencies": {
+    "@astrojs/sitemap": "^3.7.8",
+    "@expo-google-fonts/noto-sans-jp": "^0.4.4",
+    "@resvg/resvg-js": "^2.6.2",
+    "astro": "^7.5.1",
+    "satori": "^0.64.3"
+  }
+}
