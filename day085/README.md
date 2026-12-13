@@ -12,6 +12,7 @@ SNS（[products/sns/](../products/sns/README.md)）を、自動の検査（axe-c
 cd products/sns && docker compose --profile web up -d --build
 cd day085 && npm install && node step1.mjs > step1.tsv   # 利用者 d85a・d85b と画像付きの投稿を作り、各画面を明暗で検査
 node step2.mjs > step2.txt   # ホームの Tab の止まる所・印・Tab だけで投稿していいね
+node step3.mjs > step3.txt   # d85b のいいねで知らせを出し、止まる所ごとのツリーの節・見出し・リンクの一覧・ログインの失敗の後
 ```
 
 ## ステップ1: 自動の検査
@@ -61,3 +62,20 @@ node step2.mjs > step2.txt   # ホームの Tab の止まる所・印・Tab だ�
 - 送信中の `disabled={pending}` で、フォーカスが次の描画の時に body へ落ち、disabled が解けても戻らない。それでも Tab が続きから進むのは、Chrome が外れた位置を次の Tab の起点として覚えているから
 - CSS が outline を消していないので、Chrome の既定の枠（青と白の二重）が背景の色に関係なく全部に出る
 - 本文へ飛ぶ口はない。読み上げソフトはランドマークで飛べるが、キーボードだけだとナビの 6 回を毎回通る
+
+## ステップ3: スクリーンリーダー（アクセシビリティツリー）
+
+VoiceOver を AppleScript で動かすには OS の設定を変える必要があるので、VoiceOver が読む元の Chrome のアクセシビリティツリーを CDP（`Accessibility.getPartialAXTree`・`getFullAXTree`）で取った（[step3.mjs](step3.mjs)、[step3.txt](step3.txt)）。
+
+| # | ツリーの値 | 読み上げで起きること |
+|---|---|---|
+| B | `button "Choose Files"`、値 `"No file chosen"` | 名前はあるが、何のファイルか分からない |
+| C | 画像のリンクの名前 `""` | リンクの一覧に空の行 |
+| D | `button "♥ 1" pressed=true` が投稿の数だけ並ぶ | どの投稿のいいねか見分けられない |
+| E | `button "知らせ"`（見た目は「知らせ2」） | 未読の数が読まれない |
+| F | ログインの失敗の後、パスワードの欄に説明がない | 欄に戻っても「パスワード、必須」だけ |
+| I | ホームの見出し `[]`（ログインは「ログイン」、プロフィールは名前） | 見出しで飛べない |
+
+- ファイルの欄は、axe の `label` が作る人の付けた名前だけを見るので「名前なし」と出たが、Chrome は影の DOM のボタンの文字を名前にする。axe の違反と、ツリーの名前が空かは一致しない
+- ログインの失敗の後、フォーカスはパスワードの欄に残った。Enter は欄の中の暗黙の送信で、disabled になるボタンにフォーカスが行かないため（ステップ2の投稿は、ボタンにフォーカスがあったので body に落ちた）。欄に残っても、エラーの文は説明に結び付いていないので聞こえない
+- `aria-label="知らせ"` が中の文字（未読の数）を上書きする。ツリーで見て初めて分かり、axe は見ない
