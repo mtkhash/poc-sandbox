@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { logout } from "./actions";
 import { Analytics } from "~/components/analytics";
 import { Notices } from "~/components/notices";
+import { SwRegister } from "~/components/sw-register";
 import { readSession } from "~/lib/session";
 import "./globals.css";
 
@@ -53,6 +54,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <main id="main" tabIndex={-1}>{children}</main>
         {/* GA4（day78 ステップ4）。GA_ID がなければ何も出さない */}
         <Suspense><Analytics /></Suspense>
+        {/* PWA の Service Worker（day87 ステップ1） */}
+        <SwRegister />
       </body>
     </html>
   );

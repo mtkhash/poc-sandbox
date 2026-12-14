@@ -15,5 +15,7 @@ WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
+# Service Worker・圏外の頁・アイコン（day87 ステップ1）。standalone には public/ が入らないので写す
+COPY --from=build /app/public ./public
 EXPOSE 3000
 CMD ["server.js"]
