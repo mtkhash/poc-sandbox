@@ -9,7 +9,7 @@ RUN go mod download
 COPY --from=api . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /api .
 
-FROM alpine:3.24
+FROM alpine:3.25
 COPY --from=build /api /usr/local/bin/api
 COPY crontab /etc/crontabs/root
 # -f: フォアグラウンドで動かす（PID 1の子として居続ける）。
