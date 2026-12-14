@@ -110,3 +110,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day83](day083/README.md) | アフィリエイト（3 役を別のサイトで立てる・ASP の cookie と JS の cookie とサーバーの cookie＋S2S・Playwright の Firefox と WebKit の追跡防止・ブロッカー・再読み込みの二重とクッキースタッフィングと Sec-Fetch-Dest・Referer と rel=sponsored） |
 | [day84](day084/README.md) | はてなブログと WordPress の運用（AtomPub で下書き・WP の REST とアプリパスワード・Markdown の扱いと `<b>` の漏れ・イメージを替えても本体が替わらない・更新中の 503 と .maintenance・xmlrpc の multicall と limit_req・別 URL への復元と search-replace・fastcgi_cache で約14倍） |
 | [day85](day085/README.md) | アクセシビリティ（axe・キーボードだけ・アクセシビリティツリー・知らせ・狭い幅） |
+| [day86](day086/README.md) | データ分析（DuckDB・Parquet と PostgreSQL・列の形の大きさと ID・集計の速さとメモリ・並び順と min/max と BRIN・1 行と 1 人分の削除・ATTACH と書き出し・同じ CPU の取り合い） |

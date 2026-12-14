@@ -1,0 +1,54 @@
+PostgreSQL Q1 11 回: 最小 512.355 真ん中 1069.980 最大 2216.639 ms
+DuckDB×Parquet(zstd) Q1 11 回: 最小 19 真ん中 22 最大 59 ms
+
+# Q2 の PG の計画
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
+ GroupAggregate (actual rows=1680.00 loops=1)
+   Group Key: (date_trunc('hour'::text, ts)), route
+   Buffers: shared hit=52942 read=154344, temp read=41587 written=41593
+   ->  Gather Merge (actual rows=10000000.00 loops=1)
+         Workers Planned: 5
+         Workers Launched: 5
+         Buffers: shared hit=52934 read=154344, temp read=41587 written=41593
+         ->  Sort (actual rows=1666666.67 loops=6)
+               Sort Key: (date_trunc('hour'::text, ts)), route
+               Sort Method: external merge  Disk: 54792kB
+               Buffers: shared hit=52934 read=154344, temp read=41587 written=41593
+               Worker 0:  Sort Method: external merge  Disk: 56200kB
+               Worker 1:  Sort Method: external merge  Disk: 55224kB
+               Worker 2:  Sort Method: external merge  Disk: 59080kB
+               Worker 3:  Sort Method: external merge  Disk: 55000kB
+               Worker 4:  Sort Method: external merge  Disk: 52400kB
+               ->  Parallel Seq Scan on logs (actual rows=1666666.67 loops=6)
+                     Buffers: shared hit=52704 read=154344
+ Planning:
+   Buffers: shared hit=91
+ Planning Time: 1.768 ms
+ Execution Time: 6787.397 ms
+(22 rows)
+
+ Execution Time: 4316.002 ms
+(10 rows)
+
+                        QUERY PLAN                        
+----------------------------------------------------------
+ HashAggregate (actual rows=1680.00 loops=1)
+   Group Key: date_trunc('hour'::text, ts), route
+   Batches: 1  Memory Usage: 8465kB
+   Buffers: shared hit=54720 read=152328
+   ->  Seq Scan on logs (actual rows=10000000.00 loops=1)
+         Buffers: shared hit=54720 read=152328
+ Planning:
+   Buffers: shared hit=97
+ Planning Time: 3.035 ms
+ Execution Time: 3199.346 ms
+(10 rows)
+
+  Buffers: shared hit=55043 read=152040
+        Buffers: shared hit=55043 read=152040
+              Buffers: shared hit=55043 read=152040
+                    Buffers: shared hit=55008 read=152040
+                          Buffers: shared hit=55008 read=152040
+  Buffers: shared hit=65
+Execution Time: 1000.147 ms

@@ -1,0 +1,35 @@
+時間	ndjson を表に読む（DuckDB のファイル）	9.3 秒
+時間	CSV に書く	6.0 秒
+時間	Parquet（zstd）に書く	6.4 秒
+時間	Parquet（snappy）に書く	6.1 秒
+時間	Parquet（圧縮なし）に書く	7.4 秒
+時間	NDJSON を gzip	47.6 秒
+時間	PostgreSQL に COPY	24.7 秒
+時間	PostgreSQL の VACUUM ANALYZE	4.1 秒
+
+大きさ	logs.ndjson	2808384189
+大きさ	logs.ndjson.gz	552751572
+大きさ	logs.csv	1527606799
+大きさ	logs.parquet	436873649
+大きさ	logs-snappy.parquet	728221703
+大きさ	logs-raw.parquet	1123231379
+大きさ	logs.duckdb	449327104
+大きさ	PostgreSQL の表	1696636928
+行の長さの平均	PostgreSQL	159
+
+# Parquet（zstd）の列ごとの大きさ（圧縮後のバイト・行グループの数）
+"列","圧縮後","圧縮前","行グループ","符号化"
+trace_id,183719198,360002099,84,PLAIN
+span_id,96936517,200002098,84,PLAIN
+body,52984595,279456907,84,PLAIN
+path,31357374,143644917,84,PLAIN
+ts,29067688,80001932,84,PLAIN
+user_id,19692322,27105079,84,PLAIN_DICTIONARY
+duration_ms,10498540,11413275,84,PLAIN_DICTIONARY
+route,4240675,5056641,84,PLAIN_DICTIONARY
+service,2855342,3801497,84,PLAIN_DICTIONARY
+status,2038983,7368704,84,PLAIN_DICTIONARY
+method,980126,1310668,84,PLAIN_DICTIONARY
+level,950145,2514758,84,PLAIN_DICTIONARY
+
+[exited with code 0]
