@@ -399,7 +399,7 @@ services:
   # 9000 が S3 の API、9001 は管理画面。ホストには 9100・9101 で出す
   storage:
     logging: *logging
-    image: rustfs/rustfs:1.0.6
+    image: rustfs/rustfs:1.0.7
     environment:
       RUSTFS_ACCESS_KEY: local-only-storage-key
       RUSTFS_SECRET_KEY: local-only-storage-secret-sns
