@@ -5,3 +5,6 @@ tauri/src-tauri/gen/
 electron/node_modules/
 electron/dist/
 tauri/out/
+out5/
+tauri/keys/
+electron/dist-0.2.0/

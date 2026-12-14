@@ -1,4 +1,4 @@
-// SNS（http://localhost:8100）をウィンドウに開く shell （day87 ステップ2）。ウィンドウの設定は tauri.conf.json
+// SNS（http://localhost:8100）をウィンドウに開く shell（day87 ステップ2）。ウィンドウの設定は tauri.conf.json
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::webview::PageLoadEvent;
@@ -67,8 +67,48 @@ fn append(line: &str) {
     }
 }
 
+// 自動更新を試す口（day87 ステップ5）。DAY87_UPDATE_LOG がある時だけ updater の plugin を入れ、起動した時に1回確かめて入れる。
+// 更新の場所・公開鍵は tauri.conf.json の plugins.updater（step5.sh が --config で渡す）。出来事を DAY87_UPDATE_LOG に1行ずつ書く
+fn update_log(line: &str) {
+    if let Ok(out) = std::env::var("DAY87_UPDATE_LOG") {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(out) {
+            let _ = writeln!(f, "{} {line}", now_ms());
+        }
+    }
+}
+
+fn check_update(app: tauri::AppHandle) {
+    use tauri_plugin_updater::UpdaterExt;
+    tauri::async_runtime::spawn(async move {
+        update_log(&format!("current {}", app.package_info().version));
+        let updater = match app.updater() {
+            Ok(u) => u,
+            Err(e) => return update_log(&format!("updater error {e}")),
+        };
+        match updater.check().await {
+            Ok(Some(up)) => {
+                update_log(&format!("available {}", up.version));
+                match up.download_and_install(|_, _| {}, || {}).await {
+                    Ok(()) => update_log("installed"),
+                    Err(e) => update_log(&format!("install error {e}")),
+                }
+            }
+            Ok(None) => update_log("no update"),
+            Err(e) => update_log(&format!("check error {e}")),
+        }
+    });
+}
+
 fn main() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    if std::env::var("DAY87_UPDATE_LOG").is_ok() {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).setup(|app| {
+            check_update(app.handle().clone());
+            Ok(())
+        });
+    }
+    builder
         .invoke_handler(tauri::generate_handler![save_note])
         .on_page_load(|webview, payload| {
             if payload.event() != PageLoadEvent::Finished {

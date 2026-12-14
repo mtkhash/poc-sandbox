@@ -1,0 +1,92 @@
+# day87 ステップ5（step5-gk.sh の出力。ログは要る行だけを残した）
+## (a) Electron: quarantine なし
+  xattr: com.apple.provenance
+  spctl: /Users/<user>/Projects/101projects/day087/out5/Electron-a.app: rejected
+  プロセス: いる（PID 22919 23088 ）
+  log: 2026-12-14 20:44:26.220 Df CoreServicesUIAgent[83891:22cbcc] [com.apple.processmanager:front-35286506] LAUNCH: 0x0-0x39c39c dev.mtkhash.day87.electron starting stopped process.
+  log: 2026-12-14 20:44:26.274 E  syspolicyd[472:22d68e] [com.apple.syspolicy.exec:default] Error Domain=GatekeeperPolicyScanError Code=-67018 "Code did not match any currently allowed policy" UserInfo={NSURL=<private>, NSLocalizedDescription=Code did not match any currently allowed policy}
+## (b) Electron: quarantine あり（ダウンロードの代わり）
+  quarantine: 0081;6b1fd6a1;Safari;
+  spctl: /Users/<user>/Projects/101projects/day087/out5/Electron-b.app: rejected
+  プロセス: いない
+  log: 2026-12-14 20:44:35.030 Df kernel[0:22dcc5] (AppleMobileFileIntegrity) AMFI: '/private/var/folders/cz/fdv1lcrs4sz11b3sdpw8slhr0000gn/T/AppTranslocation/398F2FEB-3A40-40A7-B106-04EFDC3E9C9D/d/Electron-b.app/Contents/MacOS/SNS Electron' is adhoc signed.
+  log: 2026-12-14 20:44:35.034 Df amfid[18860:226895] /private/var/folders/cz/fdv1lcrs4sz11b3sdpw8slhr0000gn/T/AppTranslocation/398F2FEB-3A40-40A7-B106-04EFDC3E9C9D/d/Electron-b.app/Contents/MacOS/SNS Electron not valid: Error Domain=AppleMobileFileIntegrityError Code=-423 "The file is adhoc signed or signed by an unknown certif
+  log: 2026-12-14 20:44:35.065 Df CoreServicesUIAgent[83891:22cbcc] [com.apple.launchservices:uiagent] GKQuarantineResolver initWithProperties: <private>
+  log: 2026-12-14 20:44:35.114 E  syspolicyd[472:22da33] [com.apple.syspolicy.exec:default] Error Domain=GatekeeperPolicyScanError Code=-67018 "Code did not match any currently allowed policy" UserInfo={NSURL=<private>, NSLocalizedDescription=Code did not match any currently allowed policy}
+## (a) Tauri: quarantine なし
+  xattr: com.apple.provenance
+  spctl: /Users/<user>/Projects/101projects/day087/out5/Tauri-a.app: rejected
+  プロセス: いる（PID 23208 ）
+  log: 2026-12-14 20:44:42.364 Df CoreServicesUIAgent[83891:22dcd1] [com.apple.processmanager:front-35286506] LAUNCH: 0x0-0x39e39e dev.mtkhash.day87.tauri starting stopped process.
+  log: 2026-12-14 20:44:42.386 E  syspolicyd[472:22dcfb] [com.apple.syspolicy.exec:default] Error Domain=GatekeeperPolicyScanError Code=-67018 "Code did not match any currently allowed policy" UserInfo={NSURL=<private>, NSLocalizedDescription=Code did not match any currently allowed policy}
+## (b) Tauri: quarantine あり（ダウンロードの代わり）
+  quarantine: 0081;6b1fd6b1;Safari;
+  spctl: /Users/<user>/Projects/101projects/day087/out5/Tauri-b.app: rejected
+  プロセス: いない
+  log: 2026-12-14 20:44:49.517 Df kernel[0:22dfe3] (AppleMobileFileIntegrity) AMFI: '/private/var/folders/cz/fdv1lcrs4sz11b3sdpw8slhr0000gn/T/AppTranslocation/75373B1E-03EF-4259-A0A1-000100FF40A5/d/Tauri-b.app/Contents/MacOS/day87-tauri' is adhoc signed.
+  log: 2026-12-14 20:44:49.522 Df amfid[18860:22dcc7] /private/var/folders/cz/fdv1lcrs4sz11b3sdpw8slhr0000gn/T/AppTranslocation/75373B1E-03EF-4259-A0A1-000100FF40A5/d/Tauri-b.app/Contents/MacOS/day87-tauri not valid: Error Domain=AppleMobileFileIntegrityError Code=-423 "The file is adhoc signed or signed by an unknown certificat
+  log: 2026-12-14 20:44:49.538 Df CoreServicesUIAgent[83891:22dca6] [com.apple.launchservices:uiagent] GKQuarantineResolver initWithProperties: <private>
+  log: 2026-12-14 20:44:49.541 Df CoreServicesUIAgent[83891:1b8844] [com.apple.launchservices:uiagent] -[GKQuarantineResolver malwareChecksFinished]_block_invoke: XProtect suppress first launch warning: true
+  log: 2026-12-14 20:44:49.567 E  syspolicyd[472:22d691] [com.apple.syspolicy.exec:default] Error Domain=GatekeeperPolicyScanError Code=-67018 "Code did not match any currently allowed policy" UserInfo={NSURL=<private>, NSLocalizedDescription=Code did not match any currently allowed policy}
+## (c) Tauri: 署名を外した（quarantine なし）
+  codesign -dv: /Users/<user>/Projects/101projects/day087/out5/Tauri-c.app: code object is not signed at all
+  spctl: /Users/<user>/Projects/101projects/day087/out5/Tauri-c.app: rejected
+  spctl: source=no usable signature
+  open: The application cannot be opened for an unexpected reason, error=Error Domain=RBSRequestErrorDomain Code=5 "Launch failed." UserInfo={NSLocalizedFailureReason=Launch failed., NSUnderlyingError=0x7774c5c450 {Error Domain=NSPOSIXErrorDomain Code=163 "Unknown error: 163" UserInfo={NSLocalizedDescription=Launchd job spawn failed}}}
+  プロセス: いない
+  log: 2026-12-14 20:44:56.599 Df kernel[0:22e112] (AppleSystemPolicy) ASP: Security policy would not allow process: 23315, /Users/<user>/Projects/101projects/day087/out5/Tauri-c.app/Contents/MacOS/day87-tauri
+## (d) Electron: app.asar の JS を同じ長さで書き換えた（quarantine なし）
+  書き換え: String(Date.now()) -> "TAMPE"+Date.now()（3220 バイトのまま）
+  codesign --verify: /Users/<user>/Projects/101projects/day087/out5/Electron-d.app: a sealed resource is missing or invalid
+  codesign --verify: file modified: /Users/<user>/Projects/101projects/day087/out5/Electron-d.app/Contents/Resources/app.asar
+  spctl: /Users/<user>/Projects/101projects/day087/out5/Electron-d.app: a sealed resource is missing or invalid
+  プロセス: いる（PID 23367）
+  印のファイル: TAMPE1797248707891
+  open でも:
+  プロセス: いる（PID 23402 ）
+  log: 2026-12-14 20:45:09.383 Df CoreServicesUIAgent[83891:22e2ea] [com.apple.processmanager:front-35286506] LAUNCH: 0x0-0x3a53a5 dev.mtkhash.day87.electron starting stopped process.
+## (e) Tauri: 実行ファイルの文字列の1バイトを書き換えた（quarantine なし）
+  書き換え: オフセット 5704165 の 't' を 'T' に（8008416 バイトのまま）
+  codesign --verify: /Users/<user>/Projects/101projects/day087/out5/Tauri-e.app: invalid signature (code or signature have been modified)
+  codesign --verify: In architecture: arm64
+  spctl: /Users/<user>/Projects/101projects/day087/out5/Tauri-e.app: invalid signature (code or signature have been modified)
+  プロセス: いない
+  log: 2026-12-14 20:45:17.058 Df CoreServicesUIAgent[83891:22e3f4] [com.apple.processmanager:front-35286506] LAUNCH: 0x0-0x3a63a6 dev.mtkhash.day87.tauri starting stopped process.
+  log: 2026-12-14 20:45:17.188 Df kernel[0:22e5c4] CODE SIGNING: process 23457[day87-tauri]: rejecting invalid page at address 0x1007a0000 from offset 0x570000 in file "/Users/<user>/Projects/101projects/day087/out5/Tauri-e.app/Contents/MacOS/day87-tauri" (cs_mtime:1797248716.823630344 == mtime:1797248716.823630344) (s
+  クラッシュの報告: day87-tauri-2026-12-14-204518.ips
+  （(e) のクラッシュの報告 day87-tauri-*.ips）exception: EXC_BAD_ACCESS, signal: SIGKILL (Code Signature Invalid), termination: namespace CODESIGNING, indicator Invalid Page
+## (f) PWA の更新
+始め（v2）: {"caches":["pages-v2","static-v2"],"ev":[]}
+web を v3 で作り直した: 15.6 秒
+(1) 開いたまま 30 秒: caches=["pages-v2","static-v2"] 出来事=[]
+(2) 開き直した: 出来事（navigate の始まりからの ms）=[{"name":"updatefound","ms":1983},{"name":"新しい SW: installed","ms":1998},{"name":"新しい SW: activating","ms":2002},{"name":"controllerchange","ms":2002},{"name":"新しい SW: activated","ms":3008}]
+(3) 写しの箱の変化: [{"ms":314,"caches":"pages-v2,static-v2"},{"ms":1987,"caches":"pages-v2,static-v2,pages-v3"},{"ms":3034,"caches":"pages-v3"}]
+    最後: ["pages-v3"]
+後片付け: sw.js を v2 に戻して web を作り直した
+## (g) Electron の autoUpdater（Squirrel.Mac）。ad-hoc の 0.1.0 で、ad-hoc の 0.2.0 の zip を配った
+  入れた版: 0.1.0。0.2.0 の zip: 115833361 バイト
+  autoUpdater: checking-for-update → update-available（+112ms）→ error（+1596ms）
+  error の文言: Code signature at URL file:///Users/<user>/Library/Caches/dev.mtkhash.day87.electron.ShipIt/update.CHKbGFP/SNS%20Electron.app/ did not pass validation: コードは指定されたコード要件を満たしていません
+  サーバー: GET /electron/update → GET /electron/app.zip（どちらも UA は SNS%20Electron/0.1.0 CFNetwork/3896.200.61 Darwin/27.2.0）
+  stdout: Download completed to: file:///Users/<user>/Library/Caches/dev.mtkhash.day87.electron.ShipIt/update.CHKbGFP/update.zip
+  更新の後の版（Info.plist）: 0.1.0
+## (h) Tauri の updater（tauri-plugin-updater 2.14.1）。鍵 A の公開鍵を入れた 0.1.0（build 72 秒）、0.2.0（build 17 秒）の .app.tar.gz 4386934 バイト
+  入れた版: 0.1.0
+  updater: 1797249103680 current 0.1.0
+  updater: 1797249103690 available 0.2.0
+  updater: 1797249103828 installed
+  サーバー: 1797249103686 GET /tauri/latest.json tauri-plugin-updater/2.14.1
+  サーバー: 1797249103692 GET /tauri/app.tar.gz tauri-plugin-updater/2.14.1
+  更新の後の版（Info.plist）: 0.2.0
+  codesign -dv: CodeDirectory v=20500 size=21688 flags=0x10002(adhoc,runtime) hashes=671+3 location=embedded
+  codesign -dv: Signature=adhoc
+  入れた版: 0.1.0
+  updater: 1797249108254 current 0.1.0
+  updater: 1797249108262 available 0.2.0
+  updater: 1797249108272 install error The signature was created with a different key than the one provided
+  サーバー: 1797249108259 GET /tauri/latest.json tauri-plugin-updater/2.14.1
+  サーバー: 1797249108264 GET /tauri/app.tar.gz tauri-plugin-updater/2.14.1
+  更新の後の版（Info.plist）: 0.1.0
+  codesign -dv: CodeDirectory v=20500 size=21688 flags=0x10002(adhoc,runtime) hashes=671+3 location=embedded
+  codesign -dv: Signature=adhoc
+  （(h)(1) の後の .app: codesign --verify は valid on disk・satisfies its Designated Requirement、xattr は com.apple.provenance だけ）

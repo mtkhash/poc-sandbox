@@ -1,4 +1,4 @@
-# SNS を窓に開くだけの殻（day87 ステップ2）
+# SNS をウィンドウに開くだけの shell（day87 ステップ2）
 [package]
 name = "day87-tauri"
 version = "0.1.0"
@@ -10,6 +10,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 serde_json = "1"  # 実験の JS に名前を埋める時の引用（day87 ステップ4）
+tauri-plugin-updater = "2"  # 自動更新を試す口（day87 ステップ5）。DAY87_UPDATE_LOG がある時だけ入れる
 
 [profile.release]
 strip = true

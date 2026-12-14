@@ -1,5 +1,5 @@
 // day87 ステップ3: 起動の速さとメモリ（Electron・Tauri・PWA の Chrome）。/login の画面で比べる
-// 起動の速さ: 実行ファイルを起動した時刻から、ページの読み込みが終わるまで（ shell は DAY87_LOADED_FILE に epoch ms を書く。Chrome は loadEventEnd）
+// 起動の速さ: 実行ファイルを起動した時刻から、ページの読み込みが終わるまで（shell は DAY87_LOADED_FILE に epoch ms を書く。Chrome は loadEventEnd）
 // メモリ: 読み込みの 5 秒後に、各プロセスの RSS（ps）と footprint（/usr/bin/footprint）
 // 使い方: node step3.mjs <scratchpad の場所> > step3.txt
 import { execFileSync, spawn } from "node:child_process";
