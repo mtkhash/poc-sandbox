@@ -1,0 +1,5 @@
+# アプリのログアウト（Keychain のトークンを消すだけ。Safari の SNS のセッションは残る）
+appId: ${APP}
+---
+- launchApp
+- tapOn: "ログアウト"

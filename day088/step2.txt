@@ -1,0 +1,77 @@
+== シミュレーターを消して作り直す（Safari の Cookie も消える）
+== ログイン（アプリのボタン → 名前が出るまで）
+| 順 | SNS のパスワードの欄 | 結果 | 秒（パスワードが出た時は Maestro がキーを 1 つずつ押す時間を含む） |
+|---|---|---|---|
+| 1. SwiftUI（Safari に Cookie なし） | 出た | 名前が出た | 119.1 |
+| 2. RN（SwiftUI の後） | 出ない | 名前が出た | 24.3 |
+== アプリのデータの置き場所
+dev.example.snsswift: <data>/Containers/Data/Application/<app>
+dev.example.snsrn: <data>/Containers/Data/Application/<app>
+== RN の AsyncStorage のファイル
+<data>/Containers/Data/Application/<app>/Library/Application Support/dev.example.snsrn/RCTAsyncLocalStorage_V1/manifest.json
+manifest.json のキー: ['sns.client_id', 'sns.refresh.async']
+refresh（AsyncStorage の値）の長さ: 43
+== その refresh の文字列が、シミュレーターの data の下のどこにあるか（grep -r -l）
+<data>/Containers/Data/Application/<app>/Library/Application Support/dev.example.snsrn/RCTAsyncLocalStorage_V1/manifest.json
+== SNS のアクセストークン（ES256 の JWT で iss=http://localhost:8100）が平文で見つかるファイル
+<data>/Containers/Data/Application/<app>/Library/Caches/dev.example.snsrn/Cache.db-wal  (aud=['http://localhost:8101/v2'], client_id=dcr__y-ELg-Zdtzurs9yfHJhz6)
+<data>/Containers/Data/Application/<app>/Library/Caches/dev.example.snsswift/Cache.db-wal  (aud=['http://localhost:8101/v2'], client_id=dcr_T9wpHZfxk_y_AVjflS8ldY)
+== Keychain の DB
+256 Analytics
+970752 keychain-2-debug.db
+32768 keychain-2-debug.db-shm
+3098272 keychain-2-debug.db-wal
+archived_key_backup     currentitems           outgoingqueue
+backup_keyarchive       currentkeyarchives     pending_manifest
+backup_keybag           currentkeys            pending_manifest_leaf
+cert                    genp                   sharingIncomingQueue
+ckdevicestate           incomingqueue          sharingMirror
+ckmanifest              inet                   sharingOutgoingQueue
+ckmanifest_leaf         item_backup            synckeys
+ckmirror                keys                   tlkshare
+ckstate                 metadatakeys           tversion
+genp（generic password）の列: rowid cdat mdat desc icmt crtr type scrp labl alis invi nega cusi prot acct svce gena data agrp pdmn sync tomb sha1 vwht tkid musr UUID sysb pcss pcsk pcsi persistref clip ggrp 
+genp の行（agrp・pdmn・data の長さ・data の先頭 8 バイト）:
+  com.apple.security.securityd|ak|2067|080000000A9F050A
+  com.apple.rapport|cku|2113|080000000AC7050A
+  com.apple.pairing|dk|2169|080000000AC7050A
+  com.apple.findmy.findmylocated|cku|2003|080000000AF7040A
+  apple|cku|2252|080000000AC0060A
+  apple|dku|2052|080000000A8B050A
+  apple|dku|2060|080000000A8B050A
+  apple|dku|2049|080000000A8B050A
+  apple|dku|2250|080000000AD4060A
+  apple|dku|3034|080000000AE00C0A
+  com.apple.telephonyutilities.callservicesd|ak|2307|080000000A90070A
+  apple|dku|4396|080000000AB0170A
+  apple|dku|2548|080000000A80090A
+  apple|dku|2016|080000000AF7040A
+  apple|dku|2242|080000000AD4060A
+  apple|dku|2859|080000000AC00B0A
+  com.apple.apsd|dku|2406|080000000A9C080A
+  apple|ak|2100|080000000AB3050A
+  apple|ck|2239|080000000AD4060A
+  com.apple.apsd|dku|2802|080000000AF00A0A
+  apple|ck|2927|080000000AE80B0A
+  apple|ck|2068|080000000A8B050A
+  apple|ck|2184|080000000A83060A
+  apple|ck|6039|080000000A98240A
+  apple|ck|7641|080000000AB0300A
+  apple|ck|2223|080000000A98060A
+  apple|ck|3581|080000000A90110A
+  apple|ck|3179|080000000AD80D0A
+  apple|ck|2184|080000000AEF050A
+  com.apple.continuity.encryption|cku|2306|080000000AC0060A
+  com.apple.cloudd|dku|2044|080000000A8B050A
+  com.apple.cfnetwork|cku|2062|080000000A8B050A
+  apple|ck|2554|080000000A94090A
+  apple|ck|2556|080000000A94090A
+  FAKETEAMID.dev.example.snsswift|cku|2527|080000000A80090A
+  FAKETEAMID.dev.example.snsswift|cku|2027|080000000A8B050A
+  FAKETEAMID.dev.example.snsrn|ak|2537|080000000A80090A
+  FAKETEAMID.dev.example.snsrn|ak|2052|080000000A8B050A
+service・account は data の中（暗号化）にあり、平文の列にない。agrp（アクセスグループ）と pdmn（いつ読めるか: ck=AfterFirstUnlock, cku=…ThisDeviceOnly）は平文
+== ephemeral（Safari と Cookie を共有しない）で SwiftUI をログインし直す
+| 順 | SNS のパスワードの欄 | 結果 | 秒（パスワードが出た時は Maestro がキーを 1 つずつ押す時間を含む） |
+|---|---|---|---|
+| 3. SwiftUI を ephemeral で（1・2 の後） | 出た | 名前が出た | 81.3 |

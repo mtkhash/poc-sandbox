@@ -279,6 +279,21 @@ func redirectAllowed(registered []string, got string) bool {
 	return false
 }
 
+// privateUseScheme は、逆ドメインの形のスキーム（dev.example.app:/callback）か（day88 ステップ2）。
+// http・https・javascript・data・file などの既知のスキームはドットを含まないので、ここで弾かれる
+func privateUseScheme(u *url.URL) bool {
+	s := u.Scheme
+	if !strings.Contains(s, ".") || u.Opaque != "" || u.Host != "" || !strings.HasPrefix(u.Path, "/") {
+		return false
+	}
+	for _, p := range strings.Split(s, ".") {
+		if p == "" {
+			return false
+		}
+	}
+	return true
+}
+
 // canonical は、resource の正規の形（末尾の / を外す。仕様の canonical URI）
 func canonical(r string) string { return strings.TrimSuffix(r, "/") }
 
@@ -456,8 +471,8 @@ func (s *Service) Register(ctx context.Context, r Registration) (Client, string,
 		return bad("invalid_redirect_uri", "redirect_uris を 1〜10 個")
 	}
 	for _, u := range r.RedirectURIs {
-		if !registrableRedirect(u) {
-			return bad("invalid_redirect_uri", "redirect_uri は https か、http の 127.0.0.1・localhost だけです: "+u)
+		if !registrableRedirect(u, r.ApplicationType == "native") {
+			return bad("invalid_redirect_uri", "redirect_uri は https か、http の 127.0.0.1・localhost か、native ならドットを含む自分のスキーム（例 com.example.app:/callback）だけです: "+u)
 		}
 	}
 	raw, _ := token.New()
@@ -468,9 +483,18 @@ func (s *Service) Register(ctx context.Context, r Registration) (Client, string,
 	return c, r.ApplicationType, nil
 }
 
-func registrableRedirect(raw string) bool {
+func registrableRedirect(raw string, native bool) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.Fragment != "" {
+	if err != nil || u.Fragment != "" {
+		return false
+	}
+	// スマホのアプリの戻り先（day88 ステップ2）。RFC 8252 7.1 の private-use URI スキーム。
+	// OS がこのスキームを持つアプリに URL を返す。ほかのアプリと名前がぶつからないよう、持ち主のドメインを逆にした形（ドットを含む）だけ許す。
+	// 照合は完全一致（redirectAllowed）。横取りされても、code は PKCE の verifier なしではトークンに換えられない
+	if native && privateUseScheme(u) {
+		return true
+	}
+	if u.Host == "" {
 		return false
 	}
 	switch u.Scheme {

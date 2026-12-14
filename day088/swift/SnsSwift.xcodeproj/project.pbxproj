@@ -7,14 +7,17 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		1BD274DCA591C5E12B8B3C36 /* openapi-generator-config.yaml in Resources */ = {isa = PBXBuildFile; fileRef = 660FA56A1148F3A13F21940B /* openapi-generator-config.yaml */; };
-		433064AD2DFA2F7873D05E4E /* openapi.yaml in Resources */ = {isa = PBXBuildFile; fileRef = E520A56272E61E93AE43BDD0 /* openapi.yaml */; };
+		06D48A53669958D113868B18 /* Auth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CAF85547F2ED36244867FFD /* Auth.swift */; };
+		357DDCA8D0DB57FE657056BD /* HTTPTypes in Frameworks */ = {isa = PBXBuildFile; productRef = 0A1565CDDBD9852D32B1FC32 /* HTTPTypes */; };
+		413F8AAAC880CD8A7B7C3D96 /* openapi-generator-config.yaml in Sources */ = {isa = PBXBuildFile; fileRef = 660FA56A1148F3A13F21940B /* openapi-generator-config.yaml */; };
 		468FF9A71C0089BE8DC5346F /* OpenAPIURLSession in Frameworks */ = {isa = PBXBuildFile; productRef = 208482B5394D774D6B087864 /* OpenAPIURLSession */; };
+		5930184DA07DAE72953319D8 /* openapi.yaml in Sources */ = {isa = PBXBuildFile; fileRef = E520A56272E61E93AE43BDD0 /* openapi.yaml */; };
 		89A0388898A6DC6D77BD12B5 /* SnsSwiftApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1CA6CB7A9AFA725B75D7197 /* SnsSwiftApp.swift */; };
 		8AF076C05DC0A1CC9B4361A3 /* OpenAPIRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = C482DB95311168273D3D480B /* OpenAPIRuntime */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		3CAF85547F2ED36244867FFD /* Auth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Auth.swift; sourceTree = "<group>"; };
 		5A7C015796EFE472C5D07576 /* SnsSwift.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SnsSwift.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		660FA56A1148F3A13F21940B /* openapi-generator-config.yaml */ = {isa = PBXFileReference; lastKnownFileType = text.yaml; path = "openapi-generator-config.yaml"; sourceTree = "<group>"; };
 		87A3FD3FCDCB1AEC27AF6205 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -29,6 +32,7 @@
 			files = (
 				8AF076C05DC0A1CC9B4361A3 /* OpenAPIRuntime in Frameworks */,
 				468FF9A71C0089BE8DC5346F /* OpenAPIURLSession in Frameworks */,
+				357DDCA8D0DB57FE657056BD /* HTTPTypes in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -38,6 +42,7 @@
 		995C4667E0EF09ADBD214E81 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
+				3CAF85547F2ED36244867FFD /* Auth.swift */,
 				87A3FD3FCDCB1AEC27AF6205 /* Info.plist */,
 				660FA56A1148F3A13F21940B /* openapi-generator-config.yaml */,
 				E520A56272E61E93AE43BDD0 /* openapi.yaml */,
@@ -70,7 +75,6 @@
 			buildConfigurationList = 31E043136806D6733BEF515A /* Build configuration list for PBXNativeTarget "SnsSwift" */;
 			buildPhases = (
 				A970D44C997696E831397606 /* Sources */,
-				17B55655D789B23FEEA20EAD /* Resources */,
 				81BBB4D31AED4AB1A8233CA0 /* Frameworks */,
 			);
 			buildRules = (
@@ -82,6 +86,7 @@
 			packageProductDependencies = (
 				C482DB95311168273D3D480B /* OpenAPIRuntime */,
 				208482B5394D774D6B087864 /* OpenAPIURLSession */,
+				0A1565CDDBD9852D32B1FC32 /* HTTPTypes */,
 			);
 			productName = SnsSwift;
 			productReference = 5A7C015796EFE472C5D07576 /* SnsSwift.app */;
@@ -96,6 +101,9 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					7681F27454F0AE1F11A436FF = {
+						ProvisioningStyle = Manual;
+					};
 				};
 			};
 			buildConfigurationList = 8BEA10133362526F704EABE8 /* Build configuration list for PBXProject "SnsSwift" */;
@@ -108,6 +116,7 @@
 			mainGroup = D08EB5D211E216E9E04A30EF;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				26C5E10908FE9AD00DDB95C8 /* XCRemoteSwiftPackageReference "swift-http-types" */,
 				EA7FE4CB3FC33B253FE4580D /* XCRemoteSwiftPackageReference "swift-openapi-generator" */,
 				06EF34F55D3DA40B84C9928B /* XCRemoteSwiftPackageReference "swift-openapi-runtime" */,
 				60AD0700B36868ED322E642F /* XCRemoteSwiftPackageReference "swift-openapi-urlsession" */,
@@ -122,24 +131,15 @@
 		};
 /* End PBXProject section */
 
-/* Begin PBXResourcesBuildPhase section */
-		17B55655D789B23FEEA20EAD /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				1BD274DCA591C5E12B8B3C36 /* openapi-generator-config.yaml in Resources */,
-				433064AD2DFA2F7873D05E4E /* openapi.yaml in Resources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-/* End PBXResourcesBuildPhase section */
-
 /* Begin PBXSourcesBuildPhase section */
 		A970D44C997696E831397606 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				06D48A53669958D113868B18 /* Auth.swift in Sources */,
 				89A0388898A6DC6D77BD12B5 /* SnsSwiftApp.swift in Sources */,
+				413F8AAAC880CD8A7B7C3D96 /* openapi-generator-config.yaml in Sources */,
+				5930184DA07DAE72953319D8 /* openapi.yaml in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -157,8 +157,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGNING_ALLOWED = NO;
-				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Sources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -294,8 +294,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGNING_ALLOWED = NO;
-				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Sources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -340,6 +340,14 @@
 				minimumVersion = 1.0.0;
 			};
 		};
+		26C5E10908FE9AD00DDB95C8 /* XCRemoteSwiftPackageReference "swift-http-types" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-http-types";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.0.0;
+			};
+		};
 		60AD0700B36868ED322E642F /* XCRemoteSwiftPackageReference "swift-openapi-urlsession" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/apple/swift-openapi-urlsession";
@@ -359,6 +367,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		0A1565CDDBD9852D32B1FC32 /* HTTPTypes */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 26C5E10908FE9AD00DDB95C8 /* XCRemoteSwiftPackageReference "swift-http-types" */;
+			productName = HTTPTypes;
+		};
 		208482B5394D774D6B087864 /* OpenAPIURLSession */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 60AD0700B36868ED322E642F /* XCRemoteSwiftPackageReference "swift-openapi-urlsession" */;

@@ -319,3 +319,32 @@ func TestRedirectAllowedLoopbackPort(t *testing.T) {
 		}
 	}
 }
+
+// スマホのアプリの戻り先（day88 ステップ2）。native の逆ドメインのスキームだけ通す
+func TestRegisterPrivateUseScheme(t *testing.T) {
+	s, _, _, _ := setup()
+	cases := []struct {
+		appType, uri string
+		want         bool
+	}{
+		{"native", "dev.example.snsswift:/callback", true},
+		{"web", "dev.example.snsswift:/callback", false}, // web のクライアントは https だけ
+		{"native", "snsswift:/callback", false},          // ドットがない（ほかのアプリとぶつかる）
+		{"native", "javascript:alert(1)", false},
+		{"native", "data:text/html,x", false},
+		{"native", "file:///etc/passwd", false},
+		{"native", "dev.example.snsswift://host/callback", false}, // RFC 8252 7.1 は / 1つの形
+		{"native", "dev..example:/callback", false},
+		{"native", "dev.example.snsswift:/callback#x", false},
+	}
+	for _, c := range cases {
+		_, _, err := s.Register(context.Background(), Registration{Name: "app", ApplicationType: c.appType, RedirectURIs: []string{c.uri}})
+		if (err == nil) != c.want {
+			t.Errorf("Register(%s, %q) err=%v, want ok=%v", c.appType, c.uri, err, c.want)
+		}
+	}
+	if !redirectAllowed([]string{"dev.example.snsswift:/callback"}, "dev.example.snsswift:/callback") ||
+		redirectAllowed([]string{"dev.example.snsswift:/callback"}, "dev.example.snsswift:/other") {
+		t.Error("スキームの戻り先は完全一致だけ")
+	}
+}
