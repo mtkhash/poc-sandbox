@@ -1,0 +1,6 @@
+{
+  "name": "day087-tauri",
+  "private": true,
+  "scripts": { "tauri": "tauri" },
+  "devDependencies": { "@tauri-apps/cli": "2.13.1" }
+}

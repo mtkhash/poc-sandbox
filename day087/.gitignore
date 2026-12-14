@@ -1,0 +1,6 @@
+# 生成物（day87 ステップ2）
+tauri/node_modules/
+tauri/src-tauri/target/
+tauri/src-tauri/gen/
+electron/node_modules/
+electron/dist/

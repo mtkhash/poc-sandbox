@@ -1,0 +1,76 @@
+## 版
+rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+node: v26.9.0
+
+## ビルドの時間
+| 何を | 時間 | 終了コード |
+|---|---|---|
+| electron: npm install（初回） | 5.0 秒 | rc=0 |
+| electron: electron-builder（1回目） | 54.9 秒 | rc=0 |
+| electron: electron-builder（2回目） | 25.9 秒 | rc=0 |
+| tauri: cargo fetch（crate のダウンロード） | 7.3 秒 | rc=0 |
+| tauri: tauri build（1回目、コンパイル + 束ね） | 106.2 秒 | rc=0 |
+| tauri: tauri build（2回目） | 23.0 秒 | rc=0 |
+
+tauri の 1回目に Compiling した crate の数: 216
+Cargo.lock の package の数: 378
+
+## 大きさ
+| 物 | 大きさ |
+|---|---|
+| Electron .app（du -sk） | 263420 KB |
+| Electron Framework.framework（du -sk） | 256088 KB |
+| Electron .dmg SNS Electron-0.1.0-arm64.dmg | 119319814 バイト |
+| Tauri .app（du -sk） | 6236 KB |
+| Tauri 実行ファイル day87-tauri | 6324224 バイト |
+| Tauri .dmg SNS Tauri_0.1.0_aarch64.dmg | 2279377 バイト |
+
+## Electron の .app の大きいもの（du -k の上位 10）
+263420	.app/Contents
+263420	.app
+257828	.app/Contents/Frameworks
+256088	.app/Contents/Frameworks/Electron Framework.framework/Versions/A
+256088	.app/Contents/Frameworks/Electron Framework.framework/Versions
+256088	.app/Contents/Frameworks/Electron Framework.framework
+34540	.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Resources
+18220	.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries
+5540	.app/Contents/Resources
+1232	.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Helpers
+
+## Tauri の .app の全ファイル（バイト）
+2440 ./Contents/_CodeSignature/CodeResources
+6324224 ./Contents/MacOS/day87-tauri
+49998 ./Contents/Resources/icon.icns
+974 ./Contents/Info.plist
+
+## codesign -dv
+### SNS Electron.app
+Identifier=dev.mtkhash.day87.electron
+Format=app bundle with Mach-O thin (arm64)
+CodeDirectory v=20500 size=443 flags=0x10002(adhoc,runtime) hashes=3+7 location=embedded
+Signature=adhoc
+TeamIdentifier=not set
+Runtime Version=26.5.0
+### SNS Tauri.app
+Identifier=dev.mtkhash.day87.tauri
+Format=app bundle with Mach-O thin (arm64)
+CodeDirectory v=20500 size=12568 flags=0x10002(adhoc,runtime) hashes=386+3 location=embedded
+Signature=adhoc
+TeamIdentifier=not set
+Runtime Version=27.2.0
+
+## 起動（open で開いて 6 秒後）
+| プロセス | RSS（KB） |
+|---|---|
+| SNS Electron（main） | 89168 |
+| SNS Electron Helper | 60304 |
+| SNS Electron Helper | 34832 |
+| SNS Electron Helper (Renderer) | 92000 |
+| day87-tauri | 51664 |
+
+- 両方とも起動し、edge に GET / → 307 → GET /login 200 が来た
+- 窓の名前（osascript）は「osascriptには補助アクセスは許可されません。 (-25211)」、screencapture は「could not create image from display」で取れなかった
+- Electron の ad-hoc 署名で、electron-builder が警告: ad-hoc signing with hardenedRuntime enabled requires the com.apple.security.cs.disable-library-validation entitlement to prevent app launch failures due to library validation（それでも起動した）
+- 公証は両方とも飛ばした: electron-builder「skipped macOS notarization reason=`notarize` options were unable to be generated」、Tauri「skipping app notarization, no APPLE_ID & APPLE_PASSWORD & APPLE_TEAM_ID or APPLE_API_KEY ... found」
+- Electron の本体は、npm install が ~/Library/Caches/electron に 115M、electron-builder の 1 回目が ~/Library/Caches/electron-builder に 118M を落とした（electron-builder の 1 回目の時間に含まれる）
+- Tauri の作業場所: ~/.cargo 683M、src-tauri/target 792M
