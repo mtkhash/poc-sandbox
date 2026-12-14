@@ -1,0 +1,34 @@
+# 結果（同じか）
+59524|39.52
+59524|39.52
+59524|39.52
+
+# 範囲が重なる行グループの数（ts の min/max）
+logs.parquet|2|84
+logs-shuffled.parquet|82|82
+
+# 時間
+DuckDB×時刻順の Parquet	最小 4.0 真ん中 5.0 最大 10.0 ms
+DuckDB×ばらばらの Parquet	最小 36.0 真ん中 38.0 最大 73.0 ms
+PG 索引なし	最小 229.3 真ん中 260.6 最大 460.5 ms
+      Buffers: shared hit=77472 read=129576
+            Buffers: shared hit=77472 read=129576
+                  Buffers: shared hit=77472 read=129576
+                  ->  Parallel Seq Scan on logs (actual rows=9920.67 loops=6)
+B-tree を作る 2.6 秒・大きさ 214 MB
+PG B-tree	最小 5.3 真ん中 5.5 最大 21.8 ms
+      Buffers: shared hit=1428
+      ->  Index Scan using logs_ts_btree on logs (actual rows=59524.00 loops=1)
+            Buffers: shared hit=1428
+      Buffers: shared hit=85
+BRIN を作る 0.6 秒・大きさ 72 kB
+PG BRIN	最小 23.9 真ん中 24.6 最大 54.0 ms
+      Buffers: shared hit=7185
+      ->  Bitmap Heap Scan on logs (actual rows=59524.00 loops=1)
+            Rows Removed by Index Recheck: 286827
+            Heap Blocks: lossy=7168
+
+# 列の数で変わるか（時刻順の Parquet、1 時間分）
+count(*)	最小 4.0 真ん中 4.0 最大 9.0 ms
+count(trace_id)	最小 4.0 真ん中 4.0 最大 6.0 ms
+*	最小 25.0 真ん中 26.0 最大 37.0 ms

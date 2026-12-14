@@ -1,0 +1,7 @@
+並べ直す前: 1 時間分が入っている 128 ページの範囲 15 個
+CLUSTER 16.8 秒
+並べ直した後: 1 時間分が入っている範囲 11 個・相関 1
+PG BRIN（並べ直した後） 真ん中 11.138 ms
+  Buffers: shared hit=1425
+        Rows Removed by Index Recheck: 8515
+        Heap Blocks: lossy=1408

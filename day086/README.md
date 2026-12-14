@@ -14,6 +14,8 @@ docker compose exec -T duck node gen.mjs /data/logs.ndjson 10000000   # 7 日に
 docker compose exec -T duck sh step1.sh > step1.txt
 docker compose exec -T duck sh step2.sh > step2.txt      # 3 本の集計 × 6 通りの置き方（3 回の真ん中）
 docker compose exec -T duck sh step2-q1.sh > step2-q1.txt  # Q1 を 11 回と、Q2 の PG の計画
+docker compose exec -T duck sh -c 'mkdir -p /data/tmp && sh step3.sh' > step3.txt   # 1 時間分: 時刻順・ばらばらの Parquet、PG の索引なし・B-tree・BRIN
+docker compose exec -T duck sh step3-cluster.sh > step3-cluster.txt               # CLUSTER で並べ直して BRIN を測り直す
 ```
 
 ## ステップ1: 準備と大きさ
@@ -66,3 +68,22 @@ Q1 を 11 回（[step2-q1.sh](step2-q1.sh)）: PG は 512〜2,217ms（真ん中 
 - 差を桁で広げたのは、キャッシュに載るかどうか。Q1 で PG が読む 207,000 ページ（1.6GB）のうち、shared_buffers（1GB）に当たるのは 55,000 で、74% は毎回外から読む（VM は 4GB）。PG の時間のぶれもこれによる。DuckDB が Q1 で読むのは status の列の 2MB
 - Q2 の PG は、`percentile_cont` を並列で途中まで集められず、5 ワーカーが 1,000 万行を並べ替えてディスクに約 55MB ずつ書き出し、1 プロセスで集計する。`avg` でも 3.2 秒（計画は並列なし）。NDJSON を直接読む DuckDB（1.4 秒）より遅い
 - CSV・NDJSON は毎回文字を解析して 0.6〜2.8 秒。Parquet に変える 6 秒は、集計 2〜3 回で元が取れる。zstd と snappy は読む量が数 MB なので差がない
+
+## ステップ3: 読む量を減らす仕組み
+
+[step3.sh](step3.sh) で、1 時間分（59,524 行、全体の 1/168）の件数と平均を測った（[step3.txt](step3.txt)・[step3-cluster.txt](step3-cluster.txt)、11 回の真ん中）。
+
+| 置き方 | 真ん中 | 読んだ量 | 用意に払ったもの |
+|---|---|---|---|
+| DuckDB × 時刻順の Parquet | 5.0 ms | 行グループ 2 / 84 | 時刻順に書く |
+| DuckDB × ばらばらの Parquet | 38 ms | 82 / 82 | — |
+| PG 索引なし | 261 ms | 207,000 ページ | — |
+| PG B-tree | 5.5 ms | 1,428 ページ | 索引 214MB・2.6 秒 |
+| PG BRIN（COPY のまま） | 24.6 ms | 7,168 ページ | 索引 72kB・0.6 秒 |
+| PG BRIN（CLUSTER の後） | 11.1 ms | 1,408 ページ | 並べ直し 16.8 秒 |
+
+時刻順の Parquet で返す列を変えると、`count(*)`・`count(trace_id)` は 4ms、全 12 列は 26ms（PG の B-tree より遅い）。
+
+- 行の形の不利は、読む行が多い時だけ。B-tree で 6 万行に絞ると、ほぼ時刻順の表の約 1,200 ページ（11MB）が全部 shared_buffers に当たり、全列を読んでも数 ms。代わりに索引 214MB と、書くたびの索引の更新を払う。全列を返すと、列の形は行に組み立て直す分だけ遅い
+- min/max で飛ばすのは並んでいる時だけ。ばらばらにすると 82 個の行グループがどれも全期間にまたがる。並び順は書く側が `COPY ... ORDER BY` で決める
+- PG の表は、時刻順の CSV（前の行より古い行 0）から COPY しても、ページの中では少し崩れた。相関は 0.99998 だが、1 時間分が 128 ページの範囲 15 個に散り、範囲ごとの min/max が 16〜25 分ずつ重なるので、BRIN は 7,168 ページを読んだ。CLUSTER の後は 1,408 ページ。BRIN は Parquet の min/max と同じ考え方だが、PG ではページの中の並びを書き手が決められない
