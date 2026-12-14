@@ -1,0 +1,26 @@
+PostgreSQL	Q1	472 ms	Workers Planned: 5
+PostgreSQL	Q2	4239 ms	Workers Planned: 5
+PostgreSQL	Q3	502 ms	Workers Planned: 5
+DuckDB×Parquet(zstd)	Q1	38 ms
+DuckDB×Parquet(zstd)	Q2	307 ms
+DuckDB×Parquet(zstd)	Q3	20 ms
+DuckDB×Parquet(snappy)	Q1	26 ms
+DuckDB×Parquet(snappy)	Q2	300 ms
+DuckDB×Parquet(snappy)	Q3	20 ms
+DuckDB×自前のファイル	Q1	15 ms
+DuckDB×自前のファイル	Q2	255 ms
+DuckDB×自前のファイル	Q3	11 ms
+DuckDB×CSV	Q1	1656 ms
+DuckDB×CSV	Q2	1143 ms
+DuckDB×CSV	Q3	606 ms
+DuckDB×NDJSON	Q1	2755 ms
+DuckDB×NDJSON	Q2	1407 ms
+DuckDB×NDJSON	Q3	1924 ms
+
+# 結果が同じか（Q3 の上位）
+u005286 42
+u001869 38
+u004354 38
+u005286 42
+u001869 38
+u004354 38
