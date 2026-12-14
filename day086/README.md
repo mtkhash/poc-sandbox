@@ -16,6 +16,7 @@ docker compose exec -T duck sh step2.sh > step2.txt      # 3 本の集計 × 6 �
 docker compose exec -T duck sh step2-q1.sh > step2-q1.txt  # Q1 を 11 回と、Q2 の PG の計画
 docker compose exec -T duck sh -c 'mkdir -p /data/tmp && sh step3.sh' > step3.txt   # 1 時間分: 時刻順・ばらばらの Parquet、PG の索引なし・B-tree・BRIN
 docker compose exec -T duck sh step3-cluster.sh > step3-cluster.txt               # CLUSTER で並べ直して BRIN を測り直す
+docker compose exec -T duck sh step4.sh > step4.txt   # trace_id で 1 行・1 人分を消す（PG の表から 3 人分が消える）
 ```
 
 ## ステップ1: 準備と大きさ
@@ -87,3 +88,29 @@ Q1 を 11 回（[step2-q1.sh](step2-q1.sh)）: PG は 512〜2,217ms（真ん中 
 - 行の形の不利は、読む行が多い時だけ。B-tree で 6 万行に絞ると、ほぼ時刻順の表の約 1,200 ページ（11MB）が全部 shared_buffers に当たり、全列を読んでも数 ms。代わりに索引 214MB と、書くたびの索引の更新を払う。全列を返すと、列の形は行に組み立て直す分だけ遅い
 - min/max で飛ばすのは並んでいる時だけ。ばらばらにすると 82 個の行グループがどれも全期間にまたがる。並び順は書く側が `COPY ... ORDER BY` で決める
 - PG の表は、時刻順の CSV（前の行より古い行 0）から COPY しても、ページの中では少し崩れた。相関は 0.99998 だが、1 時間分が 128 ページの範囲 15 個に散り、範囲ごとの min/max が 16〜25 分ずつ重なるので、BRIN は 7,168 ページを読んだ。CLUSTER の後は 1,408 ページ。BRIN は Parquet の min/max と同じ考え方だが、PG ではページの中の並びを書き手が決められない
+
+## ステップ4: 1 行を引く・1 人分を消す
+
+[step4.sh](step4.sh) で、行の形が得意な仕事を両方にやらせた（[step4.txt](step4.txt)）。
+
+trace_id で 1 行:
+
+| 置き方 | 真ん中 | 用意に払ったもの |
+|---|---|---|
+| DuckDB × Parquet | 119 ms | — |
+| DuckDB × 自前のファイル | 59 ms | — |
+| PG 索引なし | 3,224 ms | — |
+| PG B-tree | 0.1 ms（5 ページ） | 索引 563MB・18.6 秒 |
+
+1 人分（約 1,000 行、3 人）を消す:
+
+| 置き方 | 時間 | ほかに |
+|---|---|---|
+| PG `DELETE`（索引なし） | 1.2〜1.8 秒 | WAL 約 8MB。表は 1.6GB のまま |
+| Parquet をその人なしで書き直す | 14.9〜22.5 秒 | 437MB を丸ごと |
+| DuckDB の自前のファイルで `DELETE` | 0.3〜1.0 秒 | CHECKPOINT の後も 449MB のまま |
+
+- trace_id はランダムなので Parquet の min/max で飛ばせず、列の 184MB を全部読む（DuckDB 2.0.1 はブルームフィルターを辞書の列にしか書かず、trace_id は PLAIN）。PG は B-tree で 5 ページ（40KB）。約 1,000 倍の差は、読む量の差（4,000 倍以上）による
+- その代わり、trace_id の B-tree は 563MB で、表の 1/3、Parquet 全体より大きい。ランダムな 32 文字は縮まない
+- Parquet は不変なので、1,000 行のために全部を読み、展開し、絞り、圧縮し直す。DuckDB の表から書く時（6.4 秒）より遅い
+- PG の WAL が 1,000 行で約 8MB なのは、チェックポイントの後で初めて変えるページを丸ごと書くから（full_page_writes）。PG の DELETE も DuckDB の DELETE も印を付けるだけで、場所はすぐには戻らない
