@@ -19,7 +19,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /qr-api .
 
 # ===== ステージ2: 実行用（scratchではなくAlpine） =====
-FROM alpine:3.24
+FROM alpine:3.25
 
 COPY --from=build /qr-api /qr-api
 
