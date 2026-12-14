@@ -1,0 +1,84 @@
+== 版
+Xcode 27.2 Build version 27B52 
+swift-driver version: 1.168.6 Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)
+xcodegen Version: 2.49.1
+cocoapods 1.17.0
+node v26.9.0
+== SwiftUI
+time swift-resolve 5.9 秒
+time swift-build1 83.1 秒
+time swift-build2 7.4 秒
+size SnsSwift.app 3160 KB
+  上位（KB）:
+    3104	SnsSwift
+    24	openapi.yaml
+    20	Frameworks/libswiftCompatibilitySpan.dylib
+    20	Frameworks
+    4	openapi-generator-config.yaml
+    4	PkgInfo
+    4	Info.plist
+  実行ファイル 3176456 バイト
+  Segment __TEXT: 1114112
+  	total 1096720
+  Segment __DATA_CONST: 65536
+  	total 50040
+  Segment __DATA: 81920
+  生成したコードの行数:
+           5 ~/Projects/101projects/day088/build/swift/Build/Intermediates.noindex/BuildToolPluginIntermediates/SnsSwift.output/SnsSwift/OpenAPIGenerator/GeneratedSources/Types+Components.swift
+         551 ~/Projects/101projects/day088/build/swift/Build/Intermediates.noindex/BuildToolPluginIntermediates/SnsSwift.output/SnsSwift/OpenAPIGenerator/GeneratedSources/Types+Components+Schemas.swift
+           7 ~/Projects/101projects/day088/build/swift/Build/Intermediates.noindex/BuildToolPluginIntermediates/SnsSwift.output/SnsSwift/OpenAPIGenerator/GeneratedSources/Types+Components+Headers.swift
+         213 ~/Projects/101projects/day088/build/swift/Build/Intermediates.noindex/BuildToolPluginIntermediates/SnsSwift.output/SnsSwift/OpenAPIGenerator/GeneratedSources/Types+Components+Responses.swift
+        3413 ~/Projects/101projects/day088/build/swift/Build/Intermediates.noindex/BuildToolPluginIntermediates/SnsSwift.output/SnsSwift/OpenAPIGenerator/GeneratedSources/Types+Operations.swift
+           7 ~/Projects/101projects/day088/build/swift/Build/Intermediates.noindex/BuildToolPluginIntermediates/SnsSwift.output/SnsSwift/OpenAPIGenerator/GeneratedSources/Types+Components+RequestBodies.swift
+           0 ~/Projects/101projects/day088/build/swift/Build/Intermediates.noindex/BuildToolPluginIntermediates/SnsSwift.output/SnsSwift/OpenAPIGenerator/GeneratedSources/Server.swift
+        2586 ~/Projects/101projects/day088/build/swift/Build/Intermediates.noindex/BuildToolPluginIntermediates/SnsSwift.output/SnsSwift/OpenAPIGenerator/GeneratedSources/Client.swift
+          24 ~/Projects/101projects/day088/build/swift/Build/Intermediates.noindex/BuildToolPluginIntermediates/SnsSwift.output/SnsSwift/OpenAPIGenerator/GeneratedSources/Types+Components+Parameters.swift
+         303 ~/Projects/101projects/day088/build/swift/Build/Intermediates.noindex/BuildToolPluginIntermediates/SnsSwift.output/SnsSwift/OpenAPIGenerator/GeneratedSources/Types.swift
+        7109 total
+  SPM のパッケージ: OpenAPIKit Yams swift-algorithms swift-argument-parser swift-collections swift-http-types swift-numerics swift-openapi-generator swift-openapi-runtime swift-openapi-urlsession 
+== React Native（Expo）
+time rn-npm-install 3.7 秒
+time rn-openapi-ts 1.4 秒
+time rn-prebuild 1.1 秒
+time rn-pod-install 102.6 秒
+time rn-build1 72.9 秒
+time rn-build2 15.4 秒
+size snsrn.app 29680 KB
+  上位（KB）:
+    26636	Frameworks
+    11992	Frameworks/React.framework
+    6256	Frameworks/hermesvm.framework
+    3980	Frameworks/ExpoModulesCore.framework
+    1476	main.jsbundle
+    1360	Frameworks/ReactNativeDependencies.framework
+    1352	Frameworks/ExpoFileSystem.framework
+    1212	Frameworks/ExpoModulesJSI.framework
+    836	snsrn
+    628	Assets.car
+    296	Frameworks/ExpoFont.framework
+    188	Frameworks/ExpoModulesWorklets.framework
+  実行ファイル 854520 バイト
+  Segment __TEXT: 278528
+  	total 264129
+  Segment __DATA_CONST: 32768
+  	total 16984
+  Segment __DATA: 49152
+  main.jsbundle: 1508523 バイト、形式: Hermes JavaScript bytecode, version 99
+  schema.d.ts:      831 行
+  版: expo 58.1.3 / react-native 0.88.2 / hermes   - hermes-engine (260318099.0.5):
+  Pod の数: 262
+== 手元に取られた容量（KB）
+610572	~/Projects/101projects/day088/rn/node_modules
+670720	~/Projects/101projects/day088/rn/ios/Pods
+1180620	~/Library/Caches/CocoaPods
+235216	~/Projects/101projects/day088/build/swift-spm
+398588	~/Projects/101projects/day088/build/swift
+673424	~/Projects/101projects/day088/build/rn
+== シミュレーター
+dev.example.snsswift: 80200
+  dev.example.snsswift: 6 秒後の pid=80200
+dev.example.snsrn: 81070
+  dev.example.snsrn: 6 秒後の pid=81070
+== 比べ: OpenAPI のパッケージと生成を外した SwiftUI（build/swift-plain、手で 1 回）
+time swift-plain-build1 8 秒
+size SnsPlain.app 72 KB（実行ファイル 62312 バイト）
