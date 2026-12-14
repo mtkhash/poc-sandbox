@@ -1,0 +1,77 @@
+# day87 ステップ3（2026-12-14T10:20:46.115Z）
+macOS: 27.2.1
+Safari・ほかの WebKit のアプリ（測る前）: 1214 com.apple.SafariPlatformSupport.Helper, 99196 com.apple.Safari.SafeBrowsing.Service
+
+## electron
+慣らし: 読み込みまで 3379 ms・RSS 合計 368720 KB・footprint 合計 113589 KB・プロセス 4 個
+  ほかに新しく立ったプロセス: 51848 Google Chrome Helper (Aperitif Renderer) [renderer], 51854 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51855 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51863 SetStoreUpdateService, 51869 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51870 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51871 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51872 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51873 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51874 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51875 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51876 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51877 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51878 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51879 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51880 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51881 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 51882 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared
+1 回目: 読み込みまで 431 ms・RSS 合計 407280 KB・footprint 合計 112885 KB・プロセス 4 個
+  ほかに新しく立ったプロセス: 51938 SetStoreUpdateService
+  内訳（1 回目）
+| pid | プロセス | RSS（KB） | footprint（KB） |
+|---|---|---|---|
+| 51934 | SNS Electron | 158672 | 40770 |
+| 51935 | SNS Electron Helper [gpu-process] | 73408 | 29233 |
+| 51936 | SNS Electron Helper [utility] | 52784 | 7681 |
+| 51937 | SNS Electron Helper (Renderer) [renderer] | 122416 | 35201 |
+2 回目: 読み込みまで 432 ms・RSS 合計 404144 KB・footprint 合計 111045 KB・プロセス 4 個
+  ほかに新しく立ったプロセス: 51998 SetStoreUpdateService
+3 回目: 読み込みまで 416 ms・RSS 合計 403936 KB・footprint 合計 111349 KB・プロセス 4 個
+  ほかに新しく立ったプロセス: 52060 SetStoreUpdateService
+4 回目: 読み込みまで 408 ms・RSS 合計 404000 KB・footprint 合計 110949 KB・プロセス 4 個
+  ほかに新しく立ったプロセス: 52121 SetStoreUpdateService
+5 回目: 読み込みまで 406 ms・RSS 合計 404272 KB・footprint 合計 111365 KB・プロセス 4 個
+  ほかに新しく立ったプロセス: 52178 SetStoreUpdateService, 52184 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared
+真ん中: 読み込みまで 416 ms・RSS 合計 404144 KB・footprint 合計 111349 KB
+
+## tauri
+慣らし: 読み込みまで 1715 ms・RSS 合計 203328 KB・footprint 合計 94547 KB・プロセス 4 個
+  ほかに新しく立ったプロセス: 52234 SetStoreUpdateService, 52238 com.apple.audio.SandboxHelper
+1 回目: 読み込みまで 484 ms・RSS 合計 202560 KB・footprint 合計 88915 KB・プロセス 4 個
+  ほかに新しく立ったプロセス: 52292 SetStoreUpdateService, 52296 com.apple.audio.SandboxHelper
+  内訳（1 回目）
+| pid | プロセス | RSS（KB） | footprint（KB） |
+|---|---|---|---|
+| 52291 | day87-tauri | 106608 | 29105 |
+| 52293 | com.apple.WebKit.GPU | 22512 | 10929 |
+| 52294 | com.apple.WebKit.WebContent | 55632 | 40721 |
+| 52295 | com.apple.WebKit.Networking | 17808 | 8160 |
+2 回目: 読み込みまで 432 ms・RSS 合計 201360 KB・footprint 合計 88435 KB・プロセス 4 個
+  ほかに新しく立ったプロセス: 52350 SetStoreUpdateService, 52354 com.apple.audio.SandboxHelper
+3 回目: 読み込みまで 428 ms・RSS 合計 200928 KB・footprint 合計 88035 KB・プロセス 4 個
+  ほかに新しく立ったプロセス: 52408 SetStoreUpdateService, 52412 com.apple.audio.SandboxHelper
+4 回目: 読み込みまで 449 ms・RSS 合計 200208 KB・footprint 合計 87923 KB・プロセス 4 個
+  ほかに新しく立ったプロセス: 52466 SetStoreUpdateService, 52470 com.apple.audio.SandboxHelper, 52476 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 52477 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 52478 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 52479 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 52480 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared, 52486 mdworker_shared -s mdworker -c MDSImporterWorker -m com.apple.mdworker.shared
+5 回目: 読み込みまで 469 ms・RSS 合計 202400 KB・footprint 合計 88787 KB・プロセス 4 個
+  ほかに新しく立ったプロセス: 52532 SetStoreUpdateService, 52536 com.apple.audio.SandboxHelper
+真ん中: 読み込みまで 449 ms・RSS 合計 201360 KB・footprint 合計 88435 KB
+
+## PWA（Chrome Google Chrome 158.0.8127.108、空のプロファイル）
+慣らし: (a) 起動から読み込みまで 1199 ms・RSS 998512 KB・footprint 263612 KB・プロセス 11 個 / (b) 2 つ目のウィンドウの読み込みまで 246 ms・増えたプロセス 1 個 RSS 64176 KB footprint 12593 KB・全体の footprint の増え 52369 KB
+  ほかに新しく立ったプロセス: 52593 chrome_crashpad_handler, 52595 ManagedClient, 52596 mdmclient daemon, 52599 MTLCompilerService, 52602 helpd, 52605 SetStoreUpdateService, 52606 SafariLaunchAgent
+1 回目: (a) 起動から読み込みまで 584 ms・RSS 791856 KB・footprint 206378 KB・プロセス 8 個 / (b) 2 つ目のウィンドウの読み込みまで 232 ms・増えたプロセス 1 個 RSS 64640 KB footprint 12801 KB・全体の footprint の増え 42481 KB
+  ほかに新しく立ったプロセス: 52736 chrome_crashpad_handler, 52748 SetStoreUpdateService
+  (a) の内訳（1 回目）
+| pid | プロセス | RSS（KB） | footprint（KB） |
+|---|---|---|---|
+| 52734 | Google Chrome | 229520 | 62818 |
+| 52738 | Google Chrome Helper (Aperitif) [gpu-process] | 76688 | 36129 |
+| 52739 | Google Chrome Helper (Aperitif) [utility] | 65328 | 12033 |
+| 52740 | Google Chrome Helper (Aperitif) [utility] | 38144 | 6417 |
+| 52746 | Google Chrome Helper (Aperitif Renderer) [renderer] | 65040 | 13089 |
+| 52747 | Google Chrome Helper (Aperitif Renderer) [renderer] | 138272 | 36498 |
+| 52750 | Google Chrome Helper (Aperitif Renderer) [renderer] | 85648 | 18977 |
+| 52751 | Google Chrome Helper (Aperitif Renderer) [renderer] | 93216 | 20417 |
+  (b) で増えたプロセス（1 回目）
+| pid | プロセス | RSS（KB） | footprint（KB） |
+|---|---|---|---|
+| 52780 | Google Chrome Helper (Aperitif Renderer) [renderer] | 64640 | 12801 |
+2 回目: (a) 起動から読み込みまで 529 ms・RSS 691552 KB・footprint 179640 KB・プロセス 7 個 / (b) 2 つ目のウィンドウの読み込みまで 220 ms・増えたプロセス 1 個 RSS 64672 KB footprint 12817 KB・全体の footprint の増え 49489 KB
+  ほかに新しく立ったプロセス: 52841 chrome_crashpad_handler, 52849 SetStoreUpdateService
+3 回目: (a) 起動から読み込みまで 551 ms・RSS 690608 KB・footprint 185817 KB・プロセス 7 個 / (b) 2 つ目のウィンドウの読み込みまで 221 ms・増えたプロセス 1 個 RSS 64432 KB footprint 12961 KB・全体の footprint の増え 41585 KB
+  ほかに新しく立ったプロセス: 52943 chrome_crashpad_handler, 52951 SetStoreUpdateService, 52969 Google Chrome Helper (Aperitif Renderer) [renderer]
+4 回目: (a) 起動から読み込みまで 648 ms・RSS 573616 KB・footprint 178377 KB・プロセス 7 個 / (b) 2 つ目のウィンドウの読み込みまで 297 ms・増えたプロセス 1 個 RSS 64816 KB footprint 12817 KB・全体の footprint の増え 44673 KB
+  ほかに新しく立ったプロセス: 53055 chrome_crashpad_handler, 53058 parsec-fbf, 53066 SetStoreUpdateService, 53085 SetStoreUpdateService
+5 回目: (a) 起動から読み込みまで 553 ms・RSS 690272 KB・footprint 189497 KB・プロセス 7 個 / (b) 2 つ目のウィンドウの読み込みまで 228 ms・増えたプロセス 1 個 RSS 64752 KB footprint 12913 KB・全体の footprint の増え 38305 KB
+  ほかに新しく立ったプロセス: 53169 chrome_crashpad_handler, 53177 SetStoreUpdateService
+真ん中: (a) 読み込みまで 553 ms・RSS 690608 KB・footprint 185817 KB / (b) 読み込みまで 228 ms・増えたプロセスの footprint 12817 KB・全体の footprint の増え 42481 KB

@@ -1,0 +1,21 @@
+{
+  "name": "day087-electron",
+  "productName": "SNS Electron",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.js",
+  "scripts": { "build": "electron-builder --mac --arm64" },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "dev.mtkhash.day87.electron",
+    "files": ["main.js", "preload.js"],
+    "mac": {
+      "target": ["dmg", "dir"],
+      "icon": "icon.icns",
+      "identity": "-"
+    }
+  }
+}

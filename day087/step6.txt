@@ -1,0 +1,142 @@
+## 版
+Homebrew 7.0.21・macOS 27.2.1（26B131）
+
+## 1. 自作の tap の cask で入れる（url は手元の dmg、--appdir は out6/Applications）
+brew install --cask の出力:
+==> Trusted cask day87local/day87/sns-tauri
+==> Fetching downloads for: day87local/day87/sns-tauri
+✔︎ Cask sns-tauri (0.1.0)
+==> Installing Cask sns-tauri
+==> Moving App 'SNS Tauri.app' to '/Users/<user>/Projects/101projects/day087/out6/Applications/SNS Tauri.app'
+🍺  sns-tauri was successfully installed!
+
+xattr -l:
+com.apple.provenance:
+com.apple.quarantine: 0181;6b1fdb09;;1BCE96CB-7E4E-4993-9EE5-0247C83D5188
+
+spctl --assess --type execute -vv: out6/Applications/SNS Tauri.app: rejected
+
+| open | プロセス（6 秒後） | SNS（edge）への要求 |
+|---|---|---|
+| 1 回目 | 立っていた（PID 50565）。その後に消えた | 0 件（最後の要求は open の 7 分前） |
+| 2 回目 | なし | 0 件 |
+syspolicyd の同じ時刻の行は「Unable to initialize qtn_proc: 3」「dispatch_mig_server returned 268435459」「Sent CloudTelemetry event: XPBehavioralDetection」「[com.apple.xprotect:xprotect] Forwarding detection succeeded!」だけで、SNS Tauri の名前の出る行はなかった
+
+--no-quarantine:
+brew reinstall --cask --no-quarantine …: Error: invalid option: --no-quarantine
+brew install --cask --no-quarantine …: Error: invalid option: --no-quarantine
+brew install --help に quarantine の行なし
+
+## 2. 使った後に残るもの（使う前は両方とも 0 か所。ログインしてタイムラインが出てから閉じた）
+Electron: Playwright の _electron でログイン → app.close()。Tauri: out5/Tauri-a.app（ID は同じ dev.mtkhash.day87.tauri）を DAY87_LAB=login で起動 → 結果の後に SIGTERM
+
+| shell | 場所 | ファイル | du -sk |
+|---|---|---|---|
+| Electron | Library/Application Support/SNS Electron | 111 | 8008 |
+| Tauri | Library/WebKit/dev.mtkhash.day87.tauri | 38 | 1248 |
+| Tauri | Library/HTTPStorages/dev.mtkhash.day87.tauri.binarycookies | 1 | 4 |
+| Tauri | Library/Caches/dev.mtkhash.day87.tauri | 32 | 644 |
+| 合計 | Electron 1 か所・111 ファイル・8008 KB / Tauri 3 か所・71 ファイル・1896 KB | | |
+
+Electron の Application Support/SNS Electron の中（ファイル・du -sk）:
+| Cache | 26 | 240 |
+| Code Cache | 14 | 56 |
+| Cookies | 1 | 20 |
+| Cookies-journal | 1 | 0 |
+| DIPS | 1 | 36 |
+| DawnGraphiteCache | 5 | 548 |
+| DawnWebGPUCache | 5 | 548 |
+| DevToolsActivePort | 1 | 4 |
+| Extension State | 5 | 12 |
+| GPUCache | 5 | 548 |
+| GPUPersistentCache | 3 | 0 |
+| GraphiteDawnCache | 5 | 5704 |
+| Local State | 1 | 4 |
+| Local Storage | 5 | 16 |
+| Network Persistent State | 1 | 4 |
+| Preferences | 1 | 4 |
+| Service Worker | 16 | 88 |
+| Session Storage | 5 | 16 |
+| Shared Dictionary | 4 | 52 |
+| Trust Tokens | 1 | 36 |
+| Trust Tokens-journal | 1 | 0 |
+| WebStorage | 2 | 40 |
+| blob_storage | 0 | 0 |
+| declarative_performance_observer.db | 1 | 32 |
+| declarative_performance_observer.db-journal | 1 | 0 |
+Tauri の WebKit/dev.mtkhash.day87.tauri は WebsiteData（IndexedDB・LocalStorage・MediaKeys・Default/<ハッシュ> など）、Caches/dev.mtkhash.day87.tauri は WebKit（NetworkCache・CacheStorage・HSTS・AlternativeServices）
+1 回目（数えるスクリプトの不具合で、使う前の確かめが空に見えていた回）には、ほかに Library/Preferences/dev.mtkhash.day87.electron.plist（1・4）と、ステップ5の改ざんの試しで残った Library/Application Support/CrashReporter/day87-tauri_….plist・Library/Logs/DiagnosticReports/day87-tauri-2026-12-14-204518.ips も出た（消してからやり直した）
+
+## 3. .app を消した後
+| 消し方 | 残った場所 |
+|---|---|
+| Electron: .app（写し）を rm | Library/Application Support/SNS Electron（111・8008）がそのまま |
+| Tauri: brew uninstall --cask（--zap なし） | WebKit（38・1248）・HTTPStorages の binarycookies（1・4）・Caches（32・644）がそのまま |
+| Tauri: 入れ直して brew uninstall --cask --zap | 0 か所（~/Library から消えた） |
+
+brew uninstall --cask の出力:
+==> Uninstalling Cask sns-tauri
+==> Backing up App 'SNS Tauri.app' to '/opt/homebrew/Caskroom/sns-tauri/0.1.0/SNS Tauri.app'
+==> Removing App '/Users/<user>/Projects/101projects/day087/out6/Applications/SNS Tauri.app'
+==> Purging files for version 0.1.0 of Cask sns-tauri
+
+入れていない時の brew uninstall --cask --zap:
+Error: Refusing to load cask day87local/day87/sns-tauri from untrusted tap day87local/day87.
+Run `brew trust --cask day87local/day87/sns-tauri` or `brew trust day87local/day87` to trust it.
+
+入れ直した後の brew uninstall --cask --zap:
+==> Zapping Cask sns-tauri
+==> Backing up App 'SNS Tauri.app' to '/opt/homebrew/Caskroom/sns-tauri/0.1.0/SNS Tauri.app'
+==> Removing App '/Users/<user>/Projects/101projects/day087/out6/Applications/SNS Tauri.app'
+==> Trashing files:
+~/Library/Application Support/dev.mtkhash.day87.tauri
+~/Library/Caches/dev.mtkhash.day87.tauri
+~/Library/HTTPStorages/dev.mtkhash.day87.tauri
+~/Library/HTTPStorages/dev.mtkhash.day87.tauri.binarycookies
+~/Library/Preferences/dev.mtkhash.day87.tauri.plist
+~/Library/Saved Application State/dev.mtkhash.day87.tauri.savedState
+~/Library/WebKit/dev.mtkhash.day87.tauri
+==> Removing all staged versions of Cask 'sns-tauri'
+（Trashing はゴミ箱へ移す。~/.Trash は「Operation not permitted」で中を見られなかった）
+
+## 4. rustup（brew install rustup の formula）
+brew info rustup: ==> rustup: stable 1.29.3 (bottled), HEAD [keg-only]
+  Installed Versions: rustup 1.29.3 (44 files, 11.8MB)。Dependencies: Required (1): xz
+  Caveats: To use rustup, ensure you have "$(brew --prefix rustup)/bin" in your $PATH
+ls -l /opt/homebrew/opt/rustup: /opt/homebrew/opt/rustup -> ../Cellar/rustup/1.29.3
+/opt/homebrew/bin: rustup -> /opt/homebrew/Cellar/rustup/1.29.3/bin/rustup だけ。cargo・rustc のリンクはない
+/opt/homebrew/opt/rustup/bin/cargo: 158 バイトの bash（RUSTUP_OVERRIDE_UNIX_FALLBACK_SETTINGS="/opt/homebrew/etc/rustup/settings.toml" exec ".../libexec/bin/cargo" "$@"）
+brew deps --tree rustup:
+rustup
+└── xz
+du -sk: /opt/homebrew/Cellar/rustup 11600、~/.rustup（ツールチェーン）1411252
+
+## 5. .pkg（pkgbuild --component、署名なし、--install-location /Applications）
+.pkg: 2830378 バイト。pkgutil --check-signature: Status: no signature
+pkgutil --payload-files（._ の付く AppleDouble の行 9 を除く）:
+.
+./SNS Tauri.app
+./SNS Tauri.app/Contents
+./SNS Tauri.app/Contents/_CodeSignature
+./SNS Tauri.app/Contents/_CodeSignature/CodeResources
+./SNS Tauri.app/Contents/MacOS
+./SNS Tauri.app/Contents/MacOS/day87-tauri
+./SNS Tauri.app/Contents/Resources
+./SNS Tauri.app/Contents/Resources/icon.icns
+./SNS Tauri.app/Contents/Info.plist
+pkgutil --expand: Bom 59779・PackageInfo 820・Payload 2827578 バイト
+PackageInfo（要る所）: identifier="dev.mtkhash.day87.tauri.pkg" install-location="/Applications" auth="root" postinstall-action="none" relocatable="false"・payload numberOfFiles="9" installKBytes="7873"・bundle id="dev.mtkhash.day87.tauri"
+
+installer -pkg … -target CurrentUserHomeDirectory（管理者なし）:
+installer: Package name is sns-tauri-0.1.0
+installer: Installing at base path /Users/<user>
+installer: The install was successful.
+→ ~/Applications/SNS Tauri.app に入った（/Applications ではない）。xattr は com.apple.provenance だけ（quarantine なし）
+pkgutil --pkgs（システム）: day87 なし。pkgutil --pkgs --volume ~: dev.mtkhash.day87.tauri.pkg
+pkgutil --pkg-info: volume: /Users/<user>・location: Applications・version: 0.1.0
+受領の置き場所: ~/Library/Receipts/dev.mtkhash.day87.tauri.pkg.bom（59801）・.plist（333）
+pkgutil --files: 18 行（9 ファイル・ディレクトリと、その ._ の AppleDouble 9）
+pkgutil --forget: Forgot package 'dev.mtkhash.day87.tauri.pkg' on '/Users/<user>'. → 受領（Receipts の 2 ファイル）は消え、~/Applications/SNS Tauri.app は残った
+
+## 後片付け
+~/Applications/SNS Tauri.app・Electron の保存データを消し、tap を untap（Untapped 1 cask (6 files, 8.3KB).）、Caskroom に sns なし、out6/ を消した。ゴミ箱（--zap が移した Tauri の保存データ）は空にしていない

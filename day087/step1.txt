@@ -1,0 +1,14 @@
+## 1. 登録して投稿した直後（/ はまだ SW を通っていない）
+{"url":"/","title":"SNS","h1":"タイムライン","post":true,"controlled":true,"caches":{"pages-v1":["/offline.html"],"static-v1":"1 件"}}
+## 2. / を開き直した（SW を通った）
+{"url":"/","title":"SNS","h1":"タイムライン","post":true,"controlled":true,"caches":{"pages-v1":["/offline.html","/"],"static-v1":"11 件"}}
+## 3. 圏外で / を開き直した
+{"url":"/","title":"SNS","h1":"タイムライン","post":true,"controlled":true,"caches":{"pages-v1":["/offline.html","/"],"static-v1":"11 件"}}
+失敗した要求: ["GET /api/events net::ERR_INCOMPLETE_CHUNKED_ENCODING","console: Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING","GET /api/events net::ERR_CONNECTION_REFUSED","console: Failed to load resource: net::ERR_CONNECTION_REFUSED","GET /u/d87_mxn2ff0x?_rsc=5CB68i4pnAekjehf net::ERR_CONNECTION_REFUSED","console: Failed to load resource: net::ERR_CONNECTION_REFUSED","GET /requests?_rsc=5CB68i4pnAekjehf net::ERR_CONNECTION_REFUSED","console: Failed to load resource: net::ERR_CONNECTION_REFUSED","GET /settings?_rsc=5CB68i4pnAekjehf net::ERR_CONNECTION_REFUSED","console: Failed to load resource: net::ERR_CONNECTION_REFUSED"]
+## 4. 圏外でリンク /u/d87_mxn2ff0x を押した
+{"url":"/u/d87_mxn2ff0x","title":"オフライン - SNS","h1":"オフラインです","post":false,"controlled":true,"caches":{"pages-v1":["/offline.html","/"],"static-v1":"11 件"}}
+失敗した要求: ["GET /u/d87_mxn2ff0x?_rsc=7btxRMZVCZgO8x23 net::ERR_CONNECTION_REFUSED","console: Failed to load resource: net::ERR_CONNECTION_REFUSED","console: Failed to fetch RSC payload for http://localhost:8100/u/d87_mxn2ff0x. Falling back to browser navigation. TypeError: Failed to fetch\n    at d (http://localhost:"]
+## 5. つないでログアウトした
+{"url":"/login","title":"SNS","h1":"ログイン","post":false,"controlled":true,"caches":{"pages-v1":["/offline.html","/"],"static-v1":"11 件"}}
+## 6. ログアウトの後、圏外で / を開いた
+{"url":"/","title":"SNS","h1":"タイムライン","post":true,"controlled":true,"caches":{"pages-v1":["/offline.html","/"],"static-v1":"11 件"}}
