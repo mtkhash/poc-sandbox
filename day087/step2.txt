@@ -69,7 +69,7 @@ Runtime Version=27.2.0
 | day87-tauri | 51664 |
 
 - 両方とも起動し、edge に GET / → 307 → GET /login 200 が来た
-- 窓の名前（osascript）は「osascriptには補助アクセスは許可されません。 (-25211)」、screencapture は「could not create image from display」で取れなかった
+- ウィンドウの名前（osascript）は「osascriptには補助アクセスは許可されません。 (-25211)」、screencapture は「could not create image from display」で取れなかった
 - Electron の ad-hoc 署名で、electron-builder が警告: ad-hoc signing with hardenedRuntime enabled requires the com.apple.security.cs.disable-library-validation entitlement to prevent app launch failures due to library validation（それでも起動した）
 - 公証は両方とも飛ばした: electron-builder「skipped macOS notarization reason=`notarize` options were unable to be generated」、Tauri「skipping app notarization, no APPLE_ID & APPLE_PASSWORD & APPLE_TEAM_ID or APPLE_API_KEY ... found」
 - Electron の本体は、npm install が ~/Library/Caches/electron に 115M、electron-builder の 1 回目が ~/Library/Caches/electron-builder に 118M を落とした（electron-builder の 1 回目の時間に含まれる）

@@ -1,7 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "既定の窓の許可（day87 ステップ2）。まだ何も許さない",
+  "description": "既定のウィンドウの許可（day87 ステップ4）。http://localhost:8100 から読んだページにも IPC を許す（remote）。remote を書かない版は step4.sh が --config で作る",
   "windows": ["main"],
-  "permissions": []
+  "remote": { "urls": ["http://localhost:8100/*"] },
+  "permissions": ["core:default"]
 }

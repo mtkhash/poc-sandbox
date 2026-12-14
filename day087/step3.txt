@@ -47,9 +47,9 @@ Safari・ほかの WebKit のアプリ（測る前）: 1214 com.apple.SafariPlat
 真ん中: 読み込みまで 449 ms・RSS 合計 201360 KB・footprint 合計 88435 KB
 
 ## PWA（Chrome Google Chrome 158.0.8127.108、空のプロファイル）
-慣らし: (a) 起動から読み込みまで 1199 ms・RSS 998512 KB・footprint 263612 KB・プロセス 11 個 / (b) 2 つ目の窓の読み込みまで 246 ms・増えたプロセス 1 個 RSS 64176 KB footprint 12593 KB・全体の footprint の増え 52369 KB
+慣らし: (a) 起動から読み込みまで 1199 ms・RSS 998512 KB・footprint 263612 KB・プロセス 11 個 / (b) 2 つ目のウィンドウの読み込みまで 246 ms・増えたプロセス 1 個 RSS 64176 KB footprint 12593 KB・全体の footprint の増え 52369 KB
   ほかに新しく立ったプロセス: 52593 chrome_crashpad_handler, 52595 ManagedClient, 52596 mdmclient daemon, 52599 MTLCompilerService, 52602 helpd, 52605 SetStoreUpdateService, 52606 SafariLaunchAgent
-1 回目: (a) 起動から読み込みまで 584 ms・RSS 791856 KB・footprint 206378 KB・プロセス 8 個 / (b) 2 つ目の窓の読み込みまで 232 ms・増えたプロセス 1 個 RSS 64640 KB footprint 12801 KB・全体の footprint の増え 42481 KB
+1 回目: (a) 起動から読み込みまで 584 ms・RSS 791856 KB・footprint 206378 KB・プロセス 8 個 / (b) 2 つ目のウィンドウの読み込みまで 232 ms・増えたプロセス 1 個 RSS 64640 KB footprint 12801 KB・全体の footprint の増え 42481 KB
   ほかに新しく立ったプロセス: 52736 chrome_crashpad_handler, 52748 SetStoreUpdateService
   (a) の内訳（1 回目）
 | pid | プロセス | RSS（KB） | footprint（KB） |
@@ -66,12 +66,12 @@ Safari・ほかの WebKit のアプリ（測る前）: 1214 com.apple.SafariPlat
 | pid | プロセス | RSS（KB） | footprint（KB） |
 |---|---|---|---|
 | 52780 | Google Chrome Helper (Aperitif Renderer) [renderer] | 64640 | 12801 |
-2 回目: (a) 起動から読み込みまで 529 ms・RSS 691552 KB・footprint 179640 KB・プロセス 7 個 / (b) 2 つ目の窓の読み込みまで 220 ms・増えたプロセス 1 個 RSS 64672 KB footprint 12817 KB・全体の footprint の増え 49489 KB
+2 回目: (a) 起動から読み込みまで 529 ms・RSS 691552 KB・footprint 179640 KB・プロセス 7 個 / (b) 2 つ目のウィンドウの読み込みまで 220 ms・増えたプロセス 1 個 RSS 64672 KB footprint 12817 KB・全体の footprint の増え 49489 KB
   ほかに新しく立ったプロセス: 52841 chrome_crashpad_handler, 52849 SetStoreUpdateService
-3 回目: (a) 起動から読み込みまで 551 ms・RSS 690608 KB・footprint 185817 KB・プロセス 7 個 / (b) 2 つ目の窓の読み込みまで 221 ms・増えたプロセス 1 個 RSS 64432 KB footprint 12961 KB・全体の footprint の増え 41585 KB
+3 回目: (a) 起動から読み込みまで 551 ms・RSS 690608 KB・footprint 185817 KB・プロセス 7 個 / (b) 2 つ目のウィンドウの読み込みまで 221 ms・増えたプロセス 1 個 RSS 64432 KB footprint 12961 KB・全体の footprint の増え 41585 KB
   ほかに新しく立ったプロセス: 52943 chrome_crashpad_handler, 52951 SetStoreUpdateService, 52969 Google Chrome Helper (Aperitif Renderer) [renderer]
-4 回目: (a) 起動から読み込みまで 648 ms・RSS 573616 KB・footprint 178377 KB・プロセス 7 個 / (b) 2 つ目の窓の読み込みまで 297 ms・増えたプロセス 1 個 RSS 64816 KB footprint 12817 KB・全体の footprint の増え 44673 KB
+4 回目: (a) 起動から読み込みまで 648 ms・RSS 573616 KB・footprint 178377 KB・プロセス 7 個 / (b) 2 つ目のウィンドウの読み込みまで 297 ms・増えたプロセス 1 個 RSS 64816 KB footprint 12817 KB・全体の footprint の増え 44673 KB
   ほかに新しく立ったプロセス: 53055 chrome_crashpad_handler, 53058 parsec-fbf, 53066 SetStoreUpdateService, 53085 SetStoreUpdateService
-5 回目: (a) 起動から読み込みまで 553 ms・RSS 690272 KB・footprint 189497 KB・プロセス 7 個 / (b) 2 つ目の窓の読み込みまで 228 ms・増えたプロセス 1 個 RSS 64752 KB footprint 12913 KB・全体の footprint の増え 38305 KB
+5 回目: (a) 起動から読み込みまで 553 ms・RSS 690272 KB・footprint 189497 KB・プロセス 7 個 / (b) 2 つ目のウィンドウの読み込みまで 228 ms・増えたプロセス 1 個 RSS 64752 KB footprint 12913 KB・全体の footprint の増え 38305 KB
   ほかに新しく立ったプロセス: 53169 chrome_crashpad_handler, 53177 SetStoreUpdateService
 真ん中: (a) 読み込みまで 553 ms・RSS 690608 KB・footprint 185817 KB / (b) 読み込みまで 228 ms・増えたプロセスの footprint 12817 KB・全体の footprint の増え 42481 KB

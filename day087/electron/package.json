@@ -11,7 +11,7 @@
   },
   "build": {
     "appId": "dev.mtkhash.day87.electron",
-    "files": ["main.js"],
+    "files": ["main.js", "preload.js"],
     "mac": {
       "target": ["dmg", "dir"],
       "icon": "icon.icns",

@@ -1,5 +1,5 @@
 #!/bin/bash
-# day87 ステップ2: SNS の殻を Tauri と Electron で作り、ビルドの時間と大きさを測る。
+# day87 ステップ2: SNS の shell を Tauri と Electron で作り、ビルドの時間と大きさを測る。
 # 初回の値は、~/.cargo（crate）と ~/Library/Caches/electron（Electron の本体）が空の時のもの
 # 使い方: bash step2.sh > step2.txt 2> step2.log
 set -u

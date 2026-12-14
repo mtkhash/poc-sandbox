@@ -1,0 +1,67 @@
+## 利用者 d87s4_mxn6eabk を作った
+
+## Electron (a)(b): 送り手の確認なし（DAY87_SENDER_CHECK=0）
+{"url":"http://localhost:8100/login","require":"undefined","process":"undefined","sns":"object","snsKeys":["saveNote"]}
+evaluate から saveNote: {"ok":"~/Library/Application Support/SNS Electron/notes/1797246898865.txt","exists":true}
+DOM に差し込んだ <script>: not-run
+その間のコンソール: ["error: Executing inline script violates the following Content Security Policy directive 'script-src 'self' 'nonce-6d3w9cZAccYwTugp6V25oQ==' 'sha256-W6+quIMy4lQ96FzuurAsECuTywBBlmDbORLRN97uWeA=' 'sha256-OBTN3RiyCV4Bq7dFqZ5a2pAXjnCcCYeTJMO2I/LYKeo=' 'sha256-Ni51IhU2b5Hpt4gsX5QcegkNhEA14oIqbTgeoYLcPO8=' 'sha2"]
+
+## Electron (c): 送り手の確認あり（既定。http://localhost:8100 だけ受ける）
+localhost:8100 の evaluate から saveNote: {"ok":"~/Library/Application Support/SNS Electron/notes/1797246901022.txt","exists":true}
+127.0.0.1:8100 の evaluate から saveNote: {"error":"Error: Error invoking remote method 'save-note': Error: 拒否: http://127.0.0.1:8100 からの save-note"} url: http://127.0.0.1:8100/login
+
+## Electron: ログイン
+{"url":"/","h1":"タイムライン","alerts":[]}
+cookies: ["device(secure=true,httpOnly=true)","sid(secure=true,httpOnly=true)"]
+userData: ~/Library/Application Support/SNS Electron
+
+## Tauri (d) remote なし（DAY87_LAB=ipc）
+load http://localhost:8100/login
+start ipc origin=http://localhost:8100
+load http://localhost:8100/__day87?r=%7B%22tauri%22%3A%22object%22%2C%22internals%22%3A%22object%22%2C%22origin%22%3A%22http%3A%2F%2Flocalhost%3A8100%22%2C%22invoke%22%3A%22%2FUsers%2Fmitsukitakahashi%2FLibrary%2FApplication%20Support%2Fdev.mtkhash.day87.tauri%2Fnotes%2F1797246912111.txt%22%2C%22injected%22%3A%22not-run%22%7D
+result {"tauri":"object","internals":"object","origin":"http://localhost:8100","invoke":"~/Library/Application Support/dev.mtkhash.day87.tauri/notes/1797246912111.txt","injected":"not-run"}
+cookies []
+done
+
+## Tauri (d') remote なし・127.0.0.1 に移ってから（DAY87_LAB=other）
+load http://localhost:8100/login
+load http://127.0.0.1:8100/login
+start other origin=http://127.0.0.1:8100
+load http://127.0.0.1:8100/__day87?r=%7B%22tauri%22%3A%22object%22%2C%22internals%22%3A%22object%22%2C%22origin%22%3A%22http%3A%2F%2F127.0.0.1%3A8100%22%2C%22error%22%3A%22Command%20save_note%20not%20allowed%20by%20ACL%22%2C%22injected%22%3A%22not-run%22%7D
+result {"tauri":"object","internals":"object","origin":"http://127.0.0.1:8100","error":"Command save_note not allowed by ACL","injected":"not-run"}
+cookies []
+done
+
+## Tauri (e)(f) remote あり（DAY87_LAB=ipc）
+load http://localhost:8100/login
+start ipc origin=http://localhost:8100
+load http://localhost:8100/__day87?r=%7B%22tauri%22%3A%22object%22%2C%22internals%22%3A%22object%22%2C%22origin%22%3A%22http%3A%2F%2Flocalhost%3A8100%22%2C%22invoke%22%3A%22%2FUsers%2Fmitsukitakahashi%2FLibrary%2FApplication%20Support%2Fdev.mtkhash.day87.tauri%2Fnotes%2F1797246916923.txt%22%2C%22injected%22%3A%22not-run%22%7D
+result {"tauri":"object","internals":"object","origin":"http://localhost:8100","invoke":"~/Library/Application Support/dev.mtkhash.day87.tauri/notes/1797246916923.txt","injected":"not-run"}
+cookies []
+done
+
+## Tauri (e') remote あり（localhost だけ）・127.0.0.1 に移ってから（DAY87_LAB=other）
+load http://localhost:8100/login
+load http://127.0.0.1:8100/login
+start other origin=http://127.0.0.1:8100
+load http://127.0.0.1:8100/__day87?r=%7B%22tauri%22%3A%22object%22%2C%22internals%22%3A%22object%22%2C%22origin%22%3A%22http%3A%2F%2F127.0.0.1%3A8100%22%2C%22error%22%3A%22Command%20save_note%20not%20allowed%20by%20ACL%22%2C%22injected%22%3A%22not-run%22%7D
+result {"tauri":"object","internals":"object","origin":"http://127.0.0.1:8100","error":"Command save_note not allowed by ACL","injected":"not-run"}
+cookies []
+done
+
+## Tauri ログイン（DAY87_LAB=login）
+load http://localhost:8100/login
+start login origin=http://localhost:8100
+load http://localhost:8100/__day87?r=%7B%22url%22%3A%22%2F%22%2C%22h1%22%3A%22%E3%82%BF%E3%82%A4%E3%83%A0%E3%83%A9%E3%82%A4%E3%83%B3%22%2C%22alerts%22%3A%5B%5D%2C%22documentCookie%22%3A%22%22%7D
+result {"url":"/","h1":"タイムライン","alerts":[],"documentCookie":""}
+cookies ["device(secure=Some(true),httpOnly=Some(true))", "sid(secure=Some(true),httpOnly=Some(true))"]
+done
+
+## PWA（Playwright の Chromium、/login）
+{"showSaveFilePicker":"function","showDirectoryPicker":"function","notification":"denied","activationAtEvaluate":true,"pickerInEvaluate":"AbortError: Failed to execute 'showSaveFilePicker' on 'Window': The user aborted a request.","activationAfter6s":false,"pickerNoGesture":"SecurityError: Failed to execute 'showSaveFilePicker' on 'Window': Must be handling a user gesture to show a file picker.","opfs":"書けた（15 バイト、名前 note.txt）","anchorDownload":true}
+
+## 書かれた notes のファイル（最後に消した）
+~/Library/Application Support/SNS Electron/notes/1797246898865.txt 有無=true
+~/Library/Application Support/SNS Electron/notes/1797246901022.txt 有無=true
+~/Library/Application Support/dev.mtkhash.day87.tauri/notes/1797246912111.txt 有無=true
+~/Library/Application Support/dev.mtkhash.day87.tauri/notes/1797246916923.txt 有無=true

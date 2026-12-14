@@ -1,5 +1,5 @@
 // day87 ステップ3: 起動の速さとメモリ（Electron・Tauri・PWA の Chrome）。/login の画面で比べる
-// 起動の速さ: 実行ファイルを起動した時刻から、ページの読み込みが終わるまで（殻は DAY87_LOADED_FILE に epoch ms を書く。Chrome は loadEventEnd）
+// 起動の速さ: 実行ファイルを起動した時刻から、ページの読み込みが終わるまで（ shell は DAY87_LOADED_FILE に epoch ms を書く。Chrome は loadEventEnd）
 // メモリ: 読み込みの 5 秒後に、各プロセスの RSS（ps）と footprint（/usr/bin/footprint）
 // 使い方: node step3.mjs <scratchpad の場所> > step3.txt
 import { execFileSync, spawn } from "node:child_process";
@@ -70,7 +70,7 @@ async function waitGone(pids, ms = 10000) {
   return ps().filter((p) => pids.has(p.pid)).map((p) => `${p.pid} ${label(p.cmd)}`);
 }
 
-// 殻を1回起動して測る
+// shell を1回起動して測る
 async function runShell(kind) {
   const loaded = path.join(TMP, `${kind}-loaded`);
   fs.rmSync(loaded, { force: true });
@@ -96,7 +96,7 @@ async function runShell(kind) {
   return { load: t1 ? t1 - t0 : null, ...m, others, left };
 }
 
-// Chrome を別の空のプロファイルで起動し、--app の窓で /login を開いて測る
+// Chrome を別の空のプロファイルで起動し、--app のウィンドウで /login を開いて測る
 const UDD = path.join(TMP, "chrome-profile");
 async function connectPage(port, match, t0) {
   let browser;
@@ -109,7 +109,7 @@ async function connectPage(port, match, t0) {
     page = browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes(match));
     if (!page) await sleep(50);
   }
-  if (!page) throw new Error(`窓が見つからない ${match}`);
+  if (!page) throw new Error(`ウィンドウが見つからない ${match}`);
   await page.waitForLoadState("load");
   const end = await page.evaluate(() => performance.timing.loadEventEnd);
   return { browser, end };
@@ -127,7 +127,7 @@ async function runChrome(i) {
   const mA = measure(mineA, list);
   const othersA = list.filter((p) => !before.has(p.pid) && !mineA.has(p.pid) && !/^(ps|footprint)\b/.test(label(p.cmd))).map((p) => `${p.pid} ${label(p.cmd)}`);
 
-  // (b) 同じプロファイルで、もう1つ --app の窓を開く（動いている Chrome に渡して、起動した方はすぐ終わる）
+  // (b) 同じプロファイルで、もう1つ --app のウィンドウを開く（動いている Chrome に渡して、起動した方はすぐ終わる）
   const t0b = Date.now();
   spawn(CHROME, [`--user-data-dir=${UDD}`, "--app=http://localhost:8100/login?w=2"], { stdio: "ignore" });
   let page2;
@@ -175,7 +175,7 @@ log(`\n## PWA（Chrome ${execFileSync(CHROME, ["--version"], { encoding: "utf8" 
 const cres = [];
 for (let i = 0; i <= RUNS; i++) {
   const r = await runChrome(i);
-  log(`${i === 0 ? "慣らし" : `${i} 回目`}: (a) 起動から読み込みまで ${r.loadA} ms・RSS ${r.mA.rss} KB・footprint ${r.mA.fp} KB・プロセス ${r.mA.rows.length} 個 / (b) 2 つ目の窓の読み込みまで ${r.loadB} ms・増えたプロセス ${r.mAdded.rows.length} 個 RSS ${r.mAdded.rss} KB footprint ${r.mAdded.fp} KB・全体の footprint の増え ${r.mB.fp - r.mA.fp} KB`);
+  log(`${i === 0 ? "慣らし" : `${i} 回目`}: (a) 起動から読み込みまで ${r.loadA} ms・RSS ${r.mA.rss} KB・footprint ${r.mA.fp} KB・プロセス ${r.mA.rows.length} 個 / (b) 2 つ目のウィンドウの読み込みまで ${r.loadB} ms・増えたプロセス ${r.mAdded.rows.length} 個 RSS ${r.mAdded.rss} KB footprint ${r.mAdded.fp} KB・全体の footprint の増え ${r.mB.fp - r.mA.fp} KB`);
   if (r.othersA.length) log(`  ほかに新しく立ったプロセス: ${r.othersA.join(", ")}`);
   if (r.left.length) log(`  止めて 10 秒後も残ったプロセス: ${r.left.join(", ")}`);
   if (i === 1) {
