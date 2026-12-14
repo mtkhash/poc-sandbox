@@ -17,6 +17,10 @@ docker compose exec -T duck sh step2-q1.sh > step2-q1.txt  # Q1 を 11 回と、
 docker compose exec -T duck sh -c 'mkdir -p /data/tmp && sh step3.sh' > step3.txt   # 1 時間分: 時刻順・ばらばらの Parquet、PG の索引なし・B-tree・BRIN
 docker compose exec -T duck sh step3-cluster.sh > step3-cluster.txt               # CLUSTER で並べ直して BRIN を測り直す
 docker compose exec -T duck sh step4.sh > step4.txt   # trace_id で 1 行・1 人分を消す（PG の表から 3 人分が消える）
+docker compose exec -T duck sh -c 'psql -h pg -U postgres -d logs -c "CREATE DATABASE sns" && psql -h pg -U postgres -d sns -f step5-seed.sql'   # SNS の形の users・posts・likes（3 分半）
+docker compose exec -T duck sh step5.sh > step5.txt   # 書き出しと集計 2 本
+sh step5-load.sh > step5-load.txt                     # 集計を繰り返す間の pgbench（Mac から。PG の箱の pgbench を使う）
+docker update --cpuset-cpus 0-5 day086-pg-1; docker update --cpuset-cpus 6-7 day086-duck-1; sh step5-load.sh   # CPU を分けた時（step5-load-split.txt）
 ```
 
 ## ステップ1: 準備と大きさ
@@ -114,3 +118,26 @@ trace_id で 1 行:
 - その代わり、trace_id の B-tree は 563MB で、表の 1/3、Parquet 全体より大きい。ランダムな 32 文字は縮まない
 - Parquet は不変なので、1,000 行のために全部を読み、展開し、絞り、圧縮し直す。DuckDB の表から書く時（6.4 秒）より遅い
 - PG の WAL が 1,000 行で約 8MB なのは、チェックポイントの後で初めて変えるページを丸ごと書くから（full_page_writes）。PG の DELETE も DuckDB の DELETE も印を付けるだけで、場所はすぐには戻らない
+
+## ステップ5: SNS の DB を DuckDB から読む
+
+[step5-seed.sql](step5-seed.sql) で、SNS と同じ形の users・posts・likes を別の DB に作った（1 万人・投稿 100 万件・いいね 5,124,372 件、1.37GB）。[step5.sh](step5.sh) で、日ごとの投稿数といいね上位 10 の 2 本を測った（[step5.txt](step5.txt)、5 回の真ん中）。上位は PG と DuckDB で同じ。
+
+| やり方 | 時間 | 用意 |
+|---|---|---|
+| PG で直接 | 1,995 ms | — |
+| DuckDB × ATTACH（postgres 拡張） | 1,991 ms | ATTACH |
+| DuckDB × 書き出した Parquet | 109 ms | 書き出し 1.5 秒。posts 31MB・likes 65MB（PG は索引込みで 279MB・1,025MB） |
+
+[step5-load.sh](step5-load.sh) で、集計を 26 秒繰り返す間に pgbench（4 接続）で「1 人の投稿 20 件」を流した（[step5-load.txt](step5-load.txt)・[step5-load-split.txt](step5-load-split.txt)、ms）。
+
+| 集計 | 8 CPU を分け合う: 回数 | tps | p95 | CPU を分けた時: 回数 | tps | p95 |
+|---|---|---|---|---|---|---|
+| なし | — | 15,634 | 0.33 | — | 13,773 | 0.41 |
+| PG で直接 | 13 | 12,697 | 0.63 | 3 | 11,664 | 0.61 |
+| DuckDB × ATTACH | 12 | 12,267 | 0.65 | 12 | 12,409 | 0.60 |
+| DuckDB × Parquet | 141 | 8,825 | 1.04 | 99 | 11,689 | 0.64 |
+
+- ATTACH は要る列だけを PG に頼み、PG は COPY の binary 形式でページの範囲ごとに並列に流す。送る手間と DuckDB の集計の速さが相殺して、PG で直接と同じ。得は「今の値を SQL 1 つで」の手軽さ
+- 利用者に一番響いたのは、PG に触らない Parquet。1 回 0.1 秒なので 26 秒で 141 回まわり、8 CPU を使い切って、同じ VM の PG と取り合う。CPU を分けると、ほかの 2 つと並ぶ。PG の外で集計する得は、別の CPU で動かして初めて出る
+- pgbench は Debian の postgresql-client に入っていない（ラッパーが「postgresql-client-<版> を入れて」と止まる）ので、PG の箱（Alpine）のものを使った
