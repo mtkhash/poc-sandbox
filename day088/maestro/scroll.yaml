@@ -1,0 +1,15 @@
+# day88 ステップ3: 今の画面のまま（起動し直さない）、下へ 120 回はじく。scrollUntilVisible は 1 回ごとに画面の木を読むので、
+# 4 分で最後（500 件）まで届かなかった。swipe だけを繰り返し、最後に届いたかは、アプリが送る end の出来事で見る
+appId: ${APP}
+---
+- repeat:
+    times: 120
+    commands:
+      - swipe:
+          start: "50%,85%"
+          end: "50%,15%"
+          duration: 150
+- extendedWaitUntil:
+    visible: "種の投稿 1 / 3.*"
+    timeout: 5000
+    optional: true

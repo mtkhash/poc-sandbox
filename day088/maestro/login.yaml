@@ -76,8 +76,10 @@ appId: ${APP}
     visible: "許可する"
     timeout: 20000
 - tapOn: "許可する"
+# ステップ2 の画面は名前（me-name）、ステップ3 の画面は投稿の欄（draft）が出る
 - extendedWaitUntil:
-    visible: "ログイン中: mobilesim"
+    visible:
+      id: "me-name|draft"
     timeout: 20000
 # 画面は ~/.maestro/tests/<時刻>/login/screenshots に置かれる（README 用は step2-swift.png・step2-rn.png に写した）
 - takeScreenshot: step2-${APP}

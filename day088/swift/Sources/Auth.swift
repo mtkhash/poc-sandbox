@@ -124,3 +124,41 @@ enum OAuth {
         return code
     }
 }
+
+// day88 ステップ3: 起動のたびにログインし直さないよう、保存したトークンを使い回す。アクセストークンは 10 分なので、
+// 期限の 30 秒前を過ぎていたら refresh で取り直す。refresh は使うたびに替わる（2 回目は系列ごと止まる。day68）ので、新しい方を保存し直す
+enum Session {
+    static func save(_ t: Tokens) -> OSStatus {
+        let st = Keychain.set(t.access_token, for: "access")
+        if let r = t.refresh_token { Keychain.set(r, for: "refresh") }
+        UserDefaults.standard.set(Date().timeIntervalSince1970 + Double(t.expires_in), forKey: "sns.access_exp")
+        return st
+    }
+
+    // refresh は 1 本だけ飛ばす（single-flight）。同じ refresh を 2 回送ると、SNS は 2 回目を使い回しと見て系列ごと止める。
+    // RN で、一覧の読み込みと onEndReached が同時に refresh してログアウトされた（day88 ステップ3）。メインアクターに載せて、走っている Task を共有する
+    @MainActor private static var inflight: Task<String?, Error>?
+
+    @MainActor
+    static func validAccess() async throws -> String? {
+        if let t = inflight { return try await t.value }
+        let t = Task { try await fresh() }
+        inflight = t
+        defer { inflight = nil }
+        return try await t.value
+    }
+
+    private static func fresh() async throws -> String? {
+        let exp = UserDefaults.standard.double(forKey: "sns.access_exp")
+        if let a = Keychain.get("access"), exp - 30 > Date().timeIntervalSince1970 { return a }
+        guard let r = Keychain.get("refresh"), let id = UserDefaults.standard.string(forKey: "sns.client_id") else { return nil }
+        let t = try await OAuth.token(["grant_type": "refresh_token", "refresh_token": r, "client_id": id, "resource": SNS.resource])
+        _ = save(t)
+        return t.access_token
+    }
+
+    static func clear() {
+        Keychain.remove("access"); Keychain.remove("refresh")
+        UserDefaults.standard.removeObject(forKey: "sns.access_exp")
+    }
+}

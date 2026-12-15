@@ -4,7 +4,8 @@ import OpenAPIRuntime
 import OpenAPIURLSession
 import SwiftUI
 
-// day88 ステップ2: システムのブラウザ（ASWebAuthenticationSession）でログインし、Keychain のトークンで /v2/me を呼ぶ
+// day88 ステップ2: システムのブラウザ（ASWebAuthenticationSession）でログインし、Keychain のトークンで /v2 を呼ぶ
+// day88 ステップ3: タイムライン（List、下端で次のページ）と投稿。起動・投稿の時刻を Lab.mark で送る
 @main
 struct SnsSwiftApp: App {
     var body: some Scene {
@@ -35,19 +36,30 @@ struct FlexibleISO8601: DateTranscoder {
     }
 }
 
+typealias Post = Components.Schemas.Post
+
 struct ContentView: View {
     @Environment(\.webAuthenticationSession) private var webAuth
-    @State private var name: String?
+    @State private var loggedIn = false
+    @State private var posts: [Post] = []
+    @State private var cursor: String?
+    @State private var loading = false
+    @State private var draft = ""
     @State private var message = ""
     @State private var busy = false
+    @State private var firstRowMarked = false
+    @State private var postStarted: Double?
+    @State private var postedID: String?
 
     var body: some View {
         NavigationStack {
             List {
-                if let name {
-                    Text("ログイン中: \(name)").accessibilityIdentifier("me-name")
-                    Button("ログアウト") {
-                        Keychain.remove("access"); Keychain.remove("refresh"); self.name = nil
+                if loggedIn {
+                    HStack {
+                        TextField("いまどうしてる？", text: $draft).accessibilityIdentifier("draft")
+                        Button("投稿") { Task { await send() } }
+                            .accessibilityIdentifier("send")
+                            .disabled(busy || draft.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 } else {
                     Button("SNS でログイン") { Task { await login() } }
@@ -55,9 +67,88 @@ struct ContentView: View {
                         .disabled(busy)
                 }
                 if !message.isEmpty { Text(message).foregroundStyle(.red).accessibilityIdentifier("error") }
+                ForEach(posts, id: \.id) { p in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(p.author.displayName) @\(p.author.name)").font(.caption).foregroundStyle(.secondary)
+                        Text(p.body)
+                    }
+                    .onAppear { rowAppeared(p) }
+                }
+                if loading { ProgressView() }
             }
             .navigationTitle("SNS（SwiftUI）")
-            .task { await loadMe() }
+            .onAppear { Lab.mark("first_screen") }
+            .task { await start() }
+        }
+    }
+
+    func client() async throws -> Client? {
+        guard let token = try await Session.validAccess() else { return nil }
+        return Client(serverURL: SNS.v2, configuration: .init(dateTranscoder: FlexibleISO8601()),
+                      transport: URLSessionTransport(), middlewares: [BearerMiddleware(token: token)])
+    }
+
+    func start() async {
+        do {
+            guard try await client() != nil else { return }
+            loggedIn = true
+            await loadMore()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    func rowAppeared(_ p: Post) {
+        if !firstRowMarked, p.id == posts.first?.id {
+            firstRowMarked = true
+            Lab.mark("first_row", ["count": posts.count])
+        }
+        if let started = postStarted, p.id == postedID {
+            Lab.mark("post_shown", ["ms": Date().timeIntervalSince1970 * 1000 - started])
+            postStarted = nil
+        }
+        // 最後の行が見えたら次のページ
+        if p.id == posts.last?.id, cursor != nil { Task { await loadMore() } }
+        if p.id == posts.last?.id, cursor == nil { Lab.mark("end", ["count": posts.count]) }
+    }
+
+    func loadMore() async {
+        guard !loading else { return }
+        if !posts.isEmpty, cursor == nil { return }
+        loading = true
+        defer { loading = false }
+        do {
+            guard let c = try await client() else { return }
+            switch try await c.getTimeline(query: .init(limit: 50, cursor: cursor)) {
+            case .ok(let ok):
+                let page = try ok.body.json
+                posts += page.items
+                cursor = page.nextCursor
+            case .unauthorized: message = "401（ログインし直してください）"
+            default: message = "/v2/timeline が失敗"
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    func send() async {
+        busy = true
+        defer { busy = false }
+        let started = Date().timeIntervalSince1970 * 1000
+        do {
+            guard let c = try await client() else { return }
+            switch try await c.createPost(body: .json(.init(body: draft))) {
+            case .created(let created):
+                let p = try created.body.json
+                postStarted = started
+                postedID = p.id
+                posts.insert(p, at: 0)
+                draft = ""
+            default: message = "投稿が失敗"
+            }
+        } catch {
+            message = error.localizedDescription
         }
     }
 
@@ -75,25 +166,9 @@ struct ContentView: View {
             let code = try OAuth.code(from: cb, state: state)
             let t = try await OAuth.token(["grant_type": "authorization_code", "code": code, "code_verifier": verifier,
                                            "redirect_uri": SNS.redirect, "client_id": clientID, "resource": SNS.resource])
-            let st = Keychain.set(t.access_token, for: "access")
+            let st = Session.save(t)
             if st != errSecSuccess { message = "Keychain に入れられません: \(st)"; return }
-            if let r = t.refresh_token { Keychain.set(r, for: "refresh") }
-            await loadMe()
-        } catch {
-            message = error.localizedDescription
-        }
-    }
-
-    func loadMe() async {
-        guard let token = Keychain.get("access") else { return }
-        let client = Client(serverURL: SNS.v2, configuration: .init(dateTranscoder: FlexibleISO8601()),
-                            transport: URLSessionTransport(), middlewares: [BearerMiddleware(token: token)])
-        do {
-            switch try await client.getMe() {
-            case .ok(let ok): name = try ok.body.json.name; message = ""
-            case .unauthorized: message = "401（トークンの期限切れ）"
-            default: message = "/v2/me が失敗"
-            }
+            await start()
         } catch {
             message = error.localizedDescription
         }

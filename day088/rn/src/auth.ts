@@ -64,7 +64,12 @@ export async function login(ephemeral = false): Promise<void> {
   const code = cb.searchParams.get('code');
   if (!code) throw new Error('code がありません');
   const t = await token({ grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: REDIRECT, client_id: id, resource: RESOURCE });
+  await save(t);
+}
+
+async function save(t: { access_token: string; refresh_token?: string; expires_in: number }) {
   await SecureStore.setItemAsync('sns.access', t.access_token);
+  await AsyncStorage.setItem('sns.access_exp', String(Date.now() + t.expires_in * 1000));
   if (t.refresh_token) {
     // 比べる実験（day88 ステップ2）: 同じ refresh トークンを、ただのファイル（AsyncStorage）と Keychain（expo-secure-store）の両方に置く。
     // 本物のアプリでは SecureStore だけにする
@@ -73,8 +78,24 @@ export async function login(ephemeral = false): Promise<void> {
   }
 }
 
-export async function accessToken() {
-  return SecureStore.getItemAsync('sns.access');
+// day88 ステップ3: 保存したトークンを使い回し、期限の 30 秒前を過ぎていたら refresh で取り直す（SwiftUI の Session.validAccess と同じ）。
+// refresh は使うたびに替わるので、新しい方を保存し直す
+// refresh は 1 本だけ飛ばす（single-flight）。起動の直後に、一覧の読み込みと FlatList の onEndReached が同時に期限切れを見て
+// 同じ refresh を 2 回送ると、SNS は 2 回目を使い回しと見て系列ごと止め、ログアウトされた（day88 ステップ3）
+let inflight: Promise<string | null> | null = null;
+export function accessToken(): Promise<string | null> {
+  inflight ??= fresh().finally(() => { inflight = null; });
+  return inflight;
+}
+
+async function fresh(): Promise<string | null> {
+  const [a, exp] = await Promise.all([SecureStore.getItemAsync('sns.access'), AsyncStorage.getItem('sns.access_exp')]);
+  if (a && Number(exp ?? 0) - 30_000 > Date.now()) return a;
+  const [r, id] = await Promise.all([SecureStore.getItemAsync('sns.refresh.secure'), AsyncStorage.getItem('sns.client_id')]);
+  if (!r || !id) return null;
+  const t = await token({ grant_type: 'refresh_token', refresh_token: r, client_id: id, resource: RESOURCE });
+  await save(t);
+  return t.access_token;
 }
 
 export async function logout() {

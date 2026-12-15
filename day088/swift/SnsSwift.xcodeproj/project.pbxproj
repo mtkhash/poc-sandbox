@@ -14,10 +14,12 @@
 		5930184DA07DAE72953319D8 /* openapi.yaml in Sources */ = {isa = PBXBuildFile; fileRef = E520A56272E61E93AE43BDD0 /* openapi.yaml */; };
 		89A0388898A6DC6D77BD12B5 /* SnsSwiftApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1CA6CB7A9AFA725B75D7197 /* SnsSwiftApp.swift */; };
 		8AF076C05DC0A1CC9B4361A3 /* OpenAPIRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = C482DB95311168273D3D480B /* OpenAPIRuntime */; };
+		E0946825FF77FAA1214E08E1 /* Lab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57DCAFEC65A514C44AAEC570 /* Lab.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		3CAF85547F2ED36244867FFD /* Auth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Auth.swift; sourceTree = "<group>"; };
+		57DCAFEC65A514C44AAEC570 /* Lab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lab.swift; sourceTree = "<group>"; };
 		5A7C015796EFE472C5D07576 /* SnsSwift.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SnsSwift.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		660FA56A1148F3A13F21940B /* openapi-generator-config.yaml */ = {isa = PBXFileReference; lastKnownFileType = text.yaml; path = "openapi-generator-config.yaml"; sourceTree = "<group>"; };
 		87A3FD3FCDCB1AEC27AF6205 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -44,6 +46,7 @@
 			children = (
 				3CAF85547F2ED36244867FFD /* Auth.swift */,
 				87A3FD3FCDCB1AEC27AF6205 /* Info.plist */,
+				57DCAFEC65A514C44AAEC570 /* Lab.swift */,
 				660FA56A1148F3A13F21940B /* openapi-generator-config.yaml */,
 				E520A56272E61E93AE43BDD0 /* openapi.yaml */,
 				C1CA6CB7A9AFA725B75D7197 /* SnsSwiftApp.swift */,
@@ -137,6 +140,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				06D48A53669958D113868B18 /* Auth.swift in Sources */,
+				E0946825FF77FAA1214E08E1 /* Lab.swift in Sources */,
 				89A0388898A6DC6D77BD12B5 /* SnsSwiftApp.swift in Sources */,
 				413F8AAAC880CD8A7B7C3D96 /* openapi-generator-config.yaml in Sources */,
 				5930184DA07DAE72953319D8 /* openapi.yaml in Sources */,

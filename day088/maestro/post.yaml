@@ -1,0 +1,20 @@
+# day88 ステップ3: 起動し直して、欄から 3 回投稿する（時間はアプリの中で測って送る）
+appId: ${APP}
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "draft"
+    timeout: 20000
+- repeat:
+    times: 3
+    commands:
+      - tapOn:
+          id: "draft"
+      - inputText: "step3 post"
+      - tapOn:
+          id: "send"
+      - extendedWaitUntil:
+          visible: "step3 post"
+          timeout: 10000
+      - waitForAnimationToEnd
