@@ -103,3 +103,8 @@ export async function logout() {
   await SecureStore.deleteItemAsync('sns.refresh.secure');
   await AsyncStorage.removeItem('sns.refresh.async');
 }
+
+// day88 ステップ4: 圏外で refresh できない時も、refresh を持っていればログイン中として前回の内容を出す
+export async function hasRefresh(): Promise<boolean> {
+  return (await SecureStore.getItemAsync('sns.refresh.secure')) !== null;
+}

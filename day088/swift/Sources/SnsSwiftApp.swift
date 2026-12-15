@@ -38,13 +38,18 @@ struct FlexibleISO8601: DateTranscoder {
 
 typealias Post = Components.Schemas.Post
 
+// day88 ステップ4: 下書きと先頭の行を @SceneStorage（OS の状態の復元）に置き、戻った時に ScrollViewReader で戻す。
+// タイムラインの最初のページを Caches の timeline.json に写し、通信が失敗したら「圏外: 前回の内容」として出す。ログアウトで全部消す
 struct ContentView: View {
     @Environment(\.webAuthenticationSession) private var webAuth
     @State private var loggedIn = false
     @State private var posts: [Post] = []
     @State private var cursor: String?
     @State private var loading = false
-    @State private var draft = ""
+    @SceneStorage("draft") private var draft = ""
+    @SceneStorage("topId") private var topId = ""
+    @State private var visible: Set<String> = []
+    @State private var restoring = true // 戻すまでは、最初に描いた行で topId を上書きしない
     @State private var message = ""
     @State private var busy = false
     @State private var firstRowMarked = false
@@ -53,33 +58,79 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if loggedIn {
-                    HStack {
-                        TextField("いまどうしてる？", text: $draft).accessibilityIdentifier("draft")
-                        Button("投稿") { Task { await send() } }
-                            .accessibilityIdentifier("send")
-                            .disabled(busy || draft.trimmingCharacters(in: .whitespaces).isEmpty)
+            ScrollViewReader { proxy in
+                List {
+                    if loggedIn {
+                        HStack {
+                            TextField("いまどうしてる？", text: $draft).accessibilityIdentifier("draft")
+                                .onChange(of: draft) { Lab.mark("draft", ["draft": draft]) }
+                            Button("投稿") { Task { await send() } }
+                                .accessibilityIdentifier("send")
+                                .disabled(busy || draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                        }
+                        Button("ログアウト") { logout() }.accessibilityIdentifier("logout")
+                    } else {
+                        Button("SNS でログイン") { Task { await login() } }
+                            .accessibilityIdentifier("login")
+                            .disabled(busy)
                     }
-                } else {
-                    Button("SNS でログイン") { Task { await login() } }
-                        .accessibilityIdentifier("login")
-                        .disabled(busy)
-                }
-                if !message.isEmpty { Text(message).foregroundStyle(.red).accessibilityIdentifier("error") }
-                ForEach(posts, id: \.id) { p in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("\(p.author.displayName) @\(p.author.name)").font(.caption).foregroundStyle(.secondary)
-                        Text(p.body)
+                    if !message.isEmpty { Text(message).foregroundStyle(.red).accessibilityIdentifier("error") }
+                    ForEach(posts, id: \.id) { p in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(p.author.displayName) @\(p.author.name)").font(.caption).foregroundStyle(.secondary)
+                            Text(p.body)
+                        }
+                        .id(p.id)
+                        .onAppear { rowAppeared(p) }
+                        .onDisappear { rowDisappeared(p) }
                     }
-                    .onAppear { rowAppeared(p) }
+                    if loading { ProgressView() }
                 }
-                if loading { ProgressView() }
+                .task { await start(proxy) }
             }
             .navigationTitle("SNS（SwiftUI）")
             .onAppear { Lab.mark("first_screen") }
-            .task { await start() }
         }
+    }
+
+    // 見えている行のうち、いちばん上の行（List は画面の少し外の行も onAppear するので、おおよそ）
+    func updateTop() {
+        guard !restoring else { return }
+        guard let i = posts.firstIndex(where: { visible.contains($0.id) }) else { return }
+        if topId != posts[i].id {
+            topId = posts[i].id
+            Lab.mark("top", ["topId": topId, "index": i])
+        }
+    }
+
+    func rowDisappeared(_ p: Post) {
+        visible.remove(p.id)
+        updateTop()
+    }
+
+    static var cacheURL: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("timeline.json")
+    }
+
+    func saveCache(_ items: [Post]) {
+        if let d = try? JSONEncoder().encode(items) { try? d.write(to: Self.cacheURL) }
+    }
+
+    func showCache() -> Bool {
+        guard let d = try? Data(contentsOf: Self.cacheURL), let items = try? JSONDecoder().decode([Post].self, from: d) else { return false }
+        posts = items
+        cursor = nil
+        message = "圏外: 前回の内容"
+        Lab.mark("offline", ["count": items.count])
+        return true
+    }
+
+    func logout() {
+        Session.clear()
+        try? FileManager.default.removeItem(at: Self.cacheURL)
+        draft = ""; topId = ""
+        posts = []; cursor = nil; loggedIn = false
+        Lab.mark("logout")
     }
 
     func client() async throws -> Client? {
@@ -88,17 +139,33 @@ struct ContentView: View {
                       transport: URLSessionTransport(), middlewares: [BearerMiddleware(token: token)])
     }
 
-    func start() async {
+    func start(_ proxy: ScrollViewProxy?) async {
+        let savedDraft = draft, savedTop = topId
         do {
-            guard try await client() != nil else { return }
+            guard try await client() != nil else { restoring = false; return }
             loggedIn = true
             await loadMore()
         } catch {
-            message = error.localizedDescription
+            loggedIn = Keychain.get("refresh") != nil
+            if !showCache() { message = error.localizedDescription }
         }
+        // 先頭だった行が読み込まれるまでページを送ってから、そこへ戻す
+        var index = -1
+        if !savedTop.isEmpty {
+            while !posts.contains(where: { $0.id == savedTop }), cursor != nil, message.isEmpty { await loadMore() }
+            if let i = posts.firstIndex(where: { $0.id == savedTop }) {
+                index = i
+                proxy?.scrollTo(savedTop, anchor: .top)
+            }
+        }
+        Lab.mark("restored", ["draft": savedDraft, "topId": savedTop, "index": index, "count": posts.count])
+        try? await Task.sleep(for: .milliseconds(500))
+        restoring = false
     }
 
     func rowAppeared(_ p: Post) {
+        visible.insert(p.id)
+        updateTop()
         if !firstRowMarked, p.id == posts.first?.id {
             firstRowMarked = true
             Lab.mark("first_row", ["count": posts.count])
@@ -122,12 +189,16 @@ struct ContentView: View {
             switch try await c.getTimeline(query: .init(limit: 50, cursor: cursor)) {
             case .ok(let ok):
                 let page = try ok.body.json
+                if posts.isEmpty { saveCache(page.items) }
                 posts += page.items
                 cursor = page.nextCursor
             case .unauthorized: message = "401（ログインし直してください）"
-            default: message = "/v2/timeline が失敗"
+            default:
+                if posts.isEmpty, showCache() { return }
+                message = "/v2/timeline が失敗"
             }
         } catch {
+            if posts.isEmpty, showCache() { return }
             message = error.localizedDescription
         }
     }
@@ -168,7 +239,7 @@ struct ContentView: View {
                                            "redirect_uri": SNS.redirect, "client_id": clientID, "resource": SNS.resource])
             let st = Session.save(t)
             if st != errSecSuccess { message = "Keychain に入れられません: \(st)"; return }
-            await start()
+            await start(nil)
         } catch {
             message = error.localizedDescription
         }
