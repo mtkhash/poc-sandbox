@@ -59,6 +59,7 @@ products/sns/check-compat.sh                 # 外向けの v1・v2 が、main �
 - 投稿の Idempotency-Key（day81）: `POST /posts` に `Idempotency-Key` を付けると、同じ鍵の2回目からは1回目の投稿を返す（中身が違えば 422）。画面は、最初の鍵をページを描く時に HTML に入れ、通信の失敗では同じ鍵で 1・2・4 秒あけて送り直し、圏外なら戻るのを待つ。書きかけは `localStorage` の `sns:draft:post`。DB のボリュームが day80 以前のものなら、`db/migrations/024_post_requests.sql` を手で流す
 - アクセシビリティ（day85）: 欄は見えるラベル、エラーは `aria-describedby` で欄に結ぶ、送るボタンは送信中に `aria-disabled`（フォーカスを残し、二重の送信は onSubmit で止める）、失敗は常に置いた `role="alert"`・途中と成功は `role="status"`、知らせとバッジの名前は見えない文字（`.sr-only`）で足す（`aria-label` は中の文字を上書きする）。暗い表示はボタンとバッジの文字を濃くする（`--on-accent`・`--on-like`）
 - PWA（day87）: `/manifest.webmanifest` と `/sw.js`。SW はページを開く要求をネット → 写し → `/offline.html` の順に返し、`/_next/static/` は写しを先に返す。写しは人ごとのタイムラインを含むので、ログアウトのボタンと、`/` がログインへの 307 になった時に消す。SW を変えたら `VERSION` を上げる（開き直した時に入れ替わり、古い箱を消す）
+- スマホのアプリ（day88）: OAuth の client を `application_type: native` で登録すると、戻り先に逆ドメインの形の private-use スキーム（`dev.example.app:/callback`。ドットが要る）を使える（RFC 8252。照合は完全一致）。アプリは交換を通さず、`resource=http://localhost:8101/v2` で `/v2` 宛てのトークンを受け取る。外向けの `/v1`・`/v2` は `Cache-Control: no-store` を返す（付けないと iOS の URLSession が Bearer 付きの要求と応答を Cache.db に書く）。refresh は使うたびに替わり、同じ refresh を 2 回送ると系列ごと止まるので、クライアントは 1 本だけ送る
 - [tools/trace.mjs](tools/trace.mjs): Tempo のトレースを木の形で出す（`node tools/trace.mjs '{name="GET /timeline"}'`）
 
 ## 中身
@@ -189,5 +190,6 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day81](../../day081/README.md) | 投稿の `Idempotency-Key`（`db/migrations/024_post_requests.sql`、`core/post` の `CreateOnce`、`adapter/pg/post.go`）、最初の鍵をページで描く・送り直し・圏外の待ち・下書き（`web/src/components/forms.tsx` の `PostForm`）、いいねを `useOptimistic` に（`web/src/components/LikeButton.tsx`） | `day81` |
 | [day85](../../day085/README.md) | アクセシビリティ: 見えるラベルとエラーの結び付き・`aria-disabled` と onSubmit の止め・常に置く `role="alert"`/`status`（`web/src/components/forms.tsx`）、いいね・知らせ・画像のリンクの名前（`LikeButton.tsx`・`notices.tsx`・`PostList.tsx`）、ホームの h1、本文へ飛ぶリンク、文中のリンクの下線・暗い表示の文字の色・狭い幅のナビの折り返し（`app/globals.css`・`app/layout.tsx`・`app/page.tsx`） | `day85` |
 | [day87](../../day087/README.md) | PWA: manifest（`web/src/app/manifest.ts`）・Service Worker と圏外の頁とアイコン（`web/public/`。Dockerfile で写す）・登録とログアウトで写しを消す（`web/src/components/sw-register.tsx`） | `day87` |
+| [day88](../../day088/README.md) | スマホのアプリ向け: native の client に逆ドメインの private-use スキームの戻り先を許す（`core/oauth` の `privateUseScheme`）、`/v2` 宛てのトークンを直接出す（compose の `OAUTH_RESOURCES`）、外向けの応答に `Cache-Control: no-store`（`main.go` の `noStore`）、名前の欄の自動の大文字化を止める（`web/src/components/forms.tsx`） | `day88` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。

@@ -1,0 +1,12 @@
+# day88 ステップ4: Return でキーボードを閉じてから（hideKeyboard は「Couldn't hide the keyboard」で失敗した）、下へ 18 回はじく（200 件目のあたりまで）。どこまで来たかは、アプリが送る top の出来事で見る
+appId: ${APP}
+---
+- pressKey: Enter
+- repeat:
+    times: 18
+    commands:
+      - swipe:
+          start: "50%,85%"
+          end: "50%,15%"
+          duration: 150
+- waitForAnimationToEnd

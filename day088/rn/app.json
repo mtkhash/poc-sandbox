@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "sns-rn",
+    "slug": "sns-rn",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "dev.example.snsrn",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-web-browser",
+      "expo-secure-store",
+      "expo-updates",
+      "expo-notifications"
+    ],
+    "scheme": "dev.example.snsrn",
+    "runtimeVersion": "day88-1",
+    "updates": {
+      "url": "http://127.0.0.1:8188/api/manifest",
+      "enabled": true
+    }
+  }
+}

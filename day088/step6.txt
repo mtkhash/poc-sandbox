@@ -1,0 +1,149 @@
+# day88 ステップ6: 通知（simctl push・許可・device token）と、署名に要るもの
+版: Xcode 27.2・iOS 27.2 シミュレーター（iPhone 17）・expo-notifications ~58.1.11・Maestro 2.14.0。Developer Program なし（ad-hoc 署名）
+
+== 許可と device token（初回の起動、Maestro で Allow を押した）
+simctl privacy の service に notifications はない（grant できない）。reset all も通知の許可は戻さなかった
+  swift notif_auth {'granted': True, 'status': 2}
+  swift apns_error {'code': 3000, 'domain': 'NSCocoaErrorDomain', 'message': 'no valid “aps-environment” entitlement string found for application'}
+  rn notif_auth {'granted': True, 'status': 'granted', 'ios': 2}
+  rn apns_token {'type': 'ios', 'length': 160}
+  rn expo_token_error {'message': 'Error: No "projectId" found. If "projectId" can\'t be inferred from the manifest (for instance, in bare workflow), you have to pass it in yourself.'}
+
+シミュレーター用の entitlements（実行ファイルの __TEXT,__entitlements。署名には入らない）: Swift は application-identifier だけ、RN は expo-notifications の plugin が aps-environment=development を足した
+
+== swift (dev.example.snsswift)  postId=01a276f9-560b-7ed3-822f-f9decca9a57d
+-- (a) 裏にいる時（ホームに戻す。終わらせない）
+simctl push: Notification sent to 'dev.example.snsswift'
+screenshot step6-bg-swift.png
+maestro banner: exit 0 (Tap on "いいねが付きました"... COMPLETED )
+screenshot step6-bg-open-swift.png
+  notif_open push から +5627ms {'postId': '01a276f9-560b-7ed3-822f-f9decca9a57d'}
+  notif_opened_post push から +9003ms {'count': 100, 'found': True, 'postId': '01a276f9-560b-7ed3-822f-f9decca9a57d'}
+-- (b) 前にいる時・出す設定（willPresent で banner）
+simctl push: Notification sent to 'dev.example.snsswift'
+screenshot step6-fg-swift.png
+  notif_will_present push から +461ms {'postId': '01a276f9-560b-7ed3-822f-f9decca9a57d', 'shown': True}
+-- (b') 前にいる時・出さない設定（willPresent で何も返さない）
+simctl push: Notification sent to 'dev.example.snsswift'
+screenshot step6-fgnone-swift.png
+  notif_will_present push から +405ms {'postId': '01a276f9-560b-7ed3-822f-f9decca9a57d', 'shown': False}
+-- (c) 止まっている時（terminate の後）
+simctl push: Notification sent to 'dev.example.snsswift'
+screenshot step6-term-swift.png
+maestro banner: exit 0 (Tap on "いいねが付きました"... COMPLETED )
+screenshot step6-term-open-swift.png
+  notif_open push から +12253ms {'postId': '01a276f9-560b-7ed3-822f-f9decca9a57d'}
+  notif_auth push から +16642ms {'status': 2, 'granted': True}
+  notif_opened_post push から +17819ms {'count': 50, 'found': True, 'postId': '01a276f9-560b-7ed3-822f-f9decca9a57d'}
+  pid: 59740
+
+== rn (dev.example.snsrn)  postId=01a276f9-560b-7ed3-822f-f9decca9a57d
+-- (a) 裏にいる時（ホームに戻す。終わらせない）
+simctl push: Notification sent to 'dev.example.snsrn'
+screenshot step6-bg-rn.png
+maestro banner: exit 0 (Tap on "いいねが付きました"... COMPLETED )
+screenshot step6-bg-open-rn.png
+  notif_open push から +6784ms {'postId': '01a276f9-560b-7ed3-822f-f9decca9a57d', 'via': 'listener'}
+  notif_opened_post push から +6823ms {'postId': '01a276f9-560b-7ed3-822f-f9decca9a57d', 'found': True, 'count': 50}
+-- (b) 前にいる時・出す設定（willPresent で banner）
+simctl push: Notification sent to 'dev.example.snsrn'
+screenshot step6-fg-rn.png
+  notif_will_present push から +541ms {'postId': '01a276f9-560b-7ed3-822f-f9decca9a57d', 'dataKeys': [], 'shown': True}
+-- (b') 前にいる時・出さない設定（willPresent で何も返さない）
+simctl push: Notification sent to 'dev.example.snsrn'
+screenshot step6-fgnone-rn.png
+  notif_will_present push から +227ms {'postId': '01a276f9-560b-7ed3-822f-f9decca9a57d', 'dataKeys': [], 'shown': False}
+-- (c) 止まっている時（terminate の後）
+simctl push: Notification sent to 'dev.example.snsrn'
+screenshot step6-term-rn.png
+maestro banner: exit 0 (Tap on "いいねが付きました"... COMPLETED )
+screenshot step6-term-open-rn.png
+  notif_open push から +14458ms {'postId': '01a276f9-560b-7ed3-822f-f9decca9a57d', 'via': 'last_response'}
+  notif_auth push から +14496ms {'granted': True, 'status': 'granted', 'ios': 2}
+  notif_opened_post push から +14654ms {'postId': '01a276f9-560b-7ed3-822f-f9decca9a57d', 'found': True, 'count': 50}
+  pid: 58312
+
+== 拒否した時（bundle id を替えた写しで Don't Allow）
+写しを作り署名し直した: dev.example.snsswift.deny
+install ok
+screenshot step6-deny-prompt-swift.png
+maestro Don't Allow: exit 0 (Tap on "Don’t Allow"... COMPLETED )
+simctl push（前にいる時）: An error was encountered processing the command (domain=UNErrorDomain, code=2003):
+Simulator device failed to complete the requested operation.
+Underlying error (domain=UNErrorDomain, code=2003):
+	Repository could not save notification. Source is not authorized.
+screenshot step6-denied-fg-swift.png
+simctl push（裏にいる時）: An error was encountered processing the command (domain=UNErrorDomain, code=2003):
+Simulator device failed to complete the requested operation.
+Underlying error (domain=UNErrorDomain, code=2003):
+	Repository could not save notification. Source is not authorized.
+screenshot step6-denied-bg-swift.png
+   notif_auth {'granted': False, 'status': 1}
+   apns_register_called {}
+   apns_error {'message': 'no valid “aps-environment” entitlement string found for application', 'code': 3000}
+   notif_will_present {'postId': 'x', 'shown': True}
+写しを消した
+
+写しを作り署名し直した: dev.example.snsrn.deny
+install ok
+screenshot step6-deny-prompt-rn.png
+maestro Don't Allow: exit 0 (Tap on "Don’t Allow"... COMPLETED )
+simctl push（前にいる時）: An error was encountered processing the command (domain=UNErrorDomain, code=2003):
+Simulator device failed to complete the requested operation.
+Underlying error (domain=UNErrorDomain, code=2003):
+	Repository could not save notification. Source is not authorized.
+screenshot step6-denied-fg-rn.png
+simctl push（裏にいる時）: An error was encountered processing the command (domain=UNErrorDomain, code=2003):
+Simulator device failed to complete the requested operation.
+Underlying error (domain=UNErrorDomain, code=2003):
+	Repository could not save notification. Source is not authorized.
+screenshot step6-denied-bg-rn.png
+   notif_auth {'granted': False, 'status': 'denied', 'ios': 1}
+   apns_token {'length': 160}
+   notif_will_present {'postId': 'x', 'shown': True}
+写しを消した
+
+== 署名に要るもの
+== (i-a) Swift に aps-environment=development を入れて ad-hoc 署名
+build exit 0 19s
+シミュレーター用の entitlements（__TEXT,__entitlements）: {"application-identifier":"FAKETEAMID.dev.example.snsswift","aps-environment":"development"}
+codesign: ok
+install ok
+dev.example.snsswift: 64457
+   notif_auth {'status': 2, 'granted': True}
+   apns_token {'bytes': 80}
+== (i-b) RN から aps-environment を外す（expo-notifications の plugin が足したもの）
+build exit 0 20s
+シミュレーター用の entitlements: {"application-identifier":"FAKETEAMID.dev.example.snsrn"}
+install ok
+dev.example.snsrn: 64891
+   notif_auth {'granted': True, 'status': 'granted', 'ios': 2}
+   apns_error {'message': 'Error: no valid “aps-environment” entitlement string found for application'}
+   expo_token_error {'message': 'Error: no valid “aps-environment” entitlement string found for application'}
+== (ii) 実機向け（generic/platform=iOS）のビルド
+-- Automatic・-allowProvisioningUpdates（Xcode にアカウントなし）
+exit 65
+~/Projects/101projects/day088/build/swift-spm/checkouts/swift-openapi-generator/Package.swift: error: Signing for "OpenAPIGenerator" requires a development team. Select a development team in the Signing & Capabilities editor. (in target 'OpenAPIGenerator' from project 'swift-openapi-generator')
+~/Projects/101projects/day088/build/swift-spm/checkouts/swift-openapi-generator/Package.swift: error: Signing for "swift-openapi-generator" requires a development team. Select a development team in the Signing & Capabilities editor. (in target 'swift-openapi-generator-product' from project 'swift-openapi-generator')
+~/Projects/101projects/day088/swift/SnsSwift.xcodeproj: error: Signing for "SnsSwift" requires a development team. Select a development team in the Signing & Capabilities editor. (in target 'SnsSwift' from project 'SnsSwift')
+-- 同じく aps-environment あり
+exit 65
+~/Projects/101projects/day088/build/swift-spm/checkouts/swift-openapi-generator/Package.swift: error: Signing for "OpenAPIGenerator" requires a development team. Select a development team in the Signing & Capabilities editor. (in target 'OpenAPIGenerator' from project 'swift-openapi-generator')
+~/Projects/101projects/day088/build/swift-spm/checkouts/swift-openapi-generator/Package.swift: error: Signing for "swift-openapi-generator" requires a development team. Select a development team in the Signing & Capabilities editor. (in target 'swift-openapi-generator-product' from project 'swift-openapi-generator')
+~/Projects/101projects/day088/swift/SnsSwift.xcodeproj: error: Signing for "SnsSwift" requires a development team. Select a development team in the Signing & Capabilities editor. (in target 'SnsSwift' from project 'SnsSwift')
+-- ad-hoc（-）で実機向け
+exit 65
+~/Projects/101projects/day088/swift/SnsSwift.xcodeproj: error: "SnsSwift" requires a provisioning profile. Enable development signing and select a provisioning profile in the Signing & Capabilities editor. (in target 'SnsSwift' from project 'SnsSwift')
+-- 署名に使える証明書（security find-identity -v -p codesigning）
+     0 valid identities found
+== (iii) つながっている実機
+Name            Hostname   Identifier                                    State       Model                        Reality  
+-------------   --------   -------------------------------------------   ---------   --------------------------   ---------
+iPhone 17                  47026C1E-6D3B-4A8E-A31A-55AF86907A9E (UDID)   connected   iPhone 17 (iPhone18,3)       simulated
+iPhone 18 Pro              67B97C8F-1DA9-496D-BC76-A27CA517E83F (UDID)   shutdown    iPhone 18 Pro (iPhone19,2)   simulated
+== 元に戻す（aps-environment なしの Swift・ありの RN を入れ直す）
+swift build exit 0
+swift install ok
+rn build exit 0
+RN の entitlements: {"application-identifier":"FAKETEAMID.dev.example.snsrn","aps-environment":"development"}
+rn install ok

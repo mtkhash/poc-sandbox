@@ -1,0 +1,7 @@
+# day88 ステップ6: 通知の許可のダイアログで Allow を押す（SpringBoard の画面。visible では見えず、tapOn で見つかる。ステップ2 と同じ）
+appId: ${APP}
+---
+- tapOn:
+    text: "Allow"
+    optional: true
+    retryTapIfNoChange: false

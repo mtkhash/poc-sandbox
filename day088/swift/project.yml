@@ -1,0 +1,58 @@
+name: SnsSwift
+options:
+  bundleIdPrefix: dev.example
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+packages:
+  swift-openapi-generator:
+    url: https://github.com/apple/swift-openapi-generator
+    from: 1.0.0
+  swift-openapi-runtime:
+    url: https://github.com/apple/swift-openapi-runtime
+    from: 1.0.0
+  swift-openapi-urlsession:
+    url: https://github.com/apple/swift-openapi-urlsession
+    from: 1.0.0
+  swift-http-types:
+    url: https://github.com/apple/swift-http-types
+    from: 1.0.0
+targets:
+  SnsSwift:
+    type: application
+    platform: iOS
+    # openapi.yaml・config は生成の入力だけ。sources の段に置いて .app に写さない（none だとプラグインから見えない。day88 ステップ2）
+    sources:
+      - path: Sources
+        excludes: [openapi.yaml, openapi-generator-config.yaml]
+      - path: Sources/openapi.yaml
+        buildPhase: sources
+      - path: Sources/openapi-generator-config.yaml
+        buildPhase: sources
+    info:
+      path: Sources/Info.plist
+      properties:
+        UILaunchScreen: {}
+        CFBundleDisplayName: SnsSwift
+        # 手元の SNS（http の localhost）を呼ぶため。ATS は既定で http を断る（day88 ステップ2）
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.snsswift
+        GENERATE_INFOPLIST_FILE: YES
+        # シミュレーターでも Keychain は署名（ad-hoc の "-" で足りる）がないと使えない（day88 ステップ2）
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+    dependencies:
+      - package: swift-openapi-runtime
+        product: OpenAPIRuntime
+      - package: swift-openapi-urlsession
+        product: OpenAPIURLSession
+      - package: swift-http-types
+        product: HTTPTypes
+    buildToolPlugins:
+      - plugin: OpenAPIGenerator
+        package: swift-openapi-generator

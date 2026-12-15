@@ -1,0 +1,85 @@
+# day88 ステップ2: アプリのボタン → システムの確認 → SNS のログイン（出たら）→ 同意 → /v2/me の名前
+# 使い方: sh ../maestro.sh test -e APP=dev.example.snsswift [-e CONTINUE=no] login.yaml
+# ASWebAuthenticationSession の画面は別のプロセス（SafariViewService）なので、inputText の文字が届かない。キーボードのキーを 1 つずつ押す
+appId: ${APP}
+---
+- launchApp
+- tapOn:
+    id: login
+# 「"SnsSwift" がサインインのために "localhost" を使用しようとしています」。ephemeral（Cookie を共有しない）の時は出ない
+# このシステムの確認は、visible の判定では見えず、tapOn でだけ見つかる。optional にすると待たずに飛ばすので、
+# 出ない ephemeral の時は CONTINUE=no で飛ばす
+- runFlow:
+    when:
+      true: ${CONTINUE != 'no'}
+    commands:
+      - tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "アプリに許可しますか|^パスワード$"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "^パスワード$"
+    commands:
+      - evalScript: ${output.password_shown = 'yes'}
+      # 欄は accessibilityText だけで、text で選べないので、位置で押す（iPhone 17 の 402x874 で名前の欄 [31,282][371,327]）
+      - tapOn:
+          point: "50%,35%"
+      - extendedWaitUntil:
+          visible: "^[qQ]$"
+          timeout: 10000
+      - tapOn: "^m$"
+      - tapOn: "^o$"
+      - tapOn: "^b$"
+      - tapOn: "^i$"
+      - tapOn: "^l$"
+      - tapOn: "^e$"
+      - tapOn: "^s$"
+      - tapOn: "^i$"
+      - tapOn: "^m$"
+      - tapOn:
+          point: "50%,44%"
+      - tapOn: "^q$"
+      - tapOn: "^u$"
+      - tapOn: "^i$"
+      - tapOn: "^e$"
+      - tapOn: "^t$"
+      - tapOn: "^r$"
+      - tapOn: "^i$"
+      - tapOn: "^v$"
+      - tapOn: "^e$"
+      - tapOn: "^r$"
+      - tapOn: "^s$"
+      - tapOn: "^t$"
+      - tapOn: "^o$"
+      - tapOn: "^n$"
+      - tapOn: "^e$"
+      - tapOn: "^b$"
+      - tapOn: "^r$"
+      - tapOn: "^i$"
+      - tapOn: "^d$"
+      - tapOn: "^g$"
+      - tapOn: "^e$"
+      - hideKeyboard
+      - tapOn:
+          text: "ログイン"
+          below: "^パスワード$"
+      # パスワードを打った後、iOS が「Save Password?」を少し遅れて出す。別のプロセスの画面で、Maestro の木に出ないので、
+      # 4 秒待ってから位置で押す（3 つのボタンの時は Never for This Website、2 つの時は Not Now に当たる所）
+      - extendedWaitUntil:
+          visible: "待つだけ_出ない文字"
+          timeout: 4000
+          optional: true
+      - tapOn:
+          point: "30%,63%"
+- extendedWaitUntil:
+    visible: "許可する"
+    timeout: 20000
+- tapOn: "許可する"
+# ステップ2 の画面は名前（me-name）、ステップ3 の画面は投稿の欄（draft）が出る
+- extendedWaitUntil:
+    visible:
+      id: "me-name|draft"
+    timeout: 20000
+# 画面は ~/.maestro/tests/<時刻>/login/screenshots に置かれる（README 用は step2-swift.png・step2-rn.png に写した）
+- takeScreenshot: step2-${APP}

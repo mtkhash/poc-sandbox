@@ -8,6 +8,9 @@ import type { Schemas } from "~/lib/api/client";
 
 // エラーの文は aria-describedby で入力に結び付け、aria-invalid を付ける（day85 ステップ4）。入力に移ると、名前の後に読まれる
 // エラーの文は label の外に置く。中に置くと名前にも入り、説明と合わせて2回読まれる
+// 名前の欄は、iPhone の Safari が頭の 1 文字を大文字にし、自動修正もかける（day88 ステップ2。アプリのログインで mobilesim が Mobilesim になった）
+const NAME_INPUT = { autoCapitalize: "none", autoCorrect: "off", spellCheck: false } as const;
+
 function Field({ label, name, state, ...rest }: { label: string; name: string; state: FormState } & React.InputHTMLAttributes<HTMLInputElement>) {
   const id = useId();
   const msg = state.fields?.[name];
@@ -36,7 +39,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   if (state.mfa) return <MfaForm token={state.mfa} />;
   return (
     <form action={action} onSubmit={guardSubmit(pending)} className="card">
-      <Field label="名前（@の後ろ）" name="name" state={state} required autoComplete="username" />
+      <Field label="名前（@の後ろ）" name="name" state={state} required autoComplete="username" {...NAME_INPUT} />
       {mode === "register" && <Field label="表示名" name="displayName" state={state} required />}
       {mode === "register" && <Field label="メール（任意。確認のメールを送ります。確かめた後、パスワードを忘れた時のリセットに使う）" name="email" type="email" state={state} autoComplete="email" />}
       {/* 登録は15文字から、文字の種類の決まりはない（day31 ステップ3。NIST SP 800-63B-4）。長い1文のような言葉でよい */}
@@ -252,7 +255,7 @@ export function ConfirmEmailForm({ userName }: { userName?: string }) {
       ) : (
         <>
           <p className="muted">メールを確かめるには、そのアカウントでログインしてください。</p>
-          <Field label="名前（@の後ろ）" name="name" state={state} required autoComplete="username" />
+          <Field label="名前（@の後ろ）" name="name" state={state} required autoComplete="username" {...NAME_INPUT} />
           <Field label="パスワード" name="password" type="password" state={state} required autoComplete="current-password" />
         </>
       )}
@@ -280,7 +283,7 @@ export function GoogleSignupForm({ displayName }: { displayName: string }) {
   const [state, action, pending] = useActionState(registerWithGoogle, {});
   return (
     <form action={action} className="card">
-      <Field label="名前（@の後ろ）" name="name" state={state} required autoComplete="username" />
+      <Field label="名前（@の後ろ）" name="name" state={state} required autoComplete="username" {...NAME_INPUT} />
       <Field label="表示名" name="displayName" state={state} required defaultValue={displayName} />
       {state.message && <p className="error">{state.message}</p>}
       <button disabled={pending}>登録する</button>

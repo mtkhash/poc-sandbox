@@ -1,0 +1,7 @@
+# day88 ステップ4: 今の画面のまま（起動し直さない）、欄に下書きを打つ
+appId: ${APP}
+---
+- tapOn:
+    id: "draft"
+- eraseText: 30
+- inputText: ${TEXT}

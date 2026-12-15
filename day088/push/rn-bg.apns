@@ -1,0 +1,8 @@
+{
+  "Simulator Target Bundle": "dev.example.snsrn",
+  "aps": {
+    "alert": { "title": "いいねが付きました", "body": "bg: あなたの投稿にいいね" },
+    "sound": "default"
+  },
+  "postId": "01a276f9-560b-7ed3-822f-f9decca9a57d"
+}

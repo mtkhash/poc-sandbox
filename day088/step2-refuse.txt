@@ -1,0 +1,12 @@
+| 試したこと | status | 応答 |
+|---|---|---|
+| DCR: ドットのないスキーム snsswift:/callback | 400 | invalid_redirect_uri |
+| DCR: javascript:alert(1) | 400 | invalid_redirect_uri |
+| DCR: dev.example.refusetest:/callback（native） | 201 | client_id を発行 |
+| authorize: 登録にない戻り先 dev.example.other:/callback | 画面で止まる（戻さない） | このアプリには許可を出せません: redirect_uri がクライアントの登録にありません |
+| authorize: 登録した戻り先 | 許可の後に戻る | dev.example.refusetest:/callback?code=…&state=st&iss=http://localhost:8100 |
+| token: verifier が違う（横取りした code） | 400 | invalid_grant: code_verifier が code_challenge と合いません |
+| token: 同じ code を正しい verifier で（失敗の後） | 400 | invalid_grant: code はもう使われています |
+| token: 新しい code を正しい verifier で | 200 | access（600 秒）・refresh・scope=read write |
+| /v2/me: aud=http://localhost:8101/v2 のトークン | 200 | name=mobile88 |
+| /v2/me: aud=http://127.0.0.1:8104（MCP サーバー宛て）のトークン | 401 | アクセストークンが正しくありません: OAuth のトークンが正しくありません: このトークンの宛先は http://127.0.0.1:8104 です（/v2 は http://localhost:8101/v2 宛てだけ受けます） |

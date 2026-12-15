@@ -296,7 +296,7 @@ func newHandler(s *server) (http.Handler, error) {
 		return nil, err
 	}
 	external := func(prefix string, spec *openapi3.T, h http.Handler) http.Handler {
-		return http.StripPrefix(prefix, withSurface(prefix, identify(s.cfg, s.store, true, limiter.middleware(validator(spec, h)))))
+		return noStore(http.StripPrefix(prefix, withSurface(prefix, identify(s.cfg, s.store, true, limiter.middleware(validator(spec, h))))))
 	}
 	root := http.NewServeMux()
 	// 内部の口は、BFF の証明を求める（day76 ステップ5。BFF_AUTH が空なら何もしない）
@@ -308,6 +308,17 @@ func newHandler(s *server) (http.Handler, error) {
 	// OAuth の外の窓口（day68 ステップ2）。仕様の検証・identify を通さない（JWT も API キーも付かない。RFC の形で答える）
 	s.accountModule.OAuthRoutes(root)
 	return withOTel(limitBody(root)), nil
+}
+
+// noStore は、外向けの応答をどこにも保存させない（day88 ステップ3）。外向けは Bearer で呼ばれ、中身は持ち主ごと。
+// Cache-Control がないと、iOS の URLSession（RN の fetch も同じ）は既定の URLCache に、Authorization 付きの要求と応答を
+// アプリの Library/Caches/<bundle id>/Cache.db にそのまま書いた（day88 ステップ2）。共有のキャッシュは Authorization 付きを保存しないが、
+// 端末の中の private なキャッシュは保存してよい（RFC 9111 3.5）ので、サーバーが no-store で断る
+func noStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // validator は、仕様に合わないリクエストを止める。仕様にない操作は 404 なので、v1.yaml で検証すると、内部の操作には届かない

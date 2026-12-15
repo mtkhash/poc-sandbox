@@ -1,0 +1,8 @@
+{
+  "Simulator Target Bundle": "dev.example.snsswift.deny",
+  "aps": {
+    "alert": { "title": "いいねが付きました", "body": "denied: あなたの投稿にいいね" },
+    "sound": "default"
+  },
+  "postId": "x"
+}

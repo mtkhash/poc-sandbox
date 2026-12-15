@@ -1,0 +1,4 @@
+# Maestro の driver を温めるだけ
+appId: ${APP}
+---
+- launchApp
