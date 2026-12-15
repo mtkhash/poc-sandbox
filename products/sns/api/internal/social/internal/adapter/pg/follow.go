@@ -6,6 +6,7 @@ import (
 
 	"sns-api/internal/shared/datakey"
 	"sns-api/internal/social/internal/core/follow"
+	"sns-api/internal/social/internal/core/relation"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -18,27 +19,43 @@ type Follow struct {
 	Keys *datakey.Keyring // day60 ステップ3
 }
 
-// UserRef は、名前から id と鍵の有無を引く（フォローの前に）
-func (f *Follow) UserRef(ctx context.Context, name string) (uuid.UUID, bool, error) {
+// UserID は、名前から id を引く
+func (f *Follow) UserID(ctx context.Context, name string) (uuid.UUID, error) {
 	var id uuid.UUID
-	var private bool
-	err := f.Pool.QueryRow(ctx, `SELECT id, is_private FROM users WHERE name = $1`, name).Scan(&id, &private)
+	err := f.Pool.QueryRow(ctx, `SELECT id FROM users WHERE name = $1`, name).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, false, follow.ErrNotFound
+		return uuid.Nil, follow.ErrNotFound
 	}
-	return id, private, err
+	return id, err
 }
 
-// Follow は、status で入れる。もうあれば今の状態を返す
-func (f *Follow) Follow(ctx context.Context, follower, followee uuid.UUID, status follow.Status) (follow.Status, error) {
-	var got string
-	err := f.Pool.QueryRow(ctx, `
-		WITH ins AS (
-		  INSERT INTO follows (follower_id, followee_id, status) VALUES ($1, $2, $3)
-		  ON CONFLICT DO NOTHING RETURNING status)
-		SELECT status FROM ins UNION ALL SELECT status FROM follows WHERE follower_id = $1 AND followee_id = $2
-		LIMIT 1`, follower, followee, string(status)).Scan(&got)
-	return follow.Status(got), err
+// Follow は、相手の行を FOR SHARE で押さえてから decide に聞いて入れる（day89 ステップ3）。押さえずに読むと、読んでから入れるまでの間に
+// 相手が鍵を外し、公開アカウントに承認待ちが残った（始まりが 0.5 ミリ秒ずれると 200 回中 200 回）。
+// FOR SHARE 同士は待たないので、同じ人へのフォローは並べて進む。待つのは、相手がプロフィールを書き換えている間だけ
+func (f *Follow) Follow(ctx context.Context, follower uuid.UUID, target string, decide func(relation.Account) (relation.Status, error)) (relation.Status, error) {
+	var got relation.Status
+	err := pgx.BeginFunc(ctx, f.Pool, func(tx pgx.Tx) error {
+		var a relation.Account
+		err := tx.QueryRow(ctx, `SELECT id, is_private FROM users WHERE name = $1 FOR SHARE`, target).Scan(&a.ID, &a.Private)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return follow.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		status, err := decide(a)
+		if err != nil {
+			return err
+		}
+		// もうあれば今の状態を返す
+		return tx.QueryRow(ctx, `
+			WITH ins AS (
+			  INSERT INTO follows (follower_id, followee_id, status) VALUES ($1, $2, $3)
+			  ON CONFLICT DO NOTHING RETURNING status)
+			SELECT status FROM ins UNION ALL SELECT status FROM follows WHERE follower_id = $1 AND followee_id = $2
+			LIMIT 1`, follower, a.ID, string(status)).Scan(&got)
+	})
+	return got, err
 }
 
 func (f *Follow) Unfollow(ctx context.Context, follower, followee uuid.UUID) error {

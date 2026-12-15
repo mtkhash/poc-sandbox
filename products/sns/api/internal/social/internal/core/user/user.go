@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"sns-api/internal/shared/caller"
+	"sns-api/internal/social/internal/core/relation"
 
 	"github.com/google/uuid"
 )
@@ -81,7 +82,7 @@ func (s *Service) Update(ctx context.Context, me caller.Caller, in Update) (Me, 
 		if u, err = tx.Update(me.ID, in); err != nil {
 			return err
 		}
-		if !u.IsPrivate {
+		if !(relation.Account{ID: u.ID, Private: u.IsPrivate}).KeepsPending() {
 			return tx.AcceptPendingFollowers(me.ID)
 		}
 		return nil

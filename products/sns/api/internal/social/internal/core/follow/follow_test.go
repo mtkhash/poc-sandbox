@@ -10,6 +10,7 @@ import (
 
 	"sns-api/internal/shared/caller"
 	"sns-api/internal/social/internal/core/follow"
+	"sns-api/internal/social/internal/core/relation"
 
 	"github.com/google/uuid"
 )
@@ -19,11 +20,11 @@ type fakeFollows struct {
 	mu      sync.Mutex
 	users   map[string]uuid.UUID
 	private map[string]bool
-	edges   map[[2]uuid.UUID]follow.Status
+	edges   map[[2]uuid.UUID]relation.Status
 }
 
 func newFake() *fakeFollows {
-	return &fakeFollows{users: map[string]uuid.UUID{}, private: map[string]bool{}, edges: map[[2]uuid.UUID]follow.Status{}}
+	return &fakeFollows{users: map[string]uuid.UUID{}, private: map[string]bool{}, edges: map[[2]uuid.UUID]relation.Status{}}
 }
 
 func (f *fakeFollows) add(name string, private bool) caller.Caller {
@@ -33,15 +34,23 @@ func (f *fakeFollows) add(name string, private bool) caller.Caller {
 	return caller.Caller{ID: id, Name: name}
 }
 
-func (f *fakeFollows) UserRef(_ context.Context, name string) (uuid.UUID, bool, error) {
+func (f *fakeFollows) UserID(_ context.Context, name string) (uuid.UUID, error) {
 	id, ok := f.users[name]
 	if !ok {
-		return uuid.Nil, false, follow.ErrNotFound
+		return uuid.Nil, follow.ErrNotFound
 	}
-	return id, f.private[name], nil
+	return id, nil
 }
 
-func (f *fakeFollows) Follow(_ context.Context, a, b uuid.UUID, st follow.Status) (follow.Status, error) {
+func (f *fakeFollows) Follow(ctx context.Context, a uuid.UUID, target string, decide func(relation.Account) (relation.Status, error)) (relation.Status, error) {
+	b, err := f.UserID(ctx, target)
+	if err != nil {
+		return "", err
+	}
+	st, err := decide(relation.Account{ID: b, Private: f.private[target]})
+	if err != nil {
+		return "", err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if cur, ok := f.edges[[2]uuid.UUID{a, b}]; ok {
@@ -59,7 +68,7 @@ func (f *fakeFollows) Unfollow(_ context.Context, a, b uuid.UUID) error {
 func (f *fakeFollows) Requests(_ context.Context, me uuid.UUID) ([]follow.Summary, error) {
 	var out []follow.Summary
 	for e, st := range f.edges {
-		if e[1] == me && st == follow.Pending {
+		if e[1] == me && st == relation.Pending {
 			for n, id := range f.users {
 				if id == e[0] {
 					out = append(out, follow.Summary{Name: n, DisplayName: n})
@@ -70,9 +79,9 @@ func (f *fakeFollows) Requests(_ context.Context, me uuid.UUID) ([]follow.Summar
 	return out, nil
 }
 
-func (f *fakeFollows) answer(me uuid.UUID, from string, to follow.Status, drop bool) error {
+func (f *fakeFollows) answer(me uuid.UUID, from string, to relation.Status, drop bool) error {
 	e := [2]uuid.UUID{f.users[from], me}
-	if f.edges[e] != follow.Pending {
+	if f.edges[e] != relation.Pending {
 		return follow.ErrNotFound
 	}
 	if drop {
@@ -84,7 +93,7 @@ func (f *fakeFollows) answer(me uuid.UUID, from string, to follow.Status, drop b
 }
 
 func (f *fakeFollows) Approve(_ context.Context, me uuid.UUID, from string) error {
-	return f.answer(me, from, follow.Accepted, false)
+	return f.answer(me, from, relation.Accepted, false)
 }
 
 func (f *fakeFollows) Reject(_ context.Context, me uuid.UUID, from string) error {
@@ -109,10 +118,10 @@ func TestFollowPublicIsAcceptedAndPrivateIsPending(t *testing.T) {
 	alice := f.add("alice", false)
 	f.add("bob", true)
 	f.add("carol", false)
-	if st, err := s.Follow(ctx, alice, "bob"); err != nil || st != follow.Pending {
+	if st, err := s.Follow(ctx, alice, "bob"); err != nil || st != relation.Pending {
 		t.Fatalf("鍵: %v %v", st, err)
 	}
-	if st, err := s.Follow(ctx, alice, "carol"); err != nil || st != follow.Accepted {
+	if st, err := s.Follow(ctx, alice, "carol"); err != nil || st != relation.Accepted {
 		t.Fatalf("鍵なし: %v %v", st, err)
 	}
 }
@@ -123,7 +132,7 @@ func TestFollowAgainReturnsCurrentStatus(t *testing.T) {
 	bob := f.add("bob", true)
 	s.Follow(ctx, alice, "bob")
 	s.Answer(ctx, bob, "alice", true)
-	if st, _ := s.Follow(ctx, alice, "bob"); st != follow.Accepted {
+	if st, _ := s.Follow(ctx, alice, "bob"); st != relation.Accepted {
 		t.Fatalf("承認後にもう一度: %v", st)
 	}
 }
@@ -131,7 +140,7 @@ func TestFollowAgainReturnsCurrentStatus(t *testing.T) {
 func TestCannotFollowYourselfOrUnknown(t *testing.T) {
 	f, s, n := setup()
 	alice := f.add("alice", false)
-	if _, err := s.Follow(ctx, alice, "alice"); !errors.Is(err, follow.ErrSelf) {
+	if _, err := s.Follow(ctx, alice, "alice"); !errors.Is(err, relation.ErrSelf) {
 		t.Fatalf("自分: %v", err)
 	}
 	if _, err := s.Follow(ctx, alice, "nobody"); !errors.Is(err, follow.ErrNotFound) {
