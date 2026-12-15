@@ -1,0 +1,6 @@
+# day88 ステップ6: 届いた通知のバナー（SpringBoard の画面）を押す。
+# Maestro の立ち上がり（10 秒以上）の間にバナーが消えるので、step6.sh は、1 つ目の命令が終わった（準備ができた）のをログで見てから simctl push する
+appId: ${APP}
+---
+- waitForAnimationToEnd
+- tapOn: "いいねが付きました"

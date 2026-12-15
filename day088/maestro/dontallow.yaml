@@ -1,0 +1,4 @@
+# day88 ステップ6: 通知の許可のダイアログで Don't Allow を押す
+appId: ${APP}
+---
+- tapOn: "Don’t Allow"

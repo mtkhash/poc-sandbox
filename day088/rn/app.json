@@ -30,7 +30,8 @@
     "plugins": [
       "expo-web-browser",
       "expo-secure-store",
-      "expo-updates"
+      "expo-updates",
+      "expo-notifications"
     ],
     "scheme": "dev.example.snsrn",
     "runtimeVersion": "day88-1",

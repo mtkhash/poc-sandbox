@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		06D48A53669958D113868B18 /* Auth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CAF85547F2ED36244867FFD /* Auth.swift */; };
+		141EE313094D1A849613EB00 /* Push.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE06BEBA1718F047D37A1A4D /* Push.swift */; };
 		357DDCA8D0DB57FE657056BD /* HTTPTypes in Frameworks */ = {isa = PBXBuildFile; productRef = 0A1565CDDBD9852D32B1FC32 /* HTTPTypes */; };
 		413F8AAAC880CD8A7B7C3D96 /* openapi-generator-config.yaml in Sources */ = {isa = PBXBuildFile; fileRef = 660FA56A1148F3A13F21940B /* openapi-generator-config.yaml */; };
 		468FF9A71C0089BE8DC5346F /* OpenAPIURLSession in Frameworks */ = {isa = PBXBuildFile; productRef = 208482B5394D774D6B087864 /* OpenAPIURLSession */; };
@@ -23,6 +24,7 @@
 		5A7C015796EFE472C5D07576 /* SnsSwift.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SnsSwift.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		660FA56A1148F3A13F21940B /* openapi-generator-config.yaml */ = {isa = PBXFileReference; lastKnownFileType = text.yaml; path = "openapi-generator-config.yaml"; sourceTree = "<group>"; };
 		87A3FD3FCDCB1AEC27AF6205 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		AE06BEBA1718F047D37A1A4D /* Push.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Push.swift; sourceTree = "<group>"; };
 		C1CA6CB7A9AFA725B75D7197 /* SnsSwiftApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnsSwiftApp.swift; sourceTree = "<group>"; };
 		E520A56272E61E93AE43BDD0 /* openapi.yaml */ = {isa = PBXFileReference; lastKnownFileType = text.yaml; path = openapi.yaml; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -49,6 +51,7 @@
 				57DCAFEC65A514C44AAEC570 /* Lab.swift */,
 				660FA56A1148F3A13F21940B /* openapi-generator-config.yaml */,
 				E520A56272E61E93AE43BDD0 /* openapi.yaml */,
+				AE06BEBA1718F047D37A1A4D /* Push.swift */,
 				C1CA6CB7A9AFA725B75D7197 /* SnsSwiftApp.swift */,
 			);
 			path = Sources;
@@ -141,6 +144,7 @@
 			files = (
 				06D48A53669958D113868B18 /* Auth.swift in Sources */,
 				E0946825FF77FAA1214E08E1 /* Lab.swift in Sources */,
+				141EE313094D1A849613EB00 /* Push.swift in Sources */,
 				89A0388898A6DC6D77BD12B5 /* SnsSwiftApp.swift in Sources */,
 				413F8AAAC880CD8A7B7C3D96 /* openapi-generator-config.yaml in Sources */,
 				5930184DA07DAE72953319D8 /* openapi.yaml in Sources */,

@@ -8,6 +8,7 @@ import type { components, paths } from './src/api/schema';
 import { V2, accessToken, hasRefresh, login, logout } from './src/auth';
 import { hermesHeap, mark } from './src/lab';
 import { OTA_LABEL, markOta } from './src/ota';
+import { onOpen, requestAndRegister } from './src/push';
 
 type Post = components['schemas']['Post'];
 
@@ -46,6 +47,9 @@ export default function App() {
   const restoring = useRef(true); // 戻すまでは、最初に描いた行で sns.topId を上書きしない
   const postsRef = useRef<Post[]>([]);
   postsRef.current = posts;
+  // day88 ステップ6: 押した通知の postId。読み込んだ一覧にあれば、そこへ飛んで強調する
+  const [opened, setOpened] = useState<string | null>(null);
+  const [highlighted, setHighlighted] = useState<string | null>(null);
 
   const useCache = useCallback(async () => {
     const items = await showCache();
@@ -119,6 +123,17 @@ export default function App() {
   }, [loadMore, useCache]);
 
   useEffect(() => { mark('first_screen'); markOta(); start(); }, [start]);
+  useEffect(() => { requestAndRegister(); return onOpen((id) => setOpened(id)); }, []);
+  useEffect(() => {
+    if (!opened || posts.length === 0) return;
+    const index = posts.findIndex((p) => p.id === opened);
+    if (index >= 0) {
+      setHighlighted(opened);
+      list.current?.scrollToIndex({ index, animated: false });
+    }
+    mark('notif_opened_post', { postId: opened, found: index >= 0, count: posts.length });
+    setOpened(null);
+  }, [opened, posts]);
 
   const onDraft = (t: string) => {
     setDraft(t);
@@ -202,7 +217,8 @@ export default function App() {
         }}
         keyExtractor={(p) => p.id}
         renderItem={({ item, index }) => (
-          <View style={styles.row} onLayout={() => onRowLayout(item, index)}>
+          <View testID={item.id === highlighted ? 'opened-post' : undefined}
+            style={[styles.row, item.id === highlighted && styles.highlight]} onLayout={() => onRowLayout(item, index)}>
             <Text style={styles.author}>{item.author.displayName} @{item.author.name}</Text>
             <Text style={styles.body}>{item.body}</Text>
           </View>
@@ -226,4 +242,5 @@ const styles = StyleSheet.create({
   body: { fontSize: 17 },
   button: { fontSize: 17, padding: 16, color: '#007aff' },
   error: { fontSize: 15, padding: 16, color: 'red' },
+  highlight: { backgroundColor: '#fff3b0' },
 });

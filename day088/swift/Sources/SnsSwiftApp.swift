@@ -8,6 +8,8 @@ import SwiftUI
 // day88 ステップ3: タイムライン（List、下端で次のページ）と投稿。起動・投稿の時刻を Lab.mark で送る
 @main
 struct SnsSwiftApp: App {
+    // day88 ステップ6: 通知（UNUserNotificationCenter の delegate と APNs の登録）は AppDelegate で受ける
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     var body: some Scene {
         WindowGroup { ContentView() }
     }
@@ -55,6 +57,8 @@ struct ContentView: View {
     @State private var firstRowMarked = false
     @State private var postStarted: Double?
     @State private var postedID: String?
+    @ObservedObject private var push = PushCenter.shared
+    @State private var highlighted: String?
 
     var body: some View {
         NavigationStack {
@@ -81,16 +85,32 @@ struct ContentView: View {
                             Text(p.body)
                         }
                         .id(p.id)
+                        .listRowBackground(p.id == highlighted ? Color.yellow.opacity(0.4) : nil)
+                        .accessibilityIdentifier(p.id == highlighted ? "opened-post" : "post")
                         .onAppear { rowAppeared(p) }
                         .onDisappear { rowDisappeared(p) }
                     }
                     if loading { ProgressView() }
                 }
                 .task { await start(proxy) }
+                // day88 ステップ6: 押した通知の postId の投稿へ飛んで強調する（読み込んだ範囲になければ、ないと送る）
+                .onChange(of: push.openedPostId) { openPost(proxy) }
+                .onChange(of: posts.count) { openPost(proxy) }
             }
             .navigationTitle("SNS（SwiftUI）")
             .onAppear { Lab.mark("first_screen") }
         }
+    }
+
+    func openPost(_ proxy: ScrollViewProxy) {
+        guard let id = push.openedPostId, !posts.isEmpty else { return }
+        let found = posts.contains(where: { $0.id == id })
+        if found {
+            highlighted = id
+            proxy.scrollTo(id, anchor: .top)
+        }
+        Lab.mark("notif_opened_post", ["postId": id, "found": found, "count": posts.count])
+        push.openedPostId = nil
     }
 
     // 見えている行のうち、いちばん上の行（List は画面の少し外の行も onAppear するので、おおよそ）
