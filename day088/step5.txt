@@ -1,0 +1,114 @@
+# day88 ステップ5（step5-tamper.sh・step5-ota.sh の出力をまとめたもの）
+
+## A. .app の中身と改ざん
+== 読める文字列（UTF-8 と UTF-16LE で数える）
+| 文字列 | SwiftUI 実行ファイル（utf8/utf16） | RN main.jsbundle（utf8/utf16） |
+|---|---|---|
+| localhost:8101 | 1/0 | 1/0 |
+| localhost:8100 | 1/0 | 1/0 |
+| oauth/token | 0/0 | 1/0 |
+| oauth/authorize | 0/0 | 1/0 |
+| oauth/register | 0/0 | 1/0 |
+| code_verifier | 0/0 | 1/0 |
+| dev.example.sns | 5/0 | 1/0 |
+| いまどうしてる？ | 1/0 | 0/1 |
+strings -a の行数: swift 2933・rn 1242
+rn の bundle の先頭: Hermes JavaScript bytecode, version 99
+== 書き換える前の codesign --verify
+swift: ok
+rn: ok
+== 題を同じバイト数で書き換える
+swift: 置き換えた SNS（SwiftUI） → SNS（TAMPER!） （16 バイト、utf-8）
+rn: 置き換えた SNS（React Native） → SNS（TAMPERED-RN!） （34 バイト、utf-16le）
+== 書き換えた後の codesign --verify
+swift: ~/Projects/101projects/day088/build/tamper/swift.app: invalid signature (code or signature have been modified)
+In architecture: arm64
+rn: ~/Projects/101projects/day088/build/tamper/rn.app: a sealed resource is missing or invalid
+== swift: 入れて起動
+install: ok
+launch: dev.example.snsswift: 34814
+8 秒後の pid: -
+クラッシュの報告（起動の後）:
+  AppIntentsLiveEntityService-2026-12-15-024654.ips
+    AppIntentsLiveEntityService {'flags': 0, 'code': 5, 'namespace': 'SIGNAL', 'indicator': 'Trace/BPT trap: 5', 'byProc': 'exc handler', 'byPid': 31446} {'codes': '0x0000000000000001, 0x00000001c1694914', 'rawCodes': [1, 7539869972], 'type': 'EXC_BREAKPOINT', 'signal': 'SIGTRAP'}
+  intelligencetasksd-2026-12-14-232441.ips
+    intelligencetasksd {'flags': 0, 'code': 5, 'namespace': 'SIGNAL', 'indicator': 'Trace/BPT trap: 5', 'byProc': 'exc handler', 'byPid': 93946} {'codes': '0x0000000000000001, 0x00000001c1694914', 'rawCodes': [1, 7539869972], 'type': 'EXC_BREAKPOINT', 'signal': 'SIGTRAP'}
+== rn: 入れて起動
+install: ok
+launch: dev.example.snsrn: 34978
+8 秒後の pid: 34978
+クラッシュの報告（起動の後）:
+
+== SnsSwift の終わり方（DiagnosticReports の SnsSwift-2026-12-15-114249.ips）
+exception: EXC_BAD_ACCESS / SIGKILL (Code Signature Invalid)、termination: namespace CODESIGNING・indicator Invalid Page
+落ちた番地 0x1048221c0 は SnsSwift の __TEXT（r-x）の中（書き換えた文字列のページ）。起動から 8 秒後にはプロセスがなかった
+（上の「クラッシュの報告」の一覧は、時刻の絞り込みが効かず、古い別のプロセスの報告を拾っている。SnsSwift の報告は上のとおり）
+
+== rn: 8 秒後も動いていた（pid 34978）。画面の題は SNS（TAMPERED-RN!）。Hermes はバイトコードの書き換えを確かめずに読み込んだので、平文の JS への置き換えは試していない
+
+Swift の 15 バイト以下の文字列（oauth/token・oauth/register・oauth/authorize・code_verifier）は、strings では見つからない。Swift の small string として命令の即値に入る（otool -tV: mov x8,#0x616f / movk #0x7475,lsl16 / movk #0x2f68,lsl32 / movk #0x6f74,lsl48 = "oauth/to"）
+
+## B. RN の OTA
+== 書き出し（v2・v3・v4・壊れた更新）
+書き出し v2: index-6edd23df754a162b0d48025256ec8c12.hbc  バイト
+書き出し v3: index-cacc2e109e502ddea1c0fe49eaf535f1.hbc  バイト
+書き出し v4: index-e694cbbb7e877c6a68bd7bb4107f1f14.hbc  バイト
+書き出し broken: index-32335c52166d6e498259cd23dece7c9e.hbc  バイト
+== 入れる（埋め込み = v1、上書き）
+install ok
+== 1. 更新なし（サーバーは 204）→ v2 を置く（既定: checkAutomatically=ON_LOAD・launchWaitMs=0）
+-- 更新サーバー: none rv=day88-1 
+| 回 | 出た印 | updateId | isEmbeddedLaunch | isEmergencyLaunch | 最初の画面（ms） | 1 件目（ms） | この起動の間のサーバーへの要求（道=status@launch からの ms） |
+|---|---|---|---|---|---|---|---|
+| 置く前 | v1 | 29caf5ad | True | False  | 6590 | 6827.0 | /api/manifest=204@6183 |
+-- 更新サーバー: v2 rv=day88-1 
+| v2 を置いて 1 回目 | v1 | 29caf5ad | True | False  | 2473 | 2565.0 | /api/manifest=200@2288, /assets(index-6edd23df754a162b0d48025256ec8c12.hbc)=200@2348 |
+| v2 を置いて 2 回目 | v2 | 9ac78774 | False | False  | 2590 | 2662.0 | /api/manifest=200@2331 |
+| v2 を置いて 3 回目 | v2 | 9ac78774 | False | False  | 2583 | 2655.0 | /api/manifest=200@2237 |
+== 2. 待つ設定（launchWaitMs=5000。Expo.plist を書き換えて ad-hoc で署名し直し、上書きで入れる）→ v3 を置く
+署名し直した: ok
+install ok
+-- 更新サーバー: v3 rv=day88-1 
+| 回 | 出た印 | updateId | isEmbeddedLaunch | isEmergencyLaunch | 最初の画面（ms） | 1 件目（ms） | この起動の間のサーバーへの要求（道=status@launch からの ms） |
+|---|---|---|---|---|---|---|---|
+| v3 を置いて 1 回目（待つ 5 秒） | v3 | 90ee3c8e | False | False  | 4563 | 4736.0 | /api/manifest=200@4151, /assets(index-cacc2e109e502ddea1c0fe49eaf535f1.hbc)=200@4225 |
+| v3 を置いて 2 回目（待つ 5 秒） | v3 | 90ee3c8e | False | False  | 2348 | 2404.0 | /api/manifest=200@2181 |
+-- 置いた更新が同じまま（サーバーの更新なし）の時の起動
+| 変わらず 1 回目（待つ 5 秒） | v3 | 90ee3c8e | False | False  | 2244 | 2302.0 | /api/manifest=200@2075 |
+| 変わらず 2 回目（待つ 5 秒） | v3 | 90ee3c8e | False | False  | 3479 | 3538.0 | /api/manifest=200@3312 |
+-- サーバーを止めた時の起動（待つ 5 秒）
+| サーバーなし（待つ 5 秒） | v3 | 90ee3c8e | False | False  | 2713 | 2782.0 | なし |
+-- 待たない設定に戻す（元の .app を上書きで入れる）
+install ok
+== 3. runtimeVersion の食い違い（サーバーが rv=day88-2 の v4 を、FORCE で押し付ける）
+-- 更新サーバー: v4 rv=day88-2 FORCE
+| 回 | 出た印 | updateId | isEmbeddedLaunch | isEmergencyLaunch | 最初の画面（ms） | 1 件目（ms） | この起動の間のサーバーへの要求（道=status@launch からの ms） |
+|---|---|---|---|---|---|---|---|
+| rv 違いの v4 を置いて 1 回目 | v3 | 90ee3c8e | False | False  | 3045 | 3431.0 | /api/manifest=200@2592, /assets(index-e694cbbb7e877c6a68bd7bb4107f1f14.hbc)=200@2660 |
+| rv 違いの v4 を置いて 2 回目 | v3 | 90ee3c8e | False | False  | 2361 | 2413.0 | /api/manifest=200@2197 |
+| rv 違いの v4 を置いて 3 回目 | v3 | 90ee3c8e | False | False  | 2901 | 2988.0 | /api/manifest=200@2623 |
+== 4. 壊れた更新（読み込んだ直後に throw）
+-- 更新サーバー: broken rv=day88-1 
+| 回 | 出た印 | updateId | isEmbeddedLaunch | isEmergencyLaunch | 最初の画面（ms） | 1 件目（ms） | この起動の間のサーバーへの要求（道=status@launch からの ms） |
+|---|---|---|---|---|---|---|---|
+| 壊れた更新を置いて 1 回目 | v3 | 90ee3c8e | False | False  | 2328 | 2395.0 | /api/manifest=200@2154, /assets(index-32335c52166d6e498259cd23dece7c9e.hbc)=200@2198 |
+| 壊れた更新を置いて 2 回目 | v1 | 29caf5ad | True | False  | 2372 | 2452.0 | /api/manifest=200@2132, /api/manifest=200@2281 |
+| 壊れた更新を置いて 3 回目 | v1 | 29caf5ad | True | False  | 2257 | 2311.0 | /api/manifest=200@2082 |
+| 壊れた更新を置いて 4 回目 | v1 | 29caf5ad | True | False  | 2330 | 2386.0 | /api/manifest=200@2159 |
+-- クラッシュの報告（snsrn、この段の間）
+-- 壊れた更新を下げ、v2 に戻した時
+-- 更新サーバー: v2 rv=day88-1 
+| v2 に戻して 1 回目 | v1 | 29caf5ad | True | False  | 2446 | 2512.0 | /api/manifest=200@2277, /assets(index-6edd23df754a162b0d48025256ec8c12.hbc)=200@2330 |
+| v2 に戻して 2 回目 | v2 | 9ac78774 | False | False  | 2266 | 2335.0 | /api/manifest=200@2098 |
+== サーバーへの全要求は build/step5-server.jsonl、出来事は build/step5-events.jsonl
+
+書き出したバンドル（.hbc）の大きさ: v2 1650866・v3 1650866・v4 1650865・broken 1650927 バイト
+壊れた更新の 2 回目の起動の中身: サーバーへの要求が 2 本（1 本目 expo-current-update-id=壊れた更新 f7438f9e、約 150ms 後の 2 本目も同じ）、その後 JS は埋め込みの v1 で動いた。snsrn のクラッシュの報告はなし（JS の throw でプロセスは落ちていない）
+
+## C. SwiftUI の更新（OTA なし。再ビルドと入れ直し）
+| 操作 | 秒 |
+|---|---|
+| 変更なしで xcodebuild（build/swift2、Release） | 11.1 |
+| 題を「SNS（SwiftUI）v2」に変えて xcodebuild | 15.6 |
+| simctl install（上書き） | 3.2 |
+入れ直した後の起動で題が v2 になった（build/step5-swift-v2.png）。ログインと一覧は残った。確かめた後、題を戻して再ビルド・入れ直した

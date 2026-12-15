@@ -29,8 +29,14 @@
     },
     "plugins": [
       "expo-web-browser",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-updates"
     ],
-    "scheme": "dev.example.snsrn"
+    "scheme": "dev.example.snsrn",
+    "runtimeVersion": "day88-1",
+    "updates": {
+      "url": "http://127.0.0.1:8188/api/manifest",
+      "enabled": true
+    }
   }
 }

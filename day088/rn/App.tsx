@@ -7,6 +7,7 @@ import createClient from 'openapi-fetch';
 import type { components, paths } from './src/api/schema';
 import { V2, accessToken, hasRefresh, login, logout } from './src/auth';
 import { hermesHeap, mark } from './src/lab';
+import { OTA_LABEL, markOta } from './src/ota';
 
 type Post = components['schemas']['Post'];
 
@@ -117,7 +118,7 @@ export default function App() {
     setTimeout(() => { restoring.current = false; }, 500);
   }, [loadMore, useCache]);
 
-  useEffect(() => { mark('first_screen'); start(); }, [start]);
+  useEffect(() => { mark('first_screen'); markOta(); start(); }, [start]);
 
   const onDraft = (t: string) => {
     setDraft(t);
@@ -178,7 +179,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <Text style={styles.title}>SNS（React Native）</Text>
+      <Text style={styles.title} testID="title">SNS（React Native）{OTA_LABEL}</Text>
       {loggedIn ? (
         <View style={styles.compose}>
           <TextInput testID="draft" style={styles.input} placeholder="いまどうしてる？" value={draft} onChangeText={onDraft} />
