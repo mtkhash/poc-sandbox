@@ -131,11 +131,9 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 - **ブレーカーは台ごと**（day67 ステップ4）: Go が 2 台なら、それぞれが 3 回失敗して開く。Redis で共有するか
 - **決定の種類**（day67 ステップ5）: 残す・隠すの 2 つでは、自傷の心配（`self_harm`）のような投稿を扱えない（相談先を知らせる・本人に連絡する）。確かめる人が鍵アカウントの投稿を開いたこと自体は記録していない（決めた時だけ）
 
-### Go の API の構造（day35・day36 の続き）
+### Go の API の構造（day35・day36・day89 の続き）
 
-- **試していない構造**: オニオン・クリーンアーキテクチャ（core の中を domain と usecase に分ける。今は同じパッケージの中でファイルを分けるだけ）、DDD の戦術パターン（集約・値オブジェクト）、CQRS（一覧の `commentCount` のような読み取り専用の形を書き込みから切り離す）
-- **決まりの重さで構造を使い分ける**（day35 では採らなかった）: 単純な読み書きは口を作らず、決まりが重い機能だけ core に出す。day35 で `Service` の 27% が口を呼ぶだけだったので、その材料はある
-- **package main に残した所**: 認証のミドルウェア・回数の制限・計装・版の変換。機能ではなく全部の操作にかかる所を、どう置くか
+- **いいねの数を持つ**（day89 ステップ4）: 一覧は `count(*)` で数えていて、1 投稿 10,000 件で 12.1ms（VACUUM の前は 58.8ms）。そこまで増えたら `posts.like_count` を持つ。退会で `likes` が CASCADE で消える時に数も減らす
 - **見える範囲（鍵アカウント）の決まり**は問い合わせの絞り込みなので、core に出せず SQL に残った。偽物で確かめられないので、本物の DB のテストで受け持っている。別の持ち方（絞り込みを値にして core が組み立てる）はあるか。デシジョンテーブルで全組合せと絞った組合せを比べる案は、[IDEAS.md](../../IDEAS.md) の「非機能要件と開発の外の「事前の決め」」の「テスト計画と線引き」
 
 ### 画像（day55 の続き）
@@ -191,5 +189,6 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 | [day85](../../day085/README.md) | アクセシビリティ: 見えるラベルとエラーの結び付き・`aria-disabled` と onSubmit の止め・常に置く `role="alert"`/`status`（`web/src/components/forms.tsx`）、いいね・知らせ・画像のリンクの名前（`LikeButton.tsx`・`notices.tsx`・`PostList.tsx`）、ホームの h1、本文へ飛ぶリンク、文中のリンクの下線・暗い表示の文字の色・狭い幅のナビの折り返し（`app/globals.css`・`app/layout.tsx`・`app/page.tsx`） | `day85` |
 | [day87](../../day087/README.md) | PWA: manifest（`web/src/app/manifest.ts`）・Service Worker と圏外の頁とアイコン（`web/public/`。Dockerfile で写す）・登録とログアウトで写しを消す（`web/src/components/sw-register.tsx`） | `day87` |
 | [day88](../../day088/README.md) | スマホのアプリ向け: native の client に逆ドメインの private-use スキームの戻り先を許す（`core/oauth` の `privateUseScheme`）、`/v2` 宛てのトークンを直接出す（compose の `OAUTH_RESOURCES`）、外向けの応答に `Cache-Control: no-store`（`main.go` の `noStore`）、名前の欄の自動の大文字化を止める（`web/src/components/forms.tsx`） | `day88` |
+| [day89](../../day089/README.md) | API の構造: フォローの承認の決まりを `core/relation` に集め、相手の行を `FOR SHARE` で押さえて決める（`adapter/pg/follow.go`。公開アカウントに承認待ちが残るのを直した）、API キーの SQL の決まりを本物の DB で見るテスト（account の `adapter/pg/pg_test.go`）、middleware の順番を型で表す `authed`（`auth.go`・`limits.go`・`main.go` の `validator`） | `day89` |
 
 day25・day26 の時は `day025/`・`day026/` に置いていた（タグの時点ではそこにある）。
