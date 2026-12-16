@@ -210,6 +210,32 @@ func TestReusingARefreshTokenStopsTheChainAndKeepsTheRecord(t *testing.T) {
 	}
 }
 
+// 期限切れのリフレッシュトークンは、家系が全部期限切れの時だけ消える（day90 ステップ5）。生きている家系の古い行を消すと、使い回しに気づけなくなる
+func TestSweepDeletesOnlyFullyExpiredRefreshFamilies(t *testing.T) {
+	p := pool(t)
+	mp := rolePool(t, p)
+	id, _ := mkUser(t, p, "sw", false)
+	dead, live := uuid.New(), uuid.New()
+	for _, r := range []struct {
+		family uuid.UUID
+		left   time.Duration
+	}{{dead, -2 * time.Hour}, {dead, -time.Hour}, {live, -time.Hour}, {live, time.Hour}} {
+		h := uuid.New()
+		if _, err := p.Exec(ctx, `INSERT INTO refresh_tokens (token_hash, user_id, family, expires_at) VALUES ($1, $2, $3, $4)`, h[:], id, r.family, time.Now().Add(r.left)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := (&pg.Identity{Pool: mp}).SweepExpired(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for f, want := range map[uuid.UUID]int{dead: 0, live: 2} {
+		var n int
+		if err := p.QueryRow(ctx, `SELECT count(*) FROM refresh_tokens WHERE family = $1`, f).Scan(&n); err != nil || n != want {
+			t.Fatalf("残った行: %d %v（%d のはず）", n, err, want)
+		}
+	}
+}
+
 // 同じリフレッシュトークンを同時に替えさせても、通るのは1つだけ（行のロック）。ロックがないと、2つとも「未使用」を読んで両方通る。
 // 合図で一斉に始め、何回かくり返す（1回だけだと、たまたま順番に動いてロックの有無が見えない）
 func TestTheSameRefreshTokenCanBeReplacedOnlyOnce(t *testing.T) {

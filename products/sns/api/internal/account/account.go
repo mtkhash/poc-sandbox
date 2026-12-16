@@ -226,7 +226,7 @@ func New(d Deps) (*Module, error) {
 	if d.EraseOthers != nil {
 		others := d.EraseOthers
 		er := erasure.New(&pg.Erasures{Pool: pool, Ledger: d.Ledger}, func(ctx context.Context, j erasure.Job) error { return others(ctx, j.UserID, j.Name, j.Attempts) })
-		er.Sweep = identityPG.SweepUsed // 使用済みの nonce・jti の期限切れ（day60 ステップ5）
+		er.Sweep = identityPG.SweepExpired // 期限切れの、使用済みの nonce・jti（day60 ステップ5）とリフレッシュトークン（day90 ステップ5）
 		accountSvc.AfterWithdraw = er.Kick
 		go er.Run(context.Background(), cmp.Or(d.EraseEvery, 10*time.Second))
 	}

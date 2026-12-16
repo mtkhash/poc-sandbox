@@ -157,10 +157,18 @@ func (t *identityTx) UseOnce(kind, value string, expires time.Time) (bool, error
 	return useOnce(t.ctx, t.tx, kind, value, expires)
 }
 
-// SweepUsed は、期限を過ぎた行を消す（消す係のついでに呼ぶ）。期限の後は、ID トークン・logout token の期限の確かめで断られる
-func (i *Identity) SweepUsed(ctx context.Context) (int64, error) {
-	tag, err := i.Pool.Exec(ctx, `DELETE FROM used_once WHERE expires_at < now()`)
-	return tag.RowsAffected(), err
+// SweepExpired は、期限を過ぎた行を消す（消す係のついでに呼ぶ）。消した行の数を返す。
+//   - used_once: 期限の後は、ID トークン・logout token の期限の確かめで断られる
+//   - refresh_tokens（day90 ステップ5）: 同じ家系（family）が全部期限切れの時だけ消す。生きている家系の古い行は、使い回しを見つけて家系ごと止めるのに要る。
+//     消していなかった時は、2,898 行のうち 2,807 行が期限切れだった
+func (i *Identity) SweepExpired(ctx context.Context) (int64, error) {
+	used, err := i.Pool.Exec(ctx, `DELETE FROM used_once WHERE expires_at < now()`)
+	if err != nil {
+		return 0, err
+	}
+	tokens, err := i.Pool.Exec(ctx, `DELETE FROM refresh_tokens r WHERE expires_at < now()
+		AND NOT EXISTS (SELECT 1 FROM refresh_tokens l WHERE l.family = r.family AND l.expires_at >= now())`)
+	return used.RowsAffected() + tokens.RowsAffected(), err
 }
 
 // EndSessions は、世代を進め（出したアクセストークンが次の要求から断られる）、リフレッシュトークンを全部止める。パスワードのリセットと同じ2つ。
