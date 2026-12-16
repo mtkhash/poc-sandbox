@@ -12,11 +12,12 @@ services:
       - -c
       - archive_mode=on
       - -c
-      - archive_command=test ! -f /archive/%f && cp %p /archive/.%f.tmp && mv /archive/.%f.tmp /archive/%f
+      - archive_command=${ARCHIVE_COMMAND:-test ! -f /archive/%f && cp %p /archive/.%f.tmp && mv /archive/.%f.tmp /archive/%f}
       - -c
       - archive_timeout=${ARCHIVE_TIMEOUT:-0}
     volumes:
       - archive:/archive
+      - backup:/backup:ro
   # WAL を区切りを待たずに受け取り続ける（profile recv）
   recv:
     image: postgres:18-alpine
@@ -42,4 +43,5 @@ services:
     ports: ["127.0.0.1:9190:9000"]
 volumes:
   archive:
+  backup:
   recv:

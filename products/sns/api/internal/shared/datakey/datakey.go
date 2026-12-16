@@ -27,7 +27,11 @@ type Store interface {
 	Insert(ctx context.Context, id uuid.UUID, dekEnc []byte) error // もうあれば何もしない
 	Load(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]byte, error)
 	Delete(ctx context.Context, id uuid.UUID) error
+	Oldest(ctx context.Context) (id uuid.UUID, dekEnc []byte, err error) // いちばん古い1人。誰もいなければ dekEnc は nil
 }
+
+// ErrWrongKEK は、DATA_KEK が、今ある鍵を包んだ物と違う（Check）
+var ErrWrongKEK = errors.New("DATA_KEK が、keys の DB にある鍵を包んだ値と違います")
 
 // 暗号の列の名前。AAD に入れるので、別の列・別の人の暗号文と入れ替えても開けない。account と social が同じ名前を使う
 const (
@@ -80,6 +84,20 @@ func (k *Keyring) Ensure(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 	return k.store.Insert(ctx, id, seal(k.kek, dek, id[:]))
+}
+
+// Check は、今の KEK で既にある鍵を開けるかを、起動の時に1人分だけ確かめる（day90 ステップ4）。
+// 違う KEK のまま動くと、今いる人の投稿は読み書きとも 500 になる一方、新しい人の鍵は違う KEK で包まれ、
+// 後から正しい KEK に戻しても、その人たちの分が開けなくなる。いちばん古い人で見るのは、混ざった後でも元の KEK と比べるため
+func (k *Keyring) Check(ctx context.Context) error {
+	id, enc, err := k.store.Oldest(ctx)
+	if err != nil || enc == nil {
+		return err
+	}
+	if _, err := open(k.kek, enc, id[:]); err != nil {
+		return ErrWrongKEK
+	}
+	return nil
 }
 
 // Set は、何人かの DEK。持っていない人（退会して鍵を消した人）は入らない

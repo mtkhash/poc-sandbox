@@ -4,8 +4,10 @@ package keystore
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -37,4 +39,12 @@ func (s *Store) Load(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]byte
 func (s *Store) Delete(ctx context.Context, id uuid.UUID) error {
 	_, err := s.Pool.Exec(ctx, `DELETE FROM user_keys WHERE user_id = $1`, id)
 	return err
+}
+
+func (s *Store) Oldest(ctx context.Context) (id uuid.UUID, dekEnc []byte, err error) {
+	err = s.Pool.QueryRow(ctx, `SELECT user_id, dek_enc FROM user_keys ORDER BY created_at, user_id LIMIT 1`).Scan(&id, &dekEnc)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return id, nil, nil
+	}
+	return id, dekEnc, err
 }

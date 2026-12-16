@@ -1,0 +1,28 @@
+ setseed 
+---------
+ 
+(1 row)
+
+ pg_size_pretty 
+----------------
+ 1945 MB
+(1 row)
+
+{"ログイン": "ok", "本文": "ok", "画像": "ok", "新しい投稿": "ok"}
+{"ログイン": "ok", "本文": "ok", "画像": "ok", "新しい投稿": "ok"}
+logical	42.6 秒
+physical	6.2 秒
+698	/b/logical
+1	/b/logical/bff.dump
+1	/b/logical/keys.dump
+1	/b/logical/ledger.dump
+1	/b/logical/roles.sql
+698	/b/logical/sns.dump
+1813	/b/physical
+1	/b/storage.tar
+33	/a
+start
+sent=150 errors=0 []
+戻す前の投稿	3020153
+49	/b/wal
+overlay                  58.4G     18.8G     36.5G  34% /

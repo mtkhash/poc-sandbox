@@ -2,6 +2,7 @@ package datakey
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -14,12 +15,16 @@ type memStore struct {
 	mu    sync.Mutex
 	m     map[uuid.UUID][]byte
 	loads int
+	first uuid.UUID
 }
 
 func (s *memStore) Insert(_ context.Context, id uuid.UUID, enc []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.m[id]; !ok {
+		if len(s.m) == 0 {
+			s.first = id
+		}
 		s.m[id] = enc
 	}
 	return nil
@@ -43,6 +48,32 @@ func (s *memStore) Delete(_ context.Context, id uuid.UUID) error {
 	defer s.mu.Unlock()
 	delete(s.m, id)
 	return nil
+}
+
+func (s *memStore) Oldest(context.Context) (uuid.UUID, []byte, error) {
+	return s.first, s.m[s.first], nil
+}
+
+// 復元で DATA_KEK を取り違えた時に、起動で気づく（day90 ステップ4）
+func TestCheckFindsWrongKEK(t *testing.T) {
+	ctx := context.Background()
+	st := &memStore{m: map[uuid.UUID][]byte{}}
+	right, _ := New(st, make([]byte, 32), 0)
+	other := make([]byte, 32)
+	other[0] = 1
+	wrong, _ := New(st, other, 0)
+	if err := wrong.Check(ctx); err != nil {
+		t.Fatalf("鍵が1つもない時は、どの KEK でも通す: %v", err)
+	}
+	if err := right.Ensure(ctx, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if err := right.Check(ctx); err != nil {
+		t.Fatalf("正しい KEK を断った: %v", err)
+	}
+	if err := wrong.Check(ctx); !errors.Is(err, ErrWrongKEK) {
+		t.Fatalf("違う KEK を通した: %v", err)
+	}
 }
 
 func TestSealOpenShred(t *testing.T) {

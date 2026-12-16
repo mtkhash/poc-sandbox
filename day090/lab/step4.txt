@@ -1,0 +1,56 @@
+== sns-only
+  空の db（マイグレーション）	3.0 秒
+  pg_restore sns	40.7 秒
+  api を起こして使えるまで	12.5 秒
+  合計	56.2 秒
+  {"ログイン": "ok", "本文": "本文が違う: ['復元の後の投稿', '復元の後の投稿']", "画像": "404 <?xml version=\"1.0\" encoding=\"UTF-8\"?><Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message><", "新しい投稿": "ok"}
+  投稿の数 3020019 / DB 1495 MB
+== logical
+  空の db（マイグレーション）	3.0 秒
+  pg_restore sns	38.4 秒
+  pg_restore bff	0.2 秒
+  pg_restore ledger	0.2 秒
+  pg_restore keys	0.1 秒
+  画像	1.0 秒
+  api を起こして使えるまで	2.5 秒
+  合計	45.5 秒
+  {"ログイン": "ok", "本文": "ok", "画像": "ok", "新しい投稿": "ok"}
+  投稿の数 3020004 / DB 1495 MB
+== physical
+  ファイルを写す	4.3 秒
+  WAL を当てて昇格	3.2 秒
+  画像	0.6 秒
+  api を起こして使えるまで	1.9 秒
+  合計	10.0 秒
+  {"ログイン": "ok", "本文": "ok", "画像": "ok", "新しい投稿": "ok"}
+  投稿の数 3020154 / DB 1767 MB
+== logical-j4
+  空の db（マイグレーション）	3.0 秒
+  pg_restore sns	24.4 秒
+  pg_restore bff	0.2 秒
+  pg_restore ledger	0.2 秒
+  pg_restore keys	0.2 秒
+  画像	0.8 秒
+  api を起こして使えるまで	2.3 秒
+  合計	31.1 秒
+  {"ログイン": "ok", "本文": "ok", "画像": "ok", "新しい投稿": "ok"}
+  投稿の数 3020004 / DB 1494 MB
+== logical
+  空の db（マイグレーション）	3.0 秒
+  pg_restore sns	36.9 秒
+  pg_restore bff	0.2 秒
+  pg_restore ledger	0.2 秒
+  pg_restore keys	0.1 秒
+  画像	0.9 秒
+  api を起こして使えるまで	2.3 秒
+  合計	43.7 秒
+  {"ログイン": "ok", "本文": "ok", "画像": "ok", "新しい投稿": "ok"}
+  投稿の数 3020004 / DB 1495 MB
+== physical
+  ファイルを写す	4.3 秒
+  WAL を当てて昇格	3.2 秒
+  画像	0.6 秒
+  api を起こして使えるまで	1.5 秒
+  合計	9.6 秒
+  {"ログイン": "ok", "本文": "ok", "画像": "ok", "新しい投稿": "ok"}
+  投稿の数 3020154 / DB 1767 MB
