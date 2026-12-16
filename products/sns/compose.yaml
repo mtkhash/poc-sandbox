@@ -10,9 +10,12 @@ x-logging: &logging
     max-size: 10m
     max-file: "3"
 
+# restart: on-failure は、異常終了（0 以外）したコンテナを Docker に起こさせる（day90 ステップ2）。付けないと、落ちた api は人が気づくまで戻らない。
+# always・unless-stopped にしないのは、Docker を起動するたびに SNS まで立ち上がらないようにするため
 services:
   db:
     logging: *logging
+    restart: on-failure
     image: postgres:18-alpine
     environment:
       # ローカル学習用の固定値
@@ -39,6 +42,7 @@ services:
   # ロール・GRANT・データの中の pg_hba.conf も写るので、sns_social のまま繋げる。REPLICA_ARGS で設定を足す（遅らせるなど）
   db-replica:
     logging: *logging
+    restart: on-failure
     image: postgres:18-alpine
     user: postgres
     environment:
@@ -70,6 +74,7 @@ services:
 
   api: &api
     logging: *logging
+    restart: on-failure
     build:
       context: ./api
     # 実験用（day57 ステップ6）。メモリの上限。既定の 0 は上限なし（512m などで、超えると OOM で落ちるかを見る）
@@ -256,6 +261,7 @@ services:
   # 2台目の Go（day34 ステップ1）。1台目と同じ設定で、ホストの口だけ 8102。profile lb の時だけ起動する
   api2:
     logging: *logging
+    restart: on-failure
     <<: *api
     # ports は1台目の一覧を丸ごと置き換える（pprof の 6060・mtls の 8443 は1台目だけ。day57 ステップ3）
     ports:
@@ -269,6 +275,7 @@ services:
   # 回数のバケツの共有の置き場所（day34 ステップ3）。最初は BSD ライセンスの最後の版（7.2）に固定していたが、Dependabot の更新（#138）で 8.0 に上げた。8.0 は AGPLv3 / RSALv2 / SSPLv1 から選ぶ形で、手元の学習用では問題にしない。day34 ステップ3 の測定は 8.0.6 でも同じ結果だった。永続化はしない（落ちたらバケツは満タンに戻る）
   redis:
     logging: *logging
+    restart: on-failure
     image: redis:8.10-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
@@ -281,6 +288,7 @@ services:
   # api 側は FLAGD_HOST=flagd を付けた時だけ使う
   flagd:
     logging: *logging
+    restart: on-failure
     image: ghcr.io/open-feature/flagd:v0.19.0
     command: ["start", "--uri", "file:/flags/flags.json"]
     volumes:
@@ -292,6 +300,7 @@ services:
   # Go の前の負荷分散（day34 ステップ1）。api と api2 に順に振る。設定は lb/default.conf。ホストの口は 8103
   lb:
     logging: *logging
+    restart: on-failure
     image: nginx:1.31-alpine
     volumes:
       # 振り分けの設定（day74 ステップ3）。LB_CONF=canary-weight.conf（重み 9:1）・canary-split.conf（Authorization のハッシュで1割）でカナリアに
@@ -305,6 +314,7 @@ services:
 
   web: &web
     logging: *logging
+    restart: on-failure
     build:
       context: ./web
     environment:
@@ -364,12 +374,14 @@ services:
   # 2台目の Next.js（day56 ステップ5）。web と同じイメージ・同じ設定。edge が EDGE_WEB_UPSTREAMS で2台に振る
   web2:
     logging: *logging
+    restart: on-failure
     <<: *web
     profiles: [web2]
 
   # いちばん外側の中継（day31 ステップ2）。X-Forwarded-For を接続の相手の IP で上書きしてから web に渡す。設定は edge/default.conf
   edge:
     logging: *logging
+    restart: on-failure
     image: nginx:1.31-alpine
     volumes:
       # テンプレートとして置き、起動の時に ${EDGE_WEB_UPSTREAMS} を埋める（nginx のイメージの envsubst。day56 ステップ5）
@@ -389,6 +401,7 @@ services:
   # メールを受けるだけの SMTP（day31 ステップ4）。外には送らない。受けたメールは http://127.0.0.1:8025 か、その API（/api/v1/messages）で見る
   mailpit:
     logging: *logging
+    restart: on-failure
     image: axllent/mailpit:v1.34.1
     # 受けたメールの持ち方（day60 ステップ4）。既定は 500 通までで、期限はない。メールには宛先・名前・リンクが入るので、7 日で消す
     environment:
@@ -400,6 +413,7 @@ services:
   # 9000 が S3 の API、9001 は管理画面。ホストには 9100・9101 で出す
   storage:
     logging: *logging
+    restart: on-failure
     image: rustfs/rustfs:1.0.7
     environment:
       RUSTFS_ACCESS_KEY: local-only-storage-key
@@ -415,6 +429,7 @@ services:
   # データのボリュームは付けないので、作り直すと消える
   lgtm:
     logging: *logging
+    restart: on-failure
     image: grafana/otel-lgtm:0.42.0
     # 要る時だけ起動する（約 714 MiB。day26 ステップ6）
     profiles: [trace]
