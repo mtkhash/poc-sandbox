@@ -7,29 +7,21 @@ import (
 	"errors"
 
 	"sns-api/internal/shared/caller"
+	"sns-api/internal/social/internal/core/relation"
 
 	"github.com/google/uuid"
 )
 
-type Status string
-
-const (
-	Pending  Status = "pending"
-	Accepted Status = "accepted"
-)
-
-var (
-	ErrNotFound = errors.New("not found")
-	ErrSelf     = errors.New("cannot follow yourself")
-)
+var ErrNotFound = errors.New("not found")
 
 type Summary struct{ Name, DisplayName string }
 
 // Follows は、表に対する口。実装は adapter/pg
 type Follows interface {
-	UserRef(ctx context.Context, name string) (id uuid.UUID, private bool, err error) // いなければ ErrNotFound
-	// Follow は、status で入れる。もうあれば入れず、今の状態を返す
-	Follow(ctx context.Context, follower, followee uuid.UUID, status Status) (Status, error)
+	UserID(ctx context.Context, name string) (uuid.UUID, error) // いなければ ErrNotFound
+	// Follow は、target の行を押さえて読み、decide が決めた状態で入れる（day89 ステップ3）。押さえている間、target は鍵を変えられない。
+	// もうあれば入れず、今の状態を返す。target がいなければ ErrNotFound、decide のエラーはそのまま返す
+	Follow(ctx context.Context, follower uuid.UUID, target string, decide func(relation.Account) (relation.Status, error)) (relation.Status, error)
 	Unfollow(ctx context.Context, follower, followee uuid.UUID) error
 	Requests(ctx context.Context, me uuid.UUID) ([]Summary, error)
 	Approve(ctx context.Context, me uuid.UUID, from string) error // 承認待ちがなければ ErrNotFound
@@ -47,19 +39,8 @@ type Service struct {
 }
 
 // Follow は、target をフォローする。鍵アカウントなら承認待ちになる
-func (s *Service) Follow(ctx context.Context, me caller.Caller, target string) (Status, error) {
-	id, private, err := s.Follows.UserRef(ctx, target)
-	if err != nil {
-		return "", err
-	}
-	if id == me.ID {
-		return "", ErrSelf
-	}
-	status := Accepted
-	if private {
-		status = Pending
-	}
-	got, err := s.Follows.Follow(ctx, me.ID, id, status)
+func (s *Service) Follow(ctx context.Context, me caller.Caller, target string) (relation.Status, error) {
+	got, err := s.Follows.Follow(ctx, me.ID, target, func(to relation.Account) (relation.Status, error) { return to.Receive(me.ID) })
 	if err != nil {
 		return "", err
 	}
@@ -68,7 +49,7 @@ func (s *Service) Follow(ctx context.Context, me caller.Caller, target string) (
 }
 
 func (s *Service) Unfollow(ctx context.Context, me caller.Caller, target string) error {
-	id, _, err := s.Follows.UserRef(ctx, target)
+	id, err := s.Follows.UserID(ctx, target)
 	if err != nil {
 		return err
 	}

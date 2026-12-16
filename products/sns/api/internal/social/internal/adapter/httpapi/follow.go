@@ -6,6 +6,7 @@ import (
 	"sns-api/internal/shared/httpenv"
 
 	"sns-api/internal/social/internal/core/follow"
+	"sns-api/internal/social/internal/core/relation"
 	"sns-api/oapi"
 )
 
@@ -24,7 +25,7 @@ func (h *FollowAPI) Follow(ctx context.Context, req oapi.FollowRequestObject) (o
 	switch {
 	case errors.Is(err, follow.ErrNotFound):
 		return oapi.Follow404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("その利用者はいません")}, nil
-	case errors.Is(err, follow.ErrSelf):
+	case errors.Is(err, relation.ErrSelf):
 		return oapi.Follow400ApplicationProblemPlusJSONResponse{BadRequestApplicationProblemPlusJSONResponse: badRequest("name", "自分はフォローできません")}, nil
 	case err != nil:
 		return nil, err

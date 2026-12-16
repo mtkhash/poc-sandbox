@@ -322,13 +322,13 @@ func noStore(next http.Handler) http.Handler {
 }
 
 // validator は、仕様に合わないリクエストを止める。仕様にない操作は 404 なので、v1.yaml で検証すると、内部の操作には届かない
-func validator(spec *openapi3.T, next http.Handler) http.Handler {
+func validator(spec *openapi3.T, next http.Handler) authed {
 	spec.Servers = nil // servers の /v1 などのパスを、検証のルーティングに含めない（StripPrefix で外してから来る）
-	return middleware.OapiRequestValidatorWithOptions(spec, &middleware.Options{
+	return authed{middleware.OapiRequestValidatorWithOptions(spec, &middleware.Options{
 		Options: openapi3filter.Options{
 			MultiError:         true,
 			AuthenticationFunc: authenticate,
 		},
 		ErrorHandlerWithOpts: validationErrorHandler,
-	})(next)
+	})(next)}
 }

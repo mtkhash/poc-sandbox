@@ -113,3 +113,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day86](day086/README.md) | データ分析（DuckDB・Parquet と PostgreSQL・列の形の大きさと ID・集計の速さとメモリ・並び順と min/max と BRIN・1 行と 1 人分の削除・ATTACH と書き出し・同じ CPU の取り合い） |
 | [day87](day087/README.md) | デスクトップアプリと PWA（SNS を PWA に・Tauri と Electron の shell の大きさとメモリ・preload と capability の境界と CSP・quarantine と Gatekeeper・asar の改ざん・Squirrel.Mac と updater の鍵・cask の zap と pkg） |
 | [day88](day088/README.md) | スマホアプリ（SNS のクライアントを SwiftUI と React Native で・.app の大きさと OpenAPI の生成・システムのブラウザと PKCE と Safari の Cookie の共有・AsyncStorage と URLCache の平文・起動とメモリ・@SceneStorage の書く時機・JS の改ざんと OTA・simctl push と aps-environment） |
+| [day89](day089/README.md) | SNS: Go の API の構造の残り（domain・集約・CQRS・薄い機能・middleware の順番） |

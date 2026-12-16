@@ -1,0 +1,25 @@
+壊す前: 両方の形で、go vet と全部のテスト（DB も）が通る
+
+| | 口あり | 口なし |
+|---|---|---|
+| 本体の行 | 76 + 74 | 110 |
+| テストの行 | 128 | 114 |
+
+| テスト | 1回の時間（20回の中央値） |
+|---|---|
+| 口あり・偽物 | 9ms |
+| 口あり・本物の DB | 89ms |
+| 口なし・本物の DB | 99ms |
+
+| 壊した所 | 口あり・偽物 | 口あり・本物の DB | 口なし・本物の DB | 今の SNS の全部のテスト（DB も） |
+|---|---|---|---|---|
+| SQL: 一覧の持ち主の条件を消す | 通る | 気づく（TestOnlyOwnKeysAreListedAndRevoked） | 気づく（TestOnlyOwnKeysAreListedAndRevoked） | 通る |
+| SQL: 取り消しの持ち主の条件を消す | 通る | 気づく（TestOnlyOwnKeysAreListedAndRevoked） | 気づく（TestOnlyOwnKeysAreListedAndRevoked） | 通る |
+| SQL: 取り消し済みの条件を消す | 通る | 通る | 通る | 通る |
+| SQL: 無いキーのエラーを替える | 通る | 気づく（TestAuthenticateFindsTheOwnerOfAnIssuedKeyOnly） | 気づく（TestAuthenticateFindsTheOwnerOfAnIssuedKeyOnly） | 通る |
+| Go: ハッシュせずに保存する | 気づく（TestCreateReturnsSecretOnceAndStoresOnlyItsHash,TestAuthenticateFindsTheOwnerOfAnIssuedKeyOnly） | 気づく（TestCreateReturnsSecretOnceAndStoresOnlyItsHash,TestAuthenticateFindsTheOwnerOfAnIssuedKeyOnly） | 気づく（TestCreateReturnsSecretOnceAndStoresOnlyItsHash,TestAuthenticateFindsTheOwnerOfAnIssuedKeyOnly） | 気づく（sns-api/internal/account/internal/core/apikey） |
+| Go: 範囲を並べ替えない | 気づく（TestScopesAreStoredSortedWithoutChangingTheCallersSlice） | 気づく（TestScopesAreStoredSortedWithoutChangingTheCallersSlice） | 気づく（TestScopesAreStoredSortedWithoutChangingTheCallersSlice） | 気づく（sns-api/internal/account/internal/core/apikey） |
+| 気づいた数 | 2/6 | 5/6 | 5/6 | 2/6 |
+
+範囲を posts:read にした時: ['ERROR: new row for relation "api_keys" violates check constraint "api_keys_scopes_check" (SQLSTATE 23514)']
+core に置いた時の archtest: ['core が uuid 以外の外のライブラリを import している: github.com/jackc/pgx/v5', 'core が uuid 以外の外のライブラリを import している: github.com/jackc/pgx/v5/pgxpool']

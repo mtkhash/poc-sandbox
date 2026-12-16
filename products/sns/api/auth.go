@@ -85,6 +85,10 @@ func viewerID(ctx context.Context) *uuid.UUID {
 	return nil
 }
 
+// authed は、identify の内側にだけ置けるハンドラー（day89 ステップ6）。「誰か」を ctx から読む関所（回数の制限・仕様の検証）がこれを返し、
+// 受け取れるのは identify だけなので、順番を間違えるとビルドが落ちる。http.Handler は満たさない（満たすと、identify なしで使えてしまう）
+type authed struct{ h http.Handler }
+
 // identify は、Authorization ヘッダーから「誰か」を調べて、リクエストに付ける。
 // `sns_` で始まれば API キー（DB を引く）、それ以外は JWT（署名を確かめるだけ）として読む（day27 ステップ1）。
 // 付いていなければ止めない（止めるのは検証のミドルウェアの authenticate）。付いていて正しくなければ、ここで 401 にする。
@@ -92,7 +96,7 @@ func viewerID(ctx context.Context) *uuid.UUID {
 // 「ログインしていない人」として 200 が返り、BFF は更新すべきだと気づけなかった（ステップ1）
 // 入口ごとに受ける印を1つにする（day27 ステップ2）。keyEntry が true の入口（/v1）は API キーだけ、false（内部）は JWT だけ。
 // 外の利用者に版の付かない内部の口を使わせず、BFF の JWT を外向けの口（回数の制限などの決まりが違う）に流さない
-func identify(cfg authConfig, st *store, keyEntry bool, next http.Handler) http.Handler {
+func identify(cfg authConfig, st *store, keyEntry bool, next authed) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		if h := r.Header.Get("Authorization"); h != "" {
@@ -142,13 +146,13 @@ func identify(cfg authConfig, st *store, keyEntry bool, next http.Handler) http.
 		// この台で世代を進めたら、覚えを捨てる（day64 ステップ4）。ほかの台は ttl が過ぎるまで古い覚えのまま
 		if st.gens != nil && bumpsGeneration(r.Method, r.URL.Path) {
 			rec := &statusRecorder{ResponseWriter: w}
-			next.ServeHTTP(rec, r.WithContext(ctx))
+			next.h.ServeHTTP(rec, r.WithContext(ctx))
 			if rec.status >= 200 && rec.status < 300 {
 				st.gens.clear()
 			}
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(ctx))
+		next.h.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

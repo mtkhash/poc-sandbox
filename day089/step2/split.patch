@@ -1,0 +1,353 @@
+diff --git a/api/internal/social/internal/adapter/httpapi/follow.go b/api/internal/social/internal/adapter/httpapi/follow.go
+index fca7126..ac253fc 100644
+--- a/api/internal/social/internal/adapter/httpapi/follow.go
++++ b/api/internal/social/internal/adapter/httpapi/follow.go
+@@ -6,6 +6,7 @@ import (
+ 	"sns-api/internal/shared/httpenv"
+ 
+ 	"sns-api/internal/social/internal/core/follow"
++	"sns-api/internal/social/internal/core/relation"
+ 	"sns-api/oapi"
+ )
+ 
+@@ -24,7 +25,7 @@ func (h *FollowAPI) Follow(ctx context.Context, req oapi.FollowRequestObject) (o
+ 	switch {
+ 	case errors.Is(err, follow.ErrNotFound):
+ 		return oapi.Follow404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: notFound("その利用者はいません")}, nil
+-	case errors.Is(err, follow.ErrSelf):
++	case errors.Is(err, relation.ErrSelf):
+ 		return oapi.Follow400ApplicationProblemPlusJSONResponse{BadRequestApplicationProblemPlusJSONResponse: badRequest("name", "自分はフォローできません")}, nil
+ 	case err != nil:
+ 		return nil, err
+diff --git a/api/internal/social/internal/adapter/pg/follow.go b/api/internal/social/internal/adapter/pg/follow.go
+index a091022..9e9456c 100644
+--- a/api/internal/social/internal/adapter/pg/follow.go
++++ b/api/internal/social/internal/adapter/pg/follow.go
+@@ -6,6 +6,7 @@ import (
+ 
+ 	"sns-api/internal/shared/datakey"
+ 	"sns-api/internal/social/internal/core/follow"
++	"sns-api/internal/social/internal/core/relation"
+ 
+ 	"github.com/google/uuid"
+ 	"github.com/jackc/pgx/v5"
+@@ -19,18 +20,17 @@ type Follow struct {
+ }
+ 
+ // UserRef は、名前から id と鍵の有無を引く（フォローの前に）
+-func (f *Follow) UserRef(ctx context.Context, name string) (uuid.UUID, bool, error) {
+-	var id uuid.UUID
+-	var private bool
+-	err := f.Pool.QueryRow(ctx, `SELECT id, is_private FROM users WHERE name = $1`, name).Scan(&id, &private)
++func (f *Follow) UserRef(ctx context.Context, name string) (relation.Account, error) {
++	var a relation.Account
++	err := f.Pool.QueryRow(ctx, `SELECT id, is_private FROM users WHERE name = $1`, name).Scan(&a.ID, &a.Private)
+ 	if errors.Is(err, pgx.ErrNoRows) {
+-		return uuid.Nil, false, follow.ErrNotFound
++		return relation.Account{}, follow.ErrNotFound
+ 	}
+-	return id, private, err
++	return a, err
+ }
+ 
+ // Follow は、status で入れる。もうあれば今の状態を返す
+-func (f *Follow) Follow(ctx context.Context, follower, followee uuid.UUID, status follow.Status) (follow.Status, error) {
++func (f *Follow) Follow(ctx context.Context, follower, followee uuid.UUID, status relation.Status) (relation.Status, error) {
+ 	var got string
+ 	err := f.Pool.QueryRow(ctx, `
+ 		WITH ins AS (
+@@ -38,7 +38,7 @@ func (f *Follow) Follow(ctx context.Context, follower, followee uuid.UUID, statu
+ 		  ON CONFLICT DO NOTHING RETURNING status)
+ 		SELECT status FROM ins UNION ALL SELECT status FROM follows WHERE follower_id = $1 AND followee_id = $2
+ 		LIMIT 1`, follower, followee, string(status)).Scan(&got)
+-	return follow.Status(got), err
++	return relation.Status(got), err
+ }
+ 
+ func (f *Follow) Unfollow(ctx context.Context, follower, followee uuid.UUID) error {
+diff --git a/api/internal/social/internal/core/follow/follow.go b/api/internal/social/internal/core/follow/follow.go
+index f317e31..c5a96ed 100644
+--- a/api/internal/social/internal/core/follow/follow.go
++++ b/api/internal/social/internal/core/follow/follow.go
+@@ -7,29 +7,20 @@ import (
+ 	"errors"
+ 
+ 	"sns-api/internal/shared/caller"
++	"sns-api/internal/social/internal/core/relation"
+ 
+ 	"github.com/google/uuid"
+ )
+ 
+-type Status string
+-
+-const (
+-	Pending  Status = "pending"
+-	Accepted Status = "accepted"
+-)
+-
+-var (
+-	ErrNotFound = errors.New("not found")
+-	ErrSelf     = errors.New("cannot follow yourself")
+-)
++var ErrNotFound = errors.New("not found")
+ 
+ type Summary struct{ Name, DisplayName string }
+ 
+ // Follows は、表に対する口。実装は adapter/pg
+ type Follows interface {
+-	UserRef(ctx context.Context, name string) (id uuid.UUID, private bool, err error) // いなければ ErrNotFound
++	UserRef(ctx context.Context, name string) (relation.Account, error) // いなければ ErrNotFound
+ 	// Follow は、status で入れる。もうあれば入れず、今の状態を返す
+-	Follow(ctx context.Context, follower, followee uuid.UUID, status Status) (Status, error)
++	Follow(ctx context.Context, follower, followee uuid.UUID, status relation.Status) (relation.Status, error)
+ 	Unfollow(ctx context.Context, follower, followee uuid.UUID) error
+ 	Requests(ctx context.Context, me uuid.UUID) ([]Summary, error)
+ 	Approve(ctx context.Context, me uuid.UUID, from string) error // 承認待ちがなければ ErrNotFound
+@@ -47,19 +38,16 @@ type Service struct {
+ }
+ 
+ // Follow は、target をフォローする。鍵アカウントなら承認待ちになる
+-func (s *Service) Follow(ctx context.Context, me caller.Caller, target string) (Status, error) {
+-	id, private, err := s.Follows.UserRef(ctx, target)
++func (s *Service) Follow(ctx context.Context, me caller.Caller, target string) (relation.Status, error) {
++	to, err := s.Follows.UserRef(ctx, target)
+ 	if err != nil {
+ 		return "", err
+ 	}
+-	if id == me.ID {
+-		return "", ErrSelf
+-	}
+-	status := Accepted
+-	if private {
+-		status = Pending
++	status, err := to.Receive(me.ID)
++	if err != nil {
++		return "", err
+ 	}
+-	got, err := s.Follows.Follow(ctx, me.ID, id, status)
++	got, err := s.Follows.Follow(ctx, me.ID, to.ID, status)
+ 	if err != nil {
+ 		return "", err
+ 	}
+@@ -68,11 +56,11 @@ func (s *Service) Follow(ctx context.Context, me caller.Caller, target string) (
+ }
+ 
+ func (s *Service) Unfollow(ctx context.Context, me caller.Caller, target string) error {
+-	id, _, err := s.Follows.UserRef(ctx, target)
++	to, err := s.Follows.UserRef(ctx, target)
+ 	if err != nil {
+ 		return err
+ 	}
+-	if err := s.Follows.Unfollow(ctx, me.ID, id); err != nil {
++	if err := s.Follows.Unfollow(ctx, me.ID, to.ID); err != nil {
+ 		return err
+ 	}
+ 	s.Notify.Invalidate(ctx, []string{me.Name, target}, nil)
+diff --git a/api/internal/social/internal/core/follow/follow_test.go b/api/internal/social/internal/core/follow/follow_test.go
+index 4758f5b..a560c1a 100644
+--- a/api/internal/social/internal/core/follow/follow_test.go
++++ b/api/internal/social/internal/core/follow/follow_test.go
+@@ -10,6 +10,7 @@ import (
+ 
+ 	"sns-api/internal/shared/caller"
+ 	"sns-api/internal/social/internal/core/follow"
++	"sns-api/internal/social/internal/core/relation"
+ 
+ 	"github.com/google/uuid"
+ )
+@@ -19,11 +20,11 @@ type fakeFollows struct {
+ 	mu      sync.Mutex
+ 	users   map[string]uuid.UUID
+ 	private map[string]bool
+-	edges   map[[2]uuid.UUID]follow.Status
++	edges   map[[2]uuid.UUID]relation.Status
+ }
+ 
+ func newFake() *fakeFollows {
+-	return &fakeFollows{users: map[string]uuid.UUID{}, private: map[string]bool{}, edges: map[[2]uuid.UUID]follow.Status{}}
++	return &fakeFollows{users: map[string]uuid.UUID{}, private: map[string]bool{}, edges: map[[2]uuid.UUID]relation.Status{}}
+ }
+ 
+ func (f *fakeFollows) add(name string, private bool) caller.Caller {
+@@ -33,15 +34,15 @@ func (f *fakeFollows) add(name string, private bool) caller.Caller {
+ 	return caller.Caller{ID: id, Name: name}
+ }
+ 
+-func (f *fakeFollows) UserRef(_ context.Context, name string) (uuid.UUID, bool, error) {
++func (f *fakeFollows) UserRef(_ context.Context, name string) (relation.Account, error) {
+ 	id, ok := f.users[name]
+ 	if !ok {
+-		return uuid.Nil, false, follow.ErrNotFound
++		return relation.Account{}, follow.ErrNotFound
+ 	}
+-	return id, f.private[name], nil
++	return relation.Account{ID: id, Private: f.private[name]}, nil
+ }
+ 
+-func (f *fakeFollows) Follow(_ context.Context, a, b uuid.UUID, st follow.Status) (follow.Status, error) {
++func (f *fakeFollows) Follow(_ context.Context, a, b uuid.UUID, st relation.Status) (relation.Status, error) {
+ 	f.mu.Lock()
+ 	defer f.mu.Unlock()
+ 	if cur, ok := f.edges[[2]uuid.UUID{a, b}]; ok {
+@@ -59,7 +60,7 @@ func (f *fakeFollows) Unfollow(_ context.Context, a, b uuid.UUID) error {
+ func (f *fakeFollows) Requests(_ context.Context, me uuid.UUID) ([]follow.Summary, error) {
+ 	var out []follow.Summary
+ 	for e, st := range f.edges {
+-		if e[1] == me && st == follow.Pending {
++		if e[1] == me && st == relation.Pending {
+ 			for n, id := range f.users {
+ 				if id == e[0] {
+ 					out = append(out, follow.Summary{Name: n, DisplayName: n})
+@@ -70,9 +71,9 @@ func (f *fakeFollows) Requests(_ context.Context, me uuid.UUID) ([]follow.Summar
+ 	return out, nil
+ }
+ 
+-func (f *fakeFollows) answer(me uuid.UUID, from string, to follow.Status, drop bool) error {
++func (f *fakeFollows) answer(me uuid.UUID, from string, to relation.Status, drop bool) error {
+ 	e := [2]uuid.UUID{f.users[from], me}
+-	if f.edges[e] != follow.Pending {
++	if f.edges[e] != relation.Pending {
+ 		return follow.ErrNotFound
+ 	}
+ 	if drop {
+@@ -84,7 +85,7 @@ func (f *fakeFollows) answer(me uuid.UUID, from string, to follow.Status, drop b
+ }
+ 
+ func (f *fakeFollows) Approve(_ context.Context, me uuid.UUID, from string) error {
+-	return f.answer(me, from, follow.Accepted, false)
++	return f.answer(me, from, relation.Accepted, false)
+ }
+ 
+ func (f *fakeFollows) Reject(_ context.Context, me uuid.UUID, from string) error {
+@@ -109,10 +110,10 @@ func TestFollowPublicIsAcceptedAndPrivateIsPending(t *testing.T) {
+ 	alice := f.add("alice", false)
+ 	f.add("bob", true)
+ 	f.add("carol", false)
+-	if st, err := s.Follow(ctx, alice, "bob"); err != nil || st != follow.Pending {
++	if st, err := s.Follow(ctx, alice, "bob"); err != nil || st != relation.Pending {
+ 		t.Fatalf("鍵: %v %v", st, err)
+ 	}
+-	if st, err := s.Follow(ctx, alice, "carol"); err != nil || st != follow.Accepted {
++	if st, err := s.Follow(ctx, alice, "carol"); err != nil || st != relation.Accepted {
+ 		t.Fatalf("鍵なし: %v %v", st, err)
+ 	}
+ }
+@@ -123,7 +124,7 @@ func TestFollowAgainReturnsCurrentStatus(t *testing.T) {
+ 	bob := f.add("bob", true)
+ 	s.Follow(ctx, alice, "bob")
+ 	s.Answer(ctx, bob, "alice", true)
+-	if st, _ := s.Follow(ctx, alice, "bob"); st != follow.Accepted {
++	if st, _ := s.Follow(ctx, alice, "bob"); st != relation.Accepted {
+ 		t.Fatalf("承認後にもう一度: %v", st)
+ 	}
+ }
+@@ -131,7 +132,7 @@ func TestFollowAgainReturnsCurrentStatus(t *testing.T) {
+ func TestCannotFollowYourselfOrUnknown(t *testing.T) {
+ 	f, s, n := setup()
+ 	alice := f.add("alice", false)
+-	if _, err := s.Follow(ctx, alice, "alice"); !errors.Is(err, follow.ErrSelf) {
++	if _, err := s.Follow(ctx, alice, "alice"); !errors.Is(err, relation.ErrSelf) {
+ 		t.Fatalf("自分: %v", err)
+ 	}
+ 	if _, err := s.Follow(ctx, alice, "nobody"); !errors.Is(err, follow.ErrNotFound) {
+diff --git a/api/internal/social/internal/core/relation/relation.go b/api/internal/social/internal/core/relation/relation.go
+new file mode 100644
+index 0000000..20c37aa
+--- /dev/null
++++ b/api/internal/social/internal/core/relation/relation.go
+@@ -0,0 +1,37 @@
++// Package relation は、鍵アカウントとフォローの、いつでも正しい決まり（domain）。context も DB も知らない
++package relation
++
++import (
++	"errors"
++
++	"github.com/google/uuid"
++)
++
++type Status string
++
++const (
++	Pending  Status = "pending"
++	Accepted Status = "accepted"
++)
++
++var ErrSelf = errors.New("cannot follow yourself")
++
++// Account は、フォローされる側の人
++type Account struct {
++	ID      uuid.UUID
++	Private bool
++}
++
++// Receive は、from からのフォローをどの状態で受けるか
++func (a Account) Receive(from uuid.UUID) (Status, error) {
++	if from == a.ID {
++		return "", ErrSelf
++	}
++	if a.Private {
++		return Pending, nil
++	}
++	return Accepted, nil
++}
++
++// KeepsPending は、承認待ちを持てるか。持てない（公開）なら、承認待ちは残らず承認済みになる
++func (a Account) KeepsPending() bool { return a.Private }
+diff --git a/api/internal/social/internal/core/relation/relation_test.go b/api/internal/social/internal/core/relation/relation_test.go
+new file mode 100644
+index 0000000..18b4bd0
+--- /dev/null
++++ b/api/internal/social/internal/core/relation/relation_test.go
+@@ -0,0 +1,31 @@
++package relation_test
++
++import (
++	"errors"
++	"testing"
++
++	"sns-api/internal/social/internal/core/relation"
++
++	"github.com/google/uuid"
++)
++
++func TestReceive(t *testing.T) {
++	bob, alice := uuid.New(), uuid.New()
++	for _, c := range []struct {
++		name  string
++		a     relation.Account
++		from  uuid.UUID
++		want  relation.Status
++		err   error
++		keeps bool
++	}{
++		{"公開", relation.Account{ID: bob}, alice, relation.Accepted, nil, false},
++		{"鍵", relation.Account{ID: bob, Private: true}, alice, relation.Pending, nil, true},
++		{"自分", relation.Account{ID: bob}, bob, "", relation.ErrSelf, false},
++	} {
++		got, err := c.a.Receive(c.from)
++		if got != c.want || !errors.Is(err, c.err) || c.a.KeepsPending() != c.keeps {
++			t.Errorf("%s: %v %v %v", c.name, got, err, c.a.KeepsPending())
++		}
++	}
++}
+diff --git a/api/internal/social/internal/core/user/user.go b/api/internal/social/internal/core/user/user.go
+index 569ff7c..c1a46e7 100644
+--- a/api/internal/social/internal/core/user/user.go
++++ b/api/internal/social/internal/core/user/user.go
+@@ -7,6 +7,7 @@ import (
+ 	"time"
+ 
+ 	"sns-api/internal/shared/caller"
++	"sns-api/internal/social/internal/core/relation"
+ 
+ 	"github.com/google/uuid"
+ )
+@@ -81,7 +82,7 @@ func (s *Service) Update(ctx context.Context, me caller.Caller, in Update) (Me,
+ 		if u, err = tx.Update(me.ID, in); err != nil {
+ 			return err
+ 		}
+-		if !u.IsPrivate {
++		if !(relation.Account{ID: u.ID, Private: u.IsPrivate}).KeepsPending() {
+ 			return tx.AcceptPendingFollowers(me.ID)
+ 		}
+ 		return nil

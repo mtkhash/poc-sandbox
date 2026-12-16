@@ -1,0 +1,54 @@
+| いいね/投稿 | VACUUM | 方式 | 問い合わせ | 中央値 | p95 | Go の確保 |
+|---|---|---|---|---|---|---|
+| 10 | false | A 集約（投稿ごとに引く） | 22 | 8.463ms | 10.005ms | 80 KB |
+| 10 | false | A' 集約（まとめて引く） | 2 | 1.352ms | 1.867ms | 89 KB |
+| 10 | false | B 今の SNS（SQL で数える） | 1 | 677µs | 930µs | 32 KB |
+| 10 | false | C 数を持つ | 1 | 552µs | 741µs | 32 KB |
+| 10 | true | A 集約（投稿ごとに引く） | 22 | 8.465ms | 9.09ms | 80 KB |
+| 10 | true | A' 集約（まとめて引く） | 2 | 1.373ms | 1.714ms | 89 KB |
+| 10 | true | B 今の SNS（SQL で数える） | 1 | 629µs | 873µs | 32 KB |
+| 10 | true | C 数を持つ | 1 | 553µs | 738µs | 32 KB |
+| 計画 10 | ->  Index Only Scan using likes_pkey on likes l (actual rows=10.00 loops=21) |
+| 計画 10 | Heap Fetches: 0 |
+| 計画 10 | Execution Time: 0.084 ms |
+| 1000 | false | A 集約（投稿ごとに引く） | 22 | 17.92ms | 22.603ms | 3683 KB |
+| 1000 | false | A' 集約（まとめて引く） | 2 | 11.729ms | 16.59ms | 5477 KB |
+| 1000 | false | B 今の SNS（SQL で数える） | 1 | 5.819ms | 7.127ms | 35 KB |
+| 1000 | false | C 数を持つ | 1 | 734µs | 973µs | 32 KB |
+| 1000 | true | A 集約（投稿ごとに引く） | 22 | 17.695ms | 21.077ms | 3683 KB |
+| 1000 | true | A' 集約（まとめて引く） | 2 | 10.772ms | 16.876ms | 5477 KB |
+| 1000 | true | B 今の SNS（SQL で数える） | 1 | 1.9ms | 2.769ms | 35 KB |
+| 1000 | true | C 数を持つ | 1 | 561µs | 992µs | 32 KB |
+| 計画 1000 | Heap Fetches: 0 |
+| 計画 1000 | ->  Index Only Scan using likes_pkey on likes l (actual rows=1000.00 loops=21) |
+| 計画 1000 | Heap Fetches: 45 |
+| 計画 1000 | Execution Time: 1.361 ms |
+| 10000 | false | A 集約（投稿ごとに引く） | 22 | 140.277ms | 184.288ms | 55892 KB |
+| 10000 | false | A' 集約（まとめて引く） | 2 | 105.126ms | 126.965ms | 73913 KB |
+| 10000 | false | B 今の SNS（SQL で数える） | 1 | 58.798ms | 95.972ms | 35 KB |
+| 10000 | false | C 数を持つ | 1 | 848µs | 1.194ms | 32 KB |
+| 10000 | true | A 集約（投稿ごとに引く） | 22 | 134.676ms | 173.132ms | 55891 KB |
+| 10000 | true | A' 集約（まとめて引く） | 2 | 102.221ms | 279.658ms | 73913 KB |
+| 10000 | true | B 今の SNS（SQL で数える） | 1 | 12.14ms | 20.34ms | 35 KB |
+| 10000 | true | C 数を持つ | 1 | 769µs | 1.845ms | 32 KB |
+| 計画 10000 | Heap Fetches: 0 |
+| 計画 10000 | ->  Index Only Scan using likes_pkey on likes l (actual rows=10000.00 loops=21) |
+| 計画 10000 | Heap Fetches: 0 |
+| 計画 10000 | Execution Time: 15.846 ms |
+| いいね 16 並列で 4000 件 | 方式 | 回 | 全体 | 中央値 | p99 | 数のずれ |
+|---|---|---|---|---|---|---|
+| 同じ投稿 | B 今の SNS（likes だけ） | 1 | 1.101s | 3.203ms | 27.679ms | — |
+| 同じ投稿 | C 数を持つ（＋posts を更新） | 1 | 2.237s | 5.805ms | 40.552ms | 0 |
+| 別々の投稿 | B 今の SNS（likes だけ） | 1 | 1.102s | 3.422ms | 17.13ms | — |
+| 別々の投稿 | C 数を持つ（＋posts を更新） | 1 | 820ms | 3.037ms | 7.43ms | 0 |
+| 同じ投稿 | B 今の SNS（likes だけ） | 2 | 894ms | 2.853ms | 8.499ms | — |
+| 同じ投稿 | C 数を持つ（＋posts を更新） | 2 | 1.906s | 5.382ms | 32.95ms | 0 |
+| 別々の投稿 | B 今の SNS（likes だけ） | 2 | 840ms | 2.871ms | 10.07ms | — |
+| 別々の投稿 | C 数を持つ（＋posts を更新） | 2 | 933ms | 3.077ms | 11.968ms | 0 |
+| 同じ投稿 | B 今の SNS（likes だけ） | 3 | 731ms | 2.696ms | 7.002ms | — |
+| 同じ投稿 | C 数を持つ（＋posts を更新） | 3 | 1.739s | 5.096ms | 28.368ms | 0 |
+| 別々の投稿 | B 今の SNS（likes だけ） | 3 | 748ms | 2.667ms | 8.899ms | — |
+| 別々の投稿 | C 数を持つ（＋posts を更新） | 3 | 711ms | 2.688ms | 5.906ms | 0 |
+| 退会 | 前 | 持っている数 10 | 本当の数 10 |
+| 退会 | 3人が退会した後 | 持っている数 10 | 本当の数 7 |
+ok  	sns-api/internal/social/internal/adapter/pg	88.955s

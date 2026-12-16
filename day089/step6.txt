@@ -1,0 +1,24 @@
+| 順番 | ビルド | Go のテスト（DB も） | API キー | OAuth | BFF から | 25回の429 | 不正な25回の429 | 範囲外 | 印なし | /v2 に JWT | BFF の証明なし | 同じIPの4回目・別のIP | C のビルド |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 今の順番 | 通る | 通る | 200 | 200 | 200 | 5 | 5 | 403 | 401 | 401 | 401・0回 | 429・401 | 通る |
+| 外: 入口の印 ↔ 誰か | 通る | 通る | 200 | 401 | 200 | 5 | 5 | 403 | 401 | 401 | 401・0回 | 429・401 | 落ちる |
+  C: main.go:299:74: cannot use withSurface(prefix, limiter.middleware(validator(spec, h))) (value of interface type "net/http".Handler) as authed value in argument to identify
+| 外: 誰か ↔ 回数の制限 | 通る | 通る | 200 | 200 | 200 | 0 | 0 | 403 | 401 | 401 | 401・0回 | 429・401 | 落ちる |
+  C: main.go:299:63: cannot use limiter.middleware(identify(s.cfg, s.store, true, validator(spec, h))) (value of struct type authed) as "net/http".Handler value in argument to withSurface: authed does not implement "net/http".Handler (missing method ServeHTTP)
+| 外: 回数の制限 ↔ 仕様の検証 | 通る | 通る | 200 | 200 | 200 | 5 | 0 | 403 | 401 | 401 | 401・0回 | 429・401 | 落ちる |
+  C: main.go:299:110: cannot use limiter.middleware(h) (value of struct type authed) as "net/http".Handler value in argument to validator: authed does not implement "net/http".Handler (missing method ServeHTTP)
+| 内: BFF の証明 ↔ 相手の IP | 通る | 通る | 200 | 200 | 200 | 5 | 5 | 403 | 401 | 401 | 401・0回 | 429・401 | 通る |
+| 内: 相手の IP ↔ 誰か | 通る | 通る | 200 | 200 | 200 | 5 | 5 | 403 | 401 | 401 | 401・0回 | 429・401 | 落ちる |
+  C: main.go:303:115: cannot use withClientIP(os.Getenv("PROXY_SECRET"), validator(spec, mux)) (value of interface type "net/http".Handler) as authed value in argument to identify
+| 内: 誰か ↔ 仕様の検証 | 通る | 通る | 200 | 200 | 401 | 5 | 5 | 403 | 401 | 401 | 401・0回 | 429・401 | 落ちる |
+  C: main.go:303:123: cannot use validator(spec, identify(s.cfg, s.store, false, mux)) (value of struct type authed) as "net/http".Handler value in argument to withClientIP: authed does not implement "net/http".Handler (missing method ServeHTTP)
+| （参考・隣でない）内: BFF の証明を誰かの後ろへ | 通る | 通る | 200 | 200 | 200 | 5 | 5 | 403 | 401 | 401 | 401・1回 | 429・401 | 落ちる |
+  C: main.go:303:81: cannot use requireBFF(os.Getenv("BFF_AUTH"), []byte(os.Getenv("SERVICE_TOKEN_KEY")), validator(spec, mux)) (value of interface type "net/http".Handler) as authed value in argument to identify
+
+C（今の順番）の結果: 200 | 200 | 200 | 5 | 5 | 403 | 401 | 401 | 401・0回 | 429・401
+C の差分: 3 files changed, 16 insertions(+), 12 deletions(-)
+
+B: 関所のファイルを別の package に移す時
+公開する名前 48: [acc accessTTL allow authConfig authenticate clientIP deprecated docs errRateStore exp failMode gens id identify issueAccessToken issueDeviceToken issueTicket jwtSecret limitBody loginLimiter middleware name newGenCache newKeyLimiter newLoginLimiter newRedisBuckets parseFailMode parseTicket principal principalFrom redisBuckets refreshTTL requireBFF startMTLS store successor sunset surfaceFrom ticketTTL trustedDevice v2Changes validationErrorHandler version viewerID withClientIP withSurface writeProblem writeRateStoreDown]
+逆向きの参照 0: []
+

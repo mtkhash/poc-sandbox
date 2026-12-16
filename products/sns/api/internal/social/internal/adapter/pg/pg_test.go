@@ -11,10 +11,12 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"sns-api/internal/shared/caller"
 	"sns-api/internal/social/internal/adapter/pg"
 	"sns-api/internal/social/internal/core/ai"
+	corefollow "sns-api/internal/social/internal/core/follow"
 	"sns-api/internal/social/internal/core/post"
 	"sns-api/internal/social/internal/core/user"
 
@@ -152,6 +154,46 @@ func TestOpeningAnAccountAcceptsPendingFollowersInOneTransaction(t *testing.T) {
 	var status string
 	if err := p.QueryRow(ctx, `SELECT status FROM follows WHERE follower_id = $1 AND followee_id = $2`, fan, bob).Scan(&status); err != nil || status != "accepted" {
 		t.Fatalf("承認待ちが承認済みになっていない: %q %v", status, err)
+	}
+}
+
+// 鍵を外している途中（まだ確定していない）にフォローが来ても、公開アカウントに承認待ちを残さない（day89 ステップ3）。
+// 鍵を外す側が「承認待ちを承認する」まで済ませて確定する前に、フォローを始める。行を押さえずに読むと、古い「鍵あり」で pending を入れてしまう
+func TestFollowDuringOpeningLeavesNoPendingRequest(t *testing.T) {
+	p := pool(t)
+	mp := rolePool(t, p)
+	bob, bobName := mkUser(t, p, "bob", true)
+	fan, fanName := mkUser(t, p, "fan", false)
+	tx, err := p.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, q := range []string{`UPDATE users SET is_private = false WHERE id = $1`, `UPDATE follows SET status = 'accepted' WHERE followee_id = $1 AND status = 'pending'`} {
+		if _, err := tx.Exec(ctx, q, bob); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := &corefollow.Service{Follows: &pg.Follow{Pool: mp}, Notify: nopNotify{}}
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.Follow(ctx, callerOf(fan, fanName), bobName)
+		done <- err
+	}()
+	select { // 押さえていれば確定を待つ。待たないなら、ここで終わる
+	case err := <-done:
+		done <- err
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := p.QueryRow(ctx, `SELECT status FROM follows WHERE follower_id = $1 AND followee_id = $2`, fan, bob).Scan(&status); err != nil || status != "accepted" {
+		t.Fatalf("公開アカウントに承認待ちが残った: %q %v", status, err)
 	}
 }
 

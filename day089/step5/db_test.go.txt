@@ -1,0 +1,114 @@
+package apikey_test
+
+// 今の apikey_test.go と同じ5つを、本物の PostgreSQL で見る
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"IMPORT"
+	"sns-api/internal/account/internal/core/token"
+	"sns-api/internal/shared/caller"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var ctx = context.Background()
+
+func setup(t *testing.T) (*pgxpool.Pool, *apikey.Service) {
+	t.Helper()
+	p, err := pgxpool.New(ctx, os.Getenv("TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = p.Exec(ctx, `DELETE FROM users WHERE name LIKE 'apk%'`)
+		p.Close()
+	})
+	return p, SERVICE
+}
+
+func user(t *testing.T, p *pgxpool.Pool) caller.Caller {
+	t.Helper()
+	c := caller.Caller{Name: "apk" + uuid.NewString()[:8]}
+	if err := p.QueryRow(ctx, `INSERT INTO users (name, display_name, password_hash, email) VALUES ($1, $1, 'x', $2) RETURNING id`, c.Name, c.Name+"@example.test").Scan(&c.ID); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestCreateReturnsSecretOnceAndStoresOnlyItsHash(t *testing.T) {
+	p, s := setup(t)
+	k, secret, err := s.Create(ctx, user(t, p), "script", []string{"write", "read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(secret, apikey.Prefix) || len(secret) < 40 {
+		t.Fatalf("キー: %q", secret)
+	}
+	if k.Prefix != secret[:len(apikey.Prefix)+8] || strings.Contains(k.Prefix, secret[len(apikey.Prefix)+8:]) {
+		t.Fatalf("先頭: %q", k.Prefix)
+	}
+	var hash []byte
+	if err := p.QueryRow(ctx, `SELECT key_hash FROM api_keys WHERE id = $1`, k.ID).Scan(&hash); err != nil || !bytes.Equal(hash, token.Hash(secret)) {
+		t.Fatalf("DB に置くのは、キーそのもののハッシュ: %v", err)
+	}
+}
+
+func TestScopesAreStoredSortedWithoutChangingTheCallersSlice(t *testing.T) {
+	p, s := setup(t)
+	in := []string{"write", "read"}
+	k, _, err := s.Create(ctx, user(t, p), "script", in)
+	if err != nil || k.Scopes[0] != "read" || k.Scopes[1] != "write" || in[0] != "write" {
+		t.Fatalf("保存: %v / 渡した側: %v / %v", k.Scopes, in, err)
+	}
+}
+
+func TestEachKeyIsDifferent(t *testing.T) {
+	p, s := setup(t)
+	me := user(t, p)
+	_, a, _ := s.Create(ctx, me, "a", []string{"read"})
+	_, b, _ := s.Create(ctx, me, "b", []string{"read"})
+	if a == b {
+		t.Fatal("同じキーができた")
+	}
+}
+
+func TestOnlyOwnKeysAreListedAndRevoked(t *testing.T) {
+	p, s := setup(t)
+	alice, bob := user(t, p), user(t, p)
+	k, _, err := s.Create(ctx, alice, "a", []string{"read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.List(ctx, bob); err != nil || len(list) != 0 {
+		t.Fatalf("他人のキーが見える: %v %v", list, err)
+	}
+	if err := s.Revoke(ctx, bob, k.ID); !errors.Is(err, apikey.ErrNotFound) {
+		t.Fatalf("他人のキー: %v", err)
+	}
+	if err := s.Revoke(ctx, alice, k.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAuthenticateFindsTheOwnerOfAnIssuedKeyOnly(t *testing.T) {
+	p, s := setup(t)
+	me := user(t, p)
+	_, secret, err := s.Create(ctx, me, "ci", []string{"SCOPE"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := s.Authenticate(ctx, secret)
+	if err != nil || o.UserID != me.ID {
+		t.Fatalf("持ち主が引けない: %+v, %v", o, err)
+	}
+	if _, err := s.Authenticate(ctx, secret+"x"); !errors.Is(err, apikey.ErrInvalid) {
+		t.Fatalf("知らないキーが ErrInvalid にならない: %v", err)
+	}
+}
