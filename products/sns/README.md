@@ -50,6 +50,7 @@ FLAGD_HOST=flagd docker compose --profile lb --profile flags up -d
 - **api を1台ずつ入れ替える**: compose は2台を同時に作り直す。`up -d --no-deps api` → 12 秒待つ（lb が戻すまで）→ api2
 - **Service Worker を変えた**: `web/public/sw.js` の `VERSION` を上げる
 - **人の確認（`/moderation`）を使う**: 確かめる人を `INSERT INTO moderators (user_id) SELECT id FROM users WHERE name = '…'` で入れる
+- **api が起動しない（`DATA_KEK が…違います`）**: 復元で鍵の控えを取り違えている（[day90](../../day090/README.md)）。元の値に直す
 - **暗号化の前の行が平文で残っている**: `go run ./cmd/datakey backfill`
 - **フラグを片付ける**: 100% にしたら、コードの既定値を合わせる → 古い道を消して1台ずつ入れ替える → 定義を消す。`python3 tools/flags-audit.py` で定義とコードを突き合わせる
 
@@ -110,6 +111,12 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 - **戻した直後の数秒**（day60 ステップ3）: 古い dump から戻すと、消す係が台帳で消し直すまでの 7〜10 秒、退会者がログインできた。戻す手順の中で、Go を起こす前に消し直すまでを1つにする。台帳を作る前に退会した人は消し直されない
 - **暗号にしていない列**（day60 ステップ3）: 名前・メール・パスワードのハッシュ・フォローといいねの組・他人宛ての知らせの JSON は、古い dump に平文で残る。暗号の列は本文の CHECK がなく、AI の検索（`ILIKE`）が当たらない
 - **退会した名前の使い回し**: 今は消し終えるとすぐ同じ名前で登録できる。他人の投稿の @名前 や古いリンクが新しい人を指す。止めるには名前（かハッシュ）を残すことになり、消すこととぶつかる
+
+### バックアップと復旧（day90）
+
+- **定期のバックアップがない**: `archive_mode=off` で、db のボリュームを失えば全部消える。base backup＋WAL の保管（`archive_timeout=60`、gzip）と、画像のボリューム、鍵の控え（DB とは別の場所）をセットで取る。戻す手順は day90 の [step4-drill.sh](../../day090/lab/step4-drill.sh)
+- **監視が 200 を成功と数える**: api・db が落ちても画面は 200 を返す。投稿が載っているかまで見る
+- **画面は毎秒 100 回で崩れる**: web 1 台で、超えるとさばける数が 26〜44 回に落ちる。web の CPU は約 200% だが、何に使っているかは調べていない。edge で早めに断るか、web を増やす
 
 ### メールを本番で届ける（day31・day32 の続き）
 

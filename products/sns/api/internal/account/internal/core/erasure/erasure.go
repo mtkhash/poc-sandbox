@@ -57,9 +57,9 @@ func (s *Service) Once(ctx context.Context) (done, failed int) {
 	start := time.Now()
 	if s.Sweep != nil {
 		if n, err := s.Sweep(ctx); err != nil {
-			slog.WarnContext(ctx, "使用済みの値の掃除に失敗しました", "err", err)
+			slog.WarnContext(ctx, "期限切れの行の掃除に失敗しました", "err", err)
 		} else if n > 0 {
-			slog.InfoContext(ctx, "used once swept", "n", n)
+			slog.InfoContext(ctx, "expired swept", "n", n)
 		}
 	}
 	if n, err := s.Store.Requeue(ctx); err != nil {

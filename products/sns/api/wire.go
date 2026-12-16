@@ -133,6 +133,15 @@ func newFeatures(d deps) (*features, error) {
 		if keys, err = datakey.New(&keystore.Store{Pool: d.keysPool}, k, durationEnv("DATA_KEY_CACHE", 30*time.Second)); err != nil {
 			return nil, err
 		}
+		// 違う KEK なら起動しない（day90 ステップ4。復元で鍵の控えを取り違えた時に気づくため）。DB に聞けないだけなら、今までどおり起動する
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = keys.Check(ctx)
+		cancel()
+		if errors.Is(err, datakey.ErrWrongKEK) {
+			return nil, err
+		} else if err != nil {
+			slog.Warn("DATA_KEK を確かめられませんでした", "err", err)
+		}
 	}
 	slog.Info("data keys", "enabled", keys != nil, "ledger", d.ledgerPool != nil)
 	// social を先に作る。account の退会の消す係が、social の持ち物を消す口（Erase）を使う（day60 ステップ2）

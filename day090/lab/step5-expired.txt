@@ -1,0 +1,11 @@
+          t           |  n   | expired |   oldest   | pg_size_pretty 
+----------------------+------+---------+------------+----------------
+ refresh_tokens       | 2898 |    2807 | 2026-12-04 | 856 kB
+ oauth_refresh_tokens |   46 |       0 | 2027-01-13 | 80 kB
+ oauth_codes          |   24 |      24 | 2026-12-14 | 32 kB
+ password_resets      |    0 |       0 |            | 
+ email_verifications  |    0 |       0 |            | 
+ used_once            |    0 |       0 |            | 
+ uploads              |    1 |       1 | 2026-12-13 | 
+(7 rows)
+

@@ -1,0 +1,47 @@
+# day90: 壊してよい SNS の複製（プロジェクト名 sns90）。本物の compose.yaml に重ね、ポートとボリュームだけを分ける
+#   docker compose -p sns90 -f ../../products/sns/compose.yaml -f clone.yaml up -d db api
+services:
+  db:
+    restart: "no"
+    ports: ["127.0.0.1:5490:5432"]
+    # WAL の保管（既定の archive_timeout=0 と、ARCHIVE_TIMEOUT=60 を比べる）。別のボリューム archive を「別の場所」に見立てる
+    command:
+      - postgres
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=${ARCHIVE_COMMAND:-test ! -f /archive/%f && cp %p /archive/.%f.tmp && mv /archive/.%f.tmp /archive/%f}
+      - -c
+      - archive_timeout=${ARCHIVE_TIMEOUT:-0}
+    volumes:
+      - archive:/archive
+      - backup:/backup:ro
+  # WAL を区切りを待たずに受け取り続ける（profile recv）
+  recv:
+    image: postgres:18-alpine
+    user: postgres
+    environment: { PGPASSWORD: sns_repl }
+    entrypoint: ["sh", "-c", "pg_receivewal -h db -U sns_repl -D /recv -S recv --create-slot --if-not-exists; exec pg_receivewal -h db -U sns_repl -D /recv -S recv"]
+    volumes: ["recv:/recv"]
+    profiles: [recv]
+  api:
+    image: sns-api
+    ports: ["127.0.0.1:8190:8080"]
+    environment:
+      ACCESS_TTL: 3h
+      LOGIN_IP_BURST: "100000"
+      LOGIN_NAME_BURST: "100000"
+      PWNED_PASSWORDS_URL: "off"
+      ANTHROPIC_API_KEY: ""
+      STORAGE_PUBLIC_ENDPOINT: http://localhost:9190
+      BFF_REVALIDATE_URL: ""
+  mailpit:
+    ports: []
+  storage:
+    ports: ["127.0.0.1:9190:9000"]
+volumes:
+  archive:
+  backup:
+  recv:

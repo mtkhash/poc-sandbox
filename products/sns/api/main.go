@@ -155,7 +155,7 @@ func main() {
 		// 知らせ（day56 ステップ2）。黙っている接続を中継に切られないよう、SSE_PING ごとに注釈を送る（0 で送らない）
 		events: social.EventsConfig{Ping: durationEnv("SSE_PING", 25*time.Second), Redis: noticeRedis}})
 	if err != nil {
-		slog.Error("AI の設定に失敗しました", "err", err)
+		slog.Error("機能の組み立てに失敗しました", "err", err)
 		os.Exit(1)
 	}
 	slog.Info("ai", "enabled", f.social.AIEnabled)

@@ -1,0 +1,12 @@
+== default: archive_timeout=0s sent=200 errors=0 []  WAL（秒 バイト 保管した数、始め 19）: 211 612096 19
+pg_dump だけ	戻った 0/200 件	消えた 200 件	消えた幅 200 秒
+WAL の保管	戻った 0/200 件	消えた 200 件	消えた幅 200 秒
+pg_receivewal	戻った 200/200 件	消えた 0 件
+== timeout60: archive_timeout=60s sent=200 errors=0 []  WAL（秒 バイト 保管した数、始め 22）: 212 50361816 25
+pg_dump だけ	戻った 0/200 件	消えた 200 件	消えた幅 200 秒
+WAL の保管	戻った 177/200 件	消えた 23 件	消えた幅 23 秒
+pg_receivewal	戻った 200/200 件	消えた 0 件
+== timeout60b: archive_timeout=60s sent=230 errors=0 []  WAL（秒 バイト 保管した数、始め 28）: 242 67108864 32
+pg_dump だけ	戻った 0/230 件	消えた 230 件	消えた幅 230 秒
+WAL の保管	戻った 230/230 件	消えた 0 件
+pg_receivewal	戻った 230/230 件	消えた 0 件
