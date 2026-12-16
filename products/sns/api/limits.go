@@ -96,12 +96,12 @@ func newKeyLimiter(perSec float64, burst int, rs *redisBuckets, fail failMode) *
 
 // middleware は、identify の後（キーが分かってから）、検証の前に置く。キーのないリクエストは検証が 401 で断るので数えない。
 // ヘッダーは IETF の RateLimit ヘッダーの草案の形（q = バケツの大きさ、w = 空から満タンまでの秒、r = 残り、t = 満タンまでの秒）
-func (l *keyLimiter) middleware(next http.Handler) http.Handler {
+func (l *keyLimiter) middleware(next authed) authed {
 	window := int(math.Ceil(float64(l.burst) / l.perSec))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return authed{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFrom(r.Context())
 		if !ok || !p.viaKey {
-			next.ServeHTTP(w, r)
+			next.h.ServeHTTP(w, r)
 			return
 		}
 		var wait time.Duration
@@ -114,7 +114,7 @@ func (l *keyLimiter) middleware(next http.Handler) http.Handler {
 				logRedisErr("key", err, l.fail)
 				switch l.fail {
 				case "open":
-					next.ServeHTTP(w, r)
+					next.h.ServeHTTP(w, r)
 					return
 				case "closed":
 					writeRateStoreDown(w)
@@ -141,8 +141,8 @@ func (l *keyLimiter) middleware(next http.Handler) http.Handler {
 			writeProblem(w, http.StatusTooManyRequests, "回数の上限を超えました。Retry-After の秒数だけ待ってください", nil)
 			return
 		}
-		next.ServeHTTP(w, r)
-	})
+		next.h.ServeHTTP(w, r)
+	})}
 }
 
 // ---- ログインの試行の回数（day31 ステップ2） ----
