@@ -114,7 +114,7 @@ func TestOnlyOwnKeysAreListedAndRevoked(t *testing.T) {
 
 func TestAuthenticateFindsTheOwnerOfAnIssuedKeyOnly(t *testing.T) {
 	_, svc, me := setup()
-	_, secret, err := svc.Create(context.Background(), me, "ci", []string{"posts:read"})
+	_, secret, err := svc.Create(context.Background(), me, "ci", []string{"read"})
 	if err != nil {
 		t.Fatal(err)
 	}

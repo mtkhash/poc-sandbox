@@ -16,8 +16,10 @@ import (
 
 	"sns-api/internal/account/internal/adapter/pg"
 	"sns-api/internal/account/internal/core/account"
+	"sns-api/internal/account/internal/core/apikey"
 	"sns-api/internal/account/internal/core/reset"
 	"sns-api/internal/account/internal/core/token"
+	"sns-api/internal/shared/caller"
 	"sns-api/internal/shared/fake"
 
 	"github.com/google/uuid"
@@ -262,5 +264,40 @@ func TestRehashOnlyReplacesTheHashItChecked(t *testing.T) {
 	}
 	if err := p.QueryRow(ctx, `SELECT password_hash FROM users WHERE id = $1`, id).Scan(&hash); err != nil || hash != "new" {
 		t.Fatalf("替わっていない: %q %v", hash, err)
+	}
+}
+
+// API キーの決まりのうち、SQL の WHERE にあるもの（day89 ステップ5）。core のテストの偽物は同じ決まりを書き写しているだけで、
+// SQL から持ち主や取り消し済みの条件が消えても通っていた
+func TestAPIKeyIsOnlyForItsOwnerAndDiesWhenRevoked(t *testing.T) {
+	p := pool(t)
+	s := &apikey.Service{Keys: &pg.APIKey{Pool: rolePool(t, p)}}
+	aliceID, aliceName := mkUser(t, p, "alice", false)
+	bobID, bobName := mkUser(t, p, "bob", false)
+	alice, bob := caller.Caller{ID: aliceID, Name: aliceName}, caller.Caller{ID: bobID, Name: bobName}
+	k, secret, err := s.Create(ctx, alice, "script", []string{"write", "read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o, err := s.Authenticate(ctx, secret); err != nil || o.UserID != aliceID || o.KeyID != k.ID {
+		t.Fatalf("持ち主が引けない: %+v %v", o, err)
+	}
+	if _, err := s.Authenticate(ctx, secret+"x"); !errors.Is(err, apikey.ErrInvalid) {
+		t.Errorf("知らないキー: %v", err)
+	}
+	if list, err := s.List(ctx, bob); err != nil || len(list) != 0 {
+		t.Errorf("他人のキーが見える: %d 件 %v", len(list), err)
+	}
+	if err := s.Revoke(ctx, bob, k.ID); !errors.Is(err, apikey.ErrNotFound) {
+		t.Errorf("他人のキーの取り消し: %v", err)
+	}
+	if _, err := s.Authenticate(ctx, secret); err != nil {
+		t.Errorf("他人が取り消そうとした後も使えるはず: %v", err)
+	}
+	if err := s.Revoke(ctx, alice, k.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(ctx, secret); !errors.Is(err, apikey.ErrInvalid) {
+		t.Errorf("取り消したキーが使える: %v", err)
 	}
 }
