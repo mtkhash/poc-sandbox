@@ -30,7 +30,7 @@ jobs:
     # adapter/pg のテストが使う PostgreSQL。手元の compose と同じ版・同じ表（db/migrations を番号順に流す。BFF 用の 002 を除く）
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: app

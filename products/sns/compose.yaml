@@ -16,7 +16,7 @@ services:
   db:
     logging: *logging
     restart: on-failure
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       # ローカル学習用の固定値
       POSTGRES_USER: app
@@ -43,10 +43,10 @@ services:
   db-replica:
     logging: *logging
     restart: on-failure
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     user: postgres
     environment:
-      PGDATA: /var/lib/postgresql/18/docker
+      PGDATA: /var/lib/postgresql/19/docker
       REPLICA_ARGS: ${REPLICA_ARGS:-}
     volumes:
       - db-replica-data:/var/lib/postgresql

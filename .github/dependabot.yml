@@ -87,7 +87,7 @@ updates:
     cooldown:
       default-days: 7
 
-  # compose.yaml・compose.otel.yaml の image（postgres:18-alpine・grafana/otel-lgtm など）
+  # compose.yaml・compose.otel.yaml の image（postgres:19-alpine・grafana/otel-lgtm など）
   - package-ecosystem: docker-compose
     directories:
       - /day006
