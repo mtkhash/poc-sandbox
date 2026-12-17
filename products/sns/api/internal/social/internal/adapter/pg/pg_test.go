@@ -323,3 +323,37 @@ func TestCreateWithTheSameKeyConcurrentlyMakesOnePost(t *testing.T) {
 		t.Fatalf("中身が違う: %v", err)
 	}
 }
+
+// 投稿に付けられるのは、自分の、まだ付けていない画像だけ（day91 ステップ5）。他人の画像を付けられると、鍵アカウントの画像の URL が付けた人に渡る。
+// 断った時は、投稿も残らない
+func TestOnlyOwnUnusedMediaCanBeAttached(t *testing.T) {
+	p := pool(t)
+	mp := rolePool(t, p)
+	alice, _ := mkUser(t, p, "ali", true)
+	bob, _ := mkUser(t, p, "bob", false)
+	img := uuid.New()
+	if _, err := p.Exec(ctx, `INSERT INTO uploads (id, owner_id, size, state, content_type, width, height, expires_at) VALUES ($1, $2, 10, 'ready', 'image/png', 3, 2, now())`, img, alice); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = p.Exec(ctx, `DELETE FROM post_media WHERE upload_id = $1`, img) }) // 利用者を消す前に外す（外部キーが CASCADE でない）
+	posts := &pg.Post{Pool: mp}
+	attach := func(who uuid.UUID) (post.Post, error) {
+		return posts.Create(ctx, who, "harbor photo", []uuid.UUID{img}, post.Moderation{Verdict: "ok"}, post.Request{})
+	}
+	if _, err := attach(bob); !errors.Is(err, post.ErrMediaUnusable) {
+		t.Errorf("他人の画像: %v", err)
+	}
+	if got, err := attach(alice); err != nil || len(got.Media) != 1 {
+		t.Errorf("自分の画像: %+v %v", got.Media, err)
+	}
+	if _, err := attach(alice); !errors.Is(err, post.ErrMediaInUse) {
+		t.Errorf("もう付けた画像: %v", err)
+	}
+	if _, err := attach(bob); !errors.Is(err, post.ErrMediaUnusable) {
+		t.Errorf("他人の、もう付いた画像（付いていることも教えない）: %v", err)
+	}
+	var n int
+	if err := p.QueryRow(ctx, `SELECT count(*) FROM posts WHERE author_id = ANY($1)`, []uuid.UUID{alice, bob}).Scan(&n); err != nil || n != 1 {
+		t.Errorf("残った投稿 %d 件（1 件のはず）%v", n, err)
+	}
+}
