@@ -47,6 +47,7 @@ FLAGD_HOST=flagd docker compose --profile lb --profile flags up -d
 ### つまずく所
 
 - **DB のボリュームが古い**: 足りない番号の `db/migrations/` を順に手で流すか、`down -v` で作り直す。流さないと api が起動しないことがある（009 のロールなど）。016 の後は `docker compose up -d db` で `db/pg_hba.conf` を読ませる
+- **PostgreSQL のメジャー版を上げた後、db が起動しない**（`there appears to be PostgreSQL data in: /var/lib/postgresql/18/docker`）: 古い版のデータがあると、イメージは空の DB を作らずに止まる。中身が要らなければ `down -v`。残すなら、api・web・edge を止め、古い版の db から新しい版の `pg_dumpall` で取り、別の空のボリュームで起動した新しい版に戻し（`CREATE ROLE app;` の行は除く）、止めてから `<新しい版>/docker` を元のボリュームに写す。replica は版をまたげないので、ボリュームを消して作り直す
 - **Safari でログインできない**: WebKit は http の localhost で `Secure` の Cookie を受け取らない。Chromium・Firefox を使う
 - **replica を止めたままにする**: primary で `pg_drop_replication_slot('replica1')` を流す（WAL が溜まる）
 - **api を1台ずつ入れ替える**: compose は2台を同時に作り直す。`up -d --no-deps api` → 12 秒待つ（lb が戻すまで）→ api2

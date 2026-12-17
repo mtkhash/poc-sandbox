@@ -36,7 +36,7 @@ jobs:
     # ジョブの間だけ動く付随コンテナ。compose.yaml の db と同じイメージ・設定にそろえる
     services:
       db:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: app

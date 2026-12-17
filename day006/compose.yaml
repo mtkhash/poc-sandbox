@@ -16,7 +16,7 @@ x-logging: &logging
 
 services:
   db:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     logging: *logging
     environment:
       # ローカル学習用の固定値。本番ではシークレット管理（day5ならSecrets Manager / Secret Manager）に置く
@@ -24,7 +24,7 @@ services:
       POSTGRES_PASSWORD: app
       POSTGRES_DB: shortener
     volumes:
-      # PostgreSQL 18からデータの置き場所が /var/lib/postgresql/18/docker に変わったので、親ディレクトリにマウントする
+      # PostgreSQL 18からデータの置き場所が /var/lib/postgresql/<メジャー版>/docker に変わったので、親ディレクトリにマウントする
       # （17以前の例にある /var/lib/postgresql/data にマウントすると、データがボリュームに入らない）
       - db-data:/var/lib/postgresql
       # 空のボリュームの初回起動時だけ、ここのSQLが名前順に流れる。既存のボリュームには流れないので、
