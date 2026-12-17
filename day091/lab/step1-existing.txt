@@ -1,0 +1,15 @@
+Get          7 / 38
+Author       5 / 38
+LikeParts    5 / 38
+UserPosts    6 / 38
+Profile      5 / 38
+Like         4 / 34
+Search       5 / 34
+Timeline     4 / 34
+Entries      0 / 34
+合計        41 / 326  12.6%
+private,shown    35 / 95
+private,hidden    0 / 95
+public,shown      2 / 68
+public,hidden     4 / 68
+逆向きのフォローあり 0 / 180
