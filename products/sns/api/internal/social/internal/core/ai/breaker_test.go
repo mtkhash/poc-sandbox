@@ -27,10 +27,13 @@ func TestBreaker(t *testing.T) {
 		t.Fatal("3 回で開くはず")
 	}
 	now = now.Add(31 * time.Second)
+	if b.IsOpen() {
+		t.Fatal("期限の後、試しの前は、係が借りに行ける（day91 ステップ4）")
+	}
 	if !b.Allow() {
 		t.Fatal("期限の後の試しは通す")
 	}
-	if b.Allow() {
+	if b.Allow() || !b.IsOpen() {
 		t.Fatal("試しは 1 つだけ")
 	}
 	b.Done(down) // 試しが失敗 → すぐ開
