@@ -1,0 +1,24 @@
+C1   共通   既存=見つけた 全組合せ=見つけた（ 24 通り） 承認済みの条件を消す（承認待ちにも見える）  ← TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf
+C2   共通   既存=見つけた 全組合せ=見つけた（ 32 通り） フォローの向きを逆にする  ← TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf
+C3   共通   既存=見つけた 全組合せ=見つけた（ 14 通り） 本人の条件を消す  ← TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf
+C4   共通   既存=見つけた 全組合せ=見つけた（ 30 通り） 公開の条件を消す  ← TestReviewDecideHidesAndRestores
+C5   共通   既存=見つけた 全組合せ=見つけた（ 16 通り） 隠した投稿を本人にも出さない  ← TestRecheckedBlockHidesPostFromOthers
+C6   共通   既存=見つけた 全組合せ=見つけた（ 70 通り） 隠した投稿を全員に出す  ← TestRecheckedBlockHidesPostFromOthers, TestReviewDecideHidesAndRestores
+E1   口ごと  既存=見つけた 全組合せ=見つけた（ 10 通り） Get に隠した投稿の条件がない  ← TestRecheckedBlockHidesPostFromOthers, TestReviewDecideHidesAndRestores
+E2   口ごと  既存=見逃した 全組合せ=見つけた（ 10 通り） Author に隠した投稿の条件がない
+E3   口ごと  既存=見つけた 全組合せ=見つけた（  6 通り） Like に鍵の条件がない  ← TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf
+E4   口ごと  既存=見逃した 全組合せ=見つけた（  9 通り） Like に隠した投稿の条件がない
+E5   口ごと  既存=見逃した 全組合せ=見つけた（ 10 通り） LikeParts に隠した投稿の条件がない
+E6   口ごと  既存=見逃した 全組合せ=見つけた（ 10 通り） UserPosts に隠した投稿の条件がない
+E7   口ごと  既存=見つけた 全組合せ=見つけた（  7 通り） UserPosts が鍵の答えを見ない（core）  ← TestUserPostsRespectsVisibility
+E8   口ごと  既存=見つけた 全組合せ=見つけた（  3 通り） Timeline に承認済みの条件がない  ← TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf
+E9   口ごと  既存=見つけた 全組合せ=見つけた（  6 通り） Timeline に隠した投稿の条件がない  ← TestRecheckedBlockHidesPostFromOthers
+E10  口ごと  既存=見逃した 全組合せ=見つけた（  3 通り） Entries に承認済みの条件がない
+E11  口ごと  既存=見逃した 全組合せ=見つけた（  6 通り） Entries に隠した投稿の条件がない
+E12  口ごと  既存=見つけた 全組合せ=見つけた（  6 通り） Search に鍵の条件がない  ← TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf
+X1   重なり  既存=見逃した 全組合せ=見つけた（  3 通り） Get が、鍵 × 承認済み × 隠した投稿の時だけ見せる
+Q1   等価   既存=見逃した 全組合せ=見逃した（  0 通り） Timeline に canSeeSQL を重ねる
+共通: 既存 6 / 6・全組合せ 6 / 6
+口ごと: 既存 6 / 12・全組合せ 12 / 12
+重なり: 既存 0 / 1・全組合せ 1 / 1
+等価: 既存 0 / 1・全組合せ 0 / 1

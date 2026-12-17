@@ -1,0 +1,20 @@
+見つけた  ai/ai.go:81  if !s.Breaker.Allow() {
+見つけた  ai/ai.go:105  if !s.Breaker.Allow() {
+見つけた  ai/breaker.go:40  if b.openUntil.IsZero() {
+見つけた  ai/breaker.go:43  if b.Now().Before(b.openUntil) || b.trial {
+見つけた  ai/breaker.go:68  if errors.Is(err, context.Canceled) {
+見つけた  ai/breaker.go:72  if !errors.Is(err, ErrDown) {
+見逃した  ai/breaker.go:73  if !b.openUntil.IsZero() {
+見つけた  follow/follow.go:70  if approve {
+通らない行  media/media.go:147  if !slices.Contains(Types, contentType) {
+通らない行  media/media.go:210  if errors.Is(err, ErrNotUploaded) && s.Now().After(r.ExpiresAt) {
+通らない行  media/media.go:231  if errors.Is(err, ErrNotImage) || errors.Is(err, ErrTooManyPixels) {
+見つけた  post/post.go:244  if !canSee {
+見つけた  post/recheck.go:48  if o, ok := s.Moderator.(interface{ Open() bool }); ok && o.Open() {
+見つけた  post/recheck.go:58  if errors.Is(err, ai.ErrDisabled) {
+見つけた  post/recheck.go:61  if errors.Is(err, ai.ErrOpen) {
+見つけた  post/recheck.go:76  if !saved {
+見つけた  relation/relation.go:32  if a.Private {
+見つけた  review/review.go:59  if !ok {
+見つけた  user/user.go:85  if !(relation.Account{ID: u.ID, Private: u.IsPrivate}).KeepsPending() {
+{'見つけた': 15, '見逃した': 1, '通らない行': 3}

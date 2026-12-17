@@ -1,0 +1,442 @@
+{
+ "C1": {
+  "kind": "共通",
+  "desc": "承認済みの条件を消す（承認待ちにも見える）",
+  "existing": [
+   "TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf"
+  ],
+  "table": [
+   "Get/other,out=pending,in=none,private,shown",
+   "Author/other,out=pending,in=none,private,shown",
+   "LikeParts/other,out=pending,in=none,private,shown",
+   "Like/other,out=pending,in=none,private,shown",
+   "UserPosts/other,out=pending,in=none,private,shown",
+   "Search/other,out=pending,in=none,private,shown",
+   "Profile/other,out=pending,in=none,private,shown",
+   "Get/other,out=pending,in=pending,private,shown",
+   "Author/other,out=pending,in=pending,private,shown",
+   "LikeParts/other,out=pending,in=pending,private,shown",
+   "Like/other,out=pending,in=pending,private,shown",
+   "UserPosts/other,out=pending,in=pending,private,shown",
+   "Search/other,out=pending,in=pending,private,shown",
+   "Profile/other,out=pending,in=pending,private,shown",
+   "Get/other,out=pending,in=accepted,private,shown",
+   "Author/other,out=pending,in=accepted,private,shown",
+   "LikeParts/other,out=pending,in=accepted,private,shown",
+   "Like/other,out=pending,in=accepted,private,shown",
+   "UserPosts/other,out=pending,in=accepted,private,shown",
+   "Search/other,out=pending,in=accepted,private,shown",
+   "Profile/other,out=pending,in=accepted,private,shown",
+   "Profile/other,out=pending,in=none,private,hidden",
+   "Profile/other,out=pending,in=pending,private,hidden",
+   "Profile/other,out=pending,in=accepted,private,hidden"
+  ]
+ },
+ "C2": {
+  "kind": "共通",
+  "desc": "フォローの向きを逆にする",
+  "existing": [
+   "TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf"
+  ],
+  "table": [
+   "Get/other,out=none,in=accepted,private,shown",
+   "Author/other,out=none,in=accepted,private,shown",
+   "LikeParts/other,out=none,in=accepted,private,shown",
+   "Like/other,out=none,in=accepted,private,shown",
+   "UserPosts/other,out=none,in=accepted,private,shown",
+   "Search/other,out=none,in=accepted,private,shown",
+   "Profile/other,out=none,in=accepted,private,shown",
+   "Get/other,out=pending,in=accepted,private,shown",
+   "Author/other,out=pending,in=accepted,private,shown",
+   "LikeParts/other,out=pending,in=accepted,private,shown",
+   "Like/other,out=pending,in=accepted,private,shown",
+   "UserPosts/other,out=pending,in=accepted,private,shown",
+   "Search/other,out=pending,in=accepted,private,shown",
+   "Profile/other,out=pending,in=accepted,private,shown",
+   "Get/other,out=accepted,in=none,private,shown",
+   "Author/other,out=accepted,in=none,private,shown",
+   "LikeParts/other,out=accepted,in=none,private,shown",
+   "Like/other,out=accepted,in=none,private,shown",
+   "UserPosts/other,out=accepted,in=none,private,shown",
+   "Search/other,out=accepted,in=none,private,shown",
+   "Profile/other,out=accepted,in=none,private,shown",
+   "Get/other,out=accepted,in=pending,private,shown",
+   "Author/other,out=accepted,in=pending,private,shown",
+   "LikeParts/other,out=accepted,in=pending,private,shown",
+   "Like/other,out=accepted,in=pending,private,shown",
+   "UserPosts/other,out=accepted,in=pending,private,shown",
+   "Search/other,out=accepted,in=pending,private,shown",
+   "Profile/other,out=accepted,in=pending,private,shown",
+   "Profile/other,out=none,in=accepted,private,hidden",
+   "Profile/other,out=pending,in=accepted,private,hidden",
+   "Profile/other,out=accepted,in=none,private,hidden",
+   "Profile/other,out=accepted,in=pending,private,hidden"
+  ]
+ },
+ "C3": {
+  "kind": "共通",
+  "desc": "本人の条件を消す",
+  "existing": [
+   "TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf"
+  ],
+  "table": [
+   "Get/self,out=none,in=none,private,shown",
+   "Author/self,out=none,in=none,private,shown",
+   "LikeParts/self,out=none,in=none,private,shown",
+   "Like/self,out=none,in=none,private,shown",
+   "UserPosts/self,out=none,in=none,private,shown",
+   "Search/self,out=none,in=none,private,shown",
+   "Profile/self,out=none,in=none,private,shown",
+   "Get/self,out=none,in=none,private,hidden",
+   "Author/self,out=none,in=none,private,hidden",
+   "LikeParts/self,out=none,in=none,private,hidden",
+   "Like/self,out=none,in=none,private,hidden",
+   "UserPosts/self,out=none,in=none,private,hidden",
+   "Search/self,out=none,in=none,private,hidden",
+   "Profile/self,out=none,in=none,private,hidden"
+  ]
+ },
+ "C4": {
+  "kind": "共通",
+  "desc": "公開の条件を消す",
+  "existing": [
+   "TestReviewDecideHidesAndRestores"
+  ],
+  "table": [
+   "Get/anon,out=none,in=none,public,shown",
+   "Author/anon,out=none,in=none,public,shown",
+   "LikeParts/anon,out=none,in=none,public,shown",
+   "UserPosts/anon,out=none,in=none,public,shown",
+   "Profile/anon,out=none,in=none,public,shown",
+   "Get/other,out=none,in=none,public,shown",
+   "Author/other,out=none,in=none,public,shown",
+   "LikeParts/other,out=none,in=none,public,shown",
+   "Like/other,out=none,in=none,public,shown",
+   "UserPosts/other,out=none,in=none,public,shown",
+   "Search/other,out=none,in=none,public,shown",
+   "Profile/other,out=none,in=none,public,shown",
+   "Get/other,out=none,in=pending,public,shown",
+   "Author/other,out=none,in=pending,public,shown",
+   "LikeParts/other,out=none,in=pending,public,shown",
+   "Like/other,out=none,in=pending,public,shown",
+   "UserPosts/other,out=none,in=pending,public,shown",
+   "Search/other,out=none,in=pending,public,shown",
+   "Profile/other,out=none,in=pending,public,shown",
+   "Get/other,out=none,in=accepted,public,shown",
+   "Author/other,out=none,in=accepted,public,shown",
+   "LikeParts/other,out=none,in=accepted,public,shown",
+   "Like/other,out=none,in=accepted,public,shown",
+   "UserPosts/other,out=none,in=accepted,public,shown",
+   "Search/other,out=none,in=accepted,public,shown",
+   "Profile/other,out=none,in=accepted,public,shown",
+   "Profile/anon,out=none,in=none,public,hidden",
+   "Profile/other,out=none,in=none,public,hidden",
+   "Profile/other,out=none,in=pending,public,hidden",
+   "Profile/other,out=none,in=accepted,public,hidden"
+  ]
+ },
+ "C5": {
+  "kind": "共通",
+  "desc": "隠した投稿を本人にも出さない",
+  "existing": [
+   "TestRecheckedBlockHidesPostFromOthers"
+  ],
+  "table": [
+   "Get/self,out=none,in=none,public,hidden",
+   "Author/self,out=none,in=none,public,hidden",
+   "LikeParts/self,out=none,in=none,public,hidden",
+   "Like/self,out=none,in=none,public,hidden",
+   "UserPosts/self,out=none,in=none,public,hidden",
+   "Search/self,out=none,in=none,public,hidden",
+   "Timeline/self,out=none,in=none,public,hidden",
+   "Entries/self,out=none,in=none,public,hidden",
+   "Get/self,out=none,in=none,private,hidden",
+   "Author/self,out=none,in=none,private,hidden",
+   "LikeParts/self,out=none,in=none,private,hidden",
+   "Like/self,out=none,in=none,private,hidden",
+   "UserPosts/self,out=none,in=none,private,hidden",
+   "Search/self,out=none,in=none,private,hidden",
+   "Timeline/self,out=none,in=none,private,hidden",
+   "Entries/self,out=none,in=none,private,hidden"
+  ]
+ },
+ "C6": {
+  "kind": "共通",
+  "desc": "隠した投稿を全員に出す",
+  "existing": [
+   "TestRecheckedBlockHidesPostFromOthers",
+   "TestReviewDecideHidesAndRestores"
+  ],
+  "table": [
+   "Get/anon,out=none,in=none,public,hidden",
+   "Author/anon,out=none,in=none,public,hidden",
+   "LikeParts/anon,out=none,in=none,public,hidden",
+   "UserPosts/anon,out=none,in=none,public,hidden",
+   "Get/other,out=none,in=none,public,hidden",
+   "Author/other,out=none,in=none,public,hidden",
+   "LikeParts/other,out=none,in=none,public,hidden",
+   "Like/other,out=none,in=none,public,hidden",
+   "UserPosts/other,out=none,in=none,public,hidden",
+   "Search/other,out=none,in=none,public,hidden",
+   "Get/other,out=none,in=pending,public,hidden",
+   "Author/other,out=none,in=pending,public,hidden",
+   "LikeParts/other,out=none,in=pending,public,hidden",
+   "Like/other,out=none,in=pending,public,hidden",
+   "UserPosts/other,out=none,in=pending,public,hidden",
+   "Search/other,out=none,in=pending,public,hidden",
+   "Get/other,out=none,in=accepted,public,hidden",
+   "Author/other,out=none,in=accepted,public,hidden",
+   "LikeParts/other,out=none,in=accepted,public,hidden",
+   "Like/other,out=none,in=accepted,public,hidden",
+   "UserPosts/other,out=none,in=accepted,public,hidden",
+   "Search/other,out=none,in=accepted,public,hidden",
+   "Get/other,out=accepted,in=none,public,hidden",
+   "Author/other,out=accepted,in=none,public,hidden",
+   "LikeParts/other,out=accepted,in=none,public,hidden",
+   "Like/other,out=accepted,in=none,public,hidden",
+   "UserPosts/other,out=accepted,in=none,public,hidden",
+   "Search/other,out=accepted,in=none,public,hidden",
+   "Timeline/other,out=accepted,in=none,public,hidden",
+   "Entries/other,out=accepted,in=none,public,hidden",
+   "Get/other,out=accepted,in=pending,public,hidden",
+   "Author/other,out=accepted,in=pending,public,hidden",
+   "LikeParts/other,out=accepted,in=pending,public,hidden",
+   "Like/other,out=accepted,in=pending,public,hidden",
+   "UserPosts/other,out=accepted,in=pending,public,hidden",
+   "Search/other,out=accepted,in=pending,public,hidden",
+   "Timeline/other,out=accepted,in=pending,public,hidden",
+   "Entries/other,out=accepted,in=pending,public,hidden",
+   "Get/other,out=accepted,in=accepted,public,hidden",
+   "Author/other,out=accepted,in=accepted,public,hidden",
+   "LikeParts/other,out=accepted,in=accepted,public,hidden",
+   "Like/other,out=accepted,in=accepted,public,hidden",
+   "UserPosts/other,out=accepted,in=accepted,public,hidden",
+   "Search/other,out=accepted,in=accepted,public,hidden",
+   "Timeline/other,out=accepted,in=accepted,public,hidden",
+   "Entries/other,out=accepted,in=accepted,public,hidden",
+   "Get/other,out=accepted,in=none,private,hidden",
+   "Author/other,out=accepted,in=none,private,hidden",
+   "LikeParts/other,out=accepted,in=none,private,hidden",
+   "Like/other,out=accepted,in=none,private,hidden",
+   "UserPosts/other,out=accepted,in=none,private,hidden",
+   "Search/other,out=accepted,in=none,private,hidden",
+   "Timeline/other,out=accepted,in=none,private,hidden",
+   "Entries/other,out=accepted,in=none,private,hidden",
+   "Get/other,out=accepted,in=pending,private,hidden",
+   "Author/other,out=accepted,in=pending,private,hidden",
+   "LikeParts/other,out=accepted,in=pending,private,hidden",
+   "Like/other,out=accepted,in=pending,private,hidden",
+   "UserPosts/other,out=accepted,in=pending,private,hidden",
+   "Search/other,out=accepted,in=pending,private,hidden",
+   "Timeline/other,out=accepted,in=pending,private,hidden",
+   "Entries/other,out=accepted,in=pending,private,hidden",
+   "Get/other,out=accepted,in=accepted,private,hidden",
+   "Author/other,out=accepted,in=accepted,private,hidden",
+   "LikeParts/other,out=accepted,in=accepted,private,hidden",
+   "Like/other,out=accepted,in=accepted,private,hidden",
+   "UserPosts/other,out=accepted,in=accepted,private,hidden",
+   "Search/other,out=accepted,in=accepted,private,hidden",
+   "Timeline/other,out=accepted,in=accepted,private,hidden",
+   "Entries/other,out=accepted,in=accepted,private,hidden"
+  ]
+ },
+ "E1": {
+  "kind": "口ごと",
+  "desc": "Get に隠した投稿の条件がない",
+  "existing": [
+   "TestRecheckedBlockHidesPostFromOthers",
+   "TestReviewDecideHidesAndRestores"
+  ],
+  "table": [
+   "Get/anon,out=none,in=none,public,hidden",
+   "Get/other,out=none,in=none,public,hidden",
+   "Get/other,out=none,in=pending,public,hidden",
+   "Get/other,out=none,in=accepted,public,hidden",
+   "Get/other,out=accepted,in=none,public,hidden",
+   "Get/other,out=accepted,in=pending,public,hidden",
+   "Get/other,out=accepted,in=accepted,public,hidden",
+   "Get/other,out=accepted,in=none,private,hidden",
+   "Get/other,out=accepted,in=pending,private,hidden",
+   "Get/other,out=accepted,in=accepted,private,hidden"
+  ]
+ },
+ "E2": {
+  "kind": "口ごと",
+  "desc": "Author に隠した投稿の条件がない",
+  "existing": [],
+  "table": [
+   "Author/anon,out=none,in=none,public,hidden",
+   "Author/other,out=none,in=none,public,hidden",
+   "Author/other,out=none,in=pending,public,hidden",
+   "Author/other,out=none,in=accepted,public,hidden",
+   "Author/other,out=accepted,in=none,public,hidden",
+   "Author/other,out=accepted,in=pending,public,hidden",
+   "Author/other,out=accepted,in=accepted,public,hidden",
+   "Author/other,out=accepted,in=none,private,hidden",
+   "Author/other,out=accepted,in=pending,private,hidden",
+   "Author/other,out=accepted,in=accepted,private,hidden"
+  ]
+ },
+ "E3": {
+  "kind": "口ごと",
+  "desc": "Like に鍵の条件がない",
+  "existing": [
+   "TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf"
+  ],
+  "table": [
+   "Like/other,out=none,in=none,private,shown",
+   "Like/other,out=none,in=pending,private,shown",
+   "Like/other,out=none,in=accepted,private,shown",
+   "Like/other,out=pending,in=none,private,shown",
+   "Like/other,out=pending,in=pending,private,shown",
+   "Like/other,out=pending,in=accepted,private,shown"
+  ]
+ },
+ "E4": {
+  "kind": "口ごと",
+  "desc": "Like に隠した投稿の条件がない",
+  "existing": [],
+  "table": [
+   "Like/other,out=none,in=none,public,hidden",
+   "Like/other,out=none,in=pending,public,hidden",
+   "Like/other,out=none,in=accepted,public,hidden",
+   "Like/other,out=accepted,in=none,public,hidden",
+   "Like/other,out=accepted,in=pending,public,hidden",
+   "Like/other,out=accepted,in=accepted,public,hidden",
+   "Like/other,out=accepted,in=none,private,hidden",
+   "Like/other,out=accepted,in=pending,private,hidden",
+   "Like/other,out=accepted,in=accepted,private,hidden"
+  ]
+ },
+ "E5": {
+  "kind": "口ごと",
+  "desc": "LikeParts に隠した投稿の条件がない",
+  "existing": [],
+  "table": [
+   "LikeParts/anon,out=none,in=none,public,hidden",
+   "LikeParts/other,out=none,in=none,public,hidden",
+   "LikeParts/other,out=none,in=pending,public,hidden",
+   "LikeParts/other,out=none,in=accepted,public,hidden",
+   "LikeParts/other,out=accepted,in=none,public,hidden",
+   "LikeParts/other,out=accepted,in=pending,public,hidden",
+   "LikeParts/other,out=accepted,in=accepted,public,hidden",
+   "LikeParts/other,out=accepted,in=none,private,hidden",
+   "LikeParts/other,out=accepted,in=pending,private,hidden",
+   "LikeParts/other,out=accepted,in=accepted,private,hidden"
+  ]
+ },
+ "E6": {
+  "kind": "口ごと",
+  "desc": "UserPosts に隠した投稿の条件がない",
+  "existing": [],
+  "table": [
+   "UserPosts/anon,out=none,in=none,public,hidden",
+   "UserPosts/other,out=none,in=none,public,hidden",
+   "UserPosts/other,out=none,in=pending,public,hidden",
+   "UserPosts/other,out=none,in=accepted,public,hidden",
+   "UserPosts/other,out=accepted,in=none,public,hidden",
+   "UserPosts/other,out=accepted,in=pending,public,hidden",
+   "UserPosts/other,out=accepted,in=accepted,public,hidden",
+   "UserPosts/other,out=accepted,in=none,private,hidden",
+   "UserPosts/other,out=accepted,in=pending,private,hidden",
+   "UserPosts/other,out=accepted,in=accepted,private,hidden"
+  ]
+ },
+ "E7": {
+  "kind": "口ごと",
+  "desc": "UserPosts が鍵の答えを見ない（core）",
+  "existing": [
+   "TestUserPostsRespectsVisibility"
+  ],
+  "table": [
+   "UserPosts/anon,out=none,in=none,private,shown",
+   "UserPosts/other,out=none,in=none,private,shown",
+   "UserPosts/other,out=none,in=pending,private,shown",
+   "UserPosts/other,out=none,in=accepted,private,shown",
+   "UserPosts/other,out=pending,in=none,private,shown",
+   "UserPosts/other,out=pending,in=pending,private,shown",
+   "UserPosts/other,out=pending,in=accepted,private,shown"
+  ]
+ },
+ "E8": {
+  "kind": "口ごと",
+  "desc": "Timeline に承認済みの条件がない",
+  "existing": [
+   "TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf"
+  ],
+  "table": [
+   "Timeline/other,out=pending,in=none,private,shown",
+   "Timeline/other,out=pending,in=pending,private,shown",
+   "Timeline/other,out=pending,in=accepted,private,shown"
+  ]
+ },
+ "E9": {
+  "kind": "口ごと",
+  "desc": "Timeline に隠した投稿の条件がない",
+  "existing": [
+   "TestRecheckedBlockHidesPostFromOthers"
+  ],
+  "table": [
+   "Timeline/other,out=accepted,in=none,public,hidden",
+   "Timeline/other,out=accepted,in=pending,public,hidden",
+   "Timeline/other,out=accepted,in=accepted,public,hidden",
+   "Timeline/other,out=accepted,in=none,private,hidden",
+   "Timeline/other,out=accepted,in=pending,private,hidden",
+   "Timeline/other,out=accepted,in=accepted,private,hidden"
+  ]
+ },
+ "E10": {
+  "kind": "口ごと",
+  "desc": "Entries に承認済みの条件がない",
+  "existing": [],
+  "table": [
+   "Entries/other,out=pending,in=none,private,shown",
+   "Entries/other,out=pending,in=pending,private,shown",
+   "Entries/other,out=pending,in=accepted,private,shown"
+  ]
+ },
+ "E11": {
+  "kind": "口ごと",
+  "desc": "Entries に隠した投稿の条件がない",
+  "existing": [],
+  "table": [
+   "Entries/other,out=accepted,in=none,public,hidden",
+   "Entries/other,out=accepted,in=pending,public,hidden",
+   "Entries/other,out=accepted,in=accepted,public,hidden",
+   "Entries/other,out=accepted,in=none,private,hidden",
+   "Entries/other,out=accepted,in=pending,private,hidden",
+   "Entries/other,out=accepted,in=accepted,private,hidden"
+  ]
+ },
+ "E12": {
+  "kind": "口ごと",
+  "desc": "Search に鍵の条件がない",
+  "existing": [
+   "TestPrivateAccountPostsAreVisibleOnlyToAcceptedFollowersAndSelf"
+  ],
+  "table": [
+   "Search/other,out=none,in=none,private,shown",
+   "Search/other,out=none,in=pending,private,shown",
+   "Search/other,out=none,in=accepted,private,shown",
+   "Search/other,out=pending,in=none,private,shown",
+   "Search/other,out=pending,in=pending,private,shown",
+   "Search/other,out=pending,in=accepted,private,shown"
+  ]
+ },
+ "X1": {
+  "kind": "重なり",
+  "desc": "Get が、鍵 × 承認済み × 隠した投稿の時だけ見せる",
+  "existing": [],
+  "table": [
+   "Get/other,out=accepted,in=none,private,hidden",
+   "Get/other,out=accepted,in=pending,private,hidden",
+   "Get/other,out=accepted,in=accepted,private,hidden"
+  ]
+ },
+ "Q1": {
+  "kind": "等価",
+  "desc": "Timeline に canSeeSQL を重ねる",
+  "existing": [],
+  "table": []
+ }
+}

@@ -47,7 +47,8 @@ func (b *Breaker) Allow() bool {
 	return true
 }
 
-// IsOpen は、いま呼ばない状態か（係が、借りに行く前に見る。半開の試しの前も、開いている扱い）
+// IsOpen は、いま呼ばない状態か（係が、借りに行く前に見る）。期限が過ぎて試しがまだなら false。ここで true のままだと、
+// 係は借りに行かず、試しも出ないので、誰かが投稿するまで閉じない（day91 ステップ4）
 func (b *Breaker) IsOpen() bool {
 	if b == nil {
 		return false

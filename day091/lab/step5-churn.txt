@@ -1,0 +1,27 @@
+ 57 回    0.0%   161 文  main.go
+ 24 回    0.0%    79 文  wire.go
+ 21 回    0.0%    48 文  internal/social/social.go
+ 20 回    0.0%    11 文  server.go
+ 16 回   14.8%   108 文  auth.go
+ 14 回    0.0%    86 文  internal/account/account.go
+ 14 回   75.0%   188 文  internal/social/internal/adapter/pg/post.go
+ 11 回   32.9%   225 文  internal/social/internal/adapter/claude/claude.go
+  8 回   65.3%   124 文  internal/account/internal/core/account/account.go
+  8 回   77.8%    18 文  internal/social/internal/adapter/pg/ai.go
+  8 回    0.0%    21 文  lab.go
+  8 回   11.1%    63 文  problem.go
+  7 回    5.1%    99 文  internal/social/internal/core/media/media.go
+  7 回   83.1%    71 文  internal/social/internal/core/post/post.go
+  7 回    0.0%    96 文  limits.go
+  6 回    0.0%    13 文  apikeys.go
+  6 回    5.6%    72 文  internal/account/internal/adapter/pg/identity.go
+  6 回    0.0%    23 文  internal/adapter/nextjs/notify.go
+  6 回    0.0%    80 文  internal/social/internal/adapter/httpapi/events.go
+  6 回   30.6%    72 文  internal/social/internal/adapter/s3/s3.go
+上位 10: 文の合計で 31.1%、ファイルの平均で 26.6%
+ほか 93: 文の合計で 31.3%、ファイルの平均で 28.8%
+全体: 31.3%（103 ファイル）
+core: 23 ファイル、68.6%、平均 3.2 回
+pg: 22 ファイル、32.2%、平均 3.2 回
+httpapi: 17 ファイル、0.0%、平均 3.1 回
+起動の組み立て（api/*.go）: 18 ファイル、10.8%、平均 9.3 回
