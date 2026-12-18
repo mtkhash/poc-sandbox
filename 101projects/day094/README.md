@@ -1,0 +1,41 @@
+# day094: ポートフォリオサイト（www を Astro と GitHub Pages で作り直す）
+
+ステータス: 進行中
+
+既存の private リポジトリ mtkhash/www（素の HTML/CSS/JS で作りかけ）を、Astro で作り直して GitHub Pages に置き、Route53 で取ってあるドメインのサブドメイン `www` で公開する。作業は www リポジトリで行い、ここには README と計測のスクリプトだけを置く。
+
+前提として決めたこと:
+
+- 会社員の経験者は、職務経歴書で評価されることがほとんど。サイトは、職務経歴書に書く URL を 1 つ用意するだけの最小限の 1 ページにする。101projects は載せない
+- コミットのメールアドレス: www の 19 コミット・poc-sandbox の全コミットとも、author と committer は `users.noreply.github.com` か `github.com`（画面からマージした時）だった。PR にはメールアドレスが出ない。別のリポジトリを作る理由にはならないので、www をそのまま使う（Free プランの Pages は公開リポジトリが必要なので、公開に変える）
+- サブドメインは無料。既存のホストゾーンに CNAME を 1 行足すだけで、apex は day96 のメールなどのために空けておく
+
+進め方: 1=Astro で作り、旧サイトと転送量を比べる、2=Actions で Pages に公開する、3=Route53 でサブドメインと HTTPS を設定する、4=応答のヘッダーと TTFB を測る
+
+## 置き場所の比較
+
+| | GitHub Pages | S3 + CloudFront | Amplify Hosting | Cloudflare Pages |
+|---|---|---|---|---|
+| お金 | 無料 | 月数十円 | 月数十円〜（ビルドの分数） | 無料 |
+| 作る手間 | 小（Actions と DNS） | 大（OAC・ACM（us-east-1）・ディストリビューション） | 中 | 小（DNS を移すのが筋） |
+| 自由度 | `max-age=600` 固定・ヘッダーを付けられない | ヘッダー・キャッシュ・WAF を設定できる | 中 | `_headers` で設定できる |
+| 条件 | Free プランは公開リポジトリだけ | AWS | AWS | DNS を Cloudflare に移す |
+
+1 ページで更新も少ないので、GitHub Pages にした。
+
+## ステップ1: Astro で作り、旧サイトと転送量を比べる
+
+Astro 7.5.2 で 1 ページを作った。フォントはシステムフォント（`system-ui, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI"`）、アイコンはインラインの SVG にした。`astro build` の出力は `index.html` 3.3KB（CSS はインライン）と `favicon.svg` だけで、JS は 0 バイト。`npm audit` は moderate を 4 件出した（`css-what`）が、ビルドの時だけ使う依存なので、配るファイルには入らない。
+
+[measure-transfer.mjs](measure-transfer.mjs)（Playwright と CDP の `encodedDataLength`。ローカルは gzip で配る）で、初めて開いた時の転送量を数えた。
+
+| | 旧サイト | 旧サイト（アイコンを 1 つ表示） | 新サイト |
+|---|---|---|---|
+| リクエスト | 16 件 | 17 件 | 1 件 |
+| 合計 | 330.5 KB | 4,271 KB | 1.6 KB |
+| 内訳 | Google Fonts の CSS 89KB・Noto Sans JP 10 ファイル 237KB・自分のファイル 3KB | ＋ Material Symbols 3,941KB | HTML のみ |
+
+- 転送量の 99% は `<head>` で読む外部のフォントだった。自分で書いたファイルは、旧 3KB・新 1.6KB で大差がない
+- Noto Sans JP は unicode-range ごとに分けた woff2 を、使う文字の分（10 個）だけ取る。CSS も 3 つの太さぶんの `@font-face` が並んで 89KB ある
+- Material Symbols は、旧サイトではアイコンが常に `display-none`（外す処理がない作りかけ）なので、0 バイトだった。ブラウザーは、そのフォントで描く文字が画面に出た時にだけフォントを取る。アイコンを 1 つ表示させると（`SHOW_ICON=1`）、4 軸を全範囲で指定した variable font の 3.9MB を丸ごと取る
+- この差を生んだのは Astro ではなく、外部フォントをやめたこと。払うのは、OS によって字形が変わること
