@@ -94,6 +94,7 @@ FLAGD_HOST=flagd docker compose --profile lb --profile flags up -d
 | [api/oapi/v1.yaml](api/oapi/v1.yaml)・[v2.yaml](api/oapi/v2.yaml) | 外向けの仕様。v1 は凍結（手でも形を変えない）、v2 は openapi.yaml の `x-public` の操作から [redocly/public.js](redocly/public.js) で作る |
 | [mcp/](mcp/) | MCP サーバー（Go、別モジュール。day37）。`/v2` を呼ぶだけの読み取りの道具6つと、リソース（`sns://me`・`sns://users/{name}/profile`・`sns://posts/{id}`）・プロンプト（`summarize_timeline`・`explain_visibility`）・`get_timeline` の画面（MCP Apps の `ui://sns/timeline.html`。day68）。stdio は API キー（`SNS_API_KEY=sns_… go run ./mcp`）。`-http 127.0.0.1:8104` は OAuth のリソースサーバー（`SNS_MCP_CLIENT_SECRET=… go run ./mcp -http 127.0.0.1:8104`。day68）: PRM を出し、SNS の AS が出した aud=自分のトークンだけを受け、`/v2` へは交換したトークンで呼ぶ。Claude Code からは `claude mcp add --transport http sns http://127.0.0.1:8104` → `claude mcp login sns`。`-write` で書く道具（`create_post`・`approve_follow_request`。write の範囲がなければ 403 `insufficient_scope`）も出す |
 | [web/](web/) | Next.js の BFF。画面・ログインの状態（BFF の表）・作り置き・エラーの言葉・Google との往復（`lib/oidc.ts`・`app/auth/google/`）。画像はブラウザがストレージへ直に PUT し、BFF は署名を頼むだけ（`components/forms.tsx` の `PostForm`） |
+| [docs/adr/](docs/adr/README.md) | 戻しにくい判断（構成・トークン・パスワード・退会など）の ADR と、今の決定の一覧 |
 | [db/migrations/](db/migrations/) | 表と、モジュールごとのロール（009）。初回の起動で番号順に流れる（作り直す時は `down -v`） |
 
 ## 改善案（未着手）
