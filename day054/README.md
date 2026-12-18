@@ -9,6 +9,10 @@
 | C | Next.js（ISR）+ Strapi | 作り置き。無い時だけ Strapi を読む | Next.js が読む API |
 | D | Next.js（ISR）+ WordPress の REST | 作り置き。無い時だけ WordPress を読む | Next.js が読む API |
 
+## ステータス
+
+完了
+
 ## まとめ
 
 ```

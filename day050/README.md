@@ -2,6 +2,10 @@
 
 day48 の架空の茶のブランド「NAGI」を、数セクションのサイトにする。同じスクロールの演出を、CSS の scroll-driven animations（JS なし）と GSAP の ScrollTrigger（JS）で作り比べ、メインスレッドを止めた時に演出が止まるかを測る。一覧から詳細ページへの移り方を View Transitions で作る。使い捨ての実験なので `day050/` の中に置く。
 
+## ステータス
+
+完了
+
 ## まとめ
 
 ```

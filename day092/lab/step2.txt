@@ -1,0 +1,11 @@
+main への push の実行: 295
+
+| ワークフロー | 失敗した時刻 | 変更 | 次に成功するまで | 間の main の実行 |
+|---|---|---|---|---|
+| qr-api-go | 2026-09-24T03:41 | PR なし eb631411 | 0.16h | 0 |
+| day6-url-shortener | 2026-10-07T11:33 | #31 build(deps): bump nginx from 1 | 0.76h | 0 |
+| day6-url-shortener | 2026-11-09T05:59 | #185 build(deps): bump grafana/otel | 195.23h | 2 |
+
+main の実行が動いたコミット 152 件のうち、すべて cancelled（main で確かめられなかった）: 32
+そのうち PR のマージ: 32
+マージ 299 件のうち、main で 1 つもワークフローが動かなかった: 149

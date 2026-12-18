@@ -14,6 +14,10 @@ CHROME_PATH=… ./tools/step5.sh                                           # Lig
 CHROME_PATH=… LH_TAG=-devtools LH_FLAGS=--throttling-method=devtools ./tools/step5.sh
 ```
 
+## ステータス
+
+完了
+
 ## ステップ1: クローラーが見る HTML
 
 12 本の記事を、`fetch`（JS なし。SNS のカードのクローラー・Google の取ってくる段階と同じ）と Playwright の Chromium（JS あり。Google の描く段階と同じ）で読み、記事ごとの題・説明・本文の目印・ほかの記事へのリンクが取れたページを数えた（[tools/step1.mjs](tools/step1.mjs)）。

@@ -21,6 +21,10 @@ node tools/step5.mjs && CHROME_PATH=… ./tools/step5-lh.sh && node tools/check-
 | (b) | LP の ASP の JS が `document.cookie` で `shop.test` の cookie | 購入完了の JS が読んで `px?cid=` に付ける |
 | (c) | LP を返すお店のサーバーが `Set-Cookie`（`HttpOnly`） | 購入の処理の中でお店のサーバーから ASP へ（S2S） |
 
+## ステータス
+
+完了
+
 ## ステップ1: すぐ買った時
 
 広告を押して、LP からすぐ買った（[tools/step1.mjs](tools/step1.mjs)）。
