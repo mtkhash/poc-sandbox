@@ -1,15 +1,15 @@
 name: qr-api-go
 
-# day004/app-go（またはこのワークフロー自体）に変更があった時だけ動かす
+# 101projects/day004/app-go（またはこのワークフロー自体）に変更があった時だけ動かす
 on:
   push:
     branches: [main]
     paths:
-      - "day004/app-go/**"
+      - "101projects/day004/app-go/**"
       - ".github/workflows/qr-api-go.yml"
   pull_request:
     paths:
-      - "day004/app-go/**"
+      - "101projects/day004/app-go/**"
       - ".github/workflows/qr-api-go.yml"
   # Actionsタブから手動実行もできるようにする
   workflow_dispatch:
@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APP_DIR: day004/app-go
+  APP_DIR: 101projects/day004/app-go
   # GHCRのイメージ名（小文字である必要がある）
   IMAGE: ghcr.io/${{ github.repository_owner }}/qr-api
 

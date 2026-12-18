@@ -7,11 +7,11 @@ useDefault = true
 [[allowlists]]
 description = "生成した Go に埋め込んだ仕様"
 targetRules = ["generic-api-key"]
-paths = ['''^products/sns/api/oapi/oapi\.gen\.go$''']
+paths = ['''^(101projects/)?products/sns/api/oapi/oapi\.gen\.go$''']
 
 # docusaurus-openapi-docs が作る *.api.mdx の `api:` 行（day33）。OpenAPI の定義を zlib で圧縮して base64 にした文字列で、これも generic-api-key に当たる。
 # 仕様を変えるたびに作り直されるので、生成したファイルのこの規則だけを除く
 [[allowlists]]
 description = "docusaurus-openapi-docs が埋め込む仕様"
 targetRules = ["generic-api-key"]
-paths = ['''^day033/site/.*\.api\.mdx$''']
+paths = ['''^(101projects/)?day033/site/.*\.api\.mdx$''']

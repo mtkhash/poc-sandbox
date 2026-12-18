@@ -122,7 +122,7 @@ MDX で壊れるかの試し（本文に書いた時）:
 | 置き場所・運用 | Go のバイナリに入る（別のサーバー・デプロイが要らない） | 静的ファイルを別に置く（公開先と、仕様が変わった時の再ビルドが要る） |
 | 手間 | ほぼゼロ | サイトの保守（ライブラリの更新・版の管理・見た目）がある |
 
-**CI**（[.github/workflows/day33-docs.yml](../.github/workflows/day33-docs.yml)。`day033/**` か `v1.yaml`・`v2.yaml` が変わった時だけ。成果物に残すだけで公開しない。zizmor は指摘なし）:
+**CI**（[.github/workflows/day33-docs.yml](../../.github/workflows/day33-docs.yml)。`day033/**` か `v1.yaml`・`v2.yaml` が変わった時だけ。成果物に残すだけで公開しない。zizmor は指摘なし）:
 - Docusaurus: `npm run gen-api`（clean → gen）をしてから、`scripts/check-generated.mjs` で `docs/api/` がコミット済みと違えば失敗（追加・削除も含む）。次に `npm run build`（壊れたリンク・MDX の書き間違いで止まる）、`tsc`
 - Starlight: `npm run build`（`starlight-links-validator` が止める）
 - **最初の版は GitHub で落ちた**: `*.api.mdx` の frontmatter の `api:` は操作の定義を zlib で圧縮した base64 で、圧縮の出力が Node のバージョン（手元 26・CI 24）で変わり、中身が同じでも 15 ファイルが「違う」になった。`git diff` のような文字列の比べ方は、生成物に圧縮が混じると使えない → `scripts/check-generated.mjs` が `api:` を展開して比べる（圧縮だけの違いは通り、中身の変更・ファイルの追加は落ちる。手元で3通りを確かめた）

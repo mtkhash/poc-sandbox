@@ -107,7 +107,7 @@ api/
 | 同時使用 | 同じリセットのリンク・同じリフレッシュトークンを8本で同時に送ると、通るのは1回 |
 | 鎖を止めた記録 | 再利用を断る応答でも、止めた行（2）が残る |
 
-SQL の決まりを1つずつ壊して流した（[mutate-pg.sh](mutate-pg.sh)）: 6つとも落ちた。最初の同時使用のテストは1回だけ流すと順番に動いて `FOR UPDATE` の有無が見えず、**ロックを外しても通った**。合図で一斉に始めて 20 回くり返して初めて落ちた。CI は [sns-api-test.yml](../.github/workflows/sns-api-test.yml)（PostgreSQL のサービスに `db/migrations` を流して `go test -race`）。最初の実行は「表を作る」で落ちた: `002_bff.sql` が BFF 用の別のユーザー（`bff`）に `\connect` で切り替えるが、ワークフローの `app` のパスワードでは入れない（docker の初回起動では認証なしで流れるので、手元では気づかなかった）。Go のテストに BFF の表は要らないので、002 を除いた。
+SQL の決まりを1つずつ壊して流した（[mutate-pg.sh](mutate-pg.sh)）: 6つとも落ちた。最初の同時使用のテストは1回だけ流すと順番に動いて `FOR UPDATE` の有無が見えず、**ロックを外しても通った**。合図で一斉に始めて 20 回くり返して初めて落ちた。CI は [sns-api-test.yml](../../.github/workflows/sns-api-test.yml)（PostgreSQL のサービスに `db/migrations` を流して `go test -race`）。最初の実行は「表を作る」で落ちた: `002_bff.sql` が BFF 用の別のユーザー（`bff`）に `\connect` で切り替えるが、ワークフローの `app` のパスワードでは入れない（docker の初回起動では認証なしで流れるので、手元では気づかなかった）。Go のテストに BFF の表は要らないので、002 を除いた。
 
 ### ステップ10 参考: ASP.NET の一般的な構成
 

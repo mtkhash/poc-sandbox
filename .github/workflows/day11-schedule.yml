@@ -3,7 +3,7 @@ name: day11-schedule
 # day011 ステップ5-1: GitHub Actionsの schedule が、予定の時刻からどれくらい遅れるか・間引かれるかを見る。
 # 何もせず時刻を出すだけ。遅れは gh run list の createdAt と、予定の時刻（5分刻み）の差で測る。
 # schedule は既定のブランチ（main）にあるワークフローしか動かない。
-# 2026-10-11に無効にした（gh workflow disable day11-schedule.yml）。約11時間で2回しか動かなかった（day011/README.md）
+# 2026-10-11に無効にした（gh workflow disable day11-schedule.yml）。約11時間で2回しか動かなかった（101projects/day011/README.md）
 on:
   schedule:
     # 5分ごと（UTC）。schedule の最短の間隔は5分

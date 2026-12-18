@@ -23,7 +23,7 @@ private の 101projects を公開する前に、履歴全体に残っている�
 - 履歴の書き換えは、その所から後ろを全部作り直す（1,355 / 1,355）。`.gitleaksignore` のコミットごとの指紋は全部外れ、パスの規則（`.gitleaks.toml`）だけが残る
 - 書き換えて force push しても、GitHub は PR の元のコミットと、指されていないコミットを持ち続け、URL で開ける。一度 push した物を消せるのは、新しいリポジトリに移す時だけ
 - public にすると secret scanning・push protection が既定で有効になり、Rulesets が使える。Ruleset は持ち主にも効く
-- [LICENSE](../LICENSE)（MIT）と [SECURITY.md](../SECURITY.md) を置いた。SNS の依存は GPL・AGPL 0、LGPL（sharp の libvips）と MPL（flagd が引く hashicorp）だけ
+- [LICENSE](../../LICENSE)（MIT）と [SECURITY.md](../../SECURITY.md) を置いた。SNS の依存は GPL・AGPL 0、LGPL（sharp の libvips）と MPL（flagd が引く hashicorp）だけ
 
 公開の前に決めること（このリポジトリはまだ private のまま）:
 
@@ -96,7 +96,7 @@ private の 101projects を公開する前に、履歴全体に残っている�
 
 ## ステップ4: LICENSE・SECURITY.md・依存のライセンス
 
-ルートに [LICENSE](../LICENSE)（MIT）と [SECURITY.md](../SECURITY.md)（GitHub の非公開の脆弱性の報告へ案内し、わざと弱く作った day の実験は対象外と書く）を置いた。SNS の依存のライセンスを、開発用も含めて全部数えた（[step4.sh](lab/step4.sh)。npm は `package-lock.json` の `license`、Go は go-licenses）。
+ルートに [LICENSE](../../LICENSE)（MIT）と [SECURITY.md](../../SECURITY.md)（GitHub の非公開の脆弱性の報告へ案内し、わざと弱く作った day の実験は対象外と書く）を置いた。SNS の依存のライセンスを、開発用も含めて全部数えた（[step4.sh](lab/step4.sh)。npm は `package-lock.json` の `license`、Go は go-licenses）。
 
 | | 数 | 許諾型 | コピーレフト | 見分けられない |
 |---|---|---|---|---|

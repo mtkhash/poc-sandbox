@@ -1,7 +1,7 @@
 #!/bin/sh
 # day93 ステップ4: SNS の依存のライセンスを、開発用も含めて全部数える
 set -eu
-cd "$(git rev-parse --show-toplevel)/products/sns"
+cd "$(git rev-parse --show-toplevel)/101projects/products/sns"
 python3 - web/package-lock.json <<'PY'
 import json, sys, collections
 d = json.load(open(sys.argv[1])); c = collections.Counter()
