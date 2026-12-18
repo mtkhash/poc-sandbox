@@ -1,8 +1,10 @@
 # 101projects の進め方（エージェント向けの指示）
 
-このリポジトリで各 `dayNNN/` を進める時のルール。ルートの `README.md`（全体の入口: 読み方・主軸の構成・Log）・`IDEAS.md`（予定とアイデアメモ）・各 `dayNNN/README.md` の書き方を、ここで統一する。
+このリポジトリ（poc-sandbox）の `101projects/` で各 `dayNNN/` を進める時のルール。`101projects/README.md`（全体の入口: 読み方・主軸の構成・Log）・`101projects/IDEAS.md`（予定とアイデアメモ）・各 `dayNNN/README.md` の書き方を、ここで統一する。
 
-- ルートの README には day の中身を書かない。Log は day へのリンクと1行の題だけにし、詳しくは day の README に書く
+**パスの書き方**: 下に出てくる `dayNNN/`・`products/`・`README.md`・`IDEAS.md` は、どれも `101projects/` の中の物。day93 の後に 101projects から poc-sandbox へ移し、`101projects/` の階層にまとめた（`.github/`・`.githooks/`・`.claude/`・`LICENSE`・`SECURITY.md`・この AGENTS.md は root）。
+
+- `101projects/README.md` には day の中身を書かない。Log は day へのリンクと1行の題だけにし、詳しくは day の README に書く
 - 完了日などの日付は書かない（ステータスは「完了」だけ）
 - 済んだ案は `IDEAS.md` から消す
 
@@ -70,7 +72,7 @@
 
 - **コードは `products/<名前>/` だけを直す**。`dayNNN/` には README と、その day だけの実験のスクリプト（計測・Playwright・種のデータなど）を置く。何度も使う道具は `products/<名前>/tools/` へ
 - **その時点の記録はタグ**: day の PR をマージしたら、マージのコミットにタグ `dayNN`（ゼロ埋めなし）を付けて push する。`products/<名前>/README.md` には day ごとの変更を書かない（今の動かし方・設定・中身だけを書き、設定を足した時は「設定」の表を直す）
-- **README からコードへのリンクは、タグ付きの URL** にする（`https://github.com/mtkhash/poc-sandbox/blob/dayNN/products/sns/api/auth.go`）。相対リンクだと、後の day の変更で中身が変わる・消える。タグはマージの後に付くので、PR の間はリンクが開けなくてよい
+- **README からコードへのリンクは、タグ付きの URL** にする（`https://github.com/mtkhash/poc-sandbox/blob/dayNN/101projects/products/sns/api/auth.go`。day93 までのタグは移す前の形なので `blob/dayNN/products/...`）。相対リンクだと、後の day の変更で中身が変わる・消える。タグはマージの後に付くので、PR の間はリンクが開けなくてよい
 - **コードのコメントに day を書く**: 「（day27 ステップ3）」のように。day のないステップ番号は day25 のもの
 - 実験用の口（`LAB_*` など）は、環境変数を付けた時だけ開き、既定では閉じておく。その day だけの一時的な仕掛けは、まとめの時に外す
 - 別のスタックで作り直す・その日だけの使い捨ての実験は、これまでどおり `dayNNN/` の中に置く

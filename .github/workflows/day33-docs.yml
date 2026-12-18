@@ -8,15 +8,15 @@ on:
   push:
     branches: [main]
     paths:
-      - "day033/**"
-      - "products/sns/api/oapi/v1.yaml"
-      - "products/sns/api/oapi/v2.yaml"
+      - "101projects/day033/**"
+      - "101projects/products/sns/api/oapi/v1.yaml"
+      - "101projects/products/sns/api/oapi/v2.yaml"
       - ".github/workflows/day33-docs.yml"
   pull_request:
     paths:
-      - "day033/**"
-      - "products/sns/api/oapi/v1.yaml"
-      - "products/sns/api/oapi/v2.yaml"
+      - "101projects/day033/**"
+      - "101projects/products/sns/api/oapi/v1.yaml"
+      - "101projects/products/sns/api/oapi/v2.yaml"
       - ".github/workflows/day33-docs.yml"
   workflow_dispatch:
 
@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: day033/site
+        working-directory: 101projects/day033/site
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,7 +45,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: day033/site/package-lock.json
+          cache-dependency-path: 101projects/day033/site/package-lock.json
 
       - run: npm ci
 
@@ -65,7 +65,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docusaurus-build
-          path: day033/site/build
+          path: 101projects/day033/site/build
           retention-days: 7
 
   starlight:
@@ -75,7 +75,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: day033/starlight
+        working-directory: 101projects/day033/starlight
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,7 +85,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: day033/starlight/package-lock.json
+          cache-dependency-path: 101projects/day033/starlight/package-lock.json
 
       - run: npm ci
 
@@ -95,5 +95,5 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: starlight-dist
-          path: day033/starlight/dist
+          path: 101projects/day033/starlight/dist
           retention-days: 7

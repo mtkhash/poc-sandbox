@@ -1,15 +1,15 @@
 name: qr-api-go
 
-# day004/app-go（またはこのワークフロー自体）に変更があった時だけ動かす
+# 101projects/day004/app-go（またはこのワークフロー自体）に変更があった時だけ動かす
 on:
   push:
     branches: [main]
     paths:
-      - "day004/app-go/**"
+      - "101projects/day004/app-go/**"
       - ".github/workflows/qr-api-go.yml"
   pull_request:
     paths:
-      - "day004/app-go/**"
+      - "101projects/day004/app-go/**"
       - ".github/workflows/qr-api-go.yml"
   # Actionsタブから手動実行もできるようにする
   workflow_dispatch:
@@ -20,9 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APP_DIR: day004/app-go
-  # GHCRのイメージ名（小文字である必要がある）
-  IMAGE: ghcr.io/${{ github.repository_owner }}/qr-api
+  APP_DIR: 101projects/day004/app-go
 
 # ハードニング（day7）:
 # - Actionsはタグ（@v7）ではなくコミットSHAで固定する。タグは後から別のコミットに付け替えられるため
@@ -74,15 +72,15 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 
-  # ===== ジョブ2: イメージのビルドとGHCRへのpush =====
+  # ===== ジョブ2: イメージのビルド =====
+  # Dockerfile が壊れていないかだけを確かめる。GHCR への push と古い版の削除（day76 ステップ6）は、
+  # 使う予定がないので外した（day93。poc-sandbox に移した後、パッケージが 101projects に結びついたままで 404 になっていた）
   build:
     # testが成功した時だけ動く
     needs: test
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      # GHCRへpushするための権限（GITHUB_TOKENに付与される）
-      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,73 +89,13 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # PRではpushしないのでログインも不要
-      - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # タグを決める: コミットSHA（sha-xxxxxxx）と、mainならlatest
-      - name: Docker metadata
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.IMAGE }}
-          tags: |
-            type=sha
-            type=raw,value=latest,enable={{is_default_branch}}
-
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ env.APP_DIR }}
-          # amd64（CIランナー/一般的なサーバー）とarm64（Apple Silicon/Graviton）の両方を作り、1つのタグにまとめる
+          # amd64（CIランナー/一般的なサーバー）とarm64（Apple Silicon/Graviton）の両方を作れるかを確かめる
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          push: false
+          tags: qr-api:ci
           # GitHub Actionsのキャッシュにレイヤーを保存し、次回のビルドを速くする
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-  # ===== ジョブ3: 古いイメージを消す（day76 ステップ6） =====
-  # 保持のルールがなく、push のたびにタグ付き1つと、タグなし約4つ（各 CPU のマニフェストと BuildKit の添付）が溜まっていた（day76 で 48 版）。
-  # 新しい KEEP 個のタグ付きと、それが指す子だけを残す。タグなしの子を日付で選んで消すと、残したイメージが壊れるので、マニフェストから集める。
-  # PR では消す一覧を出すだけ。main への push で消す（消したものは戻せない）
-  prune:
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      # 版の一覧と削除（GITHUB_TOKEN。パッケージの設定で、このリポジトリに Admin の権限が要る）
-      packages: write
-    env:
-      KEEP: 3
-      DRY_RUN: ${{ github.event_name == 'pull_request' }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      OWNER: ${{ github.repository_owner }}
-    steps:
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: 古い版を消す
-        run: |
-          set -euo pipefail
-          api="/users/${OWNER}/packages/container/qr-api/versions"
-          gh api --paginate "${api}?per_page=100" --jq '.[] | [.id, .name, (.metadata.container.tags | join(",")), .created_at] | @tsv' > versions.tsv
-          # タグ付きを新しい順に KEEP 個
-          awk -F'\t' '$3 != ""' versions.tsv | sort -t$'\t' -k4,4r | head -n "$KEEP" > keep.tsv
-          # 残すイメージ自身と、それが指す子のダイジェスト
-          : > keep-digests
-          while IFS=$'\t' read -r id digest tags created; do
-            echo "$digest" >> keep-digests
-            docker buildx imagetools inspect --raw "${IMAGE}@${digest}" | jq -r '.manifests[]?.digest' >> keep-digests
-          done < keep.tsv
-          awk -F'\t' 'NR == FNR { k[$1]; next } !($2 in k)' keep-digests versions.tsv > delete.tsv
-          echo "全部 $(wc -l < versions.tsv) / 残す $(sort -u keep-digests | wc -l) / 消す $(wc -l < delete.tsv)（DRY_RUN=${DRY_RUN}）"
-          cut -f2-4 delete.tsv
-          if [ "$DRY_RUN" = true ]; then exit 0; fi
-          cut -f1 delete.tsv | while read -r id; do gh api -X DELETE "${api}/${id}"; done

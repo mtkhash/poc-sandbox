@@ -24,10 +24,10 @@ updates:
 
   - package-ecosystem: gomod
     directories:
-      - /day004/app-go
-      - /day006/api
+      - /101projects/day004/app-go
+      - /101projects/day006/api
       # SNS（day30 で足した。day25 から抜けていた）。更新 PR には sns-security の CI が走る
-      - /products/sns/api
+      - /101projects/products/sns/api
     schedule:
       interval: weekly
       day: monday
@@ -43,11 +43,11 @@ updates:
   # （脆弱性が見つかった時のセキュリティアップデートは、この設定に関係なく全ディレクトリに来る）
   - package-ecosystem: npm
     directories:
-      - /day006/web
-      - /day004/app
+      - /101projects/day006/web
+      - /101projects/day004/app
       # Playwright（@playwright/test）。更新PRにはday8-e2eのCIが走る
-      - /day008/e2e
-      - /products/sns/web
+      - /101projects/day008/e2e
+      - /101projects/products/sns/web
     schedule:
       interval: weekly
       day: monday
@@ -72,13 +72,13 @@ updates:
   # DockerfileのFROM（node:24-alpine・golang:1.27-alpine・nginx:1.30-alpineなど）
   - package-ecosystem: docker
     directories:
-      - /day004/app
-      - /day004/app-go
-      - /day006/api
-      - /day006/web
-      - /day006/cleanup
-      - /products/sns/api
-      - /products/sns/web
+      - /101projects/day004/app
+      - /101projects/day004/app-go
+      - /101projects/day006/api
+      - /101projects/day006/web
+      - /101projects/day006/cleanup
+      - /101projects/products/sns/api
+      - /101projects/products/sns/web
     schedule:
       interval: weekly
       day: monday
@@ -90,8 +90,8 @@ updates:
   # compose.yaml・compose.otel.yaml の image（postgres:19-alpine・grafana/otel-lgtm など）
   - package-ecosystem: docker-compose
     directories:
-      - /day006
-      - /products/sns
+      - /101projects/day006
+      - /101projects/products/sns
     schedule:
       interval: weekly
       day: monday

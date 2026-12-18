@@ -45,7 +45,7 @@ http://localhost:3000 を開く。APIだけなら `curl "localhost:3000/qr?text=
 
 ## CI（GitHub Actions）
 
-[qr-api-go.yml](../.github/workflows/qr-api-go.yml)。`day004/app-go/**` かワークフロー自体が変わった時だけ動く。
+[qr-api-go.yml](../../.github/workflows/qr-api-go.yml)。`day004/app-go/**` かワークフロー自体が変わった時だけ動く。
 
 ```
 push（main） / pull_request / 手動

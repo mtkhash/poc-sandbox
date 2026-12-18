@@ -130,7 +130,7 @@ apiのイメージ（scratch）にはシェルもcronもないので、Alpine（
 
 ### Actionsの `schedule`: 11時間で2回しか動かなかった
 
-5分ごと（約130回の予定）のワークフロー（[day11-schedule.yml](../.github/workflows/day11-schedule.yml)）が、マージから約11時間で2回（最初はマージの約5時間47分後）しか動かなかった。GitHubのドキュメントにも、負荷が高いと遅れたり実行されなかったりするとある。**時刻に意味がある処理や、毎回確実に走ってほしい処理には使えない**。
+5分ごと（約130回の予定）のワークフロー（[day11-schedule.yml](../../.github/workflows/day11-schedule.yml)）が、マージから約11時間で2回（最初はマージの約5時間47分後）しか動かなかった。GitHubのドキュメントにも、負荷が高いと遅れたり実行されなかったりするとある。**時刻に意味がある処理や、毎回確実に走ってほしい処理には使えない**。
 
 ### GCP: Cloud Scheduler + Cloud Run Jobs + Cloud SQL
 

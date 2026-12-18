@@ -23,6 +23,7 @@ const changed = git('status', '--porcelain', '--', 'docs/api')
   .filter(Boolean)
   .map((l) => ({ code: l.slice(0, 2), path: l.slice(3) }));
 
+const prefix = git('rev-parse', '--show-prefix').trim();
 const real = [];
 for (const { code, path } of changed) {
   // 追加・削除・名前の変更は、そのまま差分
@@ -30,7 +31,8 @@ for (const { code, path } of changed) {
     real.push(`${code} ${path}`);
     continue;
   }
-  const rel = path.replace(/^day033\/site\//, '');
+  // git status のパスは root から。今いる場所（day033/site）からのパスに直す。前置きは決め打ちせず git に聞く（day93 で 101projects/ の下に移した）
+  const rel = path.startsWith(prefix) ? path.slice(prefix.length) : path;
   const committed = git('show', `HEAD:./${rel}`);
   if (normalize(committed) !== normalize(readFileSync(rel, 'utf8'))) real.push(`${code} ${path}`);
 }

@@ -1,19 +1,19 @@
 name: sns-security
 
-# SNS（products/sns）のセキュリティの確かめ（day30）。day25 から SNS には CI がなかった
+# SNS（101projects/products/sns）のセキュリティの確かめ（day30）。day25 から SNS には CI がなかった
 # private リポジトリでは secret scanning・CodeQL・GitHub の artifact attestations が使えない（Team/Enterprise の組織か public だけ）ので、
 # 無料の道具で同じ役割を受け持つ: gitleaks（秘密）・Semgrep（コードの静的解析）・govulncheck（Go の依存）・BuildKit の SBOM と provenance・Trivy（イメージ）
 on:
   push:
     branches: [main]
     paths:
-      - "products/sns/**"
+      - "101projects/products/sns/**"
       - ".github/workflows/sns-security.yml"
       - ".gitleaks.toml"
       - ".gitleaksignore"
   pull_request:
     paths:
-      - "products/sns/**"
+      - "101projects/products/sns/**"
       - ".github/workflows/sns-security.yml"
       - ".gitleaks.toml"
       - ".gitleaksignore"
@@ -57,7 +57,7 @@ jobs:
         with:
           persist-credentials: false
       - name: semgrep
-        working-directory: products/sns
+        working-directory: 101projects/products/sns
         # use-tls は、TLS を手前（リバースプロキシ・Cloud Run など）で終える前提なので除く
         run: >
           pipx run semgrep==1.181.0 scan --metrics=off --error
@@ -83,9 +83,9 @@ jobs:
           check-latest: true
           # キャッシュのキーを sns-api-test と分ける（同じ go.sum だと、先に終わるこちらが中身の少ないキャッシュを保存していた）
           cache-dependency-path: |
-            products/sns/api/go.sum
+            101projects/products/sns/api/go.sum
             .github/workflows/sns-security.yml
-      - working-directory: products/sns/api
+      - working-directory: 101projects/products/sns/api
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 
   # イメージに SBOM と provenance を付けてビルドし、Trivy で調べる。置き場所はジョブの中だけのレジストリ（外には push しない）
@@ -113,7 +113,7 @@ jobs:
           driver-opts: network=host
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: products/sns/${{ matrix.app }}
+          context: 101projects/products/sns/${{ matrix.app }}
           push: true
           tags: localhost:5000/sns-${{ matrix.app }}:ci
           sbom: true

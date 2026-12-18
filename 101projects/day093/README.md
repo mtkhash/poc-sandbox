@@ -2,7 +2,7 @@
 
 private の 101projects を公開する前に、履歴全体に残っている秘密と個人情報・業務の記述を探し、見つけた物の始末（無効化と履歴の書き換え）を比べる。LICENSE・`SECURITY.md` を置き、公開すると使えるようになる設定（Rulesets・secret scanning・CodeQL）を試す。公開そのものはしない。
 
-ステップ: 1=秘密の検査、2=秘密以外の公開で困るもの、3=見つけた物の始末、4=LICENSE と SECURITY.md、5=公開で変わる設定、6=まとめ
+ステップ: 1=秘密の検査、2=秘密以外の公開で困るもの、3=見つけた物の始末、4=LICENSE と SECURITY.md、5=公開で変わる設定、6=まとめ、7=新しいリポジトリへ移す
 
 ## ステータス
 
@@ -23,15 +23,9 @@ private の 101projects を公開する前に、履歴全体に残っている�
 - 履歴の書き換えは、その所から後ろを全部作り直す（1,355 / 1,355）。`.gitleaksignore` のコミットごとの指紋は全部外れ、パスの規則（`.gitleaks.toml`）だけが残る
 - 書き換えて force push しても、GitHub は PR の元のコミットと、指されていないコミットを持ち続け、URL で開ける。一度 push した物を消せるのは、新しいリポジトリに移す時だけ
 - public にすると secret scanning・push protection が既定で有効になり、Rulesets が使える。Ruleset は持ち主にも効く
-- [LICENSE](../LICENSE)（MIT）と [SECURITY.md](../SECURITY.md) を置いた。SNS の依存は GPL・AGPL 0、LGPL（sharp の libvips）と MPL（flagd が引く hashicorp）だけ
+- [LICENSE](../../LICENSE)（MIT）と [SECURITY.md](../../SECURITY.md) を置いた。SNS の依存は GPL・AGPL 0、LGPL（sharp の libvips）と MPL（flagd が引く hashicorp）だけ
 
-公開の前に決めること（このリポジトリはまだ private のまま）:
-
-| 決めること | 選べる物 |
-|---|---|
-| 作者のメール | 載せてよいとする／新しいリポジトリに移す（PR を失う）。これからのコミットは `git config user.email` を noreply にし、GitHub の「Block command line pushes that expose my email」で止められる |
-| day35 の「仕事の構成」・day18 の PR の本文 | そのまま／ファイルと PR の本文を直す（履歴には残る） |
-| 使い捨ての `mtkhash/d93-lab`（private に戻した） | Settings から消す |
+決めたこと: 作者のメールを消すため、履歴を書き換えて新しいリポジトリ（poc-sandbox）に移し、101projects は消す（ステップ7）。これからのコミットは、`git config --global user.email` を noreply にした。
 
 ## ステップ1: 秘密の検査（gitleaks と trufflehog）
 
@@ -96,7 +90,7 @@ private の 101projects を公開する前に、履歴全体に残っている�
 
 ## ステップ4: LICENSE・SECURITY.md・依存のライセンス
 
-ルートに [LICENSE](../LICENSE)（MIT）と [SECURITY.md](../SECURITY.md)（GitHub の非公開の脆弱性の報告へ案内し、わざと弱く作った day の実験は対象外と書く）を置いた。SNS の依存のライセンスを、開発用も含めて全部数えた（[step4.sh](lab/step4.sh)。npm は `package-lock.json` の `license`、Go は go-licenses）。
+ルートに [LICENSE](../../LICENSE)（MIT）と [SECURITY.md](../../SECURITY.md)（GitHub の非公開の脆弱性の報告へ案内し、わざと弱く作った day の実験は対象外と書く）を置いた。SNS の依存のライセンスを、開発用も含めて全部数えた（[step4.sh](lab/step4.sh)。npm は `package-lock.json` の `license`、Go は go-licenses）。
 
 | | 数 | 許諾型 | コピーレフト | 見分けられない |
 |---|---|---|---|---|
@@ -130,6 +124,24 @@ private の Free では Rulesets・ブランチ保護の API が 403 なので�
 ## ステップ6: まとめと後片付け
 
 今のファイルにある手元のパス（day59・87・88 の出力、5 ファイル・35 行）を `~` に置き換えた。手元の mirror の clone は消した。`mtkhash/d93-lab` は private に戻し、消すのは手で行う（gh のトークンに `delete_repo` がない）。trufflehog と git-filter-repo は Homebrew で入れたまま残す。
+
+## ステップ7: 新しいリポジトリへ移す
+
+書き換えても PR の ref に元のメールが残る（ステップ5）ので、書き換えた履歴を新しい private のリポジトリ `mtkhash/poc-sandbox` に push した（[migrate.sh](lab/migrate.sh)）。持っていったのは main とタグだけで、PR は持っていけない。
+
+| 確かめたこと | 結果 |
+|---|---|
+| コミット・タグ | 1,272（＋ `.gitleaksignore` の付け替え 1）・38 |
+| 作者のメール | noreply 1,148・Dependabot 121・Claude 4。個人のアドレス 0 |
+| 作者の日時 | 最初と最後が元と同じ（草は元の日付で数える） |
+| 手元のパス・GCP の ID と番号・メッセージの `#N` | 0・0・0（`#N` は新しいリポジトリの別の Issue につながるので `PR N` に） |
+| GitHub の PR の ref | 0 |
+| `.gitleaksignore` | filter-repo の commit-map で 12 件の指紋を付け替え、gitleaks 0 件 |
+
+- URL の置き換え（`github.com/mtkhash/101projects` → `poc-sandbox`、198 か所）は、day70・71 の Go のモジュールの名前も変える。`*.pb.go` は proto の定義を長さ付きのバイト列で埋め込んでいて、長さの違う名前（`sandbox`）にすると起動時に panic した（`slice bounds out of range`）。`poc-sandbox` は `101projects` と同じ 11 文字で、ビルドもテストも通った
+- 移した後、`101projects/` の階層にまとめた（`git mv`）。GitHub・git・Claude Code が root で読む物（`.github/`・`.githooks/`・`.claude/`・`.gitleaks*`・LICENSE・SECURITY.md・AGENTS.md）は root に残した
+- 直したのは workflow の 56 か所・dependabot の 16 か所・`.gitleaks.toml` の 2 つ（`^(101projects/)?` で古いコミットのパスにも当てる）・root を指す相対リンク 9 個・スクリプト 1 つ。`.gitleaksignore` とタグ付きの URL は、古いコミットのパスを指すので直さない
+- Markdown の相対リンクは 981 のうち壊れたのが 13 で、移す前と同じ（[linkcheck.py](lab/linkcheck.py)）。actionlint の指摘・`gitleaks dir` の結果も、移す前と同じ
 
 ## 確かめたいこと（着手前に書いたもの）と結果
 
