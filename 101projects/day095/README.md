@@ -23,3 +23,22 @@ SNS（`products/sns/`）のメールを、手元の Mailpit から Amazon SES �
 | 計 | **15.6** | **309.3**（約 20 倍） |
 
 SES の遅さは往復の数（握手で 3 往復増える）より、DATA を受け付けて 250 を返すまでの約 190ms が大きい。Mailpit も DATA に 13ms かかる（受けたメールを保存してから返す）。Go の API はメールを応答の後に送る（`sendLater`）ので、登録の応答はこの 300ms を待たない。
+
+## ステップ2: SPF・DKIM・DMARC
+
+受け手は SES の受信にした（`inbox.mtkhash.com` の MX → 受信のルール → S3）。SES の受信は `Authentication-Results` に判定を書くだけで、`p=reject` でも受け取る。設定を変えながら送った（[lab/step2.sh](lab/step2.sh)）。送ってから S3 に置かれるまで 1〜3 秒。
+
+| | mtkhash.com の DKIM の署名 | MAIL FROM | `_dmarc` | 付いた DKIM-Signature | spf（ドメイン） | dmarc |
+|---|---|---|---|---|---|---|
+| B | あり | 既定（`ap-northeast-1.amazonses.com`） | `p=reject` | mtkhash.com・amazonses.com | pass（amazonses.com） | **pass**（DKIM が揃う） |
+| C | 止める | 既定 | `p=reject` | amazonses.com だけ | pass（amazonses.com） | **fail** |
+| D | 止める | `bounce.mtkhash.com` | `p=reject` | amazonses.com だけ | pass（bounce.mtkhash.com） | **pass**（SPF が揃う） |
+| E | 戻す | `bounce.mtkhash.com` | `p=reject` | mtkhash.com・amazonses.com | pass（bounce.mtkhash.com） | pass（両方が揃う） |
+| A | （戻したが付かず） | `bounce.mtkhash.com` | なし | amazonses.com だけ | pass（bounce.mtkhash.com） | **none** |
+
+- SPF は封筒の送り元（Return-Path）のドメインで調べるので、既定では `amazonses.com` として pass するが、From: の `mtkhash.com` とは揃わない。DMARC は「SPF か DKIM のどちらかが From: と同じ組織のドメインで pass」で通るので、既定の MAIL FROM でも DKIM があれば通り、DKIM がなければ落ちる（C）。Gmail なら C は `p=reject` で受け取られない
+- SES は、署名の設定にかかわらず `d=amazonses.com` の署名も必ず付ける。これは From: と揃わないので、DMARC の助けにはならない
+- 独自の MAIL FROM は、`bounce.mtkhash.com` に MX（`feedback-smtp.ap-northeast-1.amazonses.com`）と SPF の TXT（`v=spf1 include:amazonses.com -all`）を置いてから、SES が SUCCESS にするまで 64 秒。これで SPF も揃い、DKIM と SPF のどちらか片方が壊れても DMARC が通る（E）
+- 署名を戻す設定は、送信サーバーごとにばらばらに効いた。戻して 30 秒後の E には署名があり、その約 2 分後の A（別の送信 IP）にはなく、約 5 分後に続けて送った 3 通には全部付いた。署名を止める・戻す・鍵を替えるのは、数分のあいだ混ざる前提で、DKIM だけに頼らず SPF も揃えておく
+- `_dmarc` がないと、受け手は `dmarc=none`（方針がない）とし、From: を守る方針は何もない
+- 最後の設定は E（DKIM あり・独自の MAIL FROM・`p=reject`）。Apple の中継のアドレス（`privaterelay.appleid.com`）に送るにも、送り元のドメインを Apple に登録し、SPF か DKIM を通すことが求められる（Apple でログインは Apple Developer Program がないので試していない）
