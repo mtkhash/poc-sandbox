@@ -1,6 +1,8 @@
 # Dependabotのバージョン更新（脆弱性の有無に関係なく、新しいバージョンが出たら更新PRを作る）
 # このファイルがデフォルトブランチ（main）にある時だけ動く
 # 全エントリで「毎週月曜9時（日本時間）」「公開から7日待つ」をそろえている
+# 追うのは、育てている SNS（101projects/products/sns）と Actions だけ。終わった day（day4・day6・day8 など）は
+# 版の更新を追わない（day93。poc-sandbox に移した後に外した）。脆弱性の修正 PR（セキュリティアップデート）は別の設定
 version: 2
 
 updates:
@@ -24,8 +26,6 @@ updates:
 
   - package-ecosystem: gomod
     directories:
-      - /101projects/day004/app-go
-      - /101projects/day006/api
       # SNS（day30 で足した。day25 から抜けていた）。更新 PR には sns-security の CI が走る
       - /101projects/products/sns/api
     schedule:
@@ -39,14 +39,8 @@ updates:
       go-minor:
         update-types: [minor, patch]
 
-  # day2・day3は完了済みでCIもないので、バージョン更新は追わない
-  # （脆弱性が見つかった時のセキュリティアップデートは、この設定に関係なく全ディレクトリに来る）
   - package-ecosystem: npm
     directories:
-      - /101projects/day006/web
-      - /101projects/day004/app
-      # Playwright（@playwright/test）。更新PRにはday8-e2eのCIが走る
-      - /101projects/day008/e2e
       - /101projects/products/sns/web
     schedule:
       interval: weekly
@@ -72,11 +66,6 @@ updates:
   # DockerfileのFROM（node:24-alpine・golang:1.27-alpine・nginx:1.30-alpineなど）
   - package-ecosystem: docker
     directories:
-      - /101projects/day004/app
-      - /101projects/day004/app-go
-      - /101projects/day006/api
-      - /101projects/day006/web
-      - /101projects/day006/cleanup
       - /101projects/products/sns/api
       - /101projects/products/sns/web
     schedule:
@@ -90,7 +79,6 @@ updates:
   # compose.yaml・compose.otel.yaml の image（postgres:19-alpine・grafana/otel-lgtm など）
   - package-ecosystem: docker-compose
     directories:
-      - /101projects/day006
       - /101projects/products/sns
     schedule:
       interval: weekly
