@@ -68,3 +68,18 @@ private の 101projects を公開する前に、履歴全体に残っている�
 | 消せる物 | なし（載せてよいと決める） | 履歴の中身・作者 | 全部 |
 | 消せない物 | | PR の本文・他の clone | なし |
 | 払う物 | | ハッシュ全部、`.gitleaksignore`、ハッシュのリンク、force push | ステップごとのコミットと PR という経緯 |
+
+## ステップ4: LICENSE・SECURITY.md・依存のライセンス
+
+ルートに [LICENSE](../LICENSE)（MIT）と [SECURITY.md](../SECURITY.md)（GitHub の非公開の脆弱性の報告へ案内し、わざと弱く作った day の実験は対象外と書く）を置いた。SNS の依存のライセンスを、開発用も含めて全部数えた（[step4.sh](lab/step4.sh)。npm は `package-lock.json` の `license`、Go は go-licenses）。
+
+| | 数 | 許諾型 | コピーレフト | 見分けられない |
+|---|---|---|---|---|
+| web（npm） | 164 パッケージ | 150（MIT 86・Apache 50・ISC 11 など） | LGPL-3.0 14（sharp の libvips） | 0 |
+| api（Go） | 118 パッケージ（自分の 46 を除く） | 114 | MPL-2.0 4（hashicorp の 4 つ） | 0 |
+| mcp（Go） | 11 パッケージ（自分の 1 を除く） | 11 | 0 | 0 |
+
+- npm の LGPL の 14 個は、Next.js の画像の最適化が使う sharp の、プラットフォームごとの libvips のバイナリ。optional で、入るのはその機械の 1 個だけ（手元は darwin-arm64）。数え方で 14 にも 1 にもなる
+- Go の MPL-2.0 の 4 つは、どれも flagd の provider（day74）が間接に引く物で、`go.mod` では `// indirect`。MPL はファイル単位のコピーレフトで、そのファイルを変えた時だけ公開の義務がかかる
+- GPL・AGPL は 0
+- go-licenses は LICENSE をモジュール（`go.mod` の場所）より上に探しに行かないので、ルートに MIT を置いても自分のパッケージ 46 個は Unknown のまま。CI で使うなら `--ignore sns-api` で自分を除く
