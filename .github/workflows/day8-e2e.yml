@@ -51,7 +51,7 @@ jobs:
 
       # day6のCompose（db → api → web）を本番相当のまま起動する
       - name: Start day6
-        working-directory: day006
+        working-directory: 101projects/day006
         run: docker compose up --build --wait
 
       # --wait が健全性まで確認できるのはhealthcheckのあるdbだけで、api・webは「起動した」までしか待たない。
@@ -65,7 +65,7 @@ jobs:
       # 失敗の原因がアプリ側にある時の手がかり（apiのエラーログやnginxのアクセスログ）
       - name: Compose logs
         if: failure()
-        working-directory: day006
+        working-directory: 101projects/day006
         run: docker compose logs --no-color
 
       # HTMLレポート（トレース・スクリーンショット・動画を含む）を保存する。ダウンロードして
