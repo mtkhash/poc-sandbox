@@ -20,7 +20,7 @@
 - Four Keys は、数え方で 4〜50 倍動く。値には必ず数え方を添え、種類（day・直し・Dependabot）で分けて読む
 - 機械が残す記録（CI・revert）だけでは失敗はほぼ 0 で、壊れは CI の外にある。混入した時刻は記録になく、失敗の復旧時間は計算できない
 - リードタイムの大半は待ち（day は中断 72.5%、Dependabot は人の待ち 99.7%）。CI を速くしてもほぼ縮まない
-- 判断の理由は 10 件のうち 8 件が day の README と PR に残っていたが、いちばん大きな判断（BFF）は実験なしで決めて理由がなく、方針と実物が食い違っていた。[ADR](https://github.com/mtkhash/poc-sandbox/blob/day92/products/sns/docs/adr/README.md) は、判断を逆にした時に新しい ADR、足しただけなら追記にし、一覧には今の決定だけを載せる
+- 判断の理由は 10 件のうち 8 件が day の README と PR に残っていたが、いちばん大きな判断（BFF）は実験なしで決めて理由がなく、方針と実物が食い違っていた。[ADR](../products/sns/docs/adr/README.md) は、判断を逆にした時に新しい ADR、足しただけなら追記にし、一覧には今の決定だけを載せる
 - 完了の決まりのうち機械に任せられるのは形の条件だけで、日付のように判断が要る物は誤検出が出る。書いていない決まり（ステータスの節）は、11 個の day で抜けていた
 
 ## ステップ1: デプロイ頻度とリードタイム
@@ -89,7 +89,7 @@ SNS に本番はないので、main へのマージをデプロイの代わり�
 
 ## ステップ4: ADR
 
-SNS の戻しにくい判断 10 件について、今の記録（README・PR・コミット）から、捨てた案と捨てた理由が読み取れるかを調べ、[products/sns/docs/adr/](https://github.com/mtkhash/poc-sandbox/blob/day92/products/sns/docs/adr/README.md) に 11 件の ADR と今の決定の一覧を書いた。
+SNS の戻しにくい判断 10 件について、今の記録（README・PR・コミット）から、捨てた案と捨てた理由が読み取れるかを調べ、[products/sns/docs/adr/](../products/sns/docs/adr/README.md) に 11 件の ADR と今の決定の一覧を書いた。
 
 | # | 判断 | 捨てた案 | 捨てた理由 | 後の変更 |
 |---|---|---|---|---|
