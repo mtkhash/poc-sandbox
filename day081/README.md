@@ -16,6 +16,10 @@ cd products/sns && docker compose --profile web up -d --build
 cd day081 && npm install && node step1.mjs   # 利用者 d81a を作り、投稿を 20 件にしてから測る
 ```
 
+## ステータス
+
+完了
+
 ## ステップ1: 遅い回線で読む
 
 ホームを開いて、投稿が見えるまでと、投稿のボタンに React が付く（hydration が済む）までを、画面の中の `performance.now()` で測った（[step1.mjs](step1.mjs)。各 3 回の中央の値）。
