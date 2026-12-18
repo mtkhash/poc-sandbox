@@ -57,3 +57,27 @@ www を公開に変え、Pages の Source を GitHub Actions にした（`gh api
 - 応答は `cache-control: max-age=600`、`x-served-by: cache-nrt-…`（Fastly の成田）
 - ドメインを設定する前の URL は `/www/` のサブパスなので、ルートの `/favicon.svg` を指す favicon は 404 になる（ステップ3で直る）
 - 公開にした時点で Dependabot が moderate を 3 件出した（ステップ1の `css-what` と同じ、ビルドの時だけ使う依存）
+
+## ステップ3: Route53 でサブドメインを Pages に向け、HTTPS にする
+
+ドメインは Route53 で登録した `mtkhash.com`（ホストゾーンは NS と SOA だけだった）。次の順で設定した。
+
+1. GitHub のプロフィールの Settings → Pages → Verified domains に `mtkhash.com` を足す（アカウントの単位。API はない）
+2. Route53 のコンソールでレコードを 2 つ作る: TXT `_github-pages-challenge-mtkhash`（値は `"` で囲む）と CNAME `www` → `mtkhash.github.io`。どちらも TTL 300、Alias はオフ（Alias は AWS の中の資源しか指せない）
+3. 権威サーバー・1.1.1.1・8.8.8.8 で引けるのを確かめてから、GitHub で Verify
+4. リポジトリに Custom domain を設定する（`gh api -X PUT repos/mtkhash/www/pages -f cname=www.mtkhash.com`）
+
+[time-cert.sh](time-cert.sh) で、4 から HTTPS が証明書の検証つきで 200 を返すまでを測った。
+
+| 経過 | `https_certificate.state` | `https://www.mtkhash.com/` |
+|---|---|---|
+| 1 秒 | なし | 000（TLS の検証で失敗） |
+| 12 秒 | authorized | 000 |
+| 22 秒 | approved | 000 |
+| 33 秒 | approved | 200 |
+
+- 33 秒で開けた。DNS と所有確認を先に済ませたので、GitHub の最初の確かめで通った
+- 証明書は Let's Encrypt（`CN=YR2`）、SAN は `www.mtkhash.com` だけ、有効期間は 90 日。更新は GitHub がする
+- `https_enforced=true` にしても、HTTP は 200 のままだった。次の公開（push）の後に、`http://` から `https://` への 301 になった
+- `https://mtkhash.github.io/www/` は `http://www.mtkhash.com/` への 301 で、そこからさらに `https://` への 301 になる（2 回の転送）
+- サブドメインのレコードを足しただけなので、追加の費用はない。apex（`mtkhash.com`）は空いたまま
