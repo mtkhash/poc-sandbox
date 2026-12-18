@@ -2,7 +2,7 @@
 import json, subprocess
 Q = """query($c:String){repository(owner:"mtkhash",name:"101projects"){pullRequests(states:MERGED,first:50,after:$c,orderBy:{field:CREATED_AT,direction:ASC}){
  pageInfo{hasNextPage endCursor}
- nodes{number title createdAt mergedAt headRefName author{login}
+ nodes{number title createdAt mergedAt headRefName author{login} mergeCommit{oid}
   commits(first:100){totalCount nodes{commit{authoredDate committedDate messageHeadline}}}
   files(first:100){totalCount nodes{path}}}}}}"""
 out, cur = [], None
