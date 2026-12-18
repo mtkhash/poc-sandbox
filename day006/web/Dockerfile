@@ -1,5 +1,5 @@
 # ===== ステージ1: ビルド用（Node.jsでReactをHTML/JS/CSSに変換する） =====
-FROM node:24-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /src
 
 # 依存定義だけ先にコピーしてインストール（ソースだけの変更ならこのレイヤーはキャッシュが効く）
