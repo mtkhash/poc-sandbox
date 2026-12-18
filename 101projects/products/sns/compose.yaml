@@ -140,6 +140,10 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       MAIL_FROM: ${MAIL_FROM:-no-reply@sns.localhost}
+      # SES の bounce と苦情の知らせ（day95 ステップ3）。SQS の URL と、読める IAM のアクセスキー。空なら取りに行かない
+      MAIL_FEEDBACK_QUEUE: ${MAIL_FEEDBACK_QUEUE:-}
+      AWS_ACCESS_KEY_ID: ${MAIL_AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${MAIL_AWS_SECRET_ACCESS_KEY:-}
       APP_URL: ${APP_URL:-http://localhost:8100}
       # ログインの試行の回数（day31 ステップ2）。IP ごとに続けて LOGIN_IP_BURST 回、その後は LOGIN_IP_EVERY に1回。名前ごとも同じ形
       LOGIN_IP_BURST: ${LOGIN_IP_BURST:-20}

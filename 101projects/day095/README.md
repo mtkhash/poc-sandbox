@@ -42,3 +42,26 @@ SES の遅さは往復の数（握手で 3 往復増える）より、DATA を�
 - 署名を戻す設定は、送信サーバーごとにばらばらに効いた。戻して 30 秒後の E には署名があり、その約 2 分後の A（別の送信 IP）にはなく、約 5 分後に続けて送った 3 通には全部付いた。署名を止める・戻す・鍵を替えるのは、数分のあいだ混ざる前提で、DKIM だけに頼らず SPF も揃えておく
 - `_dmarc` がないと、受け手は `dmarc=none`（方針がない）とし、From: を守る方針は何もない
 - 最後の設定は E（DKIM あり・独自の MAIL FROM・`p=reject`）。Apple の中継のアドレス（`privaterelay.appleid.com`）に送るにも、送り元のドメインを Apple に登録し、SPF か DKIM を通すことが求められる（Apple でログインは Apple Developer Program がないので試していない）
+
+## ステップ3: bounce と苦情
+
+SES のドメインの知らせ（Bounce・Complaint）を Amazon SNS の topic に出し、SQS（RawMessageDelivery）に溜めた。手元の Go は外から呼べないので、webhook ではなく取りに行く。
+
+mailbox simulator に 3 回ずつ送り、SES が受け付けた時刻（知らせの `mail.timestamp`）から SQS に入るまで（`SentTimestamp`）を測った（[lab/step3-latency.sh](lab/step3-latency.sh)）:
+
+| 宛先 | 知らせ | 種類 | SQS まで |
+|---|---|---|---|
+| `bounce@` | Bounce | Permanent/General | 0.78〜0.88 秒 |
+| `complaint@` | Complaint | abuse | 3.55〜4.82 秒 |
+| `suppressionlist@` | Bounce | Permanent/General | 0.78〜0.81 秒 |
+
+- simulator の bounce は、受け付けてすぐ SMTP の段階で断る（5.1.1）ので 1 秒かからない。苦情は、届いた後に受け手が報告する形を真似るので、数秒遅い
+- 取り出しで 2 回つまずいた: SQS は 1 回の受け取りで全部を返すとは限らない（空が返っても、まだ残っている）。macOS の `seq 0` は「1 0」を出す
+
+Go には、[mailfeedback](https://github.com/mtkhash/poc-sandbox/blob/day95/101projects/products/sns/api/internal/adapter/mailfeedback/mailfeedback.go) を足した（`MAIL_FEEDBACK_QUEUE` を付けた時だけ取りに行く）:
+
+- 表 `mail_suppressions`（[025](https://github.com/mtkhash/poc-sandbox/blob/day95/101projects/products/sns/db/migrations/025_mail_suppressions.sql)）。Permanent の bounce と苦情だけを入れ、Transient（受信箱がいっぱい など）は止めない。苦情は bounce で上書きしない
+- 送る前に表を見る Mailer で `smtp.Mailer` を包む。止めた宛先には送らず `ErrSuppressed` を返す。表が読めない時は送る（確認・リセットのメールを止めない方を選ぶ）
+- 取りに行く係は long polling（20 秒）で受け、表に入れられた知らせだけを SQS から消す。資格情報は SMTP と同じ IAM ユーザーに `sqs:ReceiveMessage`・`DeleteMessage` だけを足した
+
+`bounce+…@simulator` で登録すると、確認のメールの bounce が **1.92 秒**で表に入り、同じ宛先で 2 人目を登録した時の確認のメールは Go が送らなかった（ログに `止めた宛先（bounce）`）。`complaint+…@` では 4.87 秒で入った。SES のアカウントの suppression list（BOUNCE・COMPLAINT が有効）も別に効くが、それだけでは Go は送ったつもりのままになる。
