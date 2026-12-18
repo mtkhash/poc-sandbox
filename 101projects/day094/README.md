@@ -1,6 +1,6 @@
 # day094: ポートフォリオサイト（www を Astro と GitHub Pages で作り直す）
 
-ステータス: 進行中
+ステータス: 完了
 
 既存の private リポジトリ mtkhash/www（素の HTML/CSS/JS で作りかけ）を、Astro で作り直して GitHub Pages に置き、Route53 で取ってあるドメインのサブドメイン `www` で公開する。作業は www リポジトリで行い、ここには README と計測のスクリプトだけを置く。
 
@@ -81,3 +81,32 @@ www を公開に変え、Pages の Source を GitHub Actions にした（`gh api
 - `https_enforced=true` にしても、HTTP は 200 のままだった。次の公開（push）の後に、`http://` から `https://` への 301 になった
 - `https://mtkhash.github.io/www/` は `http://www.mtkhash.com/` への 301 で、そこからさらに `https://` への 301 になる（2 回の転送）
 - サブドメインのレコードを足しただけなので、追加の費用はない。apex（`mtkhash.com`）は空いたまま
+
+## ステップ4: 応答の中身を測る
+
+[measure-timing.sh](measure-timing.sh)（`curl -w` を毎回起動して新しい接続で 10 回。単位 ms）で、`https://www.mtkhash.com/` の内訳を測った。
+
+| | DNS | TCP | TLS | 待ち（最初の 1 バイトまで） |
+|---|---|---|---|---|
+| 中央値（HIT、10 回） | 5.0 | 8.2 | 14.9 | 9.8 |
+| 最初の 1 回（MISS） | 90.5 | 8.2 | 17.4 | 189.9 |
+
+- HIT の時は、どれも 5〜15ms で差が小さい。TCP は 1 往復（成田の拠点まで約 8ms）。TLS 1.3 は 1 往復と証明書の検証で約 15ms。待ちは 1 往復とほぼ同じで、拠点が即答している
+- MISS の時は、待ちが 190ms になった。拠点が GitHub の origin まで取りに行く分。DNS も、OS のキャッシュが切れていると CNAME をたどって 90ms かかった
+- キャッシュは `max-age=600` で、最初の 1 回は前の計測から 10 分以上たっていたので MISS だった。訪れる人が少ないサイトでは、多くの人が MISS の方の時間を見ることになる
+- 毎回ちがうクエリ（`?nocache=…`）を付けても 10 回とも HIT だった。Pages の CDN は、キャッシュの鍵にクエリを含めない
+- ヘッダー: TLS 1.3・HTTP/2、`server: GitHub.com`、`via: 1.1 varnish`、`x-served-by: cache-nrt-…`。HSTS・CSP などのセキュリティのヘッダーはなく、付けることもできない
+
+## 後片付け
+
+- 一時的な構成は作っていない。残るのは www リポジトリ（公開）・Pages・Route53 の TXT と CNAME
+- Playwright の Chromium（headless shell v1260）を `~/Library/Caches/ms-playwright` に入れた
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| 外部フォントをやめると転送量はどれだけ減るか | 330.5KB → 1.6KB。アイコンのフォントを 1 文字出すと 4,271KB |
+| push から公開まで何秒か | 初回 61 秒・2 回目 46 秒。多くは runner を待つ時間 |
+| サブドメインの証明書が出るまでどれくらいか | 33 秒（DNS と所有確認を先に済ませた場合） |
+| 新しい接続の内訳で何が長いか | HIT ではどれも 5〜15ms。MISS では待ちが 190ms |
