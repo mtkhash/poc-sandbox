@@ -4,7 +4,7 @@ go 1.27.2
 
 require (
 	github.com/exaring/otelpgx v0.14.0
-	github.com/getsentry/sentry-go v0.50.0
+	github.com/getsentry/sentry-go v0.50.1
 	github.com/jackc/pgx/v5 v5.13.0
 	go.opentelemetry.io/contrib/bridges/otelslog v0.21.1
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0
