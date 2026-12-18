@@ -135,7 +135,11 @@ services:
       # 漏えい済みのパスワードを断る先（day31 ステップ3）。off で照らさない。届かない時は登録を止めずに通す
       PWNED_PASSWORDS_URL: ${PWNED_PASSWORDS_URL:-https://api.pwnedpasswords.com}
       # パスワードのリセット（day31 ステップ4）。メールは mailpit に送る。リンクは APP_URL から作る（リクエストの Host からは作らない）
-      SMTP_ADDR: mailpit:1025
+      # 本番の業者（day95 ステップ1）: SMTP_ADDR=email-smtp.ap-northeast-1.amazonaws.com:587 と SMTP_USER・SMTP_PASS（SES の SMTP の資格情報）・MAIL_FROM
+      SMTP_ADDR: ${SMTP_ADDR:-mailpit:1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@sns.localhost}
       APP_URL: ${APP_URL:-http://localhost:8100}
       # ログインの試行の回数（day31 ステップ2）。IP ごとに続けて LOGIN_IP_BURST 回、その後は LOGIN_IP_EVERY に1回。名前ごとも同じ形
       LOGIN_IP_BURST: ${LOGIN_IP_BURST:-20}
