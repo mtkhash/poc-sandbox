@@ -7,8 +7,8 @@ tool github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
 require (
 	github.com/anthropics/anthropic-sdk-go v1.84.0
 	github.com/aws/aws-sdk-go-v2 v1.49.1
-	github.com/aws/aws-sdk-go-v2/credentials v1.21.10
-	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.0
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.11
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1
 	github.com/exaring/otelpgx v0.14.0
 	github.com/getkin/kin-openapi v0.154.0
 	github.com/go-webauthn/webauthn v0.18.2
