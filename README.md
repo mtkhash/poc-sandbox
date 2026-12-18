@@ -117,3 +117,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day90](day090/README.md) | SNS: 非機能要件を後から書く（画面の上限・error budget・WAL の保管と RPO・復元訓練と鍵の取り違え・データの分類と再識別） |
 | [day91](day091/README.md) | SNS: テスト計画と線引き（見える範囲のデシジョンテーブルと全組合せ・わざと入れたバグ・ペアワイズと masking・gremlins・直した不具合の層） |
 | [day92](day092/README.md) | Four Keys と ADR（PR・Actions から計算・数え方で動く頻度・CI の外の失敗・待ちと中断・判断の記録の残り方・完了の定義の検査） |
+| [day93](day093/README.md) | 公開の前の検査（gitleaks と trufflehog の重なり 0・コミットの作者のメール・filter-repo で全部のハッシュと指紋が変わる・PR の ref に元のコミットが残る・Rulesets・LICENSE と依存のライセンス） |

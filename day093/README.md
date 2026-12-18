@@ -6,7 +6,32 @@ private の 101projects を公開する前に、履歴全体に残っている�
 
 ## ステータス
 
-進行中
+完了
+
+## まとめ
+
+| 公開すると読める物 | 見つけた数 | 始末 |
+|---|---|---|
+| 本物の鍵 | 0（gitleaks 37・trufflehog 54 は全部、手元の既定の値・実験用・生成物） | なし |
+| 個人のメール（コミットの作者） | 921 / 1,372 コミット | 決めること。書き換えても PR の ref に残る |
+| 手元のパス | 8 ファイル（今 5） | 今のファイルは `~` に置き換えた。履歴の 8 は残す |
+| GCP のプロジェクト ID・番号 | 履歴にだけ 5・2 ファイル | 決めること（書き換えないと残る） |
+| 業務の技術構成 | ファイル 2・コミット 3・PR の本文 1 | 決めること（ファイルと PR の本文は書き換えなしで直せる） |
+
+- 秘密の道具は 2 つで見る物が違い、重なりは 0。gitleaks は「名前＋ばらついた値」、trufflehog は形の決まった物を拾い、verify は実際に繋ぎに行く。unverified は「繋げなかった」だけで、安全の意味ではない
+- 一番多いのは鍵ではなく、コミットの作者のメール。ファイルの中には 0 件で、秘密の道具にも grep にも出ない
+- 履歴の書き換えは、その所から後ろを全部作り直す（1,355 / 1,355）。`.gitleaksignore` のコミットごとの指紋は全部外れ、パスの規則（`.gitleaks.toml`）だけが残る
+- 書き換えて force push しても、GitHub は PR の元のコミットと、指されていないコミットを持ち続け、URL で開ける。一度 push した物を消せるのは、新しいリポジトリに移す時だけ
+- public にすると secret scanning・push protection が既定で有効になり、Rulesets が使える。Ruleset は持ち主にも効く
+- [LICENSE](../LICENSE)（MIT）と [SECURITY.md](../SECURITY.md) を置いた。SNS の依存は GPL・AGPL 0、LGPL（sharp の libvips）と MPL（flagd が引く hashicorp）だけ
+
+公開の前に決めること（このリポジトリはまだ private のまま）:
+
+| 決めること | 選べる物 |
+|---|---|
+| 作者のメール | 載せてよいとする／新しいリポジトリに移す（PR を失う）。これからのコミットは `git config user.email` を noreply にし、GitHub の「Block command line pushes that expose my email」で止められる |
+| day35 の「仕事の構成」・day18 の PR の本文 | そのまま／ファイルと PR の本文を直す（履歴には残る） |
+| 使い捨ての `mtkhash/d93-lab`（private に戻した） | Settings から消す |
 
 ## ステップ1: 秘密の検査（gitleaks と trufflehog）
 
@@ -101,3 +126,19 @@ private の Free では Rulesets・ブランチ保護の API が 403 なので�
 - Ruleset は既定で持ち主にも効く。書き換えた履歴を入れるには、Ruleset を止めるか bypass list に自分を入れる必要があり、その間は守りがない
 - 書き換えて force push しても、GitHub は PR の ref と、指されていないコミットを持ち続け、URL を知っていれば誰でも開ける。書き換えで消せるのは「辿れる履歴」だけで、一度 push した物は GitHub の上に残る。101projects の PR（約 300）も同じで、公開の前に書き換えても、公開すれば PR の元のコミットから元の作者が読める
 - push protection は day30 で確かめた（`ghp_` で検査値の合う物を GH013 で断る）。今回は試していない
+
+## ステップ6: まとめと後片付け
+
+今のファイルにある手元のパス（day59・87・88 の出力、5 ファイル・35 行）を `~` に置き換えた。手元の mirror の clone は消した。`mtkhash/d93-lab` は private に戻し、消すのは手で行う（gh のトークンに `delete_repo` がない）。trufflehog と git-filter-repo は Homebrew で入れたまま残す。
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| 履歴全体に本物の秘密が残っていないか | 0。gitleaks 37・trufflehog 54（verified 0）は全部、理由つきで除いた物か接続文字列（1） |
+| 2 つの道具で何が違うか | 重なり 0。見る物の形が違う（1） |
+| 秘密以外で公開すると困る物は何か | 作者のメール 921 コミット、手元のパス 8 ファイル、GCP の ID・番号（履歴だけ）、業務の構成の記述（2） |
+| 無効化と履歴の書き換えで、何を払うか | 鍵は 0 で無効化は不要。書き換えはハッシュ全部・`.gitleaksignore`・ハッシュのリンク（3） |
+| 書き換えで消せるか | 辿れる履歴からは消える。PR の ref と指されないコミットは GitHub に残り、URL で開ける（5） |
+| LICENSE と依存のライセンス | MIT。依存は GPL・AGPL 0、LGPL 14（実際に入るのは 1）・MPL 4（4） |
+| 公開で変わる設定 | secret scanning・push protection が既定で有効、Rulesets が持ち主にも効く（5） |
