@@ -1,18 +1,18 @@
 # gitleaks が見つけたが、秘密ではないもの（day30 ステップ2）。1行 = コミット:ファイル:ルール:行
 # 手元の Supabase の既定のキー（どの手元の環境でも同じ値。day21・day24）
-18f6dd51c4d93e139558dd097e0eda0fac4da4ff:day024/app/.env:generic-api-key:4
-8d433dae381c2f85f03fbdf6bf692ab1e965c5b4:day021/compose.yaml:generic-api-key:17
-bc28adecfbc2ebffc1dc94f96b64756be44184d7:day021/compose.yaml:generic-api-key:19
-f6dd76b59c3517190e5628e18bd1f4f381858d4b:day024/app/.env.development:generic-api-key:4
-f6dd76b59c3517190e5628e18bd1f4f381858d4b:day024/scripts/seed-local.sh:generic-api-key:6
+598781b573c6522273e7a375f071cd88cc90215b:day024/app/.env:generic-api-key:4
+beef492a1a4ea9dc91802bd8fa8e509c984545db:day021/compose.yaml:generic-api-key:17
+17e13b8c0ac34ee20cb0789efff87ceb5c78d049:day021/compose.yaml:generic-api-key:19
+54eff17e955eb9bfdf181641abe116a07b81508a:day024/app/.env.development:generic-api-key:4
+54eff17e955eb9bfdf181641abe116a07b81508a:day024/scripts/seed-local.sh:generic-api-key:6
 # WebSocket の開き方の計測（day56 ステップ3・4）。Sec-WebSocket-Key は RFC 6455 の例の値（base64 で "the sample nonce"）で、秘密ではない
-7ca8412c988a4f0bf863fad974a1fca425f4c697:day056/lab/step4.mjs:generic-api-key:36
-61df9481334b8b4d56a9266917d3221361732dbb:day056/lab/step3.mjs:generic-api-key:34
-61df9481334b8b4d56a9266917d3221361732dbb:day056/lab/step3.mjs:generic-api-key:128
+02a86529553c1ad92e39927eec7c5108d2bb6279:day056/lab/step4.mjs:generic-api-key:36
+21cb54c1a06a6e2baad01731e6d56ab76a8da978:day056/lab/step3.mjs:generic-api-key:34
+21cb54c1a06a6e2baad01731e6d56ab76a8da978:day056/lab/step3.mjs:generic-api-key:128
 # DB の接続の中身を覗く実験（day62 ステップ2・3）。password= は使い捨てのコンテナに作った実験用のユーザーの値で、秘密ではない
-245c98cd2d4abbf920cba7ef4bdefb6045a8b440:day062/step2.sh:generic-api-key:9
-7c8309beb86dd9373e397a97a6d6fff70d1bf70d:day062/step3.sh:generic-api-key:4
+1a6fd356a68bf69174e9540d1a5ff9a4994df918:day062/step2.sh:generic-api-key:9
+809487bb80089d61db9745c713c1c23dc85e400f:day062/step3.sh:generic-api-key:4
 # day68 ステップ3。手元だけの値で、秘密ではない: step3-sign.py の KEY は compose の OAUTH_SIGNING_KEY の既定値（手元の署名の鍵）、
 # exchange_test.go の secret はテストの偽物の表に置く交換の秘密
-e4c0497f0a1bb8f7e78e65228ea59b1cc8c9b223:day068/step3-sign.py:generic-api-key:9
-e4c0497f0a1bb8f7e78e65228ea59b1cc8c9b223:products/sns/api/internal/account/internal/core/oauth/exchange_test.go:generic-api-key:24
+c36a8502c9be8657b508efd97b268f88d91befe0:day068/step3-sign.py:generic-api-key:9
+c36a8502c9be8657b508efd97b268f88d91befe0:products/sns/api/internal/account/internal/core/oauth/exchange_test.go:generic-api-key:24
