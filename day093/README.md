@@ -83,3 +83,21 @@ private の 101projects を公開する前に、履歴全体に残っている�
 - Go の MPL-2.0 の 4 つは、どれも flagd の provider（day74）が間接に引く物で、`go.mod` では `// indirect`。MPL はファイル単位のコピーレフトで、そのファイルを変えた時だけ公開の義務がかかる
 - GPL・AGPL は 0
 - go-licenses は LICENSE をモジュール（`go.mod` の場所）より上に探しに行かないので、ルートに MIT を置いても自分のパッケージ 46 個は Unknown のまま。CI で使うなら `--ignore sns-api` で自分を除く
+
+## ステップ5: 公開で変わる設定
+
+private の Free では Rulesets・ブランチ保護の API が 403 なので、偽物だけの使い捨ての public リポジトリ（`mtkhash/d93-lab`）で試し、最後に private に戻した（[step5.sh](lab/step5.sh)。作者は `before@example.com`）。
+
+| 試したこと | 結果 |
+|---|---|
+| public にした時の secret scanning・push protection | 既定で enabled（validity checks・Dependabot の更新は disabled） |
+| Ruleset（PR 必須・force push 禁止・消す禁止、bypass list は空）で、持ち主が main に直接 push | 断られる（`Changes must be made through a pull request`） |
+| 同じく force push | 断られる（PR 必須の規則で先に止まる） |
+| 作者を filter-repo で書き換えて force push（Ruleset を一時的に disabled に） | 通る。main のコミットは全部新しいハッシュに |
+| 書き換える前の PR の元のコミットの URL | 開ける（200、`.patch` に `before@example.com`）。`refs/pull/1/head` が元のハッシュを指したまま、PR の画面も元のコミット |
+| 書き換える前のマージのコミット（どの ref からも指されない） | 開ける（200） |
+| private に戻した後の Rulesets の API | また 403 |
+
+- Ruleset は既定で持ち主にも効く。書き換えた履歴を入れるには、Ruleset を止めるか bypass list に自分を入れる必要があり、その間は守りがない
+- 書き換えて force push しても、GitHub は PR の ref と、指されていないコミットを持ち続け、URL を知っていれば誰でも開ける。書き換えで消せるのは「辿れる履歴」だけで、一度 push した物は GitHub の上に残る。101projects の PR（約 300）も同じで、公開の前に書き換えても、公開すれば PR の元のコミットから元の作者が読める
+- push protection は day30 で確かめた（`ghp_` で検査値の合う物を GH013 で断る）。今回は試していない
