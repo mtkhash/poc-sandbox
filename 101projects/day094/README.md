@@ -39,3 +39,21 @@ Astro 7.5.2 で 1 ページを作った。フォントはシステムフォン�
 - Noto Sans JP は unicode-range ごとに分けた woff2 を、使う文字の分（10 個）だけ取る。CSS も 3 つの太さぶんの `@font-face` が並んで 89KB ある
 - Material Symbols は、旧サイトではアイコンが常に `display-none`（外す処理がない作りかけ）なので、0 バイトだった。ブラウザーは、そのフォントで描く文字が画面に出た時にだけフォントを取る。アイコンを 1 つ表示させると（`SHOW_ICON=1`）、4 軸を全範囲で指定した variable font の 3.9MB を丸ごと取る
 - この差を生んだのは Astro ではなく、外部フォントをやめたこと。払うのは、OS によって字形が変わること
+
+## ステップ2: GitHub Actions で Pages に公開する
+
+www を公開に変え、Pages の Source を GitHub Actions にした（`gh api -X POST repos/mtkhash/www/pages -f build_type=workflow`）。workflow は build（checkout → setup-node → `npm ci` → `astro build` → upload-pages-artifact）と deploy（deploy-pages）の 2 つの job で、actions は SHA で固定した。[time-deploy.sh](time-deploy.sh) で、push してから URL が新しい中身を返すまでを測った。
+
+| | 初回 | 2 回目（npm のキャッシュあり） |
+|---|---|---|
+| push から公開まで | 61 秒 | 46 秒 |
+| build: runner を待つ | 20 秒 | 8 秒 |
+| build: 実行（うち `npm ci`・`astro build`） | 23 秒（5 秒・1 秒） | 18 秒（4 秒・1 秒未満） |
+| deploy: runner を待つ | 8 秒 | 10 秒 |
+| deploy: 実行（deploy-pages） | 9 秒 | 10 秒 |
+
+- 時間の多くは runner を待つ時間と、job ごとの準備・後片付けだった。ビルドそのものは 1 秒
+- deploy-pages が終わった時には、もう新しい中身が返った。CDN への反映を待つ時間はない
+- 応答は `cache-control: max-age=600`、`x-served-by: cache-nrt-…`（Fastly の成田）
+- ドメインを設定する前の URL は `/www/` のサブパスなので、ルートの `/favicon.svg` を指す favicon は 404 になる（ステップ3で直る）
+- 公開にした時点で Dependabot が moderate を 3 件出した（ステップ1の `css-what` と同じ、ビルドの時だけ使う依存）
