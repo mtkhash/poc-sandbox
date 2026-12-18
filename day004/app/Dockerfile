@@ -1,5 +1,5 @@
 # ベースイメージ: Node.js 24（LTS）入りの軽量Linux（Alpine）
-FROM node:24-alpine
+FROM node:25-alpine
 
 # 以降のコマンドを実行するコンテナ内の作業ディレクトリ
 WORKDIR /app
