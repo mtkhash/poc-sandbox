@@ -1,5 +1,5 @@
 # Next.js の standalone の出力（next.config.ts の output: "standalone"）だけを、最後のイメージに入れる
-FROM node:24-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
