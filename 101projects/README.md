@@ -119,3 +119,4 @@ day25 で Next.js の BFF を挟んだ（ブラウザ → Next.js → Go）が�
 | [day92](day092/README.md) | Four Keys と ADR（PR・Actions から計算・数え方で動く頻度・CI の外の失敗・待ちと中断・判断の記録の残り方・完了の定義の検査） |
 | [day93](day093/README.md) | 公開の前の検査（gitleaks と trufflehog の重なり 0・コミットの作者のメール・filter-repo で全部のハッシュと指紋が変わる・PR の ref に元のコミットが残る・Rulesets・LICENSE と依存のライセンス） |
 | [day94](day094/README.md) | ポートフォリオサイト（外部フォントが転送量の 99%・push から公開まで 46 秒・サブドメインの証明書まで 33 秒・CDN の MISS と query の無視） |
+| [day95](day095/README.md) | SNS: メールを本番で届ける（SES の DKIM まで 54 秒・SMTP で 1 通 309ms・既定の MAIL FROM では SPF が揃わない・署名の設定は数分ずれる・bounce と苦情を SQS で受けて止める・自動返信は Transient） |

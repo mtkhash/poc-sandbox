@@ -5,7 +5,8 @@
 ```
 ブラウザ ──Cookie（sid）──▶ nginx（edge）──▶ Next.js の BFF（web）──Bearer JWT──▶ Go の API（api）/     ──▶ PostgreSQL（db）
 外のスクリプト ─────────────── Bearer sns_…（API キー）─────────────────────▶ Go の API（api）/v2・/v1
-                                                                            Go ──SMTP──▶ Mailpit（mailpit）
+                                                                            Go ──SMTP──▶ Mailpit（mailpit）か SES（SMTP_ADDR で切り替え）
+                                                                            SES の bounce・苦情 ──Amazon SNS──▶ SQS ◀── Go が取りに行く
 ブラウザ ──署名した URL で PUT・GET（画像の本体）──▶ RustFS（storage、S3 互換）◀── Go（確かめて書き直す・署名する）
 ブラウザ（代表のタブ）──EventSource──▶ edge ──▶ BFF /api/events ──JWT──▶ Go GET /events（SSE。開いたまま知らせを書き足す）
 ```
@@ -76,6 +77,7 @@ FLAGD_HOST=flagd docker compose --profile lb --profile flags up -d
 | 読み取りの replica | `DATABASE_URL_SOCIAL_READ`・`READ_*` | primary で読む | [day58](../../day058/README.md) |
 | トークンの世代を覚える | `TOKEN_GEN_TTL`・`TOKEN_GEN_STALE` | 毎回 DB に聞く | [day64](../../day064/README.md) |
 | 退会・利用者ごとの鍵 | `ERASE_EVERY`・`DATABASE_URL_LEDGER`・`DATABASE_URL_KEYS`・`DATA_KEK` | 鍵がなければ平文で書く | [day60](../../day060/README.md) |
+| メールの送り先（SES） | `SMTP_ADDR`・`SMTP_USER`・`SMTP_PASS`・`MAIL_FROM`・`MAIL_FEEDBACK_QUEUE`・`MAIL_AWS_*` | Mailpit に送る。bounce の知らせを取りに行かない | [day95](../../day095/README.md) |
 | ログとメールの保持 | `LOKI_RETENTION`・`MAILPIT_MAX_AGE` | 14 日・7 日 | [day60](../../day060/README.md) |
 | 止め方 | `SHUTDOWN_*`・`API_STOP_GRACE`・`WEB_STOP_GRACE` | | [day59](../../day059/README.md) |
 | CSP・本文の上限 | `CSP_MODE`・`CSP_REPORT_TO`・`EDGE_MAX_BODY` | 強制する | [day59](../../day059/README.md) |
@@ -103,7 +105,7 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 
 ### 認証・認可
 
-- **外部の IdP の残り**（day29・day60）: Google の口座の削除・乗っ取りを知る（Google は Back-Channel Logout を出さず、RISC を出す）。Back-Channel Logout の sid だけの token（IdP の sid を覚えていないので、今は 200 で何もしない）、ほかの IdP（Apple・Microsoft。Apple はメールを隠す中継のアドレスを出す）
+- **外部の IdP の残り**（day29・day60）: Google の口座の削除・乗っ取りを知る（Google は Back-Channel Logout を出さず、RISC を出す）。Back-Channel Logout の sid だけの token（IdP の sid を覚えていないので、今は 200 で何もしない）、ほかの IdP（Apple・Microsoft。Apple はメールを隠す中継のアドレスを出す。Apple でログインには Apple Developer Program が要り、中継のアドレスへ送るには送り元のドメインを Apple に登録する。SPF・DKIM は day95 で通した）
 - **2段階の認証の残り**（day38）: パスワードのない人の再確認（Google をもう一度通す）、パスキーを2段目としても使う、認証アプリもメールも失った人の取り戻し。パスワードのリセットの後に、登録済みのパスキーを一覧で見せて確かめさせる。NIST SP 800-63B-4 の「MFA の一部なら8文字」は、登録の時点では MFA を持たないので、そのまま使えない
 - **BFF からの呼び出しだと証明する**（day76）: `BFF_AUTH=token`（毎回の短命の JWT）・`mtls`（クライアント証明書）を足したが、既定は空。既定にするには、前の day の道具（8101 の内部の口を直に呼ぶ）にトークンを付ける。mtls は Next.js の fetch が `dispatcher` を落とすので undici の fetch を直に使い、Next.js の fetch のスパンを通らない
 
@@ -122,14 +124,15 @@ SNS に足す案（SNS に限らない案は [IDEAS.md](../../IDEAS.md)）。済
 - **監視が 200 を成功と数える**: api・db が落ちても画面は 200 を返す。投稿が載っているかまで見る
 - **画面は毎秒 100 回で崩れる**: web 1 台で、超えるとさばける数が 26〜44 回に落ちる。web の CPU は約 200% だが、何に使っているかは調べていない。edge で早めに断るか、web を増やす
 
-### メールを本番で届ける（day31・day32 の続き）
+### メールを本番で届ける の残り（day95）
 
-今のメール（リセット・確認・知らせ）は手元の Mailpit が受けるだけ。公開する時に、本物の業者で送る。
+SES（ap-northeast-1）・Easy DKIM・独自の MAIL FROM（`bounce.mtkhash.com`）・DMARC（`p=reject`）・bounce と苦情の SQS は day95 で作った。
 
-- **送る業者**: Amazon SES・SendGrid・Postmark など。今の Go の `net/smtp` は認証なしで送るので、SMTP の認証と TLS を足すか、業者の API に替える。手元の Mailpit と本番の業者を、設定だけで切り替えられるようにする
-- **送り元のドメイン**: `no-reply@sns.localhost` を自分のドメインにし、SPF・DKIM・DMARC を設定する。設定しないと、迷惑メールに入るか、受け取りを断られる。Gmail に送って、ヘッダーの `Authentication-Results` で通ったかを見る
-- **届かなかった時**: 跳ね返り（バウンス）・迷惑メールの報告を業者から受け取り、送り先から外す。放っておくと、業者に送信を止められる。登録の確認のメールが届かない人を、画面でどう助けるか
-- **リンクの宛先**: `APP_URL` を本番の https の URL にする
+- **sandbox の解除**: SES は sandbox のままで、認証済みの宛先と mailbox simulator にしか送れない。本番の利用を AWS に申請する（送る量・bounce の扱い・送るメールの種類を書く）
+- **DMARC の報告**: `_dmarc` に `rua` がなく、受け手からの集計の報告を受けていない。なりすましの試みや、知らないところから送られているメールに気づけない
+- **止めた宛先を外す**: bounce を一時的なものと誤って止めた時に、利用者や管理者が外す手段がない。苦情の宛先を外すかどうかも決めていない
+- **送り直しのボタン**: 確認のメールの送り直しは、変更のフォームに同じアドレスを入れる形のまま
+- **リンクの宛先**: `APP_URL` を本番の https の URL にする（公開する時）
 
 ### 複数台・データベース
 

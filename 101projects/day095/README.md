@@ -80,3 +80,20 @@ Playwright で、登録の後に設定の画面のメールの欄を読んだ（
 | `success@` で登録し、`bounce@` に変える | 確認待ち: … には送れません（存在しないアドレスとして返ってきました） |
 
 不在の自動返信（`ooto@simulator`）は、SES から `Bounce/Transient/AutoReply` の知らせで届き、Go は止めなかった（Transient は止めない）。自動返信の本文は、SES が From: のアドレスに `MAILER-DAEMON@…amazonses.com` から転送した（`Auto-Submitted: auto-generated`。From: を `inbox.mtkhash.com` にして S3 で受けた）。`no-reply@mtkhash.com` は MX がないので、本番ではどこにも届かない。送り直しは、今の変更のフォームに同じアドレスを入れる形のままにした（名前ごとに続けて 3 回、その後は 10 分に 1 回）。
+
+## 確かめたいこと（着手前に書いたもの）と結果
+
+| 確かめたいこと | 結果 |
+|---|---|
+| DKIM の CNAME から認証まで | 43〜54 秒 |
+| 1 通を渡す時間（Mailpit と SES） | 15.6ms と 309ms。SES は DATA の 250 までの 194ms が 6 割 |
+| SPF・DKIM・DMARC の揃い | 既定の MAIL FROM では SPF が amazonses.com で揃わず、DKIM がなければ dmarc=fail。独自の MAIL FROM で SPF も揃う |
+| DKIM を止めた時の署名 | `d=amazonses.com` の署名だけが残る。設定の変更は送信サーバーごとに数分ずれる |
+| bounce・苦情の知らせの遅れ | SQS まで bounce 約 0.8 秒、苦情 3.6〜4.8 秒。Go の表に入るまで 1.92 秒・4.87 秒 |
+| 止めた宛先に 2 通目を送らない | Go が送らない（`ErrSuppressed`）。画面で「送れません」と出す |
+| 自動返信の扱い | `Bounce/Transient/AutoReply`。止めない |
+| Apple でログイン | Apple Developer Program がないので試していない |
+
+## 後片付け
+
+受信の確かめに使った `inbox.mtkhash.com` の MX・SES の受信のルール・S3 のバケットは消した。本番で送るための SES の identity（mtkhash.com）・DKIM の CNAME・`bounce.mtkhash.com` の MX と SPF・`_dmarc`（`p=reject`）・Amazon SNS の topic と SQS（`sns-mail-feedback`）・IAM ユーザー（`sns-ses-smtp`。SES の送信と SQS の読み取りだけ）は残した。SMTP の資格情報はリポジトリに入れず、起動の時に環境変数で渡す。
