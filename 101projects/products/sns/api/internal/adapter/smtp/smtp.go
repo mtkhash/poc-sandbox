@@ -4,8 +4,10 @@
 package smtp
 
 import (
+	"errors"
 	"mime"
 	"net"
+	"net/mail"
 	netsmtp "net/smtp"
 	"strings"
 )
@@ -17,7 +19,15 @@ type Mailer struct {
 	Pass string
 }
 
+// ErrBadAddress は、宛先が1つのアドレスとして読めない時（改行で行を足す、名前付き・複数の宛先など）
+var ErrBadAddress = errors.New("smtp: 宛先が正しくない")
+
 func (m *Mailer) Send(to, subject, body string) error {
+	// 入口の仕様（pattern に \s なし）でも断っているが、ここでも1つの素のアドレスだけを通す（day95。CodeQL の go/email-injection）。
+	// ParseAddress は改行を含む値を読めず、"名前 <a@b>" や "a@b, c@d" は Address が元の値と変わるので断る
+	if a, err := mail.ParseAddress(to); err != nil || a.Address != to || a.Name != "" {
+		return ErrBadAddress
+	}
 	msg := "From: " + m.From + "\r\n" +
 		"To: " + to + "\r\n" +
 		"Subject: " + mime.QEncoding.Encode("UTF-8", subject) + "\r\n" +
