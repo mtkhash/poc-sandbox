@@ -159,6 +159,7 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("ai", "enabled", f.social.AIEnabled)
+	startMailFeedback(ctx, accountPool) // SES の bounce と苦情（day95 ステップ3）
 	// トークンの世代を覚える長さ（day64 ステップ4）。TTL の間は DB を引かない、STALE は DB に聞けない時に読み取りだけ覚えで通す長さ。どちらも 0 で今までどおり
 	gens := newGenCache(durationEnv("TOKEN_GEN_TTL", 0), durationEnv("TOKEN_GEN_STALE", 0))
 	slog.Info("token generation cache", "enabled", gens != nil)

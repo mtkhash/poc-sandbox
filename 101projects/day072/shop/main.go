@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -232,11 +233,15 @@ func (a *app) fulfill(ctx context.Context, evID string, s *stripe.CheckoutSessio
 	}
 }
 
+var eventType = regexp.MustCompile(`^[a-z0-9_.]{1,64}$`)
+
 func capture(sig string, body []byte) {
 	b, _ := json.Marshal(map[string]string{"sig": sig, "body": string(body)})
 	os.WriteFile("../logs/captured.json", b, 0o600)
 	var t struct{ Type string }
-	if json.Unmarshal(body, &t) == nil { // 種類ごとにも残す（ステップ3は checkout.session.completed を使う）
+	// 種類ごとにも残す（ステップ3は checkout.session.completed を使う）。type は署名を確かめる前の本文なので、
+	// ファイル名に使える字だけの時に限る（../ で別の場所に書かせない。day95 で CodeQL の go/path-injection を受けて足した）
+	if json.Unmarshal(body, &t) == nil && eventType.MatchString(t.Type) {
 		os.WriteFile("../logs/captured-"+t.Type+".json", b, 0o600)
 	}
 }

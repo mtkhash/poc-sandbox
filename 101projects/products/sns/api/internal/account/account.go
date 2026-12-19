@@ -85,12 +85,14 @@ type WebAuthn struct {
 }
 
 type Deps struct {
-	Pool       *pgxpool.Pool
-	Env        httpenv.Env
-	Tokens     Tokens
-	Logins     Limiter // ログイン
-	Mails      Limiter // メールを送る回数（リセットと確認で同じバケツ）
-	Mail       Mailer
+	Pool   *pgxpool.Pool
+	Env    httpenv.Env
+	Tokens Tokens
+	Logins Limiter // ログイン
+	Mails  Limiter // メールを送る回数（リセットと確認で同じバケツ）
+	Mail   Mailer
+	// 宛先に送れない理由（day95 ステップ4）。bounce・complaint、送れるなら空。nil なら聞かない
+	MailStatus func(ctx context.Context, email string) (string, error)
 	Pwned      Pwned // nil なら照らさない
 	Google     *Google
 	AppURL     string
@@ -293,7 +295,7 @@ func New(d Deps) (*Module, error) {
 		PasskeyAPI:  &httpapi.PasskeyAPI{Core: passkeySvc, Caller: passkeyCaller, ClientIP: d.Env.ClientIP},
 		MFAAPI:      &httpapi.MFAAPI{Core: mfaSvc, Login: accountSvc, Caller: mfaCaller, ClientIP: d.Env.ClientIP},
 		ResetAPI:    &httpapi.ResetAPI{Core: resetSvc, ClientIP: d.Env.ClientIP},
-		VerifyAPI:   &httpapi.VerifyAPI{Core: verifySvc, Caller: verifyCaller, ClientIP: d.Env.ClientIP},
+		VerifyAPI:   &httpapi.VerifyAPI{Core: verifySvc, Caller: verifyCaller, ClientIP: d.Env.ClientIP, MailStatus: d.MailStatus},
 		AccountAPI:  &httpapi.AccountAPI{Core: accountSvc, Env: d.Env},
 		IdentityAPI: &httpapi.IdentityAPI{Core: identitySvc, Env: d.Env},
 		APIKeyAPI:   &httpapi.APIKeyAPI{Core: keys, Env: d.Env},
