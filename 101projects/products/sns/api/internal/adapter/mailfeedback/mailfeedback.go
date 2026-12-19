@@ -81,29 +81,33 @@ type notification struct {
 	} `json:"complaint"`
 }
 
-// Apply は、知らせ 1 件を表に入れる。Transient（受信箱がいっぱい など）は止めない
-func Apply(ctx context.Context, s *Store, body []byte) (added []string, err error) {
+// Apply は、知らせ 1 件を表に入れる。Transient（受信箱がいっぱい・自動返信 など）は止めない。kind はログ用の種類
+func Apply(ctx context.Context, s *Store, body []byte) (kind string, added []string, err error) {
 	var n notification
 	if err := json.Unmarshal(body, &n); err != nil {
-		return nil, err
+		return "", nil, err
+	}
+	kind = n.Type
+	if n.Bounce != nil {
+		kind += "/" + n.Bounce.Type + "/" + n.Bounce.SubType
 	}
 	switch {
 	case n.Type == "Bounce" && n.Bounce != nil && n.Bounce.Type == "Permanent":
 		for _, r := range n.Bounce.Recipients {
 			if err := s.Add(ctx, r.Email, "bounce", n.Bounce.SubType+" "+r.Status); err != nil {
-				return added, err
+				return kind, added, err
 			}
 			added = append(added, r.Email)
 		}
 	case n.Type == "Complaint" && n.Complaint != nil:
 		for _, r := range n.Complaint.Recipients {
 			if err := s.Add(ctx, r.Email, "complaint", n.Complaint.FeedbackType); err != nil {
-				return added, err
+				return kind, added, err
 			}
 			added = append(added, r.Email)
 		}
 	}
-	return added, nil
+	return kind, added, nil
 }
 
 type Poller struct {
@@ -124,12 +128,12 @@ func (p *Poller) Run(ctx context.Context) {
 			continue
 		}
 		for _, m := range out.Messages {
-			added, err := Apply(ctx, p.Store, []byte(aws.ToString(m.Body)))
+			kind, added, err := Apply(ctx, p.Store, []byte(aws.ToString(m.Body)))
 			if err != nil {
 				slog.Warn("mail feedback を表に入れられない", "err", err)
 				continue
 			}
-			slog.Info("mail feedback", "suppressed", added)
+			slog.Info("mail feedback", "kind", kind, "suppressed", added)
 			if _, err := p.SQS.DeleteMessage(ctx, &sqs.DeleteMessageInput{QueueUrl: &p.Queue, ReceiptHandle: m.ReceiptHandle}); err != nil {
 				slog.Warn("mail feedback を消せない", "err", err)
 			}

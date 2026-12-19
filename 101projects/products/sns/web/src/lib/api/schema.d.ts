@@ -1050,6 +1050,16 @@ export interface components {
             email?: string;
             /** @description 確認待ちのメール（いちばん新しいもの）。打ち間違いに気づけるように見せる */
             pending?: string;
+            /**
+             * @description 確認済みのメールに送れない理由（day95）。bounce = 存在しないアドレスとして返ってきた、complaint = 迷惑メールとして報告された。送れるなら付かない
+             * @enum {string}
+             */
+            emailUndeliverable?: "bounce" | "complaint";
+            /**
+             * @description 確認待ちのメールに送れない理由（day95）。付いていれば確認のメールは届かないので、別のメールに変えてもらう
+             * @enum {string}
+             */
+            pendingUndeliverable?: "bounce" | "complaint";
         };
         MyEmailChange: {
             email: components["schemas"]["Email"];

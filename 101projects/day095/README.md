@@ -65,3 +65,18 @@ Go には、[mailfeedback](https://github.com/mtkhash/poc-sandbox/blob/day95/101
 - 取りに行く係は long polling（20 秒）で受け、表に入れられた知らせだけを SQS から消す。資格情報は SMTP と同じ IAM ユーザーに `sqs:ReceiveMessage`・`DeleteMessage` だけを足した
 
 `bounce+…@simulator` で登録すると、確認のメールの bounce が **1.92 秒**で表に入り、同じ宛先で 2 人目を登録した時の確認のメールは Go が送らなかった（ログに `止めた宛先（bounce）`）。`complaint+…@` では 4.87 秒で入った。SES のアカウントの suppression list（BOUNCE・COMPLAINT が有効）も別に効くが、それだけでは Go は送ったつもりのままになる。
+
+## ステップ4: 画面で、届かない人を助ける
+
+`GET /me/email` に `emailUndeliverable`・`pendingUndeliverable`（`bounce`・`complaint`）を足し、設定の画面で「〇〇には送れません（理由）。別のメールに変えてください」と出す。account のモジュールは `mail_suppressions` を知らないので、`account.Deps.MailStatus` に [mailfeedback](https://github.com/mtkhash/poc-sandbox/blob/day95/101projects/products/sns/api/internal/adapter/mailfeedback/mailfeedback.go) の `Store.Reason` を渡す。
+
+Playwright で、登録の後に設定の画面のメールの欄を読んだ（[lab/step4-settings.mjs](lab/step4-settings.mjs)）:
+
+| 宛先 | メールの欄 |
+|---|---|
+| `success@` で登録 | 確認待ち（届いたリンクを開いて…） |
+| `bounce@` で登録 | 確認待ち: … には送れません（存在しないアドレスとして返ってきました） |
+| `complaint@` で登録 | 確認待ち: … には送れません（迷惑メールとして報告されました） |
+| `success@` で登録し、`bounce@` に変える | 確認待ち: … には送れません（存在しないアドレスとして返ってきました） |
+
+不在の自動返信（`ooto@simulator`）は、SES から `Bounce/Transient/AutoReply` の知らせで届き、Go は止めなかった（Transient は止めない）。自動返信の本文は、SES が From: のアドレスに `MAILER-DAEMON@…amazonses.com` から転送した（`Auto-Submitted: auto-generated`。From: を `inbox.mtkhash.com` にして S3 で受けた）。`no-reply@mtkhash.com` は MX がないので、本番ではどこにも届かない。送り直しは、今の変更のフォームに同じアドレスを入れる形のままにした（名前ごとに続けて 3 回、その後は 10 分に 1 回）。

@@ -159,6 +159,7 @@ func newFeatures(d deps) (*features, error) {
 	acc, err := account.New(account.Deps{
 		Pool: d.accountPool, Env: env, Tokens: jwtTokens{d.cfg}, Logins: loginRate{d.logins}, Mails: loginRate{mails},
 		// SES の SMTP（day95 ステップ1）。止めた宛先（bounce・苦情）には送らない（day95 ステップ3）
+		MailStatus: (&mailfeedback.Store{Pool: d.accountPool}).Reason, // 画面で「届かない」と言う（day95 ステップ4）
 		Mail: &mailfeedback.Mailer{Store: &mailfeedback.Store{Pool: d.accountPool}, Next: &smtp.Mailer{
 			Addr: cmp.Or(os.Getenv("SMTP_ADDR"), "mailpit:1025"), From: cmp.Or(os.Getenv("MAIL_FROM"), "no-reply@sns.localhost"),
 			User: os.Getenv("SMTP_USER"), Pass: os.Getenv("SMTP_PASS")}},

@@ -34,7 +34,10 @@ async function Form() {
   return <SettingsForm me={data} />;
 }
 
-// メール（day32 ステップ3）。確認待ちも見せる（打ち間違えたまま気づかない、を減らす）
+// 送れない理由（day95 ステップ4）。SES の bounce（Permanent）と苦情の知らせで、Go が止めた宛先
+const why = { bounce: "存在しないアドレスとして返ってきました", complaint: "迷惑メールとして報告されました" } as const;
+
+// メール（day32 ステップ3）。確認待ちも見せる（打ち間違えたまま気づかない、を減らす）。送れない宛先は、そう言う（day95 ステップ4）
 async function Email() {
   const { go } = await requireLogin();
   const { data } = await go.GET("/me/email");
@@ -42,7 +45,9 @@ async function Email() {
   return (
     <div className="card">
       <p>確かめたメール: {data.email ?? "なし（パスワードを忘れると、リセットできません）"}</p>
-      {data.pending && <p className="muted">確認待ち: {data.pending}（届いたリンクを開いて確かめてください。届かなければ、打ち間違いかもしれません）</p>}
+      {data.emailUndeliverable && <p className="error">{data.email} には送れません（{why[data.emailUndeliverable]}）。リセットのメールも届かないので、下で別のメールに変えてください</p>}
+      {data.pending && !data.pendingUndeliverable && <p className="muted">確認待ち: {data.pending}（届いたリンクを開いて確かめてください。届かなければ、打ち間違いかもしれません）</p>}
+      {data.pending && data.pendingUndeliverable && <p className="error">確認待ち: {data.pending} には送れません（{why[data.pendingUndeliverable]}）。確認のメールは届かないので、下で別のメールに変えてください</p>}
     </div>
   );
 }

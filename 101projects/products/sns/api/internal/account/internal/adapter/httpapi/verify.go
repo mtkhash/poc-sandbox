@@ -14,6 +14,8 @@ type VerifyAPI struct {
 	Core     *verify.Service
 	Caller   func(context.Context) (verify.User, error) // ログインしている人。付いていなければエラー
 	ClientIP func(context.Context) string
+	// 宛先に送れない理由（day95 ステップ4）。nil なら聞かない
+	MailStatus func(ctx context.Context, email string) (string, error)
 }
 
 func (h *VerifyAPI) ConfirmEmailVerification(ctx context.Context, req oapi.ConfirmEmailVerificationRequestObject) (oapi.ConfirmEmailVerificationResponseObject, error) {
@@ -69,9 +71,31 @@ func (h *VerifyAPI) GetMyEmail(ctx context.Context, _ oapi.GetMyEmailRequestObje
 	var out oapi.MyEmail
 	if email != "" {
 		out.Email = &email
+		r, err := h.undeliverable(ctx, email)
+		if err != nil {
+			return nil, err
+		}
+		out.EmailUndeliverable = (*oapi.MyEmailEmailUndeliverable)(r)
 	}
 	if pending != "" {
 		out.Pending = &pending
+		r, err := h.undeliverable(ctx, pending)
+		if err != nil {
+			return nil, err
+		}
+		out.PendingUndeliverable = (*oapi.MyEmailPendingUndeliverable)(r)
 	}
 	return oapi.GetMyEmail200JSONResponse(out), nil
+}
+
+// undeliverable は、送れない理由（送れるなら nil）
+func (h *VerifyAPI) undeliverable(ctx context.Context, email string) (*string, error) {
+	if h.MailStatus == nil {
+		return nil, nil
+	}
+	r, err := h.MailStatus(ctx, email)
+	if err != nil || r == "" {
+		return nil, err
+	}
+	return &r, nil
 }
