@@ -8,7 +8,8 @@ import { connection } from "next/server";
 export async function Analytics() {
   await connection();
   const id = process.env.GA_ID;
-  if (!id) return null;
+  // 測定 ID の形（G-英数字）だけを通す。script の中と URL にそのまま入れるので、設定の誤りで HTML を壊さない（day95。CodeQL の js/bad-code-sanitization）
+  if (!id || !/^G-[A-Z0-9]{4,20}$/.test(id)) return null;
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const init = `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag("js",new Date());gtag("config",${JSON.stringify(id)});`;
   return (
